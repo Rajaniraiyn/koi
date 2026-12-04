@@ -1,0 +1,31 @@
+// Typed tool declarations for adapters. Types come from each agent's own
+// packages (the Agent SDK's tool types, Codex's generated protocol), so the UI
+// renders `tool-<name>` parts typed end to end, and nothing is restated.
+import type { HARNESS_V1_BUILTIN_TOOLS, HarnessV1BuiltinTool, HarnessV1BuiltinToolName, HarnessV1BuiltinToolUseKind } from "@ai-sdk/harness";
+import { type InferToolInput, jsonSchema, type Tool } from "ai";
+
+/** A tool only this agent has, keyed by its native name. (`Tool` cannot check an output schema against a generic `O`.) */
+export const native = <I, O = unknown>() => ({ inputSchema: jsonSchema<I>({}), outputSchema: jsonSchema<O>({}) }) as unknown as Tool<I, O>;
+
+/**
+ * A tool the AI SDK names in common across harnesses (`bash`, `edit`, …), with
+ * its native types. As `commonTool`, which types no output: the native input
+ * must accept every standard input, or the call does not compile.
+ */
+export const common =
+  <I, O = unknown>() =>
+  <N extends HarnessV1BuiltinToolName>(
+    commonName: N,
+    nativeName: string,
+    toolUseKind?: HarnessV1BuiltinToolUseKind,
+    ..._accepts: InferToolInput<(typeof HARNESS_V1_BUILTIN_TOOLS)[N]> extends I ? [] : [error: "the native input must accept the standard input"]
+  ) => ({ ...native<I, O>(), commonName, nativeName, toolUseKind });
+
+/** Names a runtime's tool call as its harness declares it: the `builtinTools` key, or, for a tool it does not declare, the native name as a dynamic tool. */
+export function toolNamer(tools: Record<string, HarnessV1BuiltinTool<any, any>>) {
+  const keys = new Map(Object.entries(tools).map(([key, tool]) => [tool.nativeName ?? key, key]));
+  return (nativeName: string) => {
+    const toolName = keys.get(nativeName);
+    return toolName ? { toolName, nativeName, dynamic: false } : { toolName: nativeName, nativeName, dynamic: true };
+  };
+}

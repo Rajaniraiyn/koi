@@ -1,0 +1,112 @@
+// Navigation. Phones: one stack, a session pushed over the sidebar. Desktops,
+// tablets and the web: a sidebar that hides, beside one session at a time, as
+// T3 Code and noop show threads (no tabs: the sidebar is the list of what is
+// open, Mod+Shift+[ and ] step through it).
+import { computed, effect, platform, signal, Storage, windowSize } from "nsh";
+import { createNavStack } from "nsh/base";
+import type { Host, SessionInfo } from "./host";
+import { settingsOpen } from "./settings";
+
+export type Route =
+  | { name: "home" }
+  | { name: "session"; host: Host; id: string }
+  | { name: "settings" };
+
+export const phone = platform.idiom === "phone";
+/** A touch screen (phones, tablets; not a terminal, nor Mac Catalyst's Mac idiom): 44-point rows and targets. */
+export const touch = !platform.desktop && platform.idiom !== "mac";
+export const sidebar = createNavStack<Route>([{ name: "home" }]);
+
+/** The session shown; none: the new-session draft. */
+export const shown = signal<{ host: Host; id: string }>();
+export const isOpen = (host: Host, id: string) => shown()?.host === host && shown()?.id === id;
+
+const sessionKey = (host: Host, id: string) => `${host.name}\n${id}`;
+
+/** Sessions that finished while you looked elsewhere: a dot in the sidebar until opened. */
+const unread = signal<string[]>([]);
+export const isUnread = (host: Host, id: string) => unread().includes(sessionKey(host, id));
+
+/** Marks `host`'s sessions unread when a turn ends out of sight, while the calling component lives. */
+export function watchUnread(host: Host) {
+  let before = new Map<string, SessionInfo>();
+  effect(() => {
+    const now = new Map(host.sessions().map((session) => [session.id, session]));
+    for (const [id, session] of now) {
+      const was = before.get(id);
+      const ended = was && (was.status === "streaming" || was.status === "submitted") && (session.status === "ready" || session.status === "error");
+      if (ended && !isOpen(host, id) && !isUnread(host, id)) unread.update((all) => [...all, sessionKey(host, id)]);
+    }
+    before = now;
+  });
+}
+
+export function openSession(host: Host, id: string) {
+  settingsOpen.set(false);
+  shown.set({ host, id });
+  unread.update((all) => all.filter((key) => key !== sessionKey(host, id)));
+  if (phone) sidebar.setRoutes([{ name: "home" }, { name: "session", host, id }]);
+  closeDrawer();
+}
+
+/** Opens Settings: the main pane on the desktops, a page pushed over the sidebar on phones. */
+export function openSettings() {
+  settingsOpen.set(true);
+  if (phone) sidebar.setRoutes([{ name: "home" }, { name: "settings" }]);
+  closeDrawer();
+}
+// Closed from its own page (its back or close), a phone goes back to the sidebar.
+effect(() => {
+  if (phone && !settingsOpen() && sidebar.routes().at(-1)?.name === "settings") sidebar.setRoutes([{ name: "home" }]);
+});
+
+export function closeSession(host: Host, id: string) {
+  if (isOpen(host, id)) shown.set(undefined);
+  if (phone) sidebar.setRoutes([{ name: "home" }]);
+}
+
+/** What the sidebar's search field holds: sessions whose title has it. */
+export const search = signal("");
+
+/** The desktop's sidebar: shown (Mod+B) and its width, kept between launches. */
+export const sidebarShown = signal(true);
+/**
+ * Below this width the window has no room for the sidebar beside a session (T3 Code's `collapseOnResize`): it
+ * hides, and Mod+B lays it over the session as a drawer until a row is chosen. Wider again, it comes back as it was.
+ */
+export const narrowWidth = 760;
+export const narrow = computed(() => !phone && windowSize().width < narrowWidth);
+/** The sidebar laid over the session in a narrow window. */
+export const drawerOpen = signal(false);
+export const closeDrawer = () => drawerOpen.set(false);
+effect(() => (narrow(), closeDrawer()));
+/** Whether the sidebar is beside the session now (not hidden, not collapsed by a narrow window). */
+export const sidebarDocked = () => sidebarShown() && !narrow();
+export const sidebarWidth = signal(288);
+/** The width a drag may give it; dropped below the smallest, it collapses (the handle stops a little lower). */
+export const sidebarRange = { min: 220, max: 440, floor: 160 };
+Storage.getItem("sidebar").then((saved) => {
+  const { shown, width } = saved ? JSON.parse(saved) : {};
+  if (typeof shown === "boolean") sidebarShown.set(shown);
+  if (typeof width === "number") sidebarWidth.set(width);
+});
+const saveSidebar = () => void Storage.setItem("sidebar", JSON.stringify({ shown: sidebarShown(), width: sidebarWidth() }));
+
+/** Shows or hides the sidebar, at once. */
+export function setSidebarShown(shown: boolean) {
+  sidebarShown.set(shown);
+  saveSidebar();
+}
+export const toggleSidebar = () => (narrow() ? drawerOpen.set(!drawerOpen()) : setSidebarShown(!sidebarShown()));
+
+/** A drag of its edge ended at `width`: kept within range, or, dropped below it, the sidebar collapses. */
+export function resizeSidebar(width: number) {
+  if (width < sidebarRange.min) return setSidebarShown(false);
+  sidebarWidth.set(Math.min(width, sidebarRange.max));
+  saveSidebar();
+}
+
+/** The machine whose folders the picker shows, while it is open. */
+export const picking = signal<Host>();
+/** The pairing dialog open: this machine's code, or connecting to another. */
+export const pairingDialog = signal<"code" | "connect">();

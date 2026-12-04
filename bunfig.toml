@@ -1,0 +1,3 @@
+[install]
+# Skip the Agent SDK's bundled Claude CLI (407 MB): the app runs the user's own `claude`.
+optional = false

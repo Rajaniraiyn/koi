@@ -1,0 +1,280 @@
+// The command palette (Mod+K): one field over every session (on every
+// connected machine, most recent first), every workspace and every command,
+// filtered by nsh's `Command` on their names and keywords. Mod+Shift+P opens
+// it on the commands alone. Commands used lately come first. Global commands
+// have keystrokes (`mod` is Cmd on Apple systems, Ctrl elsewhere), shown in
+// each row as the system writes them; app.tsx binds them (on macOS, in its
+// menu bar).
+import { computed, keymap, signal, Storage, Text, View } from "nsh";
+import { Command } from "nsh/base";
+import { Icon } from "nsh-icon";
+import {
+  ArrowDown,
+  ArrowUp,
+  Bot,
+  Copy,
+  Cpu,
+  Folder,
+  FolderPlus,
+  Link,
+  MessageSquare,
+  MessageSquareDashed,
+  PanelLeft,
+  QrCode,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Square,
+  SquarePen,
+  Trash2,
+  X,
+} from "nsh-icon-lucide";
+import { agents, agentIds, permissionModesOf, scratchPath } from "../host";
+import { Dialog } from "../ui/dialog";
+import { addWorkspace, copyPath, deleteSession, folderName, newSession, startScratch, StateMark, stateOf, type SessionState } from "../pages/home";
+import { hosts, pairing, servingMachine } from "../machines";
+import { closeSession, openSession, openSettings, pairingDialog, picking, shown, toggleSidebar, touch } from "../nav";
+import { ago } from "../ui/age";
+
+type Entry = {
+  id: string;
+  title: string;
+  /** Muted words after the title: a session's workspace and machine, a workspace's path. */
+  detail?: string;
+  icon: string;
+  group: string;
+  keywords?: string[];
+  shortcut?: string;
+  /** A session's age, at the row's end. */
+  age?: number;
+  /** A session's state, as its mark. */
+  state?: SessionState;
+  /** It does something risky (a mode that skips every approval): the destructive tone. */
+  danger?: boolean;
+  /** It leaves the palette open on another list (a model to choose). */
+  keepsOpen?: boolean;
+  run: () => void | Promise<void>;
+};
+
+/** Every session, machine by machine, as the sidebar lists them. */
+const allSessions = () => hosts().flatMap((host) => host.sessions().map((session) => ({ host, session })));
+
+/** The session shown, with its info. */
+function current() {
+  const at = shown();
+  const info = at?.host.sessions().find((session) => session.id === at.id);
+  return at && info ? { host: at.host, session: info } : undefined;
+}
+
+/** Opens the session `by` places after the one shown, wrapping around. */
+function step(by: 1 | -1) {
+  const list = allSessions();
+  if (!list.length) return;
+  const at = list.findIndex(({ host, session }) => shown()?.host === host && shown()?.id === session.id);
+  const next = list[(at + by + list.length) % list.length];
+  if (next) openSession(next.host, next.session.id);
+}
+
+/** The palette's state: open, its query, and the list it shows (the root, or another: the commands, a model to choose). */
+const open = signal(false);
+const query = signal("");
+type Page = { title: string; placeholder: string; entries: () => Entry[] };
+const page = signal<Page>();
+function show(at?: Page) {
+  page.set(at);
+  query.set("");
+  open.set(true);
+}
+const close = () => open.set(false);
+
+/** Commands chosen lately, newest first; kept on this device. */
+const recent = signal<string[]>([]);
+Storage.getItem("palette-recent").then((saved) => saved && recent.set(JSON.parse(saved)));
+function used(id: string) {
+  recent.set([id, ...recent().filter((other) => other !== id)].slice(0, 5));
+  void Storage.setItem("palette-recent", JSON.stringify(recent()));
+}
+
+/** Lists the models of the shown session's agent, to choose one. */
+async function chooseModel() {
+  const here = current();
+  if (!here) return;
+  const { host, session } = here;
+  const group = agents[session.agent].label;
+  const models = signal<Entry[]>([]);
+  show({ title: "Model", placeholder: `Model for “${session.title}”`, entries: models });
+  const listed = await host.models(session.agent).catch(() => []);
+  models.set([
+    { id: "model\n", title: "Default", detail: group, icon: Cpu, group, run: () => host.setModel(session.id, null) },
+    ...listed.map((model) => ({ id: `model\n${model.id}`, title: model.label, detail: model.description, icon: Cpu, group, keywords: [model.id], run: () => host.setModel(session.id, model.id) })),
+  ]);
+}
+
+/** Lists the permission modes the shown session's agent offers, to choose one. */
+function chooseMode() {
+  const here = current();
+  if (!here) return;
+  const { host, session } = here;
+  show({
+    title: "Permission mode",
+    placeholder: `Permission mode for “${session.title}”`,
+    entries: () =>
+      permissionModesOf(session.agent).map((mode) => ({
+        id: `mode\n${mode.id}`,
+        title: mode.label,
+        detail: [session.permissionMode === mode.id ? "Current" : undefined, mode.description].filter(Boolean).join(" · "),
+        icon: mode.icon ?? (mode.dangerous ? ShieldAlert : ShieldCheck),
+        danger: mode.dangerous,
+        group: agents[session.agent].label,
+        keywords: [mode.id],
+        run: () => host.setPermissionMode(session.id, mode.id),
+      })),
+  });
+}
+
+/** The app's global commands, with their keystrokes. */
+export const commands: Entry[] = [
+  { id: "new-session", title: "New session", icon: SquarePen, group: "Commands", keywords: ["create", "thread", "chat"], shortcut: "mod+n", run: newHere },
+  { id: "new-scratch", title: "New session without a workspace", icon: MessageSquareDashed, group: "Commands", keywords: ["create", "scratch"], shortcut: "mod+alt+n", run: startScratch },
+  { id: "previous", title: "Previous session", icon: ArrowUp, group: "Commands", keywords: ["up", "go"], shortcut: "mod+shift+[", run: () => step(-1) },
+  { id: "next", title: "Next session", icon: ArrowDown, group: "Commands", keywords: ["down", "go"], shortcut: "mod+shift+]", run: () => step(1) },
+  { id: "sidebar", title: "Toggle sidebar", icon: PanelLeft, group: "Commands", keywords: ["hide", "show", "view"], shortcut: "mod+b", run: toggleSidebar },
+  { id: "settings", title: "Settings", icon: Settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: "mod+,", run: openSettings },
+];
+export const togglePalette = () => (open() ? close() : show());
+const commandsPage: Page = { title: "Commands", placeholder: "Run a command", entries: () => [...commands, ...sessionCommands(), ...machineCommands()] };
+export const showCommands = () => show(commandsPage);
+
+/** Starts a session where the one shown is, else in the most recent workspace. */
+async function newHere() {
+  const here = current();
+  if (here && here.session.workspace !== scratchPath(here.host.home)) openSession(here.host, await here.host.createSession(here.session.workspace));
+  else await newSession();
+}
+
+/** The current session's commands, while one is shown. */
+function sessionCommands(): Entry[] {
+  const here = current();
+  if (!here) return [];
+  const { host, session } = here;
+  const group = "Current session";
+  const busy = session.status === "submitted" || session.status === "streaming";
+  const fresh = host.chat(session.id).messages.length === 0;
+  const scratch = session.workspace === scratchPath(host.home);
+  return [
+    { id: "model", title: "Change model…", detail: session.model ?? "Default", icon: Cpu, group, keywords: ["llm"], keepsOpen: true, run: chooseModel },
+    { id: "permissions", title: "Change permission mode…", detail: permissionModesOf(session.agent).find((mode) => mode.id === session.permissionMode)?.label, icon: ShieldCheck, group, keywords: ["approval", "access", "plan"], keepsOpen: true, run: chooseMode },
+    ...(fresh ? agentIds.filter((agent) => agent !== session.agent).map((agent): Entry => ({ id: `agent\n${agent}`, title: `Switch to ${agents[agent].label}`, icon: Bot, group, keywords: ["agent"], run: () => host.setAgent(session.id, agent) })) : []),
+    ...(busy ? [{ id: "stop", title: "Stop the agent", icon: Square, group, keywords: ["cancel", "interrupt"], run: () => host.stop(session.id) }] : []),
+    ...(scratch ? [] : [{ id: "copy-path", title: "Copy workspace path", detail: session.workspace, icon: Copy, group, keywords: ["clipboard", "folder"], run: () => copyPath(session.workspace) }]),
+    { id: "close", title: "Close session", icon: X, group, run: () => closeSession(host, session.id) },
+    { id: "delete", title: "Delete session…", icon: Trash2, group, keywords: ["remove"], run: () => deleteSession(host, session) },
+  ];
+}
+
+/** Adding workspaces and pairing. */
+function machineCommands(): Entry[] {
+  const several = hosts().length > 1;
+  return [
+    ...hosts().map((host): Entry => ({ id: `workspace\n${host.name}`, title: several ? `Add a workspace on ${host.name}…` : "Add a workspace…", icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], run: () => picking.set(host) })),
+    ...(hosts().length ? [] : [{ id: "add-workspace", title: "Add a workspace…", icon: FolderPlus, group: "Machines", keywords: ["folder"], run: addWorkspace }]),
+    ...(pairing() ? [{ id: "code", title: "Pair a device…", detail: "Show this machine's pairing code", icon: QrCode, group: "Machines", keywords: ["qr", "phone", "code"], run: () => pairingDialog.set("code") }] : []),
+    ...(servingMachine ? [] : [{ id: "connect", title: "Connect to a machine…", icon: Link, group: "Machines", keywords: ["pair", "device", "remote"], run: () => pairingDialog.set("connect") }]),
+  ];
+}
+
+/** The root list: sessions, workspaces, then every command; with no query, commands used lately first and the latest sessions only. */
+function rootEntries(): Entry[] {
+  const several = hosts().length > 1;
+  const typed = !!query().trim();
+  const sessions = allSessions()
+    .sort((a, b) => b.session.updated - a.session.updated)
+    .slice(0, typed ? undefined : 8)
+    .map(({ host, session }): Entry => {
+      const scratch = session.workspace === scratchPath(host.home);
+      return {
+        id: `open\n${host.name}\n${session.id}`,
+        title: session.title,
+        detail: [scratch ? "No workspace" : folderName(session.workspace), several ? host.name : undefined].filter(Boolean).join(" · "),
+        icon: scratch ? MessageSquareDashed : MessageSquare,
+        group: "Sessions",
+        keywords: [host.name, agents[session.agent].label, folderName(session.workspace)],
+        age: session.updated,
+        state: stateOf(host, session),
+        run: () => openSession(host, session.id),
+      };
+    });
+  const workspaces = hosts().flatMap((host) =>
+    host.workspaces().map((path): Entry => ({
+      id: `new\n${host.name}\n${path}`,
+      title: `New session in ${folderName(path)}`,
+      detail: [path.replace(host.home, "~"), several ? host.name : undefined].filter(Boolean).join(" · "),
+      icon: Folder,
+      group: "Workspaces",
+      keywords: [path, host.name, "workspace", "project"],
+      run: async () => openSession(host, await host.createSession(path)),
+    })),
+  );
+  const rest = [...commands, ...sessionCommands(), ...machineCommands()];
+  const lately = typed ? [] : recent().flatMap((id) => rest.filter((entry) => entry.id === id).map((entry) => ({ ...entry, group: "Recently used" })));
+  return [...lately, ...sessions, ...workspaces, ...rest.filter((entry) => !lately.some((each) => each.id === entry.id))];
+}
+
+export function CommandPalette() {
+  const rows = computed(() => page()?.entries() ?? rootEntries());
+  const byId = computed(() => new Map(rows().map((row) => [row.id, row])));
+  const choose = ({ id }: { id: string }) => {
+    const row = byId().get(id);
+    if (!row) return;
+    // A command's id is a word; a session's, a workspace's or a choice's has its parts on lines.
+    if (!row.id.includes("\n")) used(row.id);
+    if (!row.keepsOpen) close();
+    void row.run();
+  };
+  return (
+    <Dialog open={open()} onClose={close} class="mx-auto mt-16 w-full max-w-150 shrink overflow-hidden rounded-xl border border-border bg-popover shadow-2xl" accessibilityLabel="Command palette">
+      <Command
+        items={rows().map((row) => ({ id: row.id, label: row.title, keywords: [...(row.keywords ?? []), ...(row.detail ? [row.detail] : [])], group: row.group, shortcut: row.shortcut }))}
+        query={query()}
+        onQueryChange={(event) => query.set(event.query)}
+        onSelect={choose}
+        onCancel={() => (page() && page() !== commandsPage ? show() : close())}
+        autoFocus
+        placeholder={page()?.placeholder ?? "Search sessions, workspaces and commands"}
+        accessibilityLabel="Commands"
+        searchAccessibilityLabel="Search commands"
+        separator={false}
+        searchPrefix={<Icon icon={Search} size={16} class="text-muted-foreground" />}
+        searchSuffix={<If when={page()}>{(at) => <Text class="rounded-sm bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{at().title}</Text>}</If>}
+        searchBarClass="flex-row items-center gap-2 border-b border-border px-4"
+        searchClass={`${touch ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
+        listClass="max-h-96 px-2 py-2"
+        itemClass={`group ${touch ? "min-h-11" : "min-h-9"} justify-center rounded-md px-2 focus:bg-accent`}
+        groupClass="px-2 pt-2 pb-1"
+        renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
+        renderItem={(entry) => {
+          const row = () => byId().get(entry.id);
+          return (
+            <View class="w-full min-w-0 flex-row items-center gap-3">
+              <View class="w-4 items-center">
+                <Icon icon={row()?.icon ?? MessageSquare} size={16} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
+              </View>
+              <View class="min-w-0 flex-1 flex-row items-baseline gap-2 overflow-hidden">
+                <Text class={`min-w-0 shrink line-clamp-1 text-sm ${row()?.danger ? "text-destructive" : "text-popover-foreground"}`}>{entry.label}</Text>
+                <If when={row()?.detail}>{(detail) => <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground" style={{ textOverflow: "ellipsis-middle" }}>{detail()}</Text>}</If>
+              </View>
+              <If when={row()?.state}>{(state) => <StateMark state={state()} />}</If>
+              <If when={row()?.age}>{(age) => <Text class="min-w-8 text-right text-xs text-muted-foreground tabular-nums">{ago(age())}</Text>}</If>
+              <If when={entry.shortcutLabel}>{(label) => <Text class="text-xs text-muted-foreground">{label()}</Text>}</If>
+            </View>
+          );
+        }}
+        empty={<Text class="px-4 py-10 text-center text-sm text-muted-foreground">No matches</Text>}
+      />
+    </Dialog>
+  );
+}
+
+keymap.bind("mod+k", togglePalette);
+keymap.bind("mod+shift+p", showCommands);

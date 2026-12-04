@@ -1,0 +1,51 @@
+[settings]
+experimental = true # [skills]
+idiomatic_version_file_enable_tools = ["bun"] # bun version from package.json "packageManager"
+
+[env]
+NSH_HOME = "{{ env.HOME }}/.local/share/nsh"
+
+[tools]
+"github:longbridge/nsh" = "0.8.1"
+# For the Rust extensions in ext/; nsh builds them into the app's host.
+rust = { version = "latest", profile = "minimal" }
+
+[skills.nsh]
+source = "github:longbridge/nsh"
+ref = "v0.8.1"
+
+[skills.nsh-design-guides]
+source = "github:longbridge/nsh"
+ref = "v0.8.1"
+
+[tasks]
+check = ["bun check", "nsh check"]
+test = "nsh test"
+
+# The browser target builds the Rust extensions for wasm: the dev and package
+# tasks add it to Rust on first run.
+[tasks.dev]
+usage = 'arg "[target]" help="this desktop (default), tui, web, macos, linux, windows, gpui, catalyst"'
+tools = { rust = { version = "latest", profile = "minimal", targets = ["wasm32-unknown-unknown"] } }
+# The web build is a window onto this machine's Koi: `dev web` runs the desktop instance beside it.
+run = """
+if [ "$usage_target" = web ]; then nsh run --port 8791 & trap 'kill $!' EXIT; fi
+nsh run ${usage_target:+--target "$usage_target"}
+"""
+
+# Mobile packages add their Rust targets and SDKs, installed on first run.
+[tasks.package]
+tools = { rust = { version = "latest", profile = "minimal", targets = ["wasm32-unknown-unknown"] } }
+usage = 'arg "<target>" help="linux, macos, windows or web"'
+run = 'nsh package --target "$usage_target"'
+
+[tasks."package:ios"]
+tools = { rust = { version = "latest", profile = "minimal", targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim"] } }
+run = "nsh package --target ios-simulator"
+
+[tasks."package:android"]
+tools = { java = "temurin-21", android-sdk = "24.0", rust = { version = "latest", profile = "minimal", targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"] } }
+run = [
+  "android sdk install platforms/android-35 build-tools/37.0.0 platform-tools ndk/30.0.16248370",
+  "nsh package --target android",
+]

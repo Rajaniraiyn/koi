@@ -1,0 +1,213 @@
+// What every adapter shares: the `HarnessV1` shell, the session lifecycle
+// around it, and the stream parts that start and finish a turn. An adapter
+// brings only its turns and what resuming it needs.
+import {
+  type HarnessV1,
+  HarnessCapabilityUnsupportedError,
+  type HarnessV1CallWarning,
+  type HarnessV1Prompt,
+  type HarnessV1PromptControl,
+  type HarnessV1PromptTurnOptions,
+  type HarnessV1Session,
+  type HarnessV1StartOptions,
+  type HarnessV1StreamPart,
+} from "@ai-sdk/harness";
+import type { ToolSet } from "ai";
+import type { JSONObject, JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
+import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { z } from "zod";
+
+export type Emit = (part: HarnessV1StreamPart) => void;
+
+/** A model a harness offers, for a picker; its `id` is what a turn's `model` takes. */
+export type HarnessModel = { id: string; label: string; description?: string; isDefault?: boolean };
+
+/**
+ * A permission mode as the agent itself names it (Claude Code's `PermissionMode`,
+ * Codex's approval presets): `id` is the agent's own, passed straight through.
+ * `isDefault`: the mode a session starts in until the user picks another.
+ */
+export type PermissionMode<Id extends string = string> = { id: Id; label: string; description: string; icon?: string; dangerous?: boolean; isDefault?: boolean };
+
+/** A user's answer to a tool approval: this call only, every like call this session, or no. */
+export type ApprovalDecision = "allow" | "allow-session" | "deny";
+export const approvalDecisions = ["allow", "allow-session", "deny"] as const satisfies ApprovalDecision[];
+
+/** Whether an agent's CLI is on this machine and signed in; `message` says what to do when it is not. */
+export type Health = { installed: boolean; version?: string; signedIn?: boolean; message: string };
+
+/** A turn's control, whose approvals also take a scope (`session`: allow like calls for the rest of the session). */
+export type PromptControl = HarnessV1PromptControl & {
+  submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
+};
+
+/** A session that can change its permission mode while it runs. */
+export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
+  doPromptTurn(options: HarnessV1PromptTurnOptions): PromiseLike<PromptControl>;
+  /** One of the harness's `permissionModes` ids (others are ignored): at once where the runtime allows it (Claude), else from the next turn (Codex). */
+  setPermissionMode(mode: string): PromiseLike<void>;
+  /**
+   * Calls `listener` with the agent's own title for the session whenever it names
+   * or renames it (the latest at once, if it has one); returns the unsubscribe.
+   * Not a `HarnessV1StreamPart`: an agent may name a session between turns.
+   */
+  observeTitle(listener: (title: string) => void): () => void;
+};
+
+/** What an adapter reports about its session outside any turn. */
+export type SessionEvents = {
+  /** The agent's own title for the session (e.g. Codex's `thread/name/updated`). */
+  title(title: string): void;
+};
+
+export type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject> = {
+  promptTurn(options: HarnessV1PromptTurnOptions): PromiseLike<PromptControl>;
+  /** Absent: the adapter runs every turn the same way. */
+  setPermissionMode?(mode: MODE): PromiseLike<void> | void;
+  /** What resuming this session needs; it becomes the resume state's `data`. */
+  state(): STATE;
+  close(): void;
+  compact?(instructions?: string): PromiseLike<void>;
+};
+
+/**
+ * A `HarnessV1` that also lists its models and permission modes, reports its
+ * CLI's health, and whose sessions change modes and approve for the session.
+ */
+export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "doStart"> & {
+  doStart(options: HarnessV1StartOptions): PromiseLike<Session>;
+  models(sandbox: SandboxSession): Promise<HarnessModel[]>;
+  /** The agent's own permission modes; none: it has no modes to pick. */
+  permissionModes: readonly PermissionMode[];
+  health(sandbox: SandboxSession): Promise<Health>;
+};
+
+export function defineHarness<TOOLS extends ToolSet = {}, MODE extends string = string, STATE extends JSONObject = {}>(
+  harnessId: string,
+  start: (options: HarnessV1StartOptions, resumed: STATE | undefined, events: SessionEvents) => Adapter<MODE, STATE>,
+  features: {
+    builtinTools?: TOOLS;
+    supportsBuiltinToolApprovals?: boolean;
+    /** Validates the resume state's `data` that `state()` wrote. */
+    lifecycleStateSchema?: z.ZodType<STATE>;
+    models?: Harness["models"];
+    permissionModes?: readonly PermissionMode<MODE>[];
+    health?: Harness["health"];
+  } = {},
+): Harness<TOOLS> {
+  const unsupported = (message: string) => new HarnessCapabilityUnsupportedError({ message: `The ${harnessId} harness cannot ${message}.`, harnessId });
+  const cannot = (what: string) => async (): Promise<never> => {
+    throw unsupported(what);
+  };
+  return {
+    specificationVersion: "harness-v1",
+    harnessId,
+    supportsBuiltinToolApprovals: features.supportsBuiltinToolApprovals,
+    lifecycleStateSchema: features.lifecycleStateSchema,
+    builtinTools: features.builtinTools ?? ({} as TOOLS),
+    models: features.models ?? (async () => []),
+    permissionModes: features.permissionModes ?? [],
+    health: features.health ?? (async () => ({ installed: true, message: "Ready" })),
+    async doStart(options) {
+      const { resumeFrom } = options;
+      if (resumeFrom && resumeFrom.harnessId !== harnessId) throw new Error(`A ${resumeFrom.harnessId} session cannot resume in the ${harnessId} harness.`);
+      let title: string | undefined;
+      const titleListeners = new Set<(title: string) => void>();
+      const events: SessionEvents = {
+        title(next) {
+          next = next.trim();
+          if (!next || next === title) return;
+          title = next;
+          titleListeners.forEach((listener) => listener(next));
+        },
+      };
+      const adapter = start(options, resumeFrom && features.lifecycleStateSchema?.parse(resumeFrom.data), events);
+      options.abortSignal?.addEventListener("abort", adapter.close, { once: true });
+      const end = async () => {
+        adapter.close();
+        return { type: "resume-session", harnessId, specificationVersion: "harness-v1", data: adapter.state() } as const;
+      };
+      return {
+        sessionId: options.sessionId,
+        isResume: Boolean(resumeFrom),
+        doPromptTurn: (turn) => adapter.promptTurn(turn),
+        async setPermissionMode(mode) {
+          const known = features.permissionModes?.find((known) => known.id === mode);
+          if (known) await adapter.setPermissionMode?.(known.id);
+        },
+        observeTitle(listener) {
+          titleListeners.add(listener);
+          if (title) listener(title);
+          return () => void titleListeners.delete(listener);
+        },
+        async doCompact(instructions) {
+          if (!adapter.compact) throw unsupported("compact on request");
+          await adapter.compact(instructions);
+        },
+        doContinueTurn: cannot("continue a suspended turn"),
+        doSuspendTurn: cannot("suspend a turn"),
+        doDetach: end,
+        doStop: end,
+        doDestroy: async () => adapter.close(),
+      } satisfies Session;
+    },
+  };
+}
+
+export const unsupportedSetting = (setting: string, details?: string) =>
+  ({ type: "unsupported-setting", setting, details }) satisfies HarnessV1CallWarning;
+
+/** Opens a turn's stream; host tools and skills are not run by these adapters yet. */
+export function startTurn({ emit, tools, skills }: HarnessV1PromptTurnOptions, modelId: string | undefined, warnings: HarnessV1CallWarning[] = []) {
+  emit({
+    type: "stream-start",
+    modelId,
+    warnings: [
+      ...warnings,
+      ...tools.map((tool) => ({ type: "unsupported-tool", tool: tool.name, details: "host tools are not run yet" }) as const),
+      ...skills.map((skill) => unsupportedSetting("skills", skill.name)),
+    ],
+  });
+}
+
+export function finishTurn(
+  emit: Emit,
+  finishReason: LanguageModelV4FinishReason,
+  usage: LanguageModelV4Usage = emptyUsage,
+  harnessMetadata?: Record<string, Record<string, JSONValue>>,
+) {
+  emit({ type: "finish-step", finishReason, usage });
+  emit({ type: "finish", finishReason, totalUsage: usage, harnessMetadata });
+}
+
+export const emptyUsage: LanguageModelV4Usage = {
+  inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: undefined, text: undefined, reasoning: undefined },
+};
+
+export const noHostTools = async (): Promise<never> => {
+  throw new HarnessCapabilityUnsupportedError({ message: "These harnesses run no host tools yet." });
+};
+
+/**
+ * A prompt as text, or as text and inline images: the shape of the AI SDK's
+ * `extractHarnessPromptContent`, whose module needs Node. Images are base64
+ * strings or `data:` URLs.
+ */
+export type PromptContent = string | ({ type: "text"; text: string } | { type: "image"; data: string; mediaType: string })[];
+
+export function promptContent(prompt: HarnessV1Prompt): PromptContent {
+  if (typeof prompt === "string") return prompt;
+  const { content } = prompt;
+  if (typeof content === "string") return content;
+  if (content.every((part) => part.type === "text")) return content.map((part) => part.text).join("\n\n");
+  return content.map((part) => {
+    if (part.type === "text") return { type: "text", text: part.text };
+    const data = part.type === "image" ? part.image : part.type === "file" ? part.data : undefined;
+    const dataUrl = typeof data === "string" ? /^data:([^;,]+);base64,(.*)$/s.exec(data) : null;
+    const mediaType = dataUrl?.[1] ?? (part.type === "image" || part.type === "file" ? part.mediaType : undefined);
+    if (typeof data !== "string" || !mediaType?.startsWith("image/"))
+      throw new HarnessCapabilityUnsupportedError({ message: `Prompts take text and inline images (base64 or data: URLs) with a media type, not this ${part.type} part.` });
+    return { type: "image", data: dataUrl?.[2] ?? data, mediaType };
+  });
+}

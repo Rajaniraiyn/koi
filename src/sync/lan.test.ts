@@ -1,0 +1,83 @@
+import { expect, test } from "nsh/test";
+import { createHost } from "../host";
+import { connect } from ".";
+import { listen } from "./server";
+import { openChannel } from "./websocket";
+import { slowHarnesses } from "../harness/echo";
+import { echoHarnesses, until } from "./testing";
+
+const started = async (host = createHost("desk", echoHarnesses)) => {
+  const server = listen(host, 0);
+  await until(() => server.pairing() !== undefined);
+  const { address, code } = server.pairing() ?? { address: "", code: "" };
+  const port = address.split(":").pop();
+  return { ...server, address, code, loopback: `ws://127.0.0.1:${port}` };
+};
+
+const refusal = (secret: string, url: string) =>
+  openChannel(url)
+    .then((channel) => connect(channel, secret))
+    .then((host) => (host.close(), ""), (error: Error) => error.message);
+
+test("a device pairs over the network, once per code, then reconnects with its token", async () => {
+  const { pairing, address, code } = await started();
+  const url = `ws://${address}`; // the network address: not this machine's loopback
+  const remote = await connect(await openChannel(url), code);
+  expect(pairing()?.code).not.toBe(code); // used up: a new one shows
+  expect(await refusal(code, url)).toBe("Wrong or expired pairing code");
+  (await connect(await openChannel(url), remote.token)).close();
+
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "over the network");
+  const tool = () => chat.messages.at(-1)?.parts.find((part) => part.type === "tool-bash");
+  await until(() => tool()?.state === "approval-requested");
+  await remote.approve(id, "a", false);
+  await until(() => chat.status === "ready" && tool()?.state === "output-error");
+  expect(chat.messages[1].parts.some((part) => part.type === "text" && part.text === "echo: over the network")).toBe(true);
+  remote.close();
+});
+
+test("this machine's own browser gets no pass: without a token it is refused like any device", async () => {
+  const { address, loopback } = await started();
+  expect(await refusal("", loopback)).toBe("Wrong or expired pairing code");
+  expect(await refusal("", `ws://${address}`)).toBe("Wrong or expired pairing code");
+});
+
+test("this machine's browser pairs with the code, sees the next one, and reconnects with its token", async () => {
+  const { pairing, loopback, code } = await started();
+  const browser = await connect(await openChannel(loopback), code);
+  expect(browser.pairing()?.code).toBe(pairing()?.code); // a new code, which it shows to pair phones
+  expect(browser.pairing()?.code).not.toBe(code);
+  browser.close();
+  (await connect(await openChannel(loopback), browser.token)).close();
+});
+
+test("guessing codes renews the code", async () => {
+  const { pairing, loopback, code } = await started();
+  for (let i = 0; i < 10; i++) await refusal(`guess${i}`, loopback);
+  expect(pairing()?.code).not.toBe(code);
+});
+
+test("a device that reconnects mid-turn, and one that opens the session mid-turn, both end with the host's chat", async () => {
+  const host = createHost("desk", slowHarnesses(60, 10));
+  const { loopback, code } = await started(host);
+  const browser = await connect(await openChannel(loopback), code);
+  const id = await browser.createSession("/work");
+  const chat = browser.chat(id);
+  await browser.send(id, "go");
+  const streamed = (count: number) => () => (host.chat(id).messages.at(-1)?.parts.some((part) => part.type === "text" && part.text.includes(`w${count} `)) ?? false);
+  await until(streamed(5));
+  browser.close();
+  await until(() => !browser.connected());
+  await until(streamed(15));
+  await browser.reconnect(await openChannel(loopback));
+  const phone = await connect(await openChannel(loopback), browser.token);
+  const opened = phone.chat(id);
+  await until(() => host.chat(id).status === "ready" && chat.status === "ready" && opened.status === "ready");
+  const final = JSON.stringify(host.chat(id).messages);
+  await until(() => JSON.stringify(chat.messages) === final && JSON.stringify(opened.messages) === final);
+  expect(phone.sessions()[0]).toMatchObject({ id, status: "ready" });
+  browser.close();
+  phone.close();
+});

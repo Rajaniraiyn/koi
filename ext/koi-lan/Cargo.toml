@@ -1,0 +1,14 @@
+[package]
+name = "koi-lan"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.8.1"
+async-channel = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }

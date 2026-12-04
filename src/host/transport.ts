@@ -1,0 +1,152 @@
+// An AI SDK `ChatTransport` over a harness session. Each sent message is a
+// prompt turn, streamed as a UI message stream (`createUIMessageStream`) of the
+// harness's stream parts. The user's answers to approvals and messages sent
+// mid-turn (steering) join that stream as the SDK's own chunks. The running
+// turn's chunks are kept, so a late reader (`reconnectToStream`: a mirror
+// opening the session, or reconnecting) replays the turn, then follows it live.
+import type { HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
+import { type ChatTransport, createUIMessageStream, generateId, type UIMessageStreamWriter } from "ai";
+import type { ApprovalDecision, Harness, PromptControl, Session } from "../harness/define";
+import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
+
+type Turn = { writer: UIMessageStreamWriter<AgentMessage>; control: Promise<PromptControl>; replay: Replay };
+
+export type SessionHooks = {
+  /** The model and permission mode of the next turn. */
+  settings(): Pick<AgentMetadata, "model" | "permissionMode">;
+  /** The agent's own title for the session, whenever it names or renames it. */
+  onTitle(title: string): void;
+  /** A turn started: its user message is in the chat, and `reconnectToStream` replays it. */
+  onTurn(): void;
+};
+
+export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOptions, "sessionId">, hooks: SessionHooks) {
+  let session: Promise<Session> | undefined;
+  let turn: Turn | undefined;
+  /** The running turn's control, once it has started. */
+  const control = async () => (turn ? await turn.control : undefined);
+  /** The running turn's chunks from its start, then live; none when no turn runs. */
+  const replay = () => turn?.replay.read() ?? null;
+  return {
+    resumeStreamIsReplay: true,
+    async sendMessages({ chatId, messages, abortSignal }) {
+      const { model, permissionMode } = hooks.settings();
+      const prompt = messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n") ?? "";
+      let writer!: Turn["writer"];
+      let started!: Turn["control"];
+      const stream = createUIMessageStream<AgentMessage>({
+        onError: message,
+        async execute(options) {
+          writer = options.writer;
+          writer.write({ type: "start", messageMetadata: { model, permissionMode } });
+          started = (async () => {
+            session ??= Promise.resolve(harness.doStart({ ...start, sessionId: chatId })).then((open) => (open.observeTitle(hooks.onTitle), open));
+            const open = await session;
+            if (permissionMode) await open.setPermissionMode(permissionMode);
+            return open.doPromptTurn({ prompt, model, tools: [], skills: [], abortSignal, emit: (part) => toChunks(part, harness).forEach((chunk) => writer.write(chunk)) });
+          })();
+          await (await started).done;
+        },
+      });
+      const current: Turn = { writer, control: started, replay: replayable(stream, () => turn === current && (turn = undefined)) };
+      turn = current;
+      // Stopped: the turn ends here and for every reader, and what the agent still sends is dropped.
+      abortSignal?.addEventListener("abort", () => current.replay.end({ type: "abort" }), { once: true });
+      hooks.onTurn();
+      return current.replay.read();
+    },
+    reconnectToStream: async () => replay(),
+    replay,
+    async approve(approvalId: string, decision: ApprovalDecision) {
+      const approved = decision !== "deny";
+      turn?.writer.write({ type: "tool-approval-response", approvalId, approved, providerExecuted: true });
+      await (await control())?.submitToolApproval({ approvalId, approved, session: decision === "allow-session" });
+    },
+    /** Adds `text` to the running turn, which the agent reads mid-turn; false when no turn runs. */
+    async steer(text: string) {
+      if (!turn) return false;
+      turn.writer.write({ type: "steering-message", id: generateId(), parts: [{ type: "text", text }] });
+      await (await control())?.submitUserMessage?.(text);
+      return true;
+    },
+    /** Changes the running session's mode; a session not started yet takes it with its first turn. */
+    setPermissionMode: (mode: string) => session?.then((open) => open.setPermissionMode(mode)),
+    close: () => void session?.then((open) => open.doDestroy()),
+  } satisfies ChatTransport<AgentMessage> & Record<string, unknown>;
+}
+
+type Replay = ReturnType<typeof replayable>;
+
+/** A stream's chunks, kept while it runs: each `read` gets them from the start, then live (the AI SDK's resumable streams, in memory). */
+function replayable(source: ReadableStream<AgentChunk>, onEnd: () => void) {
+  const chunks: AgentChunk[] = [];
+  const readers = new Set<ReadableStreamDefaultController<AgentChunk>>();
+  const reader = source.getReader();
+  let ended = false;
+  const push = (chunk: AgentChunk) => (chunks.push(chunk), readers.forEach((each) => each.enqueue(chunk)));
+  /** Ends the stream for every reader, early with a `last` chunk. */
+  const end = (last?: AgentChunk) => {
+    if (ended) return;
+    if (last) push(last);
+    ended = true;
+    readers.forEach((each) => each.close());
+    readers.clear();
+    void reader.cancel();
+    onEnd();
+  };
+  (async () => {
+    for (let next; !(next = await reader.read()).done && !ended; ) push(next.value);
+  })().finally(() => end());
+  return {
+    read() {
+      let self!: ReadableStreamDefaultController<AgentChunk>;
+      return new ReadableStream<AgentChunk>({
+        start(controller) {
+          self = controller;
+          chunks.forEach((chunk) => controller.enqueue(chunk));
+          if (ended) controller.close();
+          else readers.add(controller);
+        },
+        cancel: () => void readers.delete(self),
+      });
+    },
+    end,
+  };
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * One harness stream part as UI message chunks, as `HarnessAgent` maps them: tools the harness declares are typed
+ * parts, others dynamic. The turn's `start` is the transport's, and a file change is a typed `data-file-change` part.
+ */
+function toChunks(part: HarnessV1StreamPart, harness: Harness): AgentChunk[] {
+  const dynamic = (toolName: string) => !(toolName in harness.builtinTools);
+  switch (part.type) {
+    case "stream-start": return [{ type: "start-step" }];
+    case "text-start": case "text-end": case "reasoning-start": case "reasoning-end":
+      return [{ type: part.type, id: part.id }];
+    case "text-delta": case "reasoning-delta":
+      return [{ type: part.type, id: part.id, delta: part.delta }];
+    case "tool-input-start":
+      return [{ type: part.type, toolCallId: part.id, toolName: part.toolName, providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName) }];
+    case "tool-input-delta":
+      return [{ type: part.type, toolCallId: part.id, inputTextDelta: part.delta }];
+    case "tool-call":
+      return [{ type: "tool-input-available", toolCallId: part.toolCallId, toolName: part.toolName, input: JSON.parse(part.input || "{}"), providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName) }];
+    case "tool-approval-request":
+      return [{ type: part.type, approvalId: part.approvalId, toolCallId: part.toolCallId }];
+    case "tool-result":
+      return [part.isError
+        ? { type: "tool-output-error", toolCallId: part.toolCallId, errorText: typeof part.result === "string" ? part.result : JSON.stringify(part.result), providerExecuted: true, dynamic: dynamic(part.toolName) }
+        : { type: "tool-output-available", toolCallId: part.toolCallId, output: part.result, providerExecuted: true, dynamic: dynamic(part.toolName) }];
+    case "file-change": return [{ type: "data-file-change", data: { event: part.event, path: part.path } }];
+    case "finish-step": return [{ type: "finish-step" }];
+    case "finish": {
+      const usage = { inputTokens: part.totalUsage.inputTokens.total, outputTokens: part.totalUsage.outputTokens.total };
+      return [{ type: "finish", finishReason: part.finishReason.unified, messageMetadata: { usage } }];
+    }
+    case "error": return [{ type: "error", errorText: message(part.error) }];
+    default: return [];
+  }
+}

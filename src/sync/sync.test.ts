@@ -1,0 +1,276 @@
+import { effect } from "nsh";
+import { expect, test } from "nsh/test";
+import { claudeCodeTools } from "../harness/claude-code";
+import { defineHarness, finishTurn, noHostTools, startTurn } from "../harness/define";
+import { slowHarnesses } from "../harness/echo";
+import { createHost } from "../host";
+import type { AgentMessage } from "../host/messages";
+import { type Admit, type Channel, connect, loopback, serve } from ".";
+import { echoHarnesses, until } from "./testing";
+
+const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
+const words = (messages: AgentMessage[]) => messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("|") ?? "";
+
+test("a paired device drives a host's session and mirrors its chat", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+
+  await remote.addWorkspace("/work");
+  await until(() => remote.workspaces().includes("/work"));
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "hi");
+
+  const tool = () => chat.messages.at(-1)?.parts.find((part) => part.type === "tool-bash");
+  await until(() => tool()?.state === "approval-requested");
+  expect(remote.sessions()[0]).toMatchObject({ id, title: "hi", status: "streaming" });
+
+  await remote.approve(id, "a", true);
+  await until(() => chat.status === "ready" && tool()?.state === "output-available");
+  expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(chat.messages[1].parts.some((part) => part.type === "text" && part.text === "echo: hi")).toBe(true);
+  // A tool the harness declares arrives typed: Claude Code's own `BashInput` and `BashOutput`.
+  const bash = tool();
+  if (bash?.type === "tool-bash" && bash.state === "output-available") expect([bash.input.command, (bash.output as { stdout: string }).stdout]).toEqual(["ls", "ran"]);
+  else throw new Error(`expected a finished tool-bash part, got ${bash?.type}`);
+  // The host's own view is the same chat.
+  expect(JSON.stringify(host.chat(id).messages)).toBe(JSON.stringify(chat.messages));
+});
+
+test("a device without the pairing code is refused", async () => {
+  const [here, there] = loopback();
+  serve(createHost("desk"), here, admit);
+  let error = "";
+  await connect(there, "000000").catch((reason) => (error = reason.message));
+  expect(error).toBe("Wrong or expired pairing code");
+});
+
+test("a session takes another agent until its first message, and the next session starts with it", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  await remote.setAgent(id, "codex");
+  await until(() => remote.sessions()[0]?.agent === "codex");
+  await remote.send(id, "hi");
+  let refused = "";
+  await remote.setAgent(id, "claude-code").catch((error) => (refused = error.message));
+  expect(refused).toBe("A session keeps its agent once it has started");
+  expect(host.sessions().find((session) => session.id === id)?.agent).toBe("codex");
+  const next = await remote.createSession("/work");
+  await until(() => remote.sessions().find((session) => session.id === next)?.agent === "codex");
+});
+
+test("a device sets a session's permission mode, allows for the session, and steers a running turn", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  await remote.setAgent(id, "claude-code");
+  await remote.setPermissionMode(id, "acceptEdits");
+  await until(() => remote.sessions()[0]?.permissionMode === "acceptEdits");
+  expect((await remote.workspaceDefaults("/work")).agents["claude-code"].permissionMode).toBe("acceptEdits");
+  // The next session in the workspace starts in the mode last chosen there.
+  const next = await remote.createSession("/work");
+  await until(() => remote.sessions().find((session) => session.id === next)?.permissionMode === "acceptEdits");
+
+  const chat = remote.chat(id);
+  await remote.send(id, "hi");
+  const tool = () => chat.messages.at(-1)?.parts.find((part) => part.type === "tool-bash");
+  await until(() => tool()?.state === "approval-requested");
+  await remote.send(id, "also this");
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "steering-message" && part.parts[0]?.type === "text" && part.parts[0].text === "also this") ?? false);
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "text" && part.text === "steered: also this") ?? false);
+  expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+
+  await remote.approve(id, "a", "allow-session");
+  await until(() => chat.status === "ready" && tool()?.state === "output-available");
+  const bash = tool();
+  if (bash?.type === "tool-bash" && bash.state === "output-available") expect((bash.output as { stdout: string }).stdout).toBe("ran for the session in acceptEdits");
+  else throw new Error(`expected a finished tool-bash part, got ${bash?.type}`);
+});
+
+test("each workspace remembers the agent, model and mode its sessions last used, for its new sessions", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const session = (id: string) => remote.sessions().find((each) => each.id === id);
+  const first = await remote.createSession("/a");
+  await remote.setAgent(first, "codex");
+  await remote.setModel(first, "gpt-test");
+  const codexMode = (await remote.workspaceDefaults("/a")).agents.codex.permissionMode;
+  await remote.send(first, "hi");
+  expect(await remote.workspaceDefaults("/a")).toMatchObject({ agent: "codex", agents: { codex: { model: "gpt-test", permissionMode: codexMode } } });
+  // A new session in /a starts with them; one in /b keeps its own memory.
+  const again = await remote.createSession("/a");
+  await until(() => session(again)?.agent === "codex" && session(again)?.model === "gpt-test");
+  const other = await remote.createSession("/b");
+  await remote.setAgent(other, "claude-code");
+  await remote.setModel(other, "opus");
+  await remote.setPermissionMode(other, "acceptEdits");
+  expect((await remote.workspaceDefaults("/a")).agents.codex.model).toBe("gpt-test");
+  expect(await remote.workspaceDefaults("/b")).toMatchObject({ agent: "claude-code", agents: { "claude-code": { model: "opus", permissionMode: "acceptEdits" } } });
+  // Switching a draft session back to an agent picks up that agent's memory in the workspace.
+  const third = await remote.createSession("/b");
+  await remote.setAgent(third, "codex");
+  await until(() => session(third)?.agent === "codex");
+  expect(session(third)?.model).toBeUndefined();
+});
+
+test("a host reports each agent's health, cached", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const first = await host.health();
+  expect(first.codex.installed).toBe(true);
+  expect(await host.health()).toBe(first);
+});
+
+test("the agent's own title replaces the first prompt's, on the host and its mirror", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const title = () => remote.sessions().find((session) => session.id === id)?.title;
+  await remote.send(id, "/rename Fix the login flow");
+  // The prompt is the placeholder until the agent names the session.
+  await until(() => title() === "Fix the login flow");
+  expect(host.sessions().find((session) => session.id === id)?.title).toBe("Fix the login flow");
+  // A later prompt does not take it back.
+  await remote.approve(id, "a", true);
+  await until(() => remote.chat(id).status === "ready");
+  await remote.send(id, "and the signup flow");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(title()).toBe("Fix the login flow");
+});
+
+test("a view that throws while a turn streams cannot break the turn or strand a mirror", async () => {
+  const host = createHost("desk", slowHarnesses(30, 10));
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "go");
+  await until(() => words(chat.messages).includes("w5"));
+  // The desktop opens the session mid-turn: its view renders inside the chat's writes, and from here on it throws.
+  let thrown = 0;
+  effect(() => {
+    const view = host.chat(id);
+    if (view.status === "streaming" && words(view.messages).includes("w8")) throw (thrown++, new Error("a view failed to render"));
+  });
+  await until(() => thrown > 0 && chat.status === "ready");
+  expect(words(chat.messages).endsWith("|done")).toBe(true);
+  expect(host.chat(id).status).toBe("ready");
+  expect(host.sessions()[0].status).toBe("ready");
+  expect(JSON.stringify(chat.messages)).toBe(JSON.stringify(host.chat(id).messages));
+});
+
+test("a mirror that loses a chunk replays the turn", async () => {
+  const host = createHost("desk", slowHarnesses(30, 10));
+  const [here, there] = loopback();
+  let dropped = 0;
+  // The host's side loses one chunk of the turn (a send that failed).
+  const lossy: Channel = { ...here, send: (text) => (!dropped && text.includes('"type":"chunk"') && text.includes('"sequence":5,') ? void dropped++ : here.send(text)) };
+  serve(host, lossy, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "go");
+  await until(() => host.chat(id).status === "ready" && chat.status === "ready");
+  expect(dropped).toBe(1);
+  expect(JSON.stringify(chat.messages)).toBe(JSON.stringify(host.chat(id).messages));
+});
+
+test("a mirror that reconnects mid-turn resumes its chats and catches up", async () => {
+  const host = createHost("desk", slowHarnesses(40, 10));
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "go");
+  await until(() => words(chat.messages).includes("w5"));
+  remote.close();
+  await until(() => !remote.connected());
+  await until(() => words(host.chat(id).messages).includes("w15")); // the turn goes on while it is away
+  const [again, back] = loopback();
+  serve(host, again, admit);
+  await remote.reconnect(back);
+  expect(remote.connected()).toBe(true);
+  await until(() => host.chat(id).status === "ready" && chat.status === "ready");
+  expect(JSON.stringify(chat.messages)).toBe(JSON.stringify(host.chat(id).messages));
+});
+
+test("every view of a turn counts from when the host started it", async () => {
+  const host = createHost("desk", slowHarnesses(30, 10));
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const before = Date.now();
+  await remote.send(id, "go");
+  await until(() => words(host.chat(id).messages).includes("w10"));
+  const late = remote.chat(id); // opened mid-turn
+  await until(() => late.messages.length === 2);
+  const started = host.chat(id).messages[0].metadata?.createdAt ?? 0;
+  expect(started >= before && started < Date.now() - 50).toBe(true);
+  expect(late.messages[0].metadata?.createdAt).toBe(started);
+  // The reply carries its turn's settings from its first chunk, and its usage from its last.
+  expect(late.messages[1].metadata?.permissionMode).toBe(host.sessions()[0].permissionMode);
+  await until(() => late.status === "ready");
+  expect(late.messages[1].metadata).toEqual(host.chat(id).messages[1].metadata);
+  expect(late.messages[1].metadata?.usage).toBeDefined();
+});
+
+test("a turn stopped on the host ends on its mirror too", async () => {
+  const host = createHost("desk", slowHarnesses(40, 10));
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "go");
+  await until(() => words(chat.messages).includes("w5"));
+  await remote.stop(id);
+  await until(() => host.chat(id).status === "ready" && chat.status === "ready");
+  await new Promise((resolve) => setTimeout(resolve, 100)); // the agent would have streamed on by now
+  expect(words(chat.messages)).not.toContain("done");
+  expect(JSON.stringify(chat.messages)).toBe(JSON.stringify(host.chat(id).messages));
+});
+
+test("an agent that streams on after its turn's reader went away is not broken by it", async () => {
+  const failures: unknown[] = [];
+  const late = defineHarness("late", () => ({
+    async promptTurn(options) {
+      startTurn(options, "late");
+      const done = (async () => {
+        for (let i = 0; i < 20; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          try {
+            options.emit({ type: "text-delta", id: "t", delta: `w${i} ` });
+          } catch (error) {
+            failures.push(error); // Claude Code's adapter would lose its session here
+          }
+        }
+        finishTurn(options.emit, { unified: "stop", raw: "stop" });
+      })();
+      options.emit({ type: "text-start", id: "t" });
+      return { done, submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }), { builtinTools: { bash: claudeCodeTools.bash } });
+  const host = createHost("desk", { "claude-code": { harness: late }, codex: { harness: late } });
+  const id = await host.createSession("/work");
+  await host.send(id, "go");
+  await until(() => words(host.chat(id).messages).includes("w3"));
+  await host.stop(id);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(host.chat(id).status).toBe("ready");
+  expect(failures.map(String)).toEqual([]);
+});

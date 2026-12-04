@@ -1,0 +1,43 @@
+import { HarnessCapabilityUnsupportedError } from "@ai-sdk/harness";
+import { expect, test } from "nsh/test";
+import { claudeCodeTools } from "./claude-code";
+import { promptContent } from "./define";
+import { echo } from "./echo";
+import { toolNamer } from "./tools";
+
+test("a session reports the agent's own title, the latest at once to a later listener, each change once", async () => {
+  const session = await echo.doStart({ sessionId: "s" } as Parameters<typeof echo.doStart>[0]);
+  const seen: string[] = [];
+  session.observeTitle((title) => seen.push(title));
+  for (const prompt of ["/rename Fix login", "/rename Fix login", "/rename  Fix signup "]) await session.doPromptTurn({ prompt, emit: () => {}, tools: [], skills: [] });
+  expect(seen).toEqual(["Fix login", "Fix signup"]);
+  const late: string[] = [];
+  session.observeTitle((title) => late.push(title));
+  expect(late).toEqual(["Fix signup"]);
+});
+
+test("a session resumes only its own harness's state, and says what it cannot do with the AI SDK's error", async () => {
+  const resumeFrom = { type: "resume-session", harnessId: "codex", specificationVersion: "harness-v1", data: {} } as const;
+  await expect(Promise.resolve(echo.doStart({ sessionId: "s", resumeFrom } as Parameters<typeof echo.doStart>[0]))).rejects.toThrow();
+  const session = await echo.doStart({ sessionId: "s" } as Parameters<typeof echo.doStart>[0]);
+  const error = await Promise.resolve(session.doCompact()).then(() => undefined, (error: unknown) => error);
+  expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
+});
+
+test("a prompt is text, or text and inline images", () => {
+  expect(promptContent("hi")).toBe("hi");
+  expect(promptContent({ role: "user", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] })).toBe("a\n\nb");
+  expect(promptContent({ role: "user", content: [{ type: "text", text: "see" }, { type: "image", image: "data:image/png;base64,AAAA" }, { type: "file", data: "BBBB", mediaType: "image/jpeg" }] })).toEqual([
+    { type: "text", text: "see" },
+    { type: "image", data: "AAAA", mediaType: "image/png" },
+    { type: "image", data: "BBBB", mediaType: "image/jpeg" },
+  ]);
+  expect(() => promptContent({ role: "user", content: [{ type: "file", data: "CCCC", mediaType: "application/pdf" }] })).toThrow();
+});
+
+test("a runtime's tool is named by its harness key, and one the harness does not declare is dynamic", () => {
+  const name = toolNamer(claudeCodeTools);
+  expect(name("Bash")).toEqual({ toolName: "bash", nativeName: "Bash", dynamic: false });
+  expect(name("TodoWrite")).toEqual({ toolName: "TodoWrite", nativeName: "TodoWrite", dynamic: false });
+  expect(name("mcp__x__y")).toEqual({ toolName: "mcp__x__y", nativeName: "mcp__x__y", dynamic: true });
+});

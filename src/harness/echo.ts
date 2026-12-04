@@ -1,0 +1,93 @@
+// A harness that bills nothing, for tests and previews: it echoes the prompt,
+// then calls a typed bash tool that waits for approval. A message sent
+// mid-turn (steering) is echoed too, and the tool's output says how it was
+// allowed and in which permission mode. `/rename <title>` names the session,
+// as an agent reports its own title.
+import { claudeCodeTools, claudePermissionModes } from "./claude-code";
+import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "./define";
+
+type Answer = { approved: boolean; session?: boolean };
+
+/** Streams an echo, then a tool call that waits for approval. */
+export const echo = defineHarness("echo", (_start, _resumed, events) => {
+  let mode: string = "default";
+  return {
+    async promptTurn(options) {
+      const { emit } = options;
+      let decide!: (answer: Answer) => void;
+      let steers = 0;
+      startTurn(options, "echo");
+      const text = promptContent(options.prompt);
+      const rename = typeof text === "string" && /^\/rename (.+)/.exec(text);
+      if (rename) events.title(rename[1]);
+      emit({ type: "text-start", id: "t" });
+      emit({ type: "text-delta", id: "t", delta: `echo: ${typeof text === "string" ? text : JSON.stringify(text)}` });
+      emit({ type: "text-end", id: "t" });
+      emit({ type: "tool-input-start", id: "c", toolName: "bash", providerExecuted: true });
+      emit({ type: "tool-input-delta", id: "c", delta: `{"command":` });
+      emit({ type: "tool-input-delta", id: "c", delta: `"ls"}` });
+      emit({ type: "tool-input-end", id: "c" });
+      emit({ type: "tool-call", toolCallId: "c", toolName: "bash", input: `{"command":"ls"}`, providerExecuted: true });
+      emit({ type: "tool-approval-request", approvalId: "a", toolCallId: "c" });
+      const done = new Promise<Answer>((resolve) => (decide = resolve)).then(({ approved, session }) => {
+        const stdout = [session ? "ran for the session" : "ran", mode === "default" ? "" : `in ${mode}`].filter(Boolean).join(" ");
+        emit({ type: "tool-result", toolCallId: "c", toolName: "bash", result: approved ? { stdout, stderr: "", interrupted: false } : "denied", isError: !approved });
+        finishTurn(emit, { unified: "stop", raw: "stop" });
+      });
+      return {
+        done,
+        submitToolApproval: async (answer: Answer) => decide(answer),
+        submitUserMessage: async (text: string) => {
+          const id = `s${steers++}`;
+          emit({ type: "text-start", id });
+          emit({ type: "text-delta", id, delta: `steered: ${text}` });
+          emit({ type: "text-end", id });
+        },
+        submitToolResult: noHostTools,
+      };
+    },
+    setPermissionMode(next) {
+      mode = next;
+    },
+    state: () => ({}),
+    close() {},
+  };
+}, { builtinTools: { bash: claudeCodeTools.bash }, supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes });
+
+/** Each agent's echo, listing models shaped like the real ones (an older version of a family among them). */
+const listing = (models: { id: string; label: string; isDefault?: boolean }[]): typeof echo => ({ ...echo, models: async () => models });
+export const echoHarnesses = {
+  "claude-code": { harness: listing([{ id: "default", label: "Default (recommended)" }, { id: "opus", label: "Opus 5.5" }, { id: "sonnet", label: "Sonnet 5.5" }, { id: "claude-opus-4-7", label: "Opus 4.7" }]) },
+  codex: { harness: listing([{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true }, { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" }, { id: "gpt-6-sol", label: "GPT-6-Sol" }]) },
+};
+
+/** Streams `words` words of text, one every `pace` ms, then a finished bash call: a long turn to open, watch and reconnect mid-stream. */
+export const slow = (words = 20, pace = 25) =>
+  defineHarness("slow", () => ({
+    async promptTurn(options) {
+      const { emit } = options;
+      const wait = () => new Promise((resolve) => setTimeout(resolve, pace));
+      startTurn(options, "slow");
+      const done = (async () => {
+        emit({ type: "text-start", id: "t" });
+        for (let i = 0; i < words; i++) (await wait(), emit({ type: "text-delta", id: "t", delta: `w${i} ` }));
+        emit({ type: "text-end", id: "t" });
+        emit({ type: "tool-input-start", id: "c", toolName: "bash", providerExecuted: true });
+        for (const piece of ['{"comm', 'and":"l', 's"}']) (await wait(), emit({ type: "tool-input-delta", id: "c", delta: piece }));
+        emit({ type: "tool-input-end", id: "c" });
+        emit({ type: "tool-call", toolCallId: "c", toolName: "bash", input: '{"command":"ls"}', providerExecuted: true });
+        await wait();
+        emit({ type: "tool-result", toolCallId: "c", toolName: "bash", result: { stdout: "a", stderr: "", interrupted: false }, isError: false });
+        emit({ type: "text-start", id: "u" });
+        emit({ type: "text-delta", id: "u", delta: "done" });
+        emit({ type: "text-end", id: "u" });
+        finishTurn(emit, { unified: "stop", raw: "stop" });
+      })();
+      return { done, submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }), { builtinTools: { bash: claudeCodeTools.bash }, permissionModes: claudePermissionModes });
+
+/** Both agents as `slow`. */
+export const slowHarnesses = (words?: number, pace?: number) => ({ "claude-code": { harness: slow(words, pace) }, codex: { harness: slow(words, pace) } });

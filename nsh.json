@@ -1,0 +1,47 @@
+{
+  "name": "Koi",
+  "id": "dev.rajaniraiyn.koi",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "app.tsx",
+  "theme": "theme.json",
+  "schemes": [
+    "koi"
+  ],
+  "capabilities": {
+    "application": true,
+    "process": {
+      "execute": [
+        "claude",
+        "codex"
+      ]
+    },
+    "fs": {
+      "read": [
+        "/"
+      ],
+      "write": [
+        "${homeDir}"
+      ]
+    },
+    "homeDir": true,
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "notifications": true,
+    "windows": true,
+    "clipboard": true
+  },
+  "dependencies": {
+    "koi-lan": {
+      "path": "ext/koi-lan"
+    },
+    "koi-folder-picker": {
+      "path": "ext/koi-folder-picker"
+    },
+    "nsh-icon": "^0.2.4",
+    "nsh-icon-lucide": "^0.2.4"
+  }
+}

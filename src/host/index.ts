@@ -1,0 +1,292 @@
+// One machine's agents: its workspaces (folders) and their sessions, each an
+// AI SDK chat over a harness. Clients, here or on another device, use `Host`.
+import type { ChatStatus } from "ai";
+import type { AgentMessage } from "./messages";
+import { mkdir, readdir } from "fs/promises";
+import { type Accessor, signal, Storage } from "nsh";
+import { homedir } from "os";
+import {
+  type ApprovalDecision,
+  createClaudeCode,
+  createCodex,
+  createNshSandbox,
+  type Harness,
+  type HarnessModel,
+  type Health,
+  type PermissionMode,
+} from "../harness";
+import { Chat, type ChatView } from "./chat-state";
+import { harnessTransport } from "./transport";
+
+/** The agents a host runs; each harness serves every session of its kind. */
+export const agents = {
+  "claude-code": { label: "Claude Code", harness: createClaudeCode() },
+  codex: { label: "Codex", harness: createCodex() },
+};
+export type Agent = keyof typeof agents;
+export const agentIds = ["claude-code", "codex"] as const satisfies Agent[];
+export type { ApprovalDecision, Health, HarnessModel, PermissionMode };
+
+/** `agent`'s own permission modes (Claude Code's, or Codex's approval presets), for a picker. */
+export const permissionModesOf = (agent: Agent): readonly PermissionMode[] => agents[agent].harness.permissionModes;
+
+export type SessionInfo = {
+  id: string;
+  workspace: string;
+  agent: Agent;
+  /** The agent's own title once it names the session, else the first prompt's first 60 characters. */
+  title: string;
+  status: ChatStatus;
+  waiting: boolean;
+  /** The model its turns use; none: the agent's default. */
+  model?: string;
+  /** How much the agent may do without asking: the id of one of its own `permissionModesOf(agent)`. */
+  permissionMode: string;
+  /** When it last changed: created, sent to, or its status moved (ms since the epoch). */
+  updated: number;
+};
+
+/** What a workspace's new sessions start with: the agent last used there, and for each agent the model and permission mode last used there. */
+export type WorkspaceDefaults = {
+  agent: Agent;
+  /** Per agent: its model (none: the agent's own default) and its permission mode (an id of `permissionModesOf(agent)`). */
+  agents: Record<Agent, { model?: string; permissionMode: string }>;
+};
+
+/** Where sessions without a workspace run: a folder of its own in the machine's home. */
+export const scratchPath = (home: string) => `${home}/.koi/scratch`;
+
+/** Whether the chat waits on a tool approval. */
+const waitingIn = (messages: AgentMessage[]) =>
+  messages.at(-1)?.parts.some((part) => "state" in part && part.state === "approval-requested") ?? false;
+
+/** What a client calls; the same over the network as here. */
+export type Actions = {
+  /** The folders in `path`, sorted; the hidden ones (`.name`) only with `hidden`. */
+  folders(path: string, hidden?: boolean): Promise<string[]>;
+  addWorkspace(path: string): Promise<void>;
+  removeSession(session: string): Promise<void>;
+  removeWorkspace(path: string): Promise<void>;
+  /** A session in `workspace`, with its `workspaceDefaults`. */
+  createSession(workspace: string): Promise<string>;
+  /** A session in the machine's scratch folder (`scratchPath`), for work outside any workspace. */
+  createScratchSession(): Promise<string>;
+  /** Switches the session's agent (and so its model), until its first message. */
+  setAgent(session: string, agent: Agent): Promise<void>;
+  /** Starts a turn; while one runs, steers it instead (the agent reads `text` mid-turn). */
+  send(session: string, text: string): Promise<void>;
+  /** Answers a tool approval: `allow` this call, `allow-session` like calls for the rest of the session, or `deny` (`true`/`false`: allow/deny). */
+  approve(session: string, approvalId: string, decision: ApprovalDecision | boolean): Promise<void>;
+  stop(session: string): Promise<void>;
+  /** The models `agent` offers on this machine. */
+  models(agent: Agent): Promise<HarnessModel[]>;
+  /** Sets the model of the session's next turns (null: the agent's default). */
+  setModel(session: string, model: string | null): Promise<void>;
+  /** Sets the session's permission mode (an id of its agent's), at once where the agent allows it. */
+  setPermissionMode(session: string, mode: string): Promise<void>;
+  /** What new sessions in `workspace` start with: what its sessions last used (agent, model, mode), else each agent's own defaults. */
+  workspaceDefaults(workspace: string): Promise<WorkspaceDefaults>;
+  /** Whether each agent's CLI is installed and signed in; cached, asked again with `refresh`. */
+  health(refresh?: boolean): Promise<Record<Agent, Health>>;
+};
+
+export type Host = Actions & {
+  name: string;
+  home: string;
+  workspaces: Accessor<string[]>;
+  sessions: Accessor<SessionInfo[]>;
+  /** A session's chat, read reactively. */
+  chat(session: string): ChatView;
+  /** A remote host's connection. */
+  connected?: Accessor<boolean>;
+  close?(): void;
+};
+
+/** What a host's observers hear: its lists changed, or a turn started in a session. */
+export type HostEvent = { type: "lists" } | { type: "turn"; session: string };
+
+export function createHost(name: string, harnesses: Record<Agent, { harness: Harness }> = agents) {
+  const home = homedir();
+  // One sandbox for the machine: Codex's app-server, started once, serves every workspace.
+  const sandboxSession = createNshSandbox({ workDir: home });
+  const workspaces = signal<string[]>([]);
+  const sessions = signal<SessionInfo[]>([]);
+  const observers = new Set<(event: HostEvent) => void>();
+  const tell = (event: HostEvent) => observers.forEach((observer) => observer(event));
+  const listsChanged = () => tell({ type: "lists" });
+  const chats = new Map<string, { chat: Chat; transport: ReturnType<typeof harnessTransport> }>();
+  Storage.getItem("workspaces").then((saved) => saved && workspaces.set(JSON.parse(saved)));
+  const saveWorkspaces = (next: string[]) => (workspaces.set(next), listsChanged(), Storage.setItem("workspaces", JSON.stringify(next)));
+  const setInfo = (id: string, change: Partial<SessionInfo>) => {
+    sessions.update((list) => list.map((info) => (info.id === id ? { ...info, ...change } : info)));
+    listsChanged();
+  };
+  const modelLists = new Map<Agent, Promise<HarnessModel[]>>();
+  /** The agent the last session anywhere used: a new workspace's first. */
+  let lastAgent: Agent = "claude-code";
+  /** Per workspace, what its sessions last used (`WorkspaceDefaults`, as saved). */
+  type Used = { agent?: Agent; agents?: Partial<Record<Agent, { model?: string; permissionMode?: string }>> };
+  let used: Record<string, Used> = {};
+  const loaded = Promise.all([
+    Storage.getItem("agent").then((saved) => (lastAgent = agentIds.find((id) => id === saved) ?? lastAgent)),
+    Storage.getItem("workspace-defaults").then((saved) => saved && (used = JSON.parse(saved))),
+  ]).catch(() => {});
+  const modesOf = (agent: Agent) => harnesses[agent].harness.permissionModes;
+  /** `mode` if `agent` has it, else the agent's own default. */
+  const modeFor = (agent: Agent, mode?: string) => {
+    const modes = modesOf(agent);
+    return (modes.find((each) => each.id === mode) ?? modes.find((each) => each.isDefault) ?? modes[0])?.id ?? "";
+  };
+  const defaultsOf = (workspace: string): WorkspaceDefaults => {
+    const saved = used[workspace] ?? {};
+    const agent = agentIds.find((id) => id === saved.agent) ?? lastAgent;
+    const each = (id: Agent) => ({ model: saved.agents?.[id]?.model, permissionMode: modeFor(id, saved.agents?.[id]?.permissionMode) });
+    return { agent, agents: { "claude-code": each("claude-code"), codex: each("codex") } };
+  };
+  /** The session's agent, model and mode become its workspace's defaults. */
+  const remember = (id: string) => {
+    const session = info(id);
+    if (!session) return;
+    const saved = used[session.workspace] ?? {};
+    used = { ...used, [session.workspace]: { agent: session.agent, agents: { ...saved.agents, [session.agent]: { model: session.model, permissionMode: session.permissionMode } } } };
+    lastAgent = session.agent;
+    void Storage.setItem("agent", session.agent);
+    void Storage.setItem("workspace-defaults", JSON.stringify(used));
+  };
+  let checked: Promise<Record<Agent, Health>> | undefined;
+  const info = (id: string) => sessions().find((session) => session.id === id);
+  const open = (id: string) => {
+    const entry = chats.get(id);
+    if (!entry) throw new Error(`No session ${id}`);
+    return entry;
+  };
+
+  /** The session's chat over its agent's harness, which reports its status and approvals to the list. */
+  function startChat(id: string, workspace: string, agent: Agent) {
+    const transport = harnessTransport(harnesses[agent].harness, { sandboxSession, sessionWorkDir: workspace }, {
+      settings: () => ({ model: info(id)?.model, permissionMode: info(id)?.permissionMode }),
+      // The agent's own title, when it names the session, replaces the first prompt's.
+      onTitle: (title) => setInfo(id, { title }),
+      onTurn: () => tell({ type: "turn", session: id }),
+    });
+    const chat: Chat = new Chat(id, transport, () => {
+      const session = info(id);
+      if (!session) return;
+      if (chat.status !== session.status) setInfo(id, { status: chat.status, updated: Date.now() });
+      const waiting = waitingIn(chat.messages);
+      if (waiting !== session.waiting) setInfo(id, { waiting });
+    });
+    chats.set(id, { chat, transport });
+  }
+
+  const actions: Actions = {
+    async folders(path, hidden = false) {
+      const entries = await readdir(path, { withFileTypes: true });
+      return entries.filter((entry) => entry.isDirectory() && (hidden || !entry.name.startsWith("."))).map((entry) => entry.name).sort();
+    },
+    async addWorkspace(path) {
+      if (!workspaces().includes(path)) await saveWorkspaces([path, ...workspaces()]);
+    },
+    async removeWorkspace(path) {
+      await saveWorkspaces(workspaces().filter((workspace) => workspace !== path));
+    },
+    async createSession(workspace) {
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      await loaded;
+      const { agent, agents: chosen } = defaultsOf(workspace);
+      startChat(id, workspace, agent);
+      const { model, permissionMode } = chosen[agent];
+      sessions.update((list) => [{ id, workspace, agent, model, title: "New session", status: "ready", waiting: false, permissionMode, updated: Date.now() }, ...list]);
+      listsChanged();
+      return id;
+    },
+    async createScratchSession() {
+      const path = scratchPath(home);
+      await mkdir(path, { recursive: true });
+      return actions.createSession(path);
+    },
+    async setAgent(id, agent) {
+      const session = info(id);
+      if (!session || session.agent === agent) return;
+      if (open(id).chat.messages.length) throw new Error("A session keeps its agent once it has started");
+      open(id).transport.close();
+      startChat(id, session.workspace, agent);
+      const { model, permissionMode } = defaultsOf(session.workspace).agents[agent];
+      setInfo(id, { agent, model, permissionMode });
+      remember(id);
+    },
+    async removeSession(id) {
+      const entry = chats.get(id);
+      chats.delete(id);
+      entry?.transport.close();
+      sessions.update((list) => list.filter((info) => info.id !== id));
+      listsChanged();
+    },
+    async send(id, text) {
+      const { chat, transport } = open(id);
+      if (await transport.steer(text)) return setInfo(id, { updated: Date.now() });
+      setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: text.slice(0, 60), updated: Date.now() });
+      remember(id);
+      // The host stamps when the turn started: every view (here or a mirror, opened whenever) counts from it.
+      // Given as parts, the message starts its turn at once: a prompt right after it steers that turn.
+      void chat.sendMessage({ parts: [{ type: "text", text }], metadata: { createdAt: Date.now() } });
+    },
+    async approve(id, approvalId, answer) {
+      await open(id).transport.approve(approvalId, answer === true ? "allow" : answer === false ? "deny" : answer);
+    },
+    async stop(id) {
+      await open(id).chat.stop();
+    },
+    models(agent) {
+      const listed = modelLists.get(agent) ?? harnesses[agent].harness.models(sandboxSession);
+      modelLists.set(agent, listed);
+      listed.catch(() => modelLists.delete(agent)); // ask again next time
+      return listed;
+    },
+    async setModel(id, model) {
+      setInfo(id, { model: model ?? undefined });
+      remember(id);
+    },
+    async setPermissionMode(id, mode) {
+      const session = info(id);
+      if (!session) throw new Error(`No session ${id}`);
+      if (!modesOf(session.agent).some((known) => known.id === mode)) throw new Error(`${agents[session.agent].label} has no ${mode} mode`);
+      setInfo(id, { permissionMode: mode });
+      remember(id);
+      await open(id).transport.setPermissionMode(mode);
+    },
+    async workspaceDefaults(workspace) {
+      await loaded;
+      return defaultsOf(workspace);
+    },
+    health(refresh) {
+      if (refresh || !checked) {
+        const asking = (agent: Agent) =>
+          harnesses[agent].harness.health(sandboxSession).catch((error): Health => ({ installed: false, message: error instanceof Error ? error.message : String(error) }));
+        checked = Promise.all([asking("claude-code"), asking("codex")]).then(([claude, codex]) => ({ "claude-code": claude, codex }));
+      }
+      return checked;
+    },
+  };
+
+  return {
+    ...actions,
+    name,
+    home,
+    workspaces,
+    sessions,
+    chat: (id: string): ChatView => open(id).chat,
+    /** The session's messages, and its running turn's chunks from its start (then live; none when no turn runs): what a mirror resumes from. */
+    resume(id: string) {
+      const { chat, transport } = open(id);
+      return { messages: chat.messages, stream: transport.replay() };
+    },
+    /** Calls `observer` after the workspaces or sessions change, and when a turn starts; returns the unsubscribe. */
+    observe(observer: (event: HostEvent) => void) {
+      observers.add(observer);
+      return () => void observers.delete(observer);
+    },
+  } satisfies Host & Record<string, unknown>;
+}
+
+export type LocalHost = ReturnType<typeof createHost>;

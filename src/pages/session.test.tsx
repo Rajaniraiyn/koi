@@ -1,0 +1,106 @@
+import { expect, open, test } from "nsh/test";
+
+test("a reply streams in, its tool asks for approval, and its result replaces the request", async () => {
+  const app = await open("./session.preview.tsx", { platform: "macos" });
+  await app.waitFor("text:What should we work on?");
+  expect(app.enabled("role:button[Send]")).toBe(false);
+  await app.type("text:Ask anything", "hi");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:echo: hi");
+  expect(app.shows("text:What should we work on?")).toBe(false);
+  await app.waitFor("text:Needs approval");
+  await app.press("role:button[Allow]");
+  await app.waitFor("role:button[Send]");
+  expect(app.shows("role:button[Allow]")).toBe(false);
+  // Done, its row opens to the command's output.
+  await app.press("role:button[ls]");
+  await app.waitFor("label:Command output");
+  // Started, the session keeps its agent: the other agent's tab and models are disabled.
+  await app.press("role:button[Model]");
+  await app.waitFor("text:Opus 5.5");
+  expect(app.enabled("label:Codex: Start a new session to switch agents")).toBe(false);
+  await app.type("label:Search models", "6.2");
+  await app.waitFor("text:GPT-6.2-Sol");
+  expect(app.enabled("role:option[GPT-6.2-Sol]")).toBe(false);
+  await app.clear("label:Search models");
+  await app.type("label:Search models", "sonnet");
+  expect(app.enabled("role:option[Sonnet 5.5]")).toBe(true);
+});
+
+test("the model picker lists an agent's real models, older ones folded, and choosing another agent's switches it", async () => {
+  const app = await open("./session.preview.tsx", { platform: "macos" });
+  // Mod+Shift+M opens it on the session's agent; its "default" alias is not listed, its newest model stands for it.
+  await app.waitFor("role:button[Model] >> text:Opus 5.5");
+  await app.keyboard.press("mod+shift+m");
+  await app.waitFor("role:option[Sonnet 5.5]");
+  expect(app.shows("text:Default (recommended)")).toBe(false);
+  expect(app.shows("text:Opus 4.7")).toBe(false);
+  await app.press("text:Older models (1)");
+  await app.waitFor("text:Opus 4.7");
+  await app.press("role:button[Codex]");
+  await app.waitFor("text:GPT-6.2-Astra");
+  expect(app.shows("text:GPT-6-Sol")).toBe(false);
+  await app.press("text:GPT-6.2-Astra");
+  await app.waitFor("label:Models", { state: "gone" });
+  await app.waitFor("role:button[Model] >> text:GPT-6.2-Astra");
+});
+
+test("a model starred in the picker shows under Favorites", async () => {
+  const app = await open("./session.preview.tsx", { platform: "macos" });
+  await app.press("role:button[Model]");
+  await app.press("label:Add Sonnet 5.5 to favorites");
+  await app.waitFor("role:button[Favorites]");
+  await app.press("role:button[Favorites]");
+  await app.waitFor("label:Remove Sonnet 5.5 from favorites");
+  expect(app.shows("role:option[Opus 5.5]")).toBe(false);
+});
+
+test("on a phone the composer and its model picker work", async () => {
+  const app = await open("./session.preview.tsx", { platform: "ios" });
+  await app.waitFor("text:Ask anything");
+  await app.press("role:button[Model]");
+  await app.waitFor("text:Sonnet 5.5");
+});
+
+test("while the agent works the timeline says so, a prompt steers it, and Escape stops it", async () => {
+  const app = await open("./session.preview.tsx", { platform: "macos" });
+  await app.type("label:Prompt", "hi");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:Waiting for your approval");
+  expect(app.shows("role:button[Stop]")).toBe(true);
+  expect(app.shows("role:button[Send]")).toBe(false);
+  await app.type("label:Prompt", "also this");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:steered: also this");
+  expect(app.shows("text:also this")).toBe(true);
+  await app.keyboard.press("mod+l");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+});
+
+test("up in an empty composer recalls the prompts sent before", async () => {
+  const app = await open("./session.preview.tsx", { platform: "macos" });
+  await app.type("label:Prompt", "first");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Allow]");
+  await app.press("role:button[Allow]");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.keyboard.press("mod+l"); // focuses the composer
+  await app.keyboard.press("up");
+  expect(app.value("label:Prompt")).toBe("first");
+  await app.keyboard.press("down");
+  expect(app.value("label:Prompt")).toBe("");
+});
+
+test("a session opened mid-turn on another device shows the same working time", async () => {
+  const app = await open("./session-mirror.preview.tsx", { platform: "macos", width: 1400 });
+  await app.waitFor("id:phone >> text:/^Working for/");
+  // The host's view (opened at the start) and the mirror's (opened 2.3 s in), side by side.
+  const times = () => app.texts().filter((text) => text.startsWith("Working for"));
+  for (let i = 0; i < 3; i++) {
+    const [desk, phone] = times();
+    expect(phone).toBe(desk);
+    expect(Number(phone.match(/(\d+)s$/)?.[1])).toBeGreaterThanOrEqual(2);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  }
+});
