@@ -22,6 +22,7 @@ import {
   Search,
   Server,
   Settings,
+  Share,
   SquarePen,
   Trash2,
   Unlink,
@@ -34,6 +35,7 @@ import { draftOf } from "../drafts";
 import { forget, hosts, local, machines, reconnect, servingMachine, webStatus } from "../machines";
 import { closeDrawer, closeSession, isOpen, isUnread, narrow, openSession, openSettings, pairingDialog, phone, picking, search, shown, toggleSidebar, touch } from "../nav";
 import { settingsOpen } from "../settings";
+import { shareSession } from "../share";
 import { Button } from "../ui/button";
 import { Header } from "../ui/header";
 import { IconButton } from "../ui/icon-button";
@@ -90,11 +92,13 @@ export async function deleteSession(host: Host, session: SessionInfo) {
 export const sessionActions = [
   { id: "new", label: "New session in this workspace", icon: SquarePen },
   { id: "copy", label: "Copy workspace path", icon: Copy },
+  { id: "share", label: "Share transcript", icon: Share },
   { id: "delete", label: "Delete session…", icon: Trash2, destructive: true, separated: true },
 ] as const;
 export function runSessionAction(host: Host, session: SessionInfo, id: (typeof sessionActions)[number]["id"]) {
   if (id === "delete") return deleteSession(host, session);
   if (id === "copy") return copyPath(session.workspace);
+  if (id === "share") return shareSession(host, session).catch((error) => notify(error instanceof Error ? error.message : String(error)));
   return startIn({ host, path: session.workspace, scratch: isScratch(host, session.workspace) });
 }
 

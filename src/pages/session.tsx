@@ -5,6 +5,8 @@ import { effect, type InputRef, keymap, List, type ListRef, reduceMotion, signal
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
+import { attachmentsOf, setAttachments, takeAttachments } from "../attachments";
+import { MessageImages } from "../components/attachments";
 import { Composer } from "../components/composer";
 import { modelCatalog } from "../components/model-picker";
 import { type Segment, segments, Work, Working } from "../components/work";
@@ -130,14 +132,16 @@ export function Conversation(props: { host: Host; id: string }) {
 
   const send = () => {
     const text = draft().trim();
-    if (!text) return;
+    // Images go with a new turn: while the agent works they wait for the next.
+    const images = busy() ? [] : attachmentsOf(props.host, props.id);
+    if (!text && !images.length) return;
     // A prompt sent while the agent works steers its turn, which keeps its place; a new one takes the top.
     if (!busy()) {
       anchor.set(turns().length);
       pending.set(true);
     }
     recalled.set(null);
-    props.host.send(props.id, text);
+    props.host.send(props.id, text, images.length ? takeAttachments(props.host, props.id) : undefined);
     setDraft(props.host, props.id, "");
   };
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
@@ -206,6 +210,7 @@ export function Conversation(props: { host: Host; id: string }) {
             docked={started()}
             inputRef={(node) => (input = node)}
             onFocusChange={focused.set}
+            attachments={{ images: attachmentsOf(props.host, props.id), onChange: (images) => setAttachments(props.host, props.id, images) }}
           />
         </View>
       </View>
@@ -230,7 +235,10 @@ export function Message(props: { message: AgentMessage; onApprove: Approve }) {
         </View>
       }
     >
-      <Bubble text={textOf(props.message)} />
+      <View class="gap-2">
+        <MessageImages message={props.message} />
+        <If when={textOf(props.message)}>{(text) => <Bubble text={text()} />}</If>
+      </View>
     </If>
   );
 }

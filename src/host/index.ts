@@ -56,6 +56,11 @@ export type WorkspaceDefaults = {
 /** A change to a machine's defaults (`setDefaults`): an agent (null: the last used), and per agent a model (null: the agent's own default) or a permission mode. */
 export type DefaultsChange = { agent?: Agent | null; agents?: Partial<Record<Agent, { model?: string | null; permissionMode?: string }>> };
 
+/** An image sent with a prompt: its bytes in base64 and their media type. */
+export type ImageAttachment = { mediaType: string; data: string; name?: string };
+/** What one prompt carries at most: Claude's and Codex's image types, a few images, each under Claude's 5 MB. */
+export const imageLimits = { count: 4, bytes: 5_000_000, types: ["image/jpeg", "image/png", "image/gif", "image/webp"] };
+
 /** Where sessions without a workspace run: a folder of its own in the machine's home. */
 export const scratchPath = (home: string) => `${home}/.koi/scratch`;
 
@@ -76,8 +81,8 @@ export type Actions = {
   createScratchSession(): Promise<string>;
   /** Switches the session's agent (and so its model), until its first message. */
   setAgent(session: string, agent: Agent): Promise<void>;
-  /** Starts a turn; while one runs, steers it instead (the agent reads `text` mid-turn). */
-  send(session: string, text: string): Promise<void>;
+  /** Starts a turn, with `images` (`imageLimits`); while one runs, steers it instead (the agent reads `text` mid-turn; images wait for a turn of their own). */
+  send(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
   /** Answers a tool approval: `allow` this call, `allow-session` like calls for the rest of the session, or `deny` (`true`/`false`: allow/deny). */
   approve(session: string, approvalId: string, decision: ApprovalDecision | boolean): Promise<void>;
   stop(session: string): Promise<void>;
@@ -235,14 +240,17 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       sessions.update((list) => list.filter((info) => info.id !== id));
       listsChanged();
     },
-    async send(id, text) {
+    async send(id, text, images = []) {
       const { chat, transport } = open(id);
+      checkImages(images);
+      if (images.length && transport.replay()) throw new Error("Images go with a new prompt: send them once the agent finishes");
       if (await transport.steer(text)) return setInfo(id, { updated: Date.now() });
-      setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: text.slice(0, 60), updated: Date.now() });
+      setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: text.slice(0, 60) || "Image", updated: Date.now() });
       remember(id);
       // The host stamps when the turn started: every view (here or a mirror, opened whenever) counts from it.
       // Given as parts, the message starts its turn at once: a prompt right after it steers that turn.
-      void chat.sendMessage({ parts: [{ type: "text", text }], metadata: { createdAt: Date.now() } });
+      const files = images.map(({ mediaType, data, name }) => ({ type: "file" as const, mediaType, url: `data:${mediaType};base64,${data}`, filename: name }));
+      void chat.sendMessage({ parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: Date.now() } });
     },
     async approve(id, approvalId, answer) {
       await open(id).transport.approve(approvalId, answer === true ? "allow" : answer === false ? "deny" : answer);
@@ -322,3 +330,12 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
 }
 
 export type LocalHost = ReturnType<typeof createHost>;
+
+/** Refuses images over `imageLimits`, here and from devices: a prompt's payload stays sane over the network. */
+function checkImages(images: ImageAttachment[]) {
+  if (images.length > imageLimits.count) throw new Error(`A prompt takes at most ${imageLimits.count} images`);
+  for (const image of images) {
+    if (!imageLimits.types.includes(image.mediaType)) throw new Error(`Agents read no ${image.mediaType} images`);
+    if (image.data.length * 0.75 > imageLimits.bytes) throw new Error(`${image.name ?? "An image"} is over 5 MB`);
+  }
+}

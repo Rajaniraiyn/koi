@@ -9,6 +9,7 @@ import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
 import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from "../host";
+import { attachmentsOf, setAttachments, takeAttachments } from "../attachments";
 import { draftOf, setDraft } from "../drafts";
 import { hosts, local } from "../machines";
 import { openSession, pairingDialog, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
@@ -136,7 +137,8 @@ function Draft(props: { target: Target }) {
   const send = async () => {
     const prompt = text().trim();
     const target = props.target;
-    if (!prompt || sending()) return;
+    const images = attachmentsOf(host(), draftKey(target));
+    if ((!prompt && !images.length) || sending()) return;
     sending.set(true);
     try {
       const id = await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path));
@@ -147,7 +149,7 @@ function Draft(props: { target: Target }) {
       if (permissionMode) await target.host.setPermissionMode(id, permissionMode);
       setDraft(target.host, draftKey(target), "");
       openSession(target.host, id);
-      await target.host.send(id, prompt);
+      await target.host.send(id, prompt, takeAttachments(target.host, draftKey(target)));
     } finally {
       sending.set(false);
     }
@@ -176,6 +178,7 @@ function Draft(props: { target: Target }) {
           model={{ catalog: catalog(), agent: agent(), model: model(), onChange: (next, id) => picked.update((was) => ({ ...was, agent: next, models: { ...was.models, [next]: id } })) }}
           permission={{ modes: permissionModesOf(agent()), value: chosenMode() ?? "", onChange: (mode) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: mode } })) }}
           docked={false}
+          attachments={{ images: attachmentsOf(host(), draftKey(props.target)), onChange: (images) => setAttachments(host(), draftKey(props.target), images) }}
         />
       </View>
       <View class="flex-1" />

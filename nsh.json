@@ -32,7 +32,10 @@
     },
     "notifications": true,
     "windows": true,
-    "clipboard": true
+    "clipboard": true,
+    "picker": true,
+    "share": true,
+    "speech": true
   },
   "dependencies": {
     "koi-lan": {
@@ -42,6 +45,14 @@
       "path": "ext/koi-folder-picker"
     },
     "nsh-icon": "^0.2.4",
-    "nsh-icon-lucide": "^0.2.4"
+    "nsh-icon-lucide": "^0.2.4",
+    "nsh-extra": {
+      "version": "^0.8.1",
+      "features": [
+        "speech",
+        "share",
+        "camera"
+      ]
+    }
   }
 }

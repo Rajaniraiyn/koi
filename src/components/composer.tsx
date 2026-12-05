@@ -12,6 +12,9 @@ import { touch } from "../nav";
 import { sendKey } from "../settings";
 import { Tip } from "../ui/icon-button";
 import { iconSize } from "../ui/scale";
+import type { ImageAttachment } from "../attachments";
+import { AttachButton, AttachmentStrip } from "./attachments";
+import { DictationButton } from "./dictation";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
 
@@ -37,15 +40,19 @@ export function Composer(props: {
   /** The text area, for the conversation's shortcuts (focus, history). */
   inputRef?: (input: InputRef) => void;
   onFocusChange?: (focused: boolean) => void;
+  /** The images going with the next prompt (none: the composer takes no images). */
+  attachments?: { images: ImageAttachment[]; onChange: (images: ImageAttachment[]) => void };
 }) {
   const height = signal(lines.min);
-  const empty = () => !props.draft.trim();
+  const images = () => props.attachments?.images ?? [];
+  const empty = () => !props.draft.trim() && !images().length;
   const send = () => !empty() && !props.disabled && props.onSend();
   /** Mod+Return, while the text area has the focus. */
   let unbindSend: (() => void) | undefined;
   cleanup(() => unbindSend?.());
   return (
     <View class="rounded-2xl border border-border bg-card shadow-sm">
+      <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
       <View class="px-4 pt-3.5 pb-2">
         <Input
           ref={props.inputRef}
@@ -80,6 +87,10 @@ export function Composer(props: {
         />
         <If when={props.permission}>{(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={props.docked ? "top" : "bottom"} />}</If>
         <View class="flex-1" />
+        <If when={props.attachments}>
+          {(attachments) => <AttachButton count={images().length} onAttach={(added) => attachments().onChange([...images(), ...added])} />}
+        </If>
+        <DictationButton text={props.draft} onText={props.onDraft} />
         {/* While the agent works, Stop stays; a typed prompt can still be sent, and steers the running turn. */}
         <View class="flex-row items-center gap-1.5">
           <If when={props.busy && props.onStop}>

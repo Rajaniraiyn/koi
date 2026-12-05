@@ -4,7 +4,7 @@
 // mid-turn (steering) join that stream as the SDK's own chunks. The running
 // turn's chunks are kept, so a late reader (`reconnectToStream`: a mirror
 // opening the session, or reconnecting) replays the turn, then follows it live.
-import type { HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
+import type { HarnessV1Prompt, HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
 import { type ChatTransport, createUIMessageStream, generateId, type UIMessageStreamWriter } from "ai";
 import type { ApprovalDecision, Harness, PromptControl, Session } from "../harness/define";
 import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
@@ -31,7 +31,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     resumeStreamIsReplay: true,
     async sendMessages({ chatId, messages, abortSignal }) {
       const { model, permissionMode } = hooks.settings();
-      const prompt = messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n") ?? "";
+      const prompt = promptOf(messages.at(-1));
       let writer!: Turn["writer"];
       let started!: Turn["control"];
       const stream = createUIMessageStream<AgentMessage>({
@@ -112,6 +112,15 @@ function replayable(source: ReadableStream<AgentChunk>, onEnd: () => void) {
     },
     end,
   };
+}
+
+/** A user message as a turn's prompt: its text, or its text and images (`file` parts with `data:` URLs). */
+function promptOf(message: AgentMessage | undefined): HarnessV1Prompt {
+  const parts = message?.parts ?? [];
+  const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const images = parts.flatMap((part) => (part.type === "file" && part.mediaType.startsWith("image/") ? [{ type: "image" as const, image: part.url, mediaType: part.mediaType }] : []));
+  if (!images.length) return text;
+  return { role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...images] };
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
