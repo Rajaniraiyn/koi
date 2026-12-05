@@ -19,7 +19,7 @@ import { PermissionPicker } from "../components/permission-picker";
 import { commands } from "../components/command-palette";
 import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
 import { forget, hosts, local, machines, type Machine, pairing, reconnect, servingMachine, webStatus } from "../machines";
-import { pairingDialog, phone, touch } from "../nav";
+import { island, pairingDialog, phone, touch } from "../nav";
 import {
   accent,
   accentOf,
@@ -81,7 +81,7 @@ function DesktopSettings() {
   keymap.bind("escape", close, { when: "notEditing" });
   return (
     <View class="flex-1 bg-background">
-      <TitleBar class="border-b border-line">
+      <TitleBar inset={island} class="border-b border-line">
         <Text class="flex-1 pl-2 text-sm font-semibold text-foreground">Settings</Text>
         <IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />
       </TitleBar>

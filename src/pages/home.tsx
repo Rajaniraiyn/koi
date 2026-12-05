@@ -301,12 +301,13 @@ function SearchField() {
 /**
  * The desktop's sidebar: its title bar row (the app's name and its actions, beside macOS's traffic lights), the search
  * field, the workspaces and their sessions, and Settings at its foot. It has no fill of its own: it sits on the window's
- * base (the system's sidebar material, or the theme's sidebar color), or on the drawer's.
+ * base (the system's sidebar material, or the theme's sidebar color), or on the drawer's (`floating`: its row is the
+ * main pane's, level with it).
  */
-export function Sidebar(props: { children?: JSX.Element }) {
+export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
   return (
     <View class="flex-1">
-      <TitleBar>
+      <TitleBar inset={props.floating}>
         <Text class="flex-1 pl-2 text-sm font-semibold tracking-tight text-sidebar-foreground">Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
           <IconButton icon={SquarePen} label="New session" shortcut="mod+n" onPress={newSession} />

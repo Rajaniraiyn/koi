@@ -1,12 +1,13 @@
 // The app: its window and, on macOS, its menus. The window's content is the
 // shell (src/components/shell.tsx). On the desktops the app draws its own title
-// bar, one row with the window's controls at the platform's height, over the
-// system's sidebar material where the window has one (macOS; Windows 11's Mica
-// Alt). On macOS the commands are in the menu bar too.
+// bar (src/ui/title-bar.tsx), its height from the theme, the system's window
+// controls centered in it, over the system's sidebar material where the window
+// has one (macOS; Windows 11's Mica Alt). On macOS the commands are in the menu bar too.
 import { keymap, mount, platform } from "nsh";
 import { Menu, Window } from "nsh/desktop";
 import { commands, showCommands, togglePalette } from "./src/components/command-palette";
 import { App, material } from "./src/components/shell";
+import { appBarHeight } from "./src/ui/title-bar";
 
 const mac = platform.os === "macos";
 
@@ -28,15 +29,22 @@ if (mac) {
   ]);
 }
 
+/**
+ * macOS's traffic lights (14 points tall), centered in the bar and as far from the window's left edge as from its top:
+ * in the sidebar's row, or in the main pane's corner with the sidebar hidden, as far from the pane's edges.
+ */
+function trafficLights() {
+  const at = (appBarHeight() - 14) / 2;
+  return { x: at, y: at };
+}
+
 mount(() => (
   <Window
     id="main"
     title="Koi"
     defaultSize={{ width: 1180, height: 760 }}
     minSize={{ width: 640, height: 420 }}
-    // The app's own title bar, one row with the window's controls, at the platform's height (macOS: its unified
-    // toolbar's, the traffic lights centered in it; Windows and GTK: their own).
-    titleBar={mac ? { style: "hidden", height: 52 } : { style: "hidden" }}
+    titleBar={{ style: "hidden", height: appBarHeight(), controlsOffset: mac ? trafficLights() : undefined }}
     backdrop={material ? "sidebar" : undefined}
   >
     {App}
