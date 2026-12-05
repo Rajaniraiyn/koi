@@ -3,15 +3,17 @@
 // left and a searchable list of the chosen agent's models, older versions folded
 // away under a row of their own. Search covers every agent. Once a session has
 // started it keeps its agent: the other agent's tab and models are disabled.
-// Mod+Shift+M opens it.
-import { type Accessor, keymap, resource, signal, Storage, Text, View } from "nsh";
-import { Button, Command, type CommandRef, Popover, Toggle, ToggleGroup } from "nsh/base";
+// Mod+Shift+M opens it. On iOS it is the system's menu (UIMenu) instead, a
+// section per agent; on Android a bottom sheet of the same list, grouped by agent.
+import { type Accessor, keymap, platform, resource, signal, Storage, Text, View } from "nsh";
+import { Button, Command, type CommandRef, MenuButton, type MenuButtonItem, Popover, Sheet, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
 import { type Agent, agentIds, agents, type HarnessModel, type Host } from "../host";
 import { agentIcons } from "../ui/brand-icons";
 import { Tip } from "../ui/icon-button";
-import { MenuTrigger } from "../ui/menu";
+import { MenuTrigger, menuKind } from "../ui/menu";
+import { controlHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 
 /** A model as the picker lists it: `legacy` when a newer one of its family is listed. */
@@ -64,8 +66,17 @@ const toggleFavorite = (key: string) => {
 };
 
 const keyOf = (agent: Agent, id: string) => `${agent}\n${id}`;
+/** Every model by its key. */
+const byKeyOf = (catalog: ModelCatalog) => new Map(agentIds.flatMap((agent) => catalog[agent].map((model) => [keyOf(agent, model.id), { agent, model }] as const)));
+/** A favorite's row in a list that also has it under its agent: its own id, so the two differ. */
+const favoritePrefix = "favorite\n";
+const keyOfRow = (id: string) => (id.startsWith(favoritePrefix) ? id.slice(favoritePrefix.length) : id);
 const lockedReason = "Start a new session to switch agents";
 const legacyRow = "\nolder";
+const favoritesLabel = "Favorites";
+
+/** How the picker opens: drawn in a popover with its rail where there is room for it (the desktops, the web, the terminal), the system's menu on iOS, a sheet on Android (whose system menu has no sections' titles to group by). */
+const presentation = menuKind !== "touch" ? "popover" : platform.os === "ios" ? "menu" : "sheet";
 
 type Tab = Agent | "favorites";
 
@@ -85,7 +96,16 @@ export function ModelPicker(props: ModelPickerProps) {
   const open = signal(false);
   const chosenId = () => props.model ?? defaultModelOf(props.catalog?.[props.agent]);
   const chosen = () => props.catalog?.[props.agent].find((model) => model.id === chosenId());
-  keymap.bind("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
+  const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
+  const choose = (catalog: ModelCatalog, id: string) => {
+    const found = byKeyOf(catalog).get(keyOfRow(id));
+    if (found && !locked(found.agent)) (open.set(false), props.onChange(found.agent, found.model.id));
+  };
+  if (presentation === "popover") keymap.bind("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
+  const trigger = () => <MenuTrigger icon={agentIcons[props.agent]} iconClass="text-foreground" label={chosen()?.label ?? "Model"} accessibilityLabel="Model" chevron />;
+  const content = (catalog: ModelCatalog, grouped?: boolean) => (
+    <Content catalog={catalog} agent={props.agent} chosen={chosenId()} lockedAgent={props.lockedAgent} grouped={grouped} onChange={(agent, model) => (open.set(false), props.onChange(agent, model))} onClose={() => open.set(false)} />
+  );
   return (
     <If
       when={props.catalog}
@@ -96,25 +116,83 @@ export function ModelPicker(props: ModelPickerProps) {
         </View>
       }
     >
-      {(catalog) => (
-        <Popover
-          open={open()}
-          onOpenChange={(event) => open.set(event.open)}
-          placement={props.placement ?? "bottom"}
-          align="start"
-          offset={6}
-          margin={8}
-          popupClass="h-80 w-105 max-w-full flex-row overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
-          trigger={<MenuTrigger icon={agentIcons[props.agent]} iconClass="text-foreground" label={chosen()?.label ?? "Model"} accessibilityLabel="Model" chevron />}
-        >
-          <Content catalog={catalog()} agent={props.agent} chosen={chosenId()} lockedAgent={props.lockedAgent} onChange={(agent, model) => (open.set(false), props.onChange(agent, model))} onClose={() => open.set(false)} />
-        </Popover>
-      )}
+      {(catalog) =>
+        presentation === "menu" ? (
+          <MenuButton
+            items={systemMenu(catalog(), props.agent, chosenId(), locked)}
+            title="Model"
+            onSelect={({ id }) => choose(catalog(), id)}
+            accessibilityLabel="Model"
+            class="min-w-0 shrink"
+          >
+            {trigger()}
+          </MenuButton>
+        ) : presentation === "sheet" ? (
+          <>
+            <Button onPress={() => open.set(true)} accessibilityLabel="Model" class="min-w-0 shrink">
+              {trigger()}
+            </Button>
+            <Sheet
+              open={open()}
+              onOpenChange={(event) => open.set(event.open)}
+              side="bottom"
+              detents={["medium", "large"]}
+              grabber
+              grabberClass="mx-auto my-2 h-1 w-9 rounded-full bg-border"
+              grabberAccessibilityLabel="Models sheet height"
+              popupClass="overflow-hidden rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)]"
+              backdropClass="bg-scrim"
+              accessibilityLabel="Models"
+            >
+              {content(catalog(), true)}
+            </Sheet>
+          </>
+        ) : (
+          <Popover
+            open={open()}
+            onOpenChange={(event) => open.set(event.open)}
+            placement={props.placement ?? "bottom"}
+            align="start"
+            offset={6}
+            margin={8}
+            popupClass="h-80 w-105 max-w-full flex-row overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+            trigger={trigger()}
+          >
+            {content(catalog())}
+          </Popover>
+        )
+      }
     </If>
   );
 }
 
-function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | undefined; lockedAgent?: Agent; onChange: (agent: Agent, model: string) => void; onClose: () => void }) {
+/** The models as iOS's system menu takes them: favorites first, then a section per agent, its older models in a submenu; the chosen one checked. */
+function systemMenu(catalog: ModelCatalog, agent: Agent, chosen: string | undefined, locked: (agent: Agent) => boolean): MenuButtonItem[] {
+  const row = (each: Agent, model: CatalogModel, id = keyOf(each, model.id)): MenuButtonItem => ({ id, label: model.label, checked: each === agent && model.id === chosen, disabled: locked(each) });
+  const byKey = byKeyOf(catalog);
+  const favorite = favorites().flatMap((key) => {
+    const found = byKey.get(key);
+    return found ? [row(found.agent, found.model, favoritePrefix + key)] : [];
+  });
+  return [
+    ...(favorite.length ? [{ id: "favorites", label: favoritesLabel, inline: true, items: favorite }] : []),
+    ...agentIds.map((each) => {
+      const legacy = catalog[each].filter((model) => model.legacy);
+      return {
+        id: each,
+        label: agents[each].label,
+        inline: true,
+        items: [
+          ...catalog[each].filter((model) => !model.legacy).map((model) => row(each, model)),
+          ...(legacy.length ? [{ id: keyOf(each, legacyRow), label: "Older models", items: legacy.map((model) => row(each, model)) }] : []),
+        ],
+      };
+    }),
+  ];
+}
+
+/** The picker's list; `grouped` (a phone's sheet): no rail, every agent's models under its own heading, favorites first. */
+function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | undefined; lockedAgent?: Agent; grouped?: boolean; onChange: (agent: Agent, model: string) => void; onClose: () => void }) {
   const chosenModel = () => props.catalog[props.agent].find((model) => model.id === props.chosen);
   const tab = signal<Tab>(props.agent);
   const query = signal("");
@@ -122,7 +200,7 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
   const older = signal(Boolean(chosenModel()?.legacy));
   let command: CommandRef | undefined;
   const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
-  const byKey = () => new Map(agentIds.flatMap((agent) => props.catalog[agent].map((model) => [keyOf(agent, model.id), { agent, model }] as const)));
+  const byKey = () => byKeyOf(props.catalog);
   const item = (agent: Agent, model: CatalogModel, group?: string) => ({
     id: keyOf(agent, model.id),
     label: model.label,
@@ -136,6 +214,7 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
     const at = tab();
     const first = at === "favorites" ? props.agent : at;
     if (query().trim()) return [first, ...agentIds.filter((agent) => agent !== first)].flatMap((agent) => props.catalog[agent].map((model) => item(agent, model, agents[agent].label)));
+    if (props.grouped) return groupedItems();
     if (at === "favorites") return favorites().flatMap((key) => {
       const found = byKey().get(key);
       return found ? [item(found.agent, found.model)] : [];
@@ -146,6 +225,17 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
     const toggle = { id: legacyRow, label: older() ? "Hide older models" : `Older models (${legacy.length})`, group: undefined, keywords: [], checked: false, disabled: false };
     return [...current, toggle, ...(older() ? legacy.map((model) => item(at, model)) : [])];
   };
+  /** Favorites, then each agent's models, older ones behind one row at the end. */
+  const groupedItems = () => {
+    const favorite = favorites().flatMap((key) => {
+      const found = byKey().get(key);
+      return found ? [{ ...item(found.agent, found.model, favoritesLabel), id: favoritePrefix + key }] : [];
+    });
+    const models = agentIds.flatMap((agent) => props.catalog[agent].filter((model) => older() || !model.legacy).map((model) => item(agent, model, agents[agent].label)));
+    const legacy = agentIds.reduce((count, agent) => count + props.catalog[agent].filter((model) => model.legacy).length, 0);
+    const toggle = { id: legacyRow, label: older() ? "Hide older models" : `Older models (${legacy})`, group: "More", keywords: [], checked: false, disabled: false };
+    return [...favorite, ...models, ...(legacy ? [toggle] : [])];
+  };
   const tabs = (): Tab[] => [...(favorites().length ? (["favorites"] as const) : []), ...agentIds];
   const pick = (next: Tab) => {
     tab.set(next);
@@ -155,29 +245,31 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
   };
   return (
     <>
-      <ToggleGroup axis="vertical" class="w-12 items-center gap-1 border-r border-border bg-muted/40 py-2">
-        <Each of={tabs()} key={(each) => each}>
-          {(each) => {
-            const tabOf = (): { label: string; icon: string; disabled: boolean } => {
-              const at = each();
-              return at === "favorites" ? { label: "Favorites", icon: Star, disabled: false } : { label: agents[at].label, icon: agentIcons[at], disabled: locked(at) };
-            };
-            return (
-              <View tooltip={<Tip label={tabOf().disabled ? lockedReason : tabOf().label} />}>
-                <Toggle
-                  pressed={tab() === each() && !query().trim()}
-                  disabled={tabOf().disabled}
-                  onChange={() => pick(each())}
-                  accessibilityLabel={tabOf().disabled ? `${tabOf().label}: ${lockedReason}` : tabOf().label}
-                  class="min-h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover focus-visible:bg-hover aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm disabled:opacity-40"
-                >
-                  <Icon icon={tabOf().icon} size={16} />
-                </Toggle>
-              </View>
-            );
-          }}
-        </Each>
-      </ToggleGroup>
+      <If when={!props.grouped}>
+        <ToggleGroup axis="vertical" class="w-12 items-center gap-1 border-r border-border bg-muted/40 py-2">
+          <Each of={tabs()} key={(each) => each}>
+            {(each) => {
+              const tabOf = (): { label: string; icon: string; disabled: boolean } => {
+                const at = each();
+                return at === "favorites" ? { label: favoritesLabel, icon: Star, disabled: false } : { label: agents[at].label, icon: agentIcons[at], disabled: locked(at) };
+              };
+              return (
+                <View tooltip={<Tip label={tabOf().disabled ? lockedReason : tabOf().label} />}>
+                  <Toggle
+                    pressed={tab() === each() && !query().trim()}
+                    disabled={tabOf().disabled}
+                    onChange={() => pick(each())}
+                    accessibilityLabel={tabOf().disabled ? `${tabOf().label}: ${lockedReason}` : tabOf().label}
+                    class="min-h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover focus-visible:bg-hover aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm disabled:opacity-40"
+                  >
+                    <Icon icon={tabOf().icon} size={16} />
+                  </Toggle>
+                </View>
+              );
+            }}
+          </Each>
+        </ToggleGroup>
+      </If>
       <Command
         ref={(ref) => (command = ref)}
         items={items()}
@@ -185,11 +277,12 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
         onQueryChange={(event) => query.set(event.query)}
         onSelect={({ id }) => {
           if (id === legacyRow) return older.update((shown) => !shown);
-          const found = byKey().get(id);
+          const found = byKey().get(keyOfRow(id));
           if (found && !locked(found.agent)) props.onChange(found.agent, found.model.id);
         }}
         onCancel={props.onClose}
-        autoFocus
+        // A phone's sheet opens to the list: the keyboard would cover it.
+        autoFocus={!props.grouped}
         placeholder={(() => {
           const at = tab();
           return at === "favorites" ? "Search models" : `Search ${agents[at].label} models`;
@@ -202,11 +295,11 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
         searchBarClass="flex-row items-center gap-2 border-b border-border px-3"
         searchClass="min-h-10 flex-1 text-sm text-foreground"
         listClass="flex-1 p-1"
-        itemClass="group min-h-8 justify-center rounded-md px-2 focus:bg-accent disabled:opacity-40"
+        itemClass={`group ${props.grouped ? controlHeight : "min-h-8"} justify-center rounded-md px-2 focus:bg-accent disabled:opacity-40`}
         groupClass="px-2 pt-2 pb-1"
         renderGroup={(group) => (
           <View class="flex-row items-center gap-1.5">
-            <Icon icon={agentIcons[agentIds.find((agent) => agents[agent].label === group.heading) ?? "claude-code"]} size={12} class="text-muted-foreground" />
+            <If when={groupIcon(group.heading)}>{(icon) => <Icon icon={icon()} size={12} class="text-muted-foreground" />}</If>
             <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>
           </View>
         )}
@@ -224,8 +317,9 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
                 <Text class="text-sm text-muted-foreground">{entry.label}</Text>
               </View>
             );
-          const found = byKey().get(entry.id);
-          const favorite = () => favorites().includes(entry.id);
+          const key = keyOfRow(entry.id);
+          const found = byKey().get(key);
+          const favorite = () => favorites().includes(key);
           return (
             <View class="w-full min-w-0 flex-row items-center gap-2">
               <Icon icon={agentIcons[found?.agent ?? "claude-code"]} size={14} class="text-muted-foreground group-focus:text-accent-foreground" />
@@ -237,8 +331,8 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
               <Button
                 accessibilityLabel={favorite() ? `Remove ${entry.label} from favorites` : `Add ${entry.label} to favorites`}
                 disabled={entry.disabled}
-                onPress={() => toggleFavorite(entry.id)}
-                class={`size-6 items-center justify-center rounded-sm hover:bg-hover ${favorite() ? "" : "opacity-0 group-focus:opacity-100 group-hover:opacity-100"}`}
+                onPress={() => toggleFavorite(key)}
+                class={`size-6 items-center justify-center rounded-sm hover:bg-hover ${favorite() || props.grouped ? "" : "opacity-0 group-focus:opacity-100 group-hover:opacity-100"}`}
               >
                 <Icon icon={Star} size={12} class={favorite() ? "text-warn" : "text-muted-foreground"} />
               </Button>
@@ -248,4 +342,11 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
       />
     </>
   );
+}
+
+/** A section's mark: favorites' star, an agent's maker's. */
+function groupIcon(heading: string) {
+  if (heading === favoritesLabel) return Star;
+  const agent = agentIds.find((each) => agents[each].label === heading);
+  return agent && agentIcons[agent];
 }

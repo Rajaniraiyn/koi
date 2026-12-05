@@ -127,7 +127,7 @@ test("copying a workspace's path says so in a toast", async () => {
   await app.type("label:Path", "/tmp");
   await app.submit("label:Path");
   await app.rightClick("label:Collapse tmp");
-  await app.press("Copy path");
+  await app.chooseMenuItem("Copy path");
   await app.waitFor("text:Path copied");
 });
 

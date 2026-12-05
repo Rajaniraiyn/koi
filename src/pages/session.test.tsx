@@ -56,7 +56,8 @@ test("a model starred in the picker shows under Favorites", async () => {
 });
 
 test("on a phone the composer and its model picker work", async () => {
-  const app = await open("./session.preview.tsx", { platform: "ios" });
+  // Android's picker is a sheet the app draws; iOS's is the system's menu, which a headless run cannot open.
+  const app = await open("./session.preview.tsx", { platform: "android" });
   await app.waitFor("text:Ask anything");
   await app.press("role:button[Model]");
   await app.waitFor("text:Sonnet 5.5");

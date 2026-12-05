@@ -78,6 +78,7 @@ function SessionBar(props: { host: Host; id: string }) {
           const session = info();
           if (session) void runSessionAction(props.host, session, id);
         }}
+        accessibilityLabel="Session actions"
         trigger={<MenuTrigger icon={Ellipsis} accessibilityLabel="Session actions" />}
       />
     </Bar>
@@ -106,6 +107,7 @@ function TargetPicker(props: { target: Target }) {
     <Menu
       items={items()}
       onSelect={(id) => (id === "add" ? addWorkspace() : chooseTarget(list()[Number(id)]))}
+      accessibilityLabel="Workspace"
       trigger={
         <MenuTrigger icon={props.target.scratch ? MessageSquareDashed : Folder} label={targetName(props.target)} accessibilityLabel="Workspace" chevron>
           <If when={many()}>

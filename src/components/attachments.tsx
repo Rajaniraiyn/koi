@@ -37,6 +37,7 @@ export function AttachButton(props: { count: number; onAttach: Add; disabled?: b
           ]}
           onSelect={add}
           placement="top"
+          accessibilityLabel="Attach images"
           trigger={<MenuTrigger icon={ImagePlus} accessibilityLabel="Attach images" />}
         />
       </If>

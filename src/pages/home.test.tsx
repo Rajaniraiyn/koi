@@ -15,10 +15,13 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
   // The echo agent asks for an approval: the row says so, and the bar shows the session.
   await app.waitFor("text:Approve");
   await app.waitFor("label:Session actions");
+  // A right click opens the system's context menu (`Menu.popup`), not a drawn one.
   await app.rightClick("text:Approve");
+  expect(app.menu()?.map((entry) => entry.label)).toEqual(["New session in this workspace", "Copy workspace path", "Share transcript", "Delete session…"]);
   let asked = "";
   app.onDialog((dialog) => ((asked = dialog.title ?? ""), "Delete"));
-  await app.press("Delete session…");
+  await app.chooseMenuItem("Delete session…");
+  expect(app.menu()).toBeNull();
   expect(asked).toBe("Delete “Hello”?");
   await app.waitFor("text:Approve", { state: "gone" });
 });

@@ -340,6 +340,7 @@ function MachineDefaults(props: { host: Host }) {
             ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: agentIcons[agent], checked: agentChoice() === agent })),
           ]}
           onSelect={(id) => void change({ agent: agentIds.find((agent) => agent === id) ?? null })}
+          accessibilityLabel="Default agent"
           trigger={
             <MenuTrigger
               icon={agentChoice() === "last" ? RotateCw : agentIcons[defaults()?.agent ?? agentIds[0]]}
@@ -388,6 +389,7 @@ function ModelChoice(props: { agent: Agent; models: CatalogModel[] | undefined; 
               .map((model, index) => ({ id: model.id, label: model.label, checked: model.id === props.value, separated: index === 0 })),
           ]}
           onSelect={(id) => props.onChange(id || null)}
+          accessibilityLabel={`${agents[props.agent].label} default model`}
           // The model itself, the agent's default or not: its menu says which.
           trigger={<MenuTrigger label={chosen() ?? own() ?? "…"} accessibilityLabel={`${agents[props.agent].label} default model`} chevron />}
         />

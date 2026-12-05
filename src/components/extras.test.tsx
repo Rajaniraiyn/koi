@@ -44,7 +44,7 @@ test("a session's transcript goes to the share sheet", async () => {
   await app.waitFor("text:Approve");
   await app.fake("nsh-extra/share", "answer", [{ action: "shared" }]);
   await app.rightClick("text:Approve");
-  await app.press("Share transcript");
+  await app.chooseMenuItem("Share transcript");
   const shares = async () => (await app.fake("nsh-extra/share", "shares")) as { title: string; text: string }[];
   for (let i = 0; i < 50 && !(await shares()).length; i++) await new Promise((resolve) => setTimeout(resolve, 20));
   const [shared] = await shares();

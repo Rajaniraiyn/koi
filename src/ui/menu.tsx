@@ -1,14 +1,26 @@
 // Menus: `Menu` drops down from its trigger, `ContextMenu` opens on a row
-// (right-click on the desktops, long press on touch). One popup and item look:
-// a bordered popover surface with a soft shadow, rows with an icon, and for a
-// choice of one, a check on the chosen row and what each choice does under it.
-// `MenuTrigger` is the button that opens a menu: an icon, a label, a chevron.
-import { Text, View } from "nsh";
-import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuItem, MenuSeparator } from "nsh/base";
+// (right-click on the desktops, long press on touch). Where the platform has
+// menus of its own they are the system's: the desktop OSes pop up their context
+// menu (`Menu.popup`), iOS and Android show UIMenu / UIContextMenu and the popup
+// menu. Elsewhere (the web, the terminal; the desktops' drop-downs) they are
+// drawn: a bordered popover surface with a soft shadow, rows with an icon, and
+// for a choice of one, a check on the chosen row and what each choice does
+// under it. `MenuTrigger` is the button that opens a menu: an icon, a label, a
+// chevron.
+import { platform, Text, View } from "nsh";
+import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuButton, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
+import { isAvailable as hasSystemMenus, Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { control, controlHeight, iconSize } from "./scale";
+
+/**
+ * Whose menus these are: `"desktop"` where the OS pops up its own context menu (macOS, Windows, Linux),
+ * `"touch"` where the system shows its own menus from items (iOS, Android), `"drawn"` where nsh draws them
+ * (the web, which has no system menu for a view; the terminal).
+ */
+export const menuKind: "desktop" | "touch" | "drawn" = hasSystemMenus ? "desktop" : platform.os === "ios" || platform.os === "android" ? "touch" : "drawn";
 
 export type MenuAction<Id extends string = string> = {
   id: Id;
@@ -59,17 +71,65 @@ const Items = <Id extends string>(props: Props<Id>) => (
   </Each>
 );
 
-export const Menu = <Id extends string>(props: Props<Id> & { trigger: JSX.Element; placement?: "top" | "bottom" }) => (
-  <BaseMenu trigger={props.trigger} placement={props.placement} offset={6} popupClass={popupClass}>
-    <Items {...props} />
-  </BaseMenu>
-);
+const svgUri = "data:image/svg+xml,";
+/** An icon's SVG document, for Android's system menus (which draw SVG, not URIs); iOS's take SF Symbols' names instead. */
+export const svgOf = (icon: string | undefined) => (icon?.startsWith(svgUri) ? decodeURIComponent(icon.slice(svgUri.length)) : undefined);
 
-export const ContextMenu = <Id extends string>(props: Props<Id> & { children: JSX.Element }) => (
-  <BaseContextMenu disabled={props.items.length === 0} trigger={props.children} margin={8} popupClass={popupClass}>
-    <Items {...props} />
-  </BaseContextMenu>
-);
+/** The items as the system's menus on iOS and Android take them: each run between separators a section, one choice when each of its items is checked or not. */
+function touchItems<Id extends string>(items: readonly MenuAction<Id>[]): MenuButtonItem[] {
+  const sections: MenuAction<Id>[][] = [];
+  for (const item of items) {
+    const last = sections.at(-1);
+    if (last && !item.separated) last.push(item);
+    else sections.push([item]);
+  }
+  return sections.map((section, index) => ({
+    id: `section ${index}`,
+    label: "",
+    inline: true,
+    singleSelection: section.every((item) => item.checked !== undefined),
+    items: section.map((item) => ({ id: item.id, label: item.label, svg: svgOf(item.icon), checked: item.checked, destructive: item.destructive })),
+  }));
+}
+
+const separator: SystemMenuItem = { type: "separator" };
+/** The items as the desktop OSes' context menus take them. */
+const systemItems = <Id extends string>(props: Props<Id>) =>
+  props.items.flatMap((item): SystemMenuItem[] => [
+    ...(item.separated ? [separator] : []),
+    { label: item.label, icon: item.icon, checked: item.checked, destructive: item.destructive, onSelect: () => props.onSelect(item.id) },
+  ]);
+
+/** Reports the system menu's choice by the item's own id. */
+const choose = <Id extends string>(props: Props<Id>, id: string) => {
+  const item = props.items.find((each) => each.id === id);
+  if (item) props.onSelect(item.id);
+};
+
+/** A menu its trigger opens: the system's on iOS and Android, drawn (with each choice's detail) elsewhere. */
+export const Menu = <Id extends string>(props: Props<Id> & { trigger: JSX.Element; accessibilityLabel: string; placement?: "top" | "bottom" }) =>
+  menuKind === "touch" ? (
+    <MenuButton items={touchItems(props.items)} onSelect={({ id }) => choose(props, id)} accessibilityLabel={props.accessibilityLabel} class="min-w-0 shrink">
+      {props.trigger}
+    </MenuButton>
+  ) : (
+    <BaseMenu trigger={props.trigger} placement={props.placement} offset={6} popupClass={popupClass}>
+      <Items {...props} />
+    </BaseMenu>
+  );
+
+/** A row's menu: the OS's context menu at the pointer on the desktops, the system's long-press menu on iOS and Android, drawn on the web and in the terminal. */
+export const ContextMenu = <Id extends string>(props: Props<Id> & { children: JSX.Element }) => {
+  if (menuKind === "desktop")
+    return <View onContextMenu={(event) => props.items.length && void SystemMenu.popup(systemItems(props), event.pagePosition)}>{props.children}</View>;
+  if (menuKind === "touch")
+    return <BaseContextMenu disabled={props.items.length === 0} items={touchItems(props.items)} onSelect={({ id }) => choose(props, id)} trigger={props.children} />;
+  return (
+    <BaseContextMenu disabled={props.items.length === 0} trigger={props.children} margin={8} popupClass={popupClass}>
+      <Items {...props} />
+    </BaseContextMenu>
+  );
+};
 
 /** What opens a menu or popover: an icon, an optional label and a chevron, quiet until hovered. */
 export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: string; accessibilityLabel: string; chevron?: boolean; children?: JSX.Element }) => (

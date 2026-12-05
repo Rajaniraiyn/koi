@@ -1,0 +1,24 @@
+import { expect, open, test } from "nsh/test";
+
+// The system's menus on iOS and Android (MenuButton, ContextMenu with items) are the OS's own: a headless run shows
+// their triggers but cannot open them, so these check what the app draws around them.
+
+test("on iOS the model and permission pickers are the system's menus, not drawn popups", async () => {
+  const app = await open("../pages/session.preview.tsx", { platform: "ios" });
+  await app.waitFor("text:Ask anything");
+  expect(app.shows("role:button[Model]")).toBe(true);
+  expect(app.shows("label:Permission mode: Default")).toBe(true);
+  expect(app.shows("label:Search models")).toBe(false);
+});
+
+test("on Android the model picker is a sheet of every agent's models, and choosing one closes it", async () => {
+  const app = await open("../pages/session.preview.tsx", { platform: "android" });
+  await app.waitFor("text:Ask anything");
+  await app.press("role:button[Model]");
+  await app.waitFor("label:Models >> text:Claude Code");
+  await app.waitFor("label:Models >> text:Codex");
+  expect(app.shows("label:Search models")).toBe(true);
+  await app.press("label:Models >> text:Sonnet 5.5");
+  await app.waitFor("label:Models", { state: "gone" });
+  await app.waitFor("text:Sonnet 5.5");
+});

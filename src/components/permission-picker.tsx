@@ -24,6 +24,7 @@ export function PermissionPicker(props: {
         placement={props.placement}
         items={props.modes.map((mode) => ({ id: mode.id, label: mode.label, detail: mode.description, icon: mode.icon ?? Shield, destructive: mode.dangerous, checked: mode.id === props.value }))}
         onSelect={props.onChange}
+        accessibilityLabel={`Permission mode: ${label()}`}
         trigger={
           <MenuTrigger
             icon={chosen()?.icon ?? Shield}
