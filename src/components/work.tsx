@@ -9,6 +9,7 @@ import { Button as Pressable, Collapsible, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { AgentMetadata, AgentPart } from "../host/messages";
+import { focusRing } from "../ui/focus-ring";
 import { Spinner } from "../ui/spinner";
 import { type Approve, changesOf, Row, Tool, type ToolPart } from "./tool";
 
@@ -108,7 +109,7 @@ export function Work(props: { steps: Step[]; onApprove: Approve }) {
           </View>
         }
       >
-        <Pressable onPress={() => open.set(!open())} accessibilityLabel={label()} class="h-7 flex-row items-center gap-1.5 self-start rounded-md active:opacity-60">
+        <Pressable onPress={() => open.set(!open())} accessibilityLabel={label()} class={`h-7 -mx-1.5 flex-row items-center gap-1.5 self-start rounded-md px-1.5 active:opacity-60 ${focusRing}`}>
           <Icon icon={open() ? ChevronDown : ChevronRight} size={14} class="text-muted-foreground" />
           <Text class="text-sm text-muted-foreground">{label()}</Text>
         </Pressable>

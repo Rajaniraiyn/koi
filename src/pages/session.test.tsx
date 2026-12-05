@@ -63,7 +63,7 @@ test("on a phone the composer and its model picker work", async () => {
   await app.waitFor("text:Sonnet 5.5");
 });
 
-test("while the agent works the timeline says so, a prompt steers it once the agent takes it in, and Escape stops it", async () => {
+test("while the agent works the timeline says so, a prompt steers it once the agent takes it in, and Stop stops it", async () => {
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.type("label:Prompt", "hi");
   await app.press("role:button[Send]");
@@ -84,23 +84,40 @@ test("while the agent works the timeline says so, a prompt steers it once the ag
   await app.waitFor("role:button[Allow]");
   await app.type("label:Prompt", "too late");
   await app.press("role:button[Send]");
-  await app.keyboard.press("mod+l");
-  await app.keyboard.press("escape");
+  // While the approval waits, Escape would deny it: Stop stops the turn (Escape stops one with nothing waiting: focus.test.tsx).
+  await app.press("role:button[Stop]");
   await app.waitFor("role:button[Stop]", { state: "gone" });
   await app.waitFor("text:Not delivered");
 });
 
-test("up in an empty composer recalls the prompts sent before", async () => {
+// A headless input's caret moves as text is typed and deleted (not with the arrows): the caret goes to the start by
+// clearing the prompt, to the end by typing.
+test("Up at the start of the prompt recalls the prompts sent before, Down at its end walks back; not while images wait", async () => {
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.type("label:Prompt", "first");
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
   await app.press("role:button[Allow]");
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  await app.keyboard.press("mod+l"); // focuses the composer
+  // The caret after what is typed: Up recalls nothing.
+  await app.type("label:Prompt", "draft");
+  await app.keyboard.press("up");
+  expect(app.value("label:Prompt")).toBe("draft");
+  // At the start, it recalls the prompt sent before, and leaves the caret at its start, where Down does nothing.
+  await app.clear("label:Prompt");
   await app.keyboard.press("up");
   expect(app.value("label:Prompt")).toBe("first");
   await app.keyboard.press("down");
+  expect(app.value("label:Prompt")).toBe("first");
+  // At its end Down walks back to what was typed before (nothing).
+  await app.type("label:Prompt", "!");
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("down");
+  expect(app.value("label:Prompt")).toBe("");
+  // With an image waiting the arrows are the text's.
+  await app.paste("label:Prompt", { files: ["src/assets/icon.png"] });
+  await app.waitFor("label:Remove icon.png");
+  await app.keyboard.press("up");
   expect(app.value("label:Prompt")).toBe("");
 });
 

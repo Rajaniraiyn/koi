@@ -8,12 +8,17 @@
 // under it. `MenuTrigger` is the button that opens a menu: an icon, a label, a
 // chevron. In a terminal the check and the chevron are its characters
 // (`glyph.tsx`), and the chosen row is bold beside its check, so it reads apart
-// from the row the keyboard is on (which the terminal draws reversed).
+// from the row the keyboard is on (which the terminal draws reversed). A drawn
+// menu gives the focus back to the composer as it closes, however it closed
+// (a choice, Escape, a press outside), as the picker's and the palette's do:
+// `focusComposer` (a no-op on touch screens, whose menus are the system's).
 import { platform, Text, View } from "nsh";
 import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuButton, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
 import { isAvailable as hasSystemMenus, Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown } from "nsh-icon-lucide";
+import { focusComposer } from "../focus";
+import { focusRing } from "./focus-ring";
 import { Glyph, terminal } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { control, controlHeight, iconSize } from "./scale";
@@ -109,17 +114,35 @@ const choose = <Id extends string>(props: Props<Id>, id: string) => {
   if (item) props.onSelect(item.id);
 };
 
-/** A menu its trigger opens: the system's on iOS and Android, drawn (with each choice's detail) elsewhere. */
-export const Menu = <Id extends string>(props: Props<Id> & { trigger: JSX.Element; accessibilityLabel: string; placement?: "top" | "bottom" }) =>
-  menuKind === "touch" ? (
+/**
+ * A menu its trigger opens: the system's on iOS and Android, drawn (with each choice's detail) elsewhere. A drawn one
+ * hears `onClose` once it is gone, and then gives the composer the focus back, unless `refocus` says no: false for a
+ * menu not in the main window, or a function of the choice (undefined when it closed without one) for a menu whose
+ * choice opens a dialog of its own (`(id) => id !== "add"`).
+ */
+export function Menu<Id extends string>(props: Props<Id> & { trigger: JSX.Element; accessibilityLabel: string; placement?: "top" | "bottom"; onClose?: () => void; refocus?: boolean | ((chosen: Id | undefined) => boolean) }) {
+  let chosen: Id | undefined;
+  const refocus = () => (typeof props.refocus === "function" ? props.refocus(chosen) : props.refocus !== false);
+  return menuKind === "touch" ? (
     <MenuButton items={touchItems(props.items)} onSelect={({ id }) => choose(props, id)} accessibilityLabel={props.accessibilityLabel} class="min-w-0 shrink">
       {props.trigger}
     </MenuButton>
   ) : (
-    <BaseMenu trigger={props.trigger} placement={props.placement} offset={6} popupClass={popupClass}>
-      <Items {...props} />
+    <BaseMenu
+      trigger={props.trigger}
+      placement={props.placement}
+      offset={6}
+      popupClass={popupClass}
+      onOpenChange={({ open }) => open && (chosen = undefined)}
+      onClose={() => {
+        props.onClose?.();
+        if (refocus()) focusComposer();
+      }}
+    >
+      <Items items={props.items} onSelect={(id) => ((chosen = id), props.onSelect(id))} />
     </BaseMenu>
   );
+}
 
 /** A row's menu: the OS's context menu at the pointer on the desktops, the system's long-press menu on iOS and Android, drawn on the web and in the terminal. */
 export const ContextMenu = <Id extends string>(props: Props<Id> & { children: JSX.Element }) => {
@@ -140,7 +163,7 @@ export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: 
     role="button"
     accessibilityLabel={props.accessibilityLabel}
     desktop={{ windowDrag: false }}
-    class={`group ${control} min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected`}
+    class={`group ${control} min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected ${focusRing}`}
   >
     <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class={props.iconClass ?? "text-muted-foreground group-hover:text-foreground"} />}</If>
     <If when={props.label}>{(label) => <Text class="line-clamp-1 shrink text-sm font-medium text-foreground">{label()}</Text>}</If>

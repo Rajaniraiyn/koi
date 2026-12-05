@@ -3,11 +3,13 @@
 // tree from `/`, opened at the machine's home, each folder listed from the
 // host (this machine's or a paired one's) the first time it is expanded. The
 // typed path and the tree follow each other: typing a path reveals it, Tab
-// completes it, and selecting a folder fills it in. Return adds it. For this
+// completes it (when there is something to complete; else Tab moves on), and
+// selecting a folder fills it in. The path has the focus as it opens, except
+// on touch screens, where that would raise the keyboard. Return adds it. For this
 // desktop's own folders the system's dialog is on offer (`browseLocal`, which
 // "Add workspace…" opens straight away on the desktops). A terminal draws the
 // tree's rows itself: labels indented two Cells a level after its own ▸ / ▾.
-import { keymap, platform, signal, Text, View } from "nsh";
+import { effect, keymap, platform, signal, Text, untracked, View } from "nsh";
 import { picking, touch } from "../nav";
 import { Checkbox, Sheet, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -16,6 +18,7 @@ import { FolderPicker as SystemDialog } from "koi-folder-picker";
 import type { Host } from "../host";
 import { local } from "../machines";
 import { Button, inDialogOrder } from "../ui/button";
+import { focusRing } from "../ui/focus-ring";
 import { terminal } from "../ui/glyph";
 import { controlHeight, iconSize } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
@@ -146,12 +149,14 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     selected.set(deepest);
     tree?.revealItem(deepest);
   };
-  const complete = async () => {
-    const names = (await load(folder())) ?? [];
-    const matches = names.filter((name) => name.toLowerCase().startsWith(prefix().toLowerCase()));
-    if (matches.length === 1) typed.set(`${join(folder(), matches[0]!)}/`);
-    else if (matches.length > 1) typed.set(join(folder(), commonPrefix(matches)));
-    reveal();
+  /** What Tab makes of the typed path, from the folder's listing: its one match in full, else the matches' common start; none when that adds nothing (no match, nothing listed yet, already as far as it goes). */
+  const completion = () => {
+    const listing = listings()[folder()];
+    if (listing?.state !== "listed") return;
+    const matches = listing.names.filter((name) => name.toLowerCase().startsWith(prefix().toLowerCase()));
+    const [only] = matches;
+    const next = only === undefined ? undefined : matches.length === 1 ? `${join(folder(), only)}/` : join(folder(), commonPrefix(matches));
+    return next !== undefined && next !== full() ? next : undefined;
   };
 
   reveal();
@@ -161,8 +166,20 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     const picked = await SystemDialog.pick("Add a workspace", folder());
     if (picked) choose(picked);
   };
-  // Tab completes while the path has the focus; Return adds while the tree has it.
-  let unbindTab = () => {};
+  // Tab completes while the path has the focus and there is a completion to make; else it moves the focus on, as
+  // anywhere else. The folder typed in is listed as the path gets the focus, so its completions are known.
+  const pathFocused = signal(false);
+  effect(() => {
+    if (!pathFocused()) return;
+    untracked(() => load(folder()));
+  });
+  effect(() => {
+    if (!pathFocused()) return;
+    const next = completion();
+    if (next === undefined) return;
+    return keymap.bind("tab", () => (typed.set(next), reveal()), { when: "always", forFocus: true });
+  });
+  // Return adds while the tree has the focus.
   let unbindReturn = () => {};
 
   const row = (entry: TreeEntry) => {
@@ -195,12 +212,13 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         value={typed()}
         onChange={({ value }) => (typed.set(value), reveal())}
         onSubmit={() => choose()}
-        onFocus={() => (unbindTab = keymap.bind("tab", complete, { when: "always", forFocus: true }))}
-        onBlur={() => unbindTab()}
+        onFocus={() => pathFocused.set(true)}
+        onBlur={() => pathFocused.set(false)}
         placeholder="Path"
         accessibilityLabel="Path"
         autoCapitalize="none"
         autoCorrect={false}
+        autoFocus={!touch}
       />
       <View
         class="min-h-48 flex-1 rounded-(--radius-control) border border-border"
@@ -218,7 +236,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
           selected={selected()}
           onSelectedChange={({ selected: id }) => (selected.set(id), typed.set(id === "/" ? "/" : `${id}/`))}
           onAction={({ id }) => !noteKind(id) && choose(id)}
-          itemClass={`group rounded-(--radius-control) hover:bg-hover selected:bg-selected focus-visible:ring-2 focus-visible:ring-ring ${terminal ? "selected:font-bold selected:text-primary" : ""}`}
+          itemClass={`group rounded-(--radius-control) hover:bg-hover selected:bg-selected ${focusRing} ${terminal ? "selected:font-bold selected:text-primary" : ""}`}
           renderItem={terminal ? undefined : row}
           accessibilityLabel="Folders"
         />

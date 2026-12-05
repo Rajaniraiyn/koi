@@ -8,9 +8,8 @@
 // as macOS's System Settings lists them, the page's name in the window's title
 // and its title bar; phones push a list of the pages, and each page over it as
 // a route of its own.
-import { appInfo, colorScheme, effect, keymap, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
+import { appInfo, colorScheme, effect, keymap, platform, resource, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup, Switch } from "nsh/base";
-import { Haptics } from "nsh/mobile";
 import { Icon } from "nsh-icon";
 import { Check, ChevronRight, Info, Keyboard, Laptop, Link, Monitor, MonitorSmartphone, Moon, Palette, RotateCw, Server, Settings2, Sun, SunMoon, X } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
@@ -47,6 +46,7 @@ import { Header } from "../ui/header";
 import { IconButton, Tip } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { SidebarRow } from "../ui/row";
+import { focusRing } from "../ui/focus-ring";
 import { Spinner } from "../ui/spinner";
 import { material, TitleBar } from "../ui/title-bar";
 import { controlHeight, iconSize } from "../ui/scale";
@@ -87,6 +87,19 @@ function DesktopSettings() {
   /** The pane's width: a narrow one lists the pages as icons. */
   const width = signal(1000);
   const compact = () => width() < compactWidth;
+  // Escape in a text field leaves it for the page list (the page's row), and a second Escape closes Settings, as a
+  // macOS or GNOME sheet does: of two bindings of a key the newest that may fire runs, so outside a field it is
+  // `close`. An open menu or popover keeps its own Escape.
+  const pageRows = new Map<SettingsSection, ViewRef>();
+  keymap.bind(
+    "escape",
+    () => {
+      const row = pageRows.get(settingsSection());
+      if (row) row.focus();
+      else close();
+    },
+    { when: "always" },
+  );
   keymap.bind("escape", close, { when: "notEditing" });
   /** In its window: the page list on the window's material, the page's name in the title bar over the page. */
   const window = hasWindows ? currentWindow() : undefined;
@@ -112,7 +125,7 @@ function DesktopSettings() {
                   <Each of={group()}>
                     {(page) => (
                       <View tooltip={compact() ? <Tip label={page().label} /> : undefined}>
-                        <SidebarRow selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
+                        <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
                           <Icon icon={page().icon} size={iconSize.base} class="text-muted-foreground group-selected:text-foreground" />
                           <If when={!compact()}>
                             <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
@@ -254,6 +267,7 @@ const Toggle = (props: { label: string; checked: boolean; onChange: (checked: bo
     checked={props.checked}
     onChange={({ checked }) => props.onChange(checked)}
     accessibilityLabel={props.label}
+    class={`rounded-full ${focusRing}`}
     trackClass="w-11 rounded-full bg-input p-0.5 transition-colors checked:bg-primary"
     thumbClass="size-5 rounded-full bg-background shadow-sm transition-transform checked:translate-x-5 checked:bg-primary-foreground"
   />
@@ -267,11 +281,8 @@ function Segmented<Id extends string>(props: { label: string; options: { id: Id;
         {(option) => (
           <Radio
             checked={props.value === option().id}
-            onChange={() => {
-              if (!platform.desktop) Haptics.selection();
-              props.onChange(option().id);
-            }}
-            class={`group ${touch ? "min-h-(--control-touch)" : "min-h-(--control-sm)"} flex-row items-center justify-center gap-1.5 rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm`}
+            onChange={() => props.onChange(option().id)}
+            class={`group ${touch ? "min-h-(--control-touch)" : "min-h-(--control-sm)"} flex-row items-center justify-center gap-1.5 rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm ${focusRing}`}
           >
             <If when={option().icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class="text-muted-foreground group-checked:text-foreground" />}</If>
             <Text class="text-sm text-muted-foreground group-checked:text-foreground">{option().label}</Text>
@@ -361,6 +372,7 @@ function MachineDefaults(props: { host: Host }) {
     <>
       <Row first={hosts().length < 2} label="Agent">
         <Menu
+          refocus={false}
           items={[
             { id: "last", label: "Last used", icon: RotateCw, checked: agentChoice() === "last" },
             ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: agentIcons[agent], checked: agentChoice() === agent })),
@@ -388,6 +400,7 @@ function MachineDefaults(props: { host: Host }) {
               <Text class="ml-2 text-xs text-faint">Mode</Text>
               <PermissionPicker
                 labeled
+                refocus={false}
                 modes={permissionModesOf(agent())}
                 value={defaults()?.agents[agent()].permissionMode ?? ""}
                 onChange={(permissionMode) => void change({ agents: { [agent()]: { permissionMode } } })}
@@ -408,6 +421,7 @@ function ModelChoice(props: { agent: Agent; models: CatalogModel[] | undefined; 
     <If when={props.models} else={<Spinner size={iconSize.small} class="text-faint" />}>
       {(models) => (
         <Menu
+          refocus={false}
           items={[
             { id: "", label: "Agent's default", detail: own(), checked: !props.value },
             ...models()
@@ -491,12 +505,9 @@ function Appearance() {
               {(each) => (
                 <Radio
                   checked={scheme() === each().id}
-                  onChange={() => {
-                    if (!platform.desktop) Haptics.selection();
-                    setScheme(each().id);
-                  }}
+                  onChange={() => setScheme(each().id)}
                   accessibilityLabel={each().label}
-                  class="group items-center gap-2"
+                  class={`group items-center gap-2 rounded-(--radius) ${focusRing}`}
                 >
                   <View class="rounded-(--radius) border-2 border-transparent p-0.5 group-checked:border-primary">
                     <View class="overflow-hidden rounded-md border border-border">
@@ -522,7 +533,7 @@ function Appearance() {
                   color={each().color[colorScheme()]}
                   accessibilityLabel={each().label}
                   onPress={() => setAccent(each().id)}
-                  class={`group ${touch ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border`}
+                  class={`group ${touch ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
                     {/* Only the chosen accent shows its check, and it is the theme's primary now. */}
@@ -602,6 +613,7 @@ function AgentDefaults(props: { host: Host; agent: Agent }) {
       <Row label="Permission mode" detail={permissionModesOf(props.agent).find((mode) => mode.id === defaults()?.agents[props.agent].permissionMode)?.description}>
         <PermissionPicker
           labeled
+          refocus={false}
           modes={permissionModesOf(props.agent)}
           value={defaults()?.agents[props.agent].permissionMode ?? ""}
           onChange={(permissionMode) => void change({ agents: { [props.agent]: { permissionMode } } })}

@@ -1,10 +1,13 @@
 // A button: an action, in one of the app's variants, with an optional leading
-// icon. Its look is the theme's. `inDialogOrder` lays a dialog's buttons out as
+// icon and, on the desktops, a tooltip with its shortcut. Its look is the
+// theme's; the keyboard's focus shows as the shared ring (`focus-ring.ts`). `inDialogOrder` lays a dialog's buttons out as
 // the system does: the primary action last (macOS, GNOME, iOS, Android, the
 // web), or first on Windows (Fluent).
 import { platform, Text } from "nsh";
 import { Button as Base } from "nsh/base";
 import { Icon } from "nsh-icon";
+import { focusRing } from "./focus-ring";
+import { Tip } from "./icon-button";
 import { controlHeight, iconSize } from "./scale";
 
 const looks = {
@@ -14,14 +17,15 @@ const looks = {
   danger: ["border border-destructive hover:bg-down-tint", "text-destructive"],
 };
 
-export function Button(props: { label: string; onPress: () => void; variant?: keyof typeof looks; icon?: string; disabled?: boolean; accessibilityLabel?: string; class?: string }) {
+export function Button(props: { label: string; onPress: () => void; variant?: keyof typeof looks; icon?: string; disabled?: boolean; accessibilityLabel?: string; class?: string; shortcut?: string }) {
   const look = () => looks[props.variant ?? "secondary"];
   return (
     <Base
       onPress={props.onPress}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
-      class={`${controlHeight} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-3 active:opacity-70 disabled:opacity-40 ${look()[0]} ${props.class ?? ""}`}
+      tooltip={props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
+      class={`${controlHeight} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-3 active:opacity-70 disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
     >
       <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.base} class={look()[1]} />}</If>
       <Text class={`text-sm font-medium ${look()[1]}`}>{props.label}</Text>

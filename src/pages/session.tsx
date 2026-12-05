@@ -3,20 +3,23 @@
 // blur (src/ui/progressive-blur.tsx), in a column a step wider than the
 // composer's so it shows past its sides. In a terminal the composer sits below
 // it. The list keeps to its end as a reply streams in, and sending scrolls
-// there; scrolled up, it stays put.
-import { effect, type InputRef, keymap, List, type ListRef, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+// there; scrolled up, it stays put. On desktops and the web each session opens
+// where it was left (at its end, or at the turn being read); phones open at the
+// end. Phones keep the composer above the keyboard, and dragging the
+// conversation puts the keyboard away (interactively on iOS, as Messages does).
+import { effect, keyboardFrame, List, type ListRef, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
 import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
-import { MessageImages } from "../components/attachments";
+import { ImageDrop, MessageImages } from "../components/attachments";
 import { Composer, ComposerNotice, connectionNotice, type Notice } from "../components/composer";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../components/model-picker";
 import { type Segment, segments, TurnUsage, Work, Working } from "../components/work";
 import { draftOf, setDraft } from "../drafts";
 import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
 import type { AgentMessage } from "../host/messages";
-import { sidebar } from "../nav";
+import { phone, sidebar } from "../nav";
 import { Header } from "../ui/header";
 import { blurs, floats, ProgressiveBlur } from "../ui/progressive-blur";
 import { iconSize, small } from "../ui/scale";
@@ -70,8 +73,14 @@ const between = 32;
 const reach = 48;
 /** Within this of the end the list keeps to it as the reply grows; further up it stays put. */
 const follow = 48;
-/** Focuses the composer: Mod+L, or on the web (whose browser keeps Mod+L for its address bar) Alt+L, as `keys` does. */
-const focusKey = platform.os === "web" ? "alt+l" : "mod+l";
+/** How dragging the conversation puts the keyboard away: following the finger on iOS, as Messages; at once on Android. */
+const keyboardDismissMode = platform.os === "ios" ? "interactive" : platform.os === "android" ? "on-drag" : undefined;
+
+/** Where each session's conversation was left, in memory, by machine and session: its end, or its first row on screen and how far into it. */
+type Position = { index: number; offset: number } | "end";
+const positions = new Map<string, Position>();
+/** Desktops and the web reopen a session where it was left; phones at its end, as chat apps do. */
+const keepsPosition = !phone;
 
 /** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
@@ -94,7 +103,6 @@ export function Conversation(props: { host: Host; id: string }) {
 
   // Scrolling: whether the list is more than a view from its end, which the pill then offers the way back to.
   let list: ListRef | undefined;
-  let input: InputRef | undefined;
   const away = signal(false);
   /** The composer floats over the conversation, which scrolls under it: once started, but in a terminal. */
   const floating = () => started() && floats;
@@ -102,6 +110,21 @@ export function Conversation(props: { host: Host; id: string }) {
   const dock = signal(0);
   const under = () => (floating() ? dock() + reach : 0);
   const toEnd = () => list?.scrollToEnd({ animated: !reduceMotion() });
+
+  // Where it was left: kept as it scrolls, and opened there (a turn that still exists; else the end).
+  const positionKey = `${props.host.name}\n${props.id}`;
+  const left = keepsPosition ? positions.get(positionKey) : undefined;
+  const resume = () => (typeof left === "object" && left.index < turns().length ? left : undefined);
+  let measuring = 0;
+  const keepPosition = (atEnd: boolean) => {
+    const asked = ++measuring;
+    if (atEnd) return positions.set(positionKey, "end");
+    void list?.measureScrollPosition().then((position) => {
+      if (position && asked === measuring) positions.set(positionKey, position);
+    });
+  };
+  /** The software keyboard's height over the window (phones), which the composer stays above. */
+  const keyboard = () => keyboardFrame().height;
 
   // How long the agent has been at it, ticking each second while it works: from when the host started the turn (its
   // prompt's `createdAt`), so every device, whenever it opened the session, counts the same.
@@ -118,36 +141,8 @@ export function Conversation(props: { host: Host; id: string }) {
     return () => clearTimeout(timer);
   });
 
-  // The prompts sent before, newest last: up in an empty composer recalls them, as a shell's history.
+  // The prompts sent before, oldest first: Up in the composer recalls them, as a shell's history.
   const history = () => chat().messages.flatMap((message) => (message.role === "user" ? [textOf(message)] : []));
-  const recalled = signal<number | null>(null);
-  const focused = signal(false);
-  const recall = (step: -1 | 1) => {
-    const list = history();
-    const at = (recalled() ?? list.length) + step;
-    if (at < 0) return;
-    if (at >= list.length) {
-      recalled.set(null);
-      setDraft(props.host, props.id, "");
-      return;
-    }
-    recalled.set(at);
-    setDraft(props.host, props.id, list[at]);
-  };
-  /** Whether the arrows walk the history: the composer is empty, or shows a prompt they recalled. */
-  const shownRecall = () => {
-    const at = recalled();
-    return at === null ? undefined : history()[at];
-  };
-  const walking = () => !draft() || draft() === shownRecall();
-  effect(() => {
-    if (!focused()) return;
-    const unbind: (() => void)[] = [];
-    if (busy()) unbind.push(keymap.bind("escape", () => props.host.stop(props.id), { when: "always" }));
-    if (walking()) unbind.push(keymap.bind({ up: () => recall(-1), down: () => recall(1) }, { when: "always" }));
-    return () => unbind.forEach((off) => off());
-  });
-  keymap.bind(focusKey, () => input?.focus(), { when: "always" });
 
   // Sending: the prompt leaves the composer only once the host took it. While the machine reconnects it waits; when
   // it fails (offline, refused) the text and images stay, and why shows over the composer.
@@ -175,7 +170,6 @@ export function Conversation(props: { host: Host; id: string }) {
     const images = busy() ? [] : attachmentsOf(props.host, props.id);
     if ((!text && !images.length) || sending()) return;
     // A prompt sent while the agent works steers its turn: it waits at the end until the agent takes it in.
-    recalled.set(null);
     toEnd();
     if (!(await sendPrompt(text, images))) return;
     if (draft().trim() === text) setDraft(props.host, props.id, "");
@@ -201,18 +195,30 @@ export function Conversation(props: { host: Host; id: string }) {
   const modelName = () => modelNameIn(catalog());
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
   const folder = () => info()?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const images = () => attachmentsOf(props.host, props.id);
+  const setImages = (next: ImageAttachment[]) => setAttachments(props.host, props.id, next);
   return (
-    <View class="flex-1">
+    <ImageDrop count={images().length} onAttach={(added) => setImages([...images(), ...added])} class="flex-1">
       <If when={started()}>
         <List
-          ref={(node) => (list = node)}
+          ref={(node) => {
+            list = node;
+            const at = resume();
+            if (at) node.scrollToIndex({ index: at.index, viewOffset: -at.offset, animated: false });
+          }}
           each={turns()}
           keyExtractor={(turn) => turn.key}
-          initialScrollAtEnd
+          initialScrollAtEnd={!resume()}
+          initialScrollIndex={resume()?.index}
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() }}
           estimatedItemSize={240}
-          onScroll={({ offset, contentSize, size }) => away.set(contentSize.height - offset.y - size.height > size.height)}
+          onScroll={({ offset, contentSize, size }) => {
+            const fromEnd = contentSize.height - offset.y - size.height;
+            away.set(fromEnd > size.height);
+            if (keepsPosition) keepPosition(fromEnd <= follow);
+          }}
           scrollEventThrottle={50}
+          keyboardDismissMode={keyboardDismissMode}
           contentStyle={{ paddingTop: top, paddingBottom: bottom + under(), gap: between }}
           scrollbarInset={{ bottom: under() }}
           testID="conversation"
@@ -236,10 +242,11 @@ export function Conversation(props: { host: Host; id: string }) {
           )}
         </List>
       </If>
+      {/* Over the home indicator; with the keyboard up, over the keyboard (whose height takes the inset's place). */}
       <View
         onLayout={({ bounds }) => dock.set(bounds.size.height)}
-        style={{ pointerEvents: "box-none" }}
-        class={`pb-[env(safe-area-inset-bottom)] ${floating() ? "absolute inset-x-0 bottom-0" : started() ? "" : "flex-1 justify-center"}`}
+        style={{ pointerEvents: "box-none", paddingBottom: keyboard() || undefined }}
+        class={`${keyboard() ? "" : "pb-[env(safe-area-inset-bottom)]"} ${floating() ? "absolute inset-x-0 bottom-0" : started() ? "" : "flex-1 justify-center"}`}
       >
         {/* Behind the composer, reaching a little above it: what scrolls under blurs more the lower it goes. */}
         <If when={floating()}>
@@ -273,24 +280,20 @@ export function Conversation(props: { host: Host; id: string }) {
           <If when={notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
           <Composer
             draft={draft()}
-            onDraft={(text) => {
-              if (text !== shownRecall()) recalled.set(null);
-              setDraft(props.host, props.id, text);
-            }}
+            onDraft={(text) => setDraft(props.host, props.id, text)}
             onSend={() => void send()}
-            onStop={() => props.host.stop(props.id)}
+            onStop={() => void props.host.stop(props.id)}
             busy={busy()}
             disabled={sending() || offline()}
+            history={history()}
             model={{ catalog: catalog(), agent: info()?.agent ?? "claude-code", model: info()?.model, lockedAgent: started() ? info()?.agent : undefined, onChange: choose, agentIssues: health.picker() }}
             permission={permissionOf(info())}
             docked={started()}
-            inputRef={(node) => (input = node)}
-            onFocusChange={focused.set}
-            attachments={{ images: attachmentsOf(props.host, props.id), onChange: (images) => setAttachments(props.host, props.id, images) }}
+            attachments={{ images: images(), onChange: setImages }}
           />
         </View>
       </View>
-    </View>
+    </ImageDrop>
   );
 }
 

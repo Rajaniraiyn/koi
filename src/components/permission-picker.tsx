@@ -15,6 +15,8 @@ export function PermissionPicker(props: {
   placement?: "top" | "bottom";
   /** Its label shows at every width (Settings); else compact widths show the icon alone. */
   labeled?: boolean;
+  /** Whether the composer takes the focus back as it closes (`Menu`'s `refocus`): not in Settings, which has no composer. */
+  refocus?: boolean;
 }) {
   const chosen = () => props.modes.find((mode) => mode.id === props.value);
   const label = () => chosen()?.label ?? "Default";
@@ -24,6 +26,7 @@ export function PermissionPicker(props: {
         placement={props.placement}
         items={props.modes.map((mode) => ({ id: mode.id, label: mode.label, detail: mode.description, icon: mode.icon ?? Shield, destructive: mode.dangerous, checked: mode.id === props.value }))}
         onSelect={props.onChange}
+        refocus={props.refocus}
         accessibilityLabel={`Permission mode: ${label()}`}
         trigger={
           <MenuTrigger

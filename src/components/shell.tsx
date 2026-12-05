@@ -8,17 +8,18 @@
 // terminal). See app.tsx for the window and its menus.
 import { cleanup, PanResponder, platform, Text, View } from "nsh";
 import { NavPage, NavStack, Sheet } from "nsh/base";
-import { BackHandler, Haptics, isAvailable as mobile } from "nsh/mobile";
+import { BackHandler } from "nsh/mobile";
 import { Head } from "nsh/web";
 import { PanelLeft, SquarePen } from "nsh-icon-lucide";
 import { isAvailable as hasWindows, type MenuItem, Window } from "nsh/desktop";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import "../address";
-import { hosts } from "../machines";
+import { hostNamed, hosts } from "../machines";
+import { requestComposerFocus } from "../focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, picking, type Route, shown, sidebar, sidebarDocked, sidebarWidth, watchUnread } from "../nav";
+import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, picking, reopenLastSession, type Route, shown, sidebar, sidebarDocked, sidebarWidth, watchUnread } from "../nav";
 import { watchSessions } from "../notify";
 import { draftTarget, folderName, newSession, runSessionAction, sessionActions, Sidebar } from "../pages/home";
 import { compactWidth, Settings, settingsTitle } from "../pages/settings";
@@ -41,10 +42,13 @@ function current(): { host: Host; session: SessionInfo } | undefined {
   return at && session ? { host: at.host, session } : undefined;
 }
 
-/** Opens the phone's drawer, with the system's tap where it has one. */
-function openDrawer() {
-  if (mobile) Haptics.selection();
-  drawerOpen.set(true);
+/** Opens the phone's drawer (no haptic: iOS's and Android's drawers have none). */
+const openDrawer = () => drawerOpen.set(true);
+
+/** A phone's New session: the draft, with the keyboard up for its prompt (the one time a phone raises it unasked). */
+function newPrompt() {
+  newSession();
+  requestComposerFocus();
 }
 
 /** The session actions as iOS's header menu: SF Symbols for the sidebar's and the bar's Lucide icons. */
@@ -72,7 +76,7 @@ function subtitle() {
 function PhoneHome() {
   const title = () => current()?.session.title ?? "New session";
   const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
-  const add = () => <IconButton icon={SquarePen} label="New session" onPress={newSession} />;
+  const add = () => <IconButton icon={SquarePen} label="New session" onPress={newPrompt} />;
   const titleView = () => (
     <View class={platform.os === "ios" ? "items-center" : "items-start"}>
       <Text class="line-clamp-1 text-base font-semibold text-foreground">{title()}</Text>
@@ -82,7 +86,7 @@ function PhoneHome() {
   const rightItems = () => {
     const here = current();
     return [
-      { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newSession },
+      { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newPrompt },
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: actionMenu(here.host, here.session) }] : []),
     ];
   };
@@ -200,33 +204,37 @@ function tabTitle() {
   return waiting ? `(${waiting}) ${title}` : title;
 }
 
-export const App = () => (
-  // The window's base: the system's sidebar material where the window has one (macOS, Windows 11's Mica Alt), else
-  // the theme's sidebar color; the sidebar sits on it and the main pane floats over it.
-  <View class={`flex-1 ${phone ? "bg-background" : material ? "bg-transparent" : "bg-sidebar"}`}>
-    <If when={platform.os === "web"}>
-      <Head title={tabTitle()} />
-    </If>
-    <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
-    {phone ? <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack> : <Split />}
-    {/* A phone's or a narrow window's sidebar, floating over its session. */}
-    <Sheet
-      open={drawer() && drawerOpen()}
-      onOpenChange={({ open }) => !open && closeDrawer()}
-      side="left"
-      accessibilityLabel="Sidebar"
-      backdropClass="bg-scrim"
-      popupClass="m-(--pane-inset) w-(--drawer-width) overflow-hidden rounded-(--radius-pane) border border-sidebar-border bg-sidebar shadow-2xl"
-    >
-      <Sidebar floating />
-    </Sheet>
-    <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
-    <PairingCodeDialog />
-    <ConnectDialog />
-    <If when={!phone}>
-      <CommandPalette />
-      <SettingsWindow />
-    </If>
-    <Toasts />
-  </View>
-);
+export function App() {
+  // Desktops reopen the session shown last (`nav.ts`).
+  reopenLastSession(hostNamed);
+  return (
+    // The window's base: the system's sidebar material where the window has one (macOS, Windows 11's Mica Alt), else
+    // the theme's sidebar color; the sidebar sits on it and the main pane floats over it.
+    <View class={`flex-1 ${phone ? "bg-background" : material ? "bg-transparent" : "bg-sidebar"}`}>
+      <If when={platform.os === "web"}>
+        <Head title={tabTitle()} />
+      </If>
+      <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
+      {phone ? <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack> : <Split />}
+      {/* A phone's or a narrow window's sidebar, floating over its session. */}
+      <Sheet
+        open={drawer() && drawerOpen()}
+        onOpenChange={({ open }) => !open && closeDrawer()}
+        side="left"
+        accessibilityLabel="Sidebar"
+        backdropClass="bg-scrim"
+        popupClass="m-(--pane-inset) w-(--drawer-width) overflow-hidden rounded-(--radius-pane) border border-sidebar-border bg-sidebar shadow-2xl"
+      >
+        <Sidebar floating />
+      </Sheet>
+      <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
+      <PairingCodeDialog />
+      <ConnectDialog />
+      <If when={!phone}>
+        <CommandPalette />
+        <SettingsWindow />
+      </If>
+      <Toasts />
+    </View>
+  );
+}

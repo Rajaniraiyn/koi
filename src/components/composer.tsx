@@ -7,45 +7,54 @@
 // the conversation, the card is a translucent material that blurs what scrolls
 // under it, where the platform blurs a backdrop (not Linux; not a terminal,
 // where nothing floats); elsewhere it is solid.
-import { cleanup, type InputRef, keymap, signal, Text, token, View } from "nsh";
+//
+// It owns its keys, the same in a session and in a new session's draft: Mod+L
+// (Alt+L on the web) focuses it; Escape stops the agent's turn while it works
+// (and never clears what is typed); Up at the very start of the text recalls
+// the prompts sent before and Down at its very end walks back, as a shell's
+// history and T3 Code's do, while no images wait. Pasted images attach.
+import { cleanup, effect, type InputRef, keymap, platform, signal, Text, token, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp } from "nsh-icon-lucide";
+import { composerFocused, registerComposer, takeFocusOnShow } from "../focus";
 import { touch } from "../nav";
 import { sendKey } from "../settings";
 import { Tip } from "../ui/icon-button";
 import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
-import type { ImageAttachment } from "../attachments";
-import type { Host } from "../host";
+import { acceptImages, type ImageAttachment } from "../attachments";
+import { type Host, imageLimits } from "../host";
 import { Spinner } from "../ui/spinner";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { DictationButton } from "./dictation";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
+import { approvalKeys, approvalPending, denyPending } from "./tool";
 
 /** The text area: two lines at first, growing to this, then scrolling. */
 const lines = { min: 48, max: 208 };
+/** Focuses the composer: Mod+L, or on the web (whose browser keeps Mod+L for its address bar) Alt+L, as `keys` does. */
+export const focusKey = platform.os === "web" ? "alt+l" : "mod+l";
 
 export function Composer(props: {
   draft: string;
   onDraft: (text: string) => void;
   onSend: () => void;
-  /** Stops the running turn; none: nothing to stop (a draft). */
+  /** Stops the running turn (Stop, Escape); none: nothing to stop (a draft). */
   onStop?: () => void;
   /** The agent works: a prompt steers its turn. */
   busy: boolean;
   /** Sending is not possible now (a draft being made into a session). */
   disabled?: boolean;
+  /** The prompts sent before, oldest first: Up and Down walk them. */
+  history?: readonly string[];
   /** The session's model picker. */
   model: Omit<ModelPickerProps, "placement">;
   /** The session's permission mode picker, next to the model picker. */
   permission?: Omit<Parameters<typeof PermissionPicker>[0], "placement">;
   /** Docked under the messages: the model picker opens upward. */
   docked: boolean;
-  /** The text area, for the conversation's shortcuts (focus, history). */
-  inputRef?: (input: InputRef) => void;
-  onFocusChange?: (focused: boolean) => void;
   /** The images going with the next prompt (none: the composer takes no images). */
   attachments?: { images: ImageAttachment[]; onChange: (images: ImageAttachment[]) => void };
 }) {
@@ -53,9 +62,75 @@ export function Composer(props: {
   const images = () => props.attachments?.images ?? [];
   const empty = () => !props.draft.trim() && !images().length;
   const send = () => !empty() && !props.disabled && props.onSend();
-  /** Mod+Return, while the text area has the focus. */
-  let unbindSend: (() => void) | undefined;
-  cleanup(() => unbindSend?.());
+  const attach = (added: ImageAttachment[]) => {
+    if (added.length) props.attachments?.onChange([...images(), ...added]);
+  };
+
+  let input: InputRef | undefined;
+  const focused = signal(false);
+  /** The caret (or selection), as the text area last reported it; at the end at first. */
+  const caret = signal({ start: props.draft.length, end: props.draft.length });
+  const placeCaret = (at: number) => {
+    input?.setSelection(at);
+    caret.set({ start: at, end: at });
+  };
+  /** Focuses the text area with the caret after what is typed (T3 Code's `focusAtEnd`). */
+  const focusAtEnd = () => {
+    input?.focus();
+    placeCaret(props.draft.length);
+  };
+  cleanup(registerComposer({ focus: focusAtEnd }));
+  keymap.bind(focusKey, focusAtEnd, { when: "always" });
+  /** On desktops it takes the focus as it shows; on touch screens only when asked (a phone's New session). */
+  const autoFocus = takeFocusOnShow();
+
+  // The history: the prompt recalled (its index), while the composer shows it as it was (T3 Code's position), and what
+  // was typed before the first Up, which Down past the newest brings back.
+  const recalled = signal<number | null>(null);
+  const walking = () => {
+    const at = recalled();
+    return at !== null && props.draft === props.history?.[at] ? at : null;
+  };
+  let typed = "";
+  const recall = (step: -1 | 1) => {
+    const history = props.history ?? [];
+    const from = walking();
+    if (from === null) typed = props.draft;
+    const at = (from ?? history.length) + step;
+    if (at < 0) return;
+    const text = at >= history.length ? typed : history[at];
+    recalled.set(at >= history.length ? null : at);
+    props.onDraft(text);
+    // Up leaves the caret at the start, so Up again goes further back; Down at the end.
+    placeCaret(step < 0 ? 0 : text.length);
+  };
+  const caretIn = () => ({ start: Math.min(caret().start, props.draft.length), end: Math.min(caret().end, props.draft.length) });
+  const atStart = () => caretIn().start === 0 && caretIn().end === 0;
+  const atEnd = () => caretIn().start === props.draft.length && caretIn().end === props.draft.length;
+
+  // Its keys, while the text area has the focus. Mod+Return comes before the text area's own line break. While a
+  // tool call waits for approval its keys (Mod+Return allows, Escape denies) are the ones bound: these stand aside.
+  effect(() => {
+    if (!focused()) return;
+    const unbind: (() => void)[] = [];
+    if (!approvalPending()) {
+      unbind.push(keymap.bind("mod+enter", send, { when: "always", overFocused: true }));
+      // Escape stops a running turn; idle, it does nothing (what is typed stays).
+      const stop = props.busy ? props.onStop : undefined;
+      if (stop) unbind.push(keymap.bind("escape", stop, { when: "always" }));
+    } else {
+      // The text area would keep Escape from the approval's binding: deny from here.
+      unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));
+    }
+    if (!images().length && props.history?.length) {
+      if (atStart()) unbind.push(keymap.bind("up", () => recall(-1), { when: "always" }));
+      if (atEnd() && walking() !== null) unbind.push(keymap.bind("down", () => recall(1), { when: "always" }));
+    }
+    return () => unbind.forEach((off) => off());
+  });
+
+  /** Pasted images attach (as `imageLimits` allows); text pastes as usual. A terminal pastes text alone. */
+  const takesImages = () => Boolean(props.attachments) && platform.idiom !== "terminal";
   return (
     <View
       class={`rounded-(--radius-pane) border border-border shadow-sm ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
@@ -66,17 +141,22 @@ export function Composer(props: {
       <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
       <View class="px-4 pt-3.5 pb-2">
         <Input
-          ref={props.inputRef}
+          ref={(node) => (input = node)}
           value={props.draft}
           onChange={({ value }) => props.onDraft(value)}
+          onSelectionChange={caret.set}
           onSubmit={send}
-          onFocus={() => {
-            unbindSend = keymap.bind("mod+enter", send, { when: "always", overFocused: true });
-            props.onFocusChange?.(true);
-          }}
-          onBlur={() => {
-            unbindSend?.();
-            props.onFocusChange?.(false);
+          onFocus={() => (focused.set(true), composerFocused(true))}
+          onBlur={() => (focused.set(false), composerFocused(false))}
+          autoFocus={autoFocus}
+          // AppKit's corrections and smart quotes mangle code; touch keyboards keep theirs.
+          autoCorrect={!platform.desktop}
+          pasteBehavior={takesImages() ? "report" : "insert"}
+          pasteMaxSize={imageLimits.bytes}
+          onPaste={({ text, files, tooLarge }) => {
+            if (!takesImages()) return;
+            if (files.length || tooLarge.length) return void acceptImages(images().length, files, tooLarge).then(attach);
+            if (text) input?.insertText(text);
           }}
           multiline
           submitBehavior={touch || sendKey() === "mod+enter" ? "newline" : "submit"}
@@ -100,7 +180,7 @@ export function Composer(props: {
         <If when={props.permission}>{(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={props.docked ? "top" : "bottom"} />}</If>
         <View class="flex-1" />
         <If when={props.attachments}>
-          {(attachments) => <AttachButton count={images().length} onAttach={(added) => attachments().onChange([...images(), ...added])} />}
+          <AttachButton count={images().length} onAttach={attach} />
         </If>
         <DictationButton text={props.draft} onText={props.onDraft} />
         {/* While the agent works, Stop stays; a typed prompt can still be sent, and steers the running turn. */}

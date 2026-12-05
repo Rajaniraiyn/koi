@@ -6,6 +6,7 @@
 import { keymap, Text } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
+import { focusRing } from "./focus-ring";
 import { glyph } from "./glyph";
 import { control, iconSize, tiny } from "./scale";
 
@@ -23,7 +24,7 @@ export const IconButton = (props: { icon: string; label: string; onPress: () => 
     accessibilityLabel={props.label}
     hitSlop={props.small ? 4 : undefined}
     tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-    class={`group ${props.small ? `${tiny} rounded-(--radius-control)` : `${control} rounded-(--radius-control)`} items-center justify-center hover:bg-hover active:bg-selected focus-visible:bg-hover ${props.class ?? ""}`}
+    class={`group ${props.small ? `${tiny} rounded-(--radius-control)` : `${control} rounded-(--radius-control)`} items-center justify-center hover:bg-hover active:bg-selected ${focusRing} ${props.class ?? ""}`}
   >
     <If when={glyph(props.icon)} else={<Icon icon={props.icon} size={props.small ? iconSize.small : iconSize.base} class="text-muted-foreground group-hover:text-foreground" />}>
       {(character) => <Text class="text-muted-foreground group-hover:text-foreground">{character()}</Text>}

@@ -1,14 +1,17 @@
 // The composer's images: `AttachButton` adds them (the system's picker; on
 // phones a menu also offers the camera), `AttachmentStrip` shows the ones
 // waiting as thumbnails above the prompt, each with a button that removes it,
-// and `MessageImages` shows those a sent prompt carried.
-import { Image, View } from "nsh";
+// and `MessageImages` shows those a sent prompt carried. `ImageDrop` takes
+// images dropped on a session's pane (desktops and the web), as noop's window.
+import { Image, platform, signal, Text, type ViewStyle, View } from "nsh";
+import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Camera, ImagePlus, X } from "nsh-icon-lucide";
-import { cameraAvailable, canPickImages, type ImageAttachment, imageUrl, pickImages, takePhoto } from "../attachments";
+import { acceptImages, cameraAvailable, canPickImages, type ImageAttachment, imageUrl, pickImages, takePhoto } from "../attachments";
 import { imageLimits } from "../host";
 import type { AgentMessage } from "../host/messages";
+import { touch } from "../nav";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
@@ -82,5 +85,40 @@ export function MessageImages(props: { message: AgentMessage }) {
         </Each>
       </View>
     </If>
+  );
+}
+
+/** Where files can be dropped on a view: desktops and the web, not touch screens or a terminal. */
+const dropsFiles = !touch && platform.idiom !== "terminal";
+
+/**
+ * A pane images can be dropped on, for a prompt that has `count` already: while files are dragged over it a quiet
+ * overlay says what a drop does; dropped, the images `imageLimits` takes are attached and the rest refused in a toast.
+ */
+export function ImageDrop(props: { count: number; onAttach: Add; class?: string; style?: ViewStyle; children: JSX.Element }) {
+  const over = signal(false);
+  if (!dropsFiles) return <View class={props.class} style={props.style}>{props.children}</View>;
+  return (
+    <View
+      class={props.class}
+      style={props.style}
+      onFileDragEnter={() => over.set(true)}
+      onFileDragLeave={() => over.set(false)}
+      onFileDrop={async ({ files }) => {
+        over.set(false);
+        const read = files.flatMap((each) => (each.status === "read" && each.file ? [each.file] : []));
+        const unread = files.filter((each) => each.status !== "read" || !each.file);
+        const added = await acceptImages(props.count, read, unread);
+        if (added.length) props.onAttach(added);
+      }}
+    >
+      {props.children}
+      <If when={over()}>
+        <View style={{ pointerEvents: "none" }} class="absolute inset-2 items-center justify-center gap-2 rounded-(--radius-pane) border-2 border-dashed border-ring bg-background/85">
+          <Icon icon={ImagePlus} size={iconSize.base} class="text-muted-foreground" />
+          <Text class="text-sm font-medium text-muted-foreground">Drop images to attach them</Text>
+        </View>
+      </If>
+    </View>
   );
 }

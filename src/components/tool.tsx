@@ -2,8 +2,11 @@
 // terminal, edits in a diff view. Parts are typed by the adapters'
 // `builtinTools`, and `look` must handle every one: a new tool fails
 // `bun check` until it is drawn here. Other (dynamic) tools show their input.
+// While a call waits for approval, Mod+Return allows it and Escape denies it,
+// from anywhere in the window (the composer too); an open popover or dialog
+// keeps its own Escape.
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
-import { signal, Text, View } from "nsh";
+import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button as Pressable, Collapsible, DiffView, Terminal, type TerminalRef, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Bot, ChevronDown, ChevronRight, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
@@ -11,6 +14,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import type { ApprovalDecision } from "../host";
 import type { AgentTools } from "../host/messages";
 import { Button, inDialogOrder } from "../ui/button";
+import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 
@@ -132,7 +136,7 @@ export function Row(props: { icon: string; title: string; mono?: boolean; status
         onPress={() => props.onToggle?.()}
         disabled={!props.detail}
         accessibilityLabel={props.title}
-        class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${props.detail ? "hover:bg-hover active:bg-selected" : ""}`}
+        class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${props.detail ? `hover:bg-hover active:bg-selected ${focusRing}` : ""}`}
       >
         <Icon icon={props.icon} size={iconSize.small} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
         <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${props.detail ? "group-hover:text-foreground" : ""}`}>{props.title}</Text>
@@ -147,11 +151,25 @@ export function Row(props: { icon: string; title: string; mono?: boolean; status
 
 /** Answers a tool approval: this call, like calls for the rest of the session, or no. */
 export type Approve = (approvalId: string, decision: ApprovalDecision) => void;
+/**
+ * The keys that answer a pending approval, the same in a browser (which keeps neither): Mod+Return allows, as it sends
+ * from the composer; Escape denies.
+ */
+export const approvalKeys = { allow: "mod+enter", deny: "escape" } as const;
+/** The denials of the shown tool calls waiting for approval, the newest last. */
+const waiting = signal<(() => void)[]>([]);
+/**
+ * Whether a shown tool call waits for approval, so its keys are bound: other bindings of them (the composer's
+ * Mod+Return, the session's Escape that stops the turn) stand aside meanwhile, as the newest binding of a key wins.
+ */
+export const approvalPending = () => waiting().length > 0;
+/** Denies the newest call waiting: the composer's Escape while it has the focus, whose text area would keep the key. */
+export const denyPending = () => waiting().at(-1)?.();
 /** The answers, in the system's order: Allow last, or first on Windows. */
-const answers: { decision: ApprovalDecision; label: string; variant: "secondary" | "primary" }[] = inDialogOrder([
-  { decision: "deny", label: "Deny", variant: "secondary" },
+const answers: { decision: ApprovalDecision; label: string; variant: "secondary" | "primary"; shortcut?: string }[] = inDialogOrder([
+  { decision: "deny", label: "Deny", variant: "secondary", shortcut: approvalKeys.deny },
   { decision: "allow-session", label: "Allow for session", variant: "secondary" },
-  { decision: "allow", label: "Allow", variant: "primary" },
+  { decision: "allow", label: "Allow", variant: "primary", shortcut: approvalKeys.allow },
 ] as const);
 
 export function Tool(props: { part: ToolPart; onApprove: Approve }) {
@@ -161,6 +179,23 @@ export function Tool(props: { part: ToolPart; onApprove: Approve }) {
   /** Closed to its line, unless the user opened it or it needs them. */
   const open = () => opened() || approval() !== null || error() !== null;
   const shown = () => look(props.part);
+  // While it waits: its keys, wherever the focus is (Mod+Return over the composer's own); gone once it is answered.
+  // Escape gives way to what has the focus and keeps it (an open menu, a popover, a dialog, a text field); the
+  // composer hands it on (`denyPending`).
+  effect(() => {
+    const id = approval();
+    if (id === null) return;
+    const deny = () => props.onApprove(id, "deny");
+    const unbind = [
+      keymap.bind(approvalKeys.allow, () => props.onApprove(id, "allow"), { when: "always", overFocused: true }),
+      keymap.bind(approvalKeys.deny, deny, { when: "always" }),
+    ];
+    untracked(() => waiting.update((all) => [...all, deny]));
+    return () => {
+      unbind.forEach((off) => off());
+      untracked(() => waiting.update((all) => all.filter((one) => one !== deny)));
+    };
+  });
   return (
     <View class={approval() ? "gap-2 rounded-(--radius) border border-border bg-card px-3 py-2" : ""}>
       <Row
@@ -179,7 +214,7 @@ export function Tool(props: { part: ToolPart; onApprove: Approve }) {
         {(id) => (
           <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">
             <Each of={answers} key={(answer) => answer.decision}>
-              {(answer) => <Button label={answer().label} variant={answer().variant} onPress={() => props.onApprove(id(), answer().decision)} />}
+              {(answer) => <Button label={answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => props.onApprove(id(), answer().decision)} />}
             </Each>
           </Toolbar>
         )}

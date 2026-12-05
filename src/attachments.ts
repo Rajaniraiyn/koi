@@ -7,6 +7,7 @@
 import { type PickedImage, Picker, platform, signal } from "nsh";
 import { Camera } from "nsh-extra";
 import { type Host, type ImageAttachment, imageLimits } from "./host";
+import { notify } from "./ui/toast";
 
 export type { ImageAttachment };
 
@@ -52,8 +53,30 @@ export async function takePhoto(): Promise<ImageAttachment[]> {
   return photo ? [await toAttachment(photo)] : [];
 }
 
-async function toAttachment({ file }: PickedImage): Promise<ImageAttachment> {
+const toAttachment = ({ file }: PickedImage) => fileAttachment(file);
+
+async function fileAttachment(file: File): Promise<ImageAttachment> {
   return { mediaType: file.type, data: base64(new Uint8Array(await file.arrayBuffer())), name: file.name };
+}
+
+/** Why `file` cannot go with a prompt (`imageLimits`), if it cannot. */
+function refusal(file: { name: string; type: string; size: number }) {
+  if (!imageLimits.types.includes(file.type)) return `${file.name || "That file"} isn't a JPEG, PNG, GIF or WebP image`;
+  if (file.size > imageLimits.bytes) return `${file.name || "That image"} is over 5 MB`;
+  return undefined;
+}
+
+/**
+ * Images pasted or dropped on a prompt that has `count` already: those `imageLimits` takes, as attachments to add.
+ * What it refuses (another kind of file, one over 5 MB or `tooLarge` to be read, one past the count) an error toast says.
+ */
+export async function acceptImages(count: number, files: readonly File[], tooLarge: readonly { name: string; type: string; size: number }[] = []) {
+  const refused = [...files.flatMap((file) => refusal(file) ?? []), ...tooLarge.map((file) => refusal(file) ?? `${file.name || "That image"} is over 5 MB`)];
+  const fitting = files.filter((file) => !refusal(file));
+  const room = Math.max(0, imageLimits.count - count);
+  if (fitting.length > room) refused.push(`A prompt takes at most ${imageLimits.count} images`);
+  if (refused.length) notify(refused.join(". "), { tone: "error" });
+  return Promise.all(fitting.slice(0, room).map(fileAttachment));
 }
 
 function base64(bytes: Uint8Array) {

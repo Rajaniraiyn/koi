@@ -1,8 +1,9 @@
 // The sidebar: each machine, its workspaces and their sessions, as T3 Code
 // groups threads by project, in noop's rows. A row's other actions are in its
 // context menu (right-click, or long-press on touch). A search field at the top
-// narrows the sessions by title, once there are sessions to narrow.
-import { cleanup, Clipboard, computed, keymap, Scroll, signal, Storage, Text, View } from "nsh";
+// narrows the sessions by title, once there are sessions to narrow; Escape
+// clears it, and again hands the focus back to the composer.
+import { cleanup, Clipboard, computed, effect, type InputRef, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button as BaseButton, Input, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
@@ -40,6 +41,8 @@ import { Button } from "../ui/button";
 import { IconButton, Tip } from "../ui/icon-button";
 import { ContextMenu } from "../ui/menu";
 import { rowHeight, SidebarRow } from "../ui/row";
+import { focusRing } from "../ui/focus-ring";
+import { focusComposer } from "../focus";
 import { Spinner } from "../ui/spinner";
 import { ago, fullTime } from "../ui/age";
 import { terminal } from "../ui/glyph";
@@ -225,7 +228,7 @@ async function refresh() {
 
 export function Machines() {
   return (
-    <Scroll class="flex-1" contentClass="px-2 pb-3" refreshing={refreshing()} onRefresh={touch && machines().length ? refresh : undefined}>
+    <Scroll class="flex-1" contentClass="px-2 pb-3" keyboardDismissMode={platform.os === "ios" ? "interactive" : platform.os === "android" ? "on-drag" : undefined} refreshing={refreshing()} onRefresh={touch && machines().length ? refresh : undefined}>
       <If when={local}>{(host) => <Machine host={host()} />}</If>
       <Each of={machines()}>
         {(machine) => (
@@ -289,16 +292,36 @@ function SideEmpty(props: { icon: string; title: string; text: string; action?: 
 /** Filters the sessions by title: there once a listed machine has sessions (or while it holds a search). */
 function SearchField() {
   const any = () => !!search() || listed().some((host) => host.sessions().length);
+  let input: InputRef | undefined;
+  // While it has the focus, Escape clears it, then (empty) leaves it for the composer.
+  const focused = signal(false);
+  effect(() => {
+    if (!focused()) return;
+    return keymap.bind(
+      "escape",
+      () => {
+        if (search()) return search.set("");
+        input?.blur();
+        focusComposer();
+      },
+      { when: "always", overFocused: true },
+    );
+  });
   return (
     <If when={any()}>
       <View class={`mx-2 mb-1 ${small} flex-row items-center gap-2 rounded-(--radius-control) bg-hover px-2.5`}>
         <Icon icon={Search} size={iconSize.small} class="text-faint" />
         <Input
+          ref={(ref) => (input = ref)}
           value={search()}
           onChange={({ value }) => search.set(value)}
+          onFocus={() => focused.set(true)}
+          onBlur={() => focused.set(false)}
           placeholder="Search sessions"
           accessibilityLabel="Search sessions"
+          autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="search"
           class="h-full flex-1 bg-transparent text-sm text-sidebar-foreground placeholder:text-faint"
         />
         <If when={search()}>
@@ -433,7 +456,7 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
               expanded={open()}
               selected={drafting()}
               accessibilityLabel={open() ? `Collapse ${name}` : `Expand ${name}`}
-              class="h-full min-w-0 flex-1 flex-row items-center gap-2.5 rounded-(--radius-control) pl-2.5 selected:bg-selected focus-visible:bg-hover"
+              class={`h-full min-w-0 flex-1 flex-row items-center gap-2.5 rounded-(--radius-control) pl-2.5 selected:bg-selected ${focusRing}`}
             >
               {/* In the rows' mark column: the folder, open while its sessions show. */}
               <View class="w-4 items-center">

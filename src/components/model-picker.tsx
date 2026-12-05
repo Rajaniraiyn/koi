@@ -10,6 +10,7 @@ import { Button, Command, type CommandRef, MenuButton, type MenuButtonItem, Popo
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
 import { type Agent, agentIds, agents, type HarnessModel, type Health, type Host } from "../host";
+import { focusComposer } from "../focus";
 import { openSettings } from "../nav";
 import { agentIcons } from "../ui/brand-icons";
 import { Glyph, terminal } from "../ui/glyph";
@@ -200,6 +201,8 @@ export function ModelPicker(props: ModelPickerProps) {
           <Popover
             open={open()}
             onOpenChange={(event) => open.set(event.open)}
+            // Gone (a model chosen, Escape, a press outside), the focus goes back to the prompt.
+            onClose={focusComposer}
             placement={props.placement ?? "bottom"}
             align="start"
             offset={6}

@@ -3,14 +3,15 @@
 // session's title, its workspace and machine). With nothing open it is never
 // empty: it is the draft of a new session in the workspace worked in last,
 // made when its first prompt is sent; with no workspace yet, T3's hero.
-import { keymap, platform, resource, signal, Text, View } from "nsh";
+import { keyboardFrame, keymap, platform, resource, signal, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
 import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from "../host";
-import { attachmentsOf, setAttachments } from "../attachments";
+import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
 import { draftOf, setDraft } from "../drafts";
+import { keepComposerFocus } from "../focus";
 import { hosts, local } from "../machines";
 import { island, openSession, openSettings, pairingDialog, phone, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
 import { TitleBar } from "../ui/title-bar";
@@ -20,6 +21,7 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
+import { ImageDrop } from "./attachments";
 import { keys } from "./command-palette";
 import { Composer, ComposerNotice, connectionNotice, type Notice } from "./composer";
 import { agentHealth, defaultModelOf, modelCatalog } from "./model-picker";
@@ -108,6 +110,8 @@ function TargetPicker(props: { target: Target }) {
     <Menu
       items={items()}
       onSelect={(id) => (id === "add" ? addWorkspace() : chooseTarget(list()[Number(id)]))}
+      // Add workspace… leaves the focus to the folder picker it opens.
+      refocus={(id) => id !== "add"}
       accessibilityLabel="Workspace"
       trigger={
         <MenuTrigger icon={props.target.scratch ? MessageSquareDashed : Folder} label={targetName(props.target)} accessibilityLabel="Workspace" chevron>
@@ -162,6 +166,8 @@ function Draft(props: { target: Target }) {
       await target.host.send(id, prompt, images.length ? images : undefined);
       if (text().trim() === prompt) setDraft(target.host, draftKey(target), "");
       setAttachments(target.host, draftKey(target), attachmentsOf(target.host, draftKey(target)).filter((image) => !images.includes(image)));
+      // Typing on: the session's composer has the focus if the draft's had it (on a phone, the keyboard stays up).
+      keepComposerFocus();
       openSession(target.host, id);
     } catch (error) {
       sendError.set(error instanceof Error ? error.message : String(error));
@@ -181,8 +187,11 @@ function Draft(props: { target: Target }) {
     const issue = health.issues()[agent()];
     return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: health.check }, { label: "Open Settings", onPress: () => openSettings(agent()) }] } : undefined;
   };
+  const images = () => attachmentsOf(host(), draftKey(props.target));
+  const setImages = (next: ImageAttachment[]) => setAttachments(host(), draftKey(props.target), next);
   return (
-    <View class="flex-1">
+    // With the keyboard up (phones), the composer stays above it.
+    <ImageDrop count={images().length} onAttach={(added) => setImages([...images(), ...added])} class="flex-1" style={{ paddingBottom: keyboardFrame().height }}>
       <Bar>
         <Text class="pl-1 text-sm font-semibold text-foreground">New session</Text>
       </Bar>
@@ -212,11 +221,11 @@ function Draft(props: { target: Target }) {
           }}
           permission={{ modes: permissionModesOf(agent()), value: chosenMode() ?? "", onChange: (mode) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: mode } })) }}
           docked={false}
-          attachments={{ images: attachmentsOf(host(), draftKey(props.target)), onChange: (images) => setAttachments(host(), draftKey(props.target), images) }}
+          attachments={{ images: images(), onChange: setImages }}
         />
       </View>
       <View class="flex-1" />
-    </View>
+    </ImageDrop>
   );
 }
 

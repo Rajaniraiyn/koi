@@ -78,8 +78,20 @@ function MachinePairing() {
     <Dialog open={pairingDialog() === "connect"} onClose={close} accessibilityLabel="Connect to a machine">
       <Text class="text-lg font-semibold text-foreground">Connect to a machine</Text>
       <Text class="text-sm text-muted-foreground">On that desktop, Show pairing code gives its address and code. On a phone, scan the desktop's QR code with the camera instead.</Text>
-      <Input value={address()} onChange={({ value }) => address.set(value)} placeholder="Address (192.168.1.20:7650)" keyboardType="url" autoCapitalize="none" />
-      <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={submit} placeholder="Pairing code" keyboardType="number-pad" />
+      {/* The address first, as it opens; a failed pairing link's, filled in, leaves the code to check. */}
+      <Input
+        value={address()}
+        onChange={({ value }) => address.set(value)}
+        onSubmit={submit}
+        placeholder="Address (192.168.1.20:7650)"
+        accessibilityLabel="Address"
+        keyboardType="url"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="go"
+        autoFocus={!address()}
+      />
+      <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={submit} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus={Boolean(address())} />
       <If when={error()}>{(text) => <Text class="text-sm text-destructive">{text()}</Text>}</If>
       <View class="flex-row justify-end gap-2">
         <Button label="Cancel" onPress={close} />
@@ -108,7 +120,7 @@ function BrowserPairing() {
       <Text class="text-sm text-muted-foreground">
         {`On the computer running Koi (${servingMachine}), choose Pair a device and enter its code here.`}
       </Text>
-      <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={submit} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" />
+      <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={submit} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus />
       <If when={error() || webPairingError()}>{(text) => <Text class="text-sm text-destructive">{text()}</Text>}</If>
       <View class="flex-row justify-end">
         <Button variant="primary" label={pending() ? "Pairing…" : "Pair"} disabled={!code().trim() || pending()} onPress={submit} />
