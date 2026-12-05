@@ -8,6 +8,7 @@ import { Haptics } from "nsh/mobile";
 import type { Host, SessionInfo } from "./host";
 import { hostNamed } from "./machines";
 import { isOpen, openSession } from "./nav";
+import { showMain } from "./presence";
 import { notifyOn } from "./settings";
 
 /** Where there are haptics to play: iOS and Android themselves (a browser on a phone has none, nor has a Mac). */
@@ -15,11 +16,18 @@ const haptics = platform.os === "ios" || platform.os === "android";
 
 let asked = false;
 
-Notifications.on("press", ({ id }) => {
+/**
+ * What pressing the notification `id` does: the main window shows and takes the focus (hidden since its close on
+ * macOS, else behind other windows), and the session opens in it. nsh 0.8.1 on Linux also presents its own hidden
+ * host window, an empty one, before the app hears the press (`nsh-platform-linux`'s `notifications::invoked`).
+ */
+export function openNotified(id: string) {
   const [hostName, session] = id.split("\n");
   const host = hostNamed(hostName);
+  showMain();
   if (host && session) openSession(host, session);
-});
+}
+Notifications.on("press", ({ id }) => openNotified(id));
 
 /** Watches `host`'s sessions while the calling component lives. */
 export function watchSessions(host: Host) {

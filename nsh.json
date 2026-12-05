@@ -15,7 +15,18 @@
     "process": {
       "execute": [
         "claude",
-        "codex"
+        "codex",
+        "gio",
+        "open",
+        "explorer"
+      ],
+      "env": [
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_DATA_DIRS",
+        "DBUS_SESSION_BUS_ADDRESS"
       ]
     },
     "fs": {
@@ -33,6 +44,13 @@
       ]
     },
     "notifications": true,
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https",
+        "mailto"
+      ]
+    },
     "windows": true,
     "clipboard": true,
     "picker": true,

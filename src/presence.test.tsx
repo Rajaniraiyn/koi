@@ -69,3 +69,13 @@ test("the taskbar's progress: paused while a session waits on an approval, red f
   expect(progressFor(["working", "failed"])).toEqual({ state: "error", value: 1 });
   expect(progressFor(["failed", "approval", "working"])).toEqual({ state: "paused", value: 1 });
 });
+
+test("pressing a notification while the main window is hidden shows it again, and no other window", async () => {
+  const app = await open("./notify.preview.tsx", desktop);
+  await app.waitUntil(() => app.window("main").state()?.visible === true);
+  await app.window("main").pressClose();
+  await app.waitUntil(() => app.window("main").state()?.visible === false);
+  await app.openWithUrl(`koi://notification?id=${encodeURIComponent("elsewhere\nsession")}`);
+  await app.waitUntil(() => app.window("main").state()?.visible === true && app.window("main").state()?.focused === true);
+  expect(app.windowIds()).toEqual(["main"]);
+});

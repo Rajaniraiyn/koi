@@ -19,6 +19,7 @@ import { type Segment, segments, TurnUsage, Work, Working } from "../components/
 import { draftOf, setDraft } from "../drafts";
 import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
 import type { AgentMessage } from "../host/messages";
+import { followLink } from "../links";
 import { phone, sidebar } from "../nav";
 import { Header } from "../ui/header";
 import { blurs, floats, ProgressiveBlur } from "../ui/progressive-blur";
@@ -194,6 +195,8 @@ export function Conversation(props: { host: Host; id: string }) {
   };
   const modelName = () => modelNameIn(catalog());
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
+  /** A link pressed in a reply: resolved against the session's workspace (`links.ts`). */
+  const followIn = (url: string) => void followLink(props.host, info()?.workspace ?? props.host.home, url);
   const folder = () => info()?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "";
   const images = () => attachmentsOf(props.host, props.id);
   const setImages = (next: ImageAttachment[]) => setAttachments(props.host, props.id, next);
@@ -227,7 +230,7 @@ export function Conversation(props: { host: Host; id: string }) {
           {(turn, index) => (
             <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
               <Each of={turn().messages} key={(message) => message.id}>
-                {(message) => <Message message={message()} onApprove={approve} modelName={modelName()} />}
+                {(message) => <Message message={message()} onApprove={approve} modelName={modelName()} onLink={followIn} />}
               </Each>
               <If when={busy() && index() === turns().length - 1}>
                 <Working seconds={Math.max(0, Math.floor((now() - turnStart()) / 1000))} waiting={info()?.waiting} />
@@ -266,11 +269,7 @@ export function Conversation(props: { host: Host; id: string }) {
             </Button>
           </View>
         </If>
-        {/* Where nothing blurs, a hairline marks where the conversation goes under the composer. */}
-        <If when={floating() && !blurs}>
-          <View class="h-px bg-line" />
-        </If>
-        <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 pb-4 ${floating() && !blurs ? "pt-2" : ""}`}>
+        <View class="w-full max-w-(--content-width) gap-2 self-center px-4 pb-4">
           <If when={!started()}>
             <View class="gap-1.5 pb-4">
               <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
@@ -298,7 +297,7 @@ export function Conversation(props: { host: Host; id: string }) {
 }
 
 /** One message: the user's words in a bubble at the right; the agent's in full width, its work as muted lines among them. */
-export function Message(props: { message: AgentMessage; onApprove: Approve; modelName?: (id: string) => string }) {
+export function Message(props: { message: AgentMessage; onApprove: Approve; modelName?: (id: string) => string; onLink?: (url: string) => void }) {
   return (
     <If
       when={props.message.role === "user"}
@@ -306,7 +305,7 @@ export function Message(props: { message: AgentMessage; onApprove: Approve; mode
         <View selectable class="gap-2">
           <Each of={segments(props.message.parts)} key="index">
             {(segment) => (
-              <If when={stepsOf(segment())} else={<If when={steerOf(segment())} else={<Words segment={segment()} />}>{(text) => <View class="py-2"><Bubble text={text()} /></View>}</If>}>
+              <If when={stepsOf(segment())} else={<If when={steerOf(segment())} else={<Words segment={segment()} onLink={props.onLink} />}>{(text) => <View class="py-2"><Bubble text={text()} /></View>}</If>}>
                 {(steps) => <Work steps={steps()} onApprove={props.onApprove} />}
               </If>
             )}
@@ -371,8 +370,9 @@ const prose = {
 };
 
 /** A message's words, as Markdown, streaming while the agent writes. */
-const Words = (props: { segment: Segment }) => (
+const Words = (props: { segment: Segment; onLink?: (url: string) => void }) => (
   <TextView
+    onLinkPress={({ url }) => props.onLink?.(url)}
     markdown={props.segment.kind === "text" ? props.segment.text : ""}
     options={{ streaming: props.segment.kind === "text" && props.segment.streaming }}
     classes={prose}
