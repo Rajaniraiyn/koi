@@ -8,7 +8,7 @@
 import type { HarnessV1Prompt, HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
 import { type ChatTransport, createUIMessageStream, generateId, type UIMessageStreamWriter } from "ai";
 import type { ApprovalDecision, Harness, PromptControl, Session } from "../harness/define";
-import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
+import { type AgentChunk, type AgentMessage, type AgentMetadata, providerMetadataSchema } from "./messages";
 
 type Turn = { writer: UIMessageStreamWriter<AgentMessage>; control: Promise<PromptControl>; replay: Replay };
 
@@ -33,18 +33,27 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     async sendMessages({ chatId, messages, abortSignal }) {
       const { model, permissionMode } = hooks.settings();
       const prompt = promptOf(messages.at(-1));
+      // The turn counts from when the host took its prompt, as every view's timer does.
+      const startedAt = messages.at(-1)?.metadata?.createdAt ?? Date.now();
       let writer!: Turn["writer"];
       let started!: Turn["control"];
       const stream = createUIMessageStream<AgentMessage>({
         onError: message,
         async execute(options) {
           writer = options.writer;
-          writer.write({ type: "start", messageMetadata: { model, permissionMode } });
+          writer.write({ type: "start", messageMetadata: known({ model, permissionMode }) });
           started = (async () => {
             session ??= Promise.resolve(harness.doStart({ ...start, sessionId: chatId })).then((open) => (open.observeTitle(hooks.onTitle), open));
             const open = await session;
             if (permissionMode) await open.setPermissionMode(permissionMode);
-            return open.doPromptTurn({ prompt, model, tools: [], skills: [], abortSignal, emit: (part) => toChunks(part, harness).forEach((chunk) => writer.write(chunk)) });
+            /** The model the agent says the turn runs, where none was chosen. */
+            let reported: string | undefined;
+            const emit = (part: HarnessV1StreamPart) => {
+              if (part.type === "stream-start") reported = part.modelId;
+              if (part.type === "finish") return writer.write(finishOf(part, { model: model ?? reported, durationMs: Date.now() - startedAt }));
+              toChunks(part, harness).forEach((chunk) => writer.write(chunk));
+            };
+            return open.doPromptTurn({ prompt, model, tools: [], skills: [], abortSignal, emit });
           })();
           await (await started).done;
         },
@@ -160,11 +169,34 @@ function toChunks(part: HarnessV1StreamPart, harness: Harness): AgentChunk[] {
         : { type: "tool-output-available", toolCallId: part.toolCallId, output: part.result, providerExecuted: true, dynamic: dynamic(part.toolName) }];
     case "file-change": return [{ type: "data-file-change", data: { event: part.event, path: part.path } }];
     case "finish-step": return [{ type: "finish-step" }];
-    case "finish": {
-      const usage = { inputTokens: part.totalUsage.inputTokens.total, outputTokens: part.totalUsage.outputTokens.total };
-      return [{ type: "finish", finishReason: part.finishReason.unified, messageMetadata: { usage } }];
-    }
+    case "finish": return [finishOf(part, {})];
     case "error": return [{ type: "error", errorText: message(part.error) }];
     default: return [];
   }
+}
+
+/** Leaves out what is unknown, so a message's metadata holds only what the agent reported. */
+const known = <T extends object>(value: T): T | undefined => {
+  const kept = Object.fromEntries(Object.entries(value).filter(([, each]) => each !== undefined));
+  return Object.keys(kept).length ? (kept as T) : undefined;
+};
+
+/**
+ * A turn's end, with what the turn used as the message's metadata (`messageMetadata` on `finish`, as the AI SDK's
+ * `toUIMessageStream` gives it): the tokens in `LanguageModelUsage`'s shape, the cost where the agent says, and the
+ * harness's own `harnessMetadata` as `providerMetadata`; `turn` adds the model and duration the transport knows.
+ */
+function finishOf(part: Extract<HarnessV1StreamPart, { type: "finish" }>, turn: Pick<AgentMetadata, "model" | "durationMs">): AgentChunk {
+  const { inputTokens, outputTokens } = part.totalUsage;
+  const usage = known({
+    inputTokens: inputTokens.total,
+    inputTokenDetails: known({ noCacheTokens: inputTokens.noCache, cacheReadTokens: inputTokens.cacheRead, cacheWriteTokens: inputTokens.cacheWrite }),
+    outputTokens: outputTokens.total,
+    outputTokenDetails: known({ textTokens: outputTokens.text, reasoningTokens: outputTokens.reasoning }),
+    totalTokens: inputTokens.total === undefined && outputTokens.total === undefined ? undefined : (inputTokens.total ?? 0) + (outputTokens.total ?? 0),
+  });
+  const parsed = providerMetadataSchema.safeParse(part.harnessMetadata ?? {});
+  const providerMetadata = parsed.success ? known(parsed.data) : undefined;
+  const messageMetadata = known({ ...turn, usage, costUsd: providerMetadata?.["claude-code"]?.costUsd, providerMetadata });
+  return { type: "finish", finishReason: part.finishReason.unified, messageMetadata };
 }

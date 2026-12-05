@@ -5,8 +5,8 @@
 // pairs only with the Koi on the machine serving it: without a token it asks
 // for the code.
 // A second Koi on a machine says where the first one is.
-import { signal, Text, View } from "nsh";
-import { alreadyRunning, pair, pairBrowser, pairing, servingMachine, webPairingError, webPhase } from "../machines";
+import { effect, signal, Text, untracked, View } from "nsh";
+import { alreadyRunning, pair, pairBrowser, pairing, pairingLinkFailure, servingMachine, webPairingError, webPhase } from "../machines";
 import { pairingDialog } from "../nav";
 import { pairUrl } from "../sync/server";
 import { Button } from "../ui/button";
@@ -26,7 +26,7 @@ export function PairingCodeDialog() {
             <View class="items-center gap-2">
               <Text class="text-lg font-semibold text-foreground">Pair a device</Text>
               <QrCode value={pairUrl(at())} size={176} accessibilityLabel="Pairing QR code" />
-              <Text class="text-center text-sm text-muted-foreground">Scan it with a phone's camera, or connect from the other device with:</Text>
+              <Text class="text-center text-sm text-muted-foreground">Scan this QR code with the phone's camera, or connect from the other device with:</Text>
               <Text class="font-mono text-foreground">{`${at().address} · ${at().code}`}</Text>
               <Text class="text-xs text-muted-foreground">The code works once, for five minutes.</Text>
             </View>
@@ -50,22 +50,40 @@ export function ConnectDialog() {
   return servingMachine ? <BrowserPairing /> : <MachinePairing />;
 }
 
-/** Another machine, from its address and code. */
+/** Another machine, from its address and code; a pairing link that failed opens it filled in, saying why. */
 function MachinePairing() {
   const address = signal("");
   const code = signal("");
   const error = signal("");
-  const submit = () => pair(address().trim(), code().trim()).then(close, (reason) => error.set(message(reason)));
+  const pending = signal(false);
+  effect(() => {
+    const failed = pairingLinkFailure();
+    if (!failed) return;
+    untracked(() => {
+      address.set(failed.address);
+      code.set(failed.code);
+      error.set(failed.error);
+      pairingLinkFailure.set(undefined);
+    });
+  });
+  const submit = () => {
+    if (!address().trim() || !code().trim() || pending()) return;
+    pending.set(true);
+    error.set("");
+    pair(address().trim(), code().trim())
+      .then(close, (reason) => error.set(message(reason)))
+      .finally(() => pending.set(false));
+  };
   return (
     <Dialog open={pairingDialog() === "connect"} onClose={close} accessibilityLabel="Connect to a machine">
       <Text class="text-lg font-semibold text-foreground">Connect to a machine</Text>
-      <Text class="text-sm text-muted-foreground">On that desktop, Show pairing code gives its address and code.</Text>
+      <Text class="text-sm text-muted-foreground">On that desktop, Show pairing code gives its address and code. On a phone, scan the desktop's QR code with the camera instead.</Text>
       <Input value={address()} onChange={({ value }) => address.set(value)} placeholder="Address (192.168.1.20:7650)" keyboardType="url" autoCapitalize="none" />
       <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={submit} placeholder="Pairing code" keyboardType="number-pad" />
       <If when={error()}>{(text) => <Text class="text-sm text-destructive">{text()}</Text>}</If>
       <View class="flex-row justify-end gap-2">
         <Button label="Cancel" onPress={close} />
-        <Button variant="primary" label="Connect" disabled={!address().trim() || !code().trim()} onPress={submit} />
+        <Button variant="primary" label={pending() ? "Connecting…" : "Connect"} disabled={!address().trim() || !code().trim() || pending()} onPress={submit} />
       </View>
     </Dialog>
   );

@@ -7,12 +7,13 @@ import { LanServer } from "koi-lan";
 import { effect, lifecycle, network, platform, signal, Storage, UrlScheme, untracked, wakeCount } from "nsh";
 import { homedir } from "os";
 import { createHost, type Host } from "./host";
+import { pairingDialog } from "./nav";
 import { connect, type Mirror } from "./sync";
+import { backoff, maxAttempts, pairedMachines, type Remote } from "./sync/paired";
 import { defaultPort, listen } from "./sync/server";
 import { openChannel } from "./sync/websocket";
+import { notify } from "./ui/toast";
 
-/** A machine paired with: where it is, and the token it gave this device. */
-type Pairing = { address: string; token: string };
 export type Machine = { address: string; host?: Host; error?: string };
 
 /** Desktops and terminals run agents; phones, tablets and browsers only drive other machines. */
@@ -37,64 +38,57 @@ const own = local ? listen(local) : undefined;
 /** How phones pair now with this desktop, or (on the web) with the desktop serving the page. */
 export const pairing = () => own?.pairing() ?? servedHost()?.pairing();
 
-const pairings = signal<Pairing[]>([]);
-const remotes = signal<Record<string, { host?: Mirror; error?: string }>>({});
-const save = (next: Pairing[]) => (pairings.set(next), Storage.setItem("pairings", JSON.stringify(next)));
+/** The machines paired with, reconnected with `backoff` while their tries last, then offline until tried again. */
+const paired = pairedMachines({
+  open: (address) => openChannel(socketUrl(address)),
+  // The web build pairs only with the machine serving it.
+  load: async () => (servingMachine ? [] : JSON.parse((await Storage.getItem("pairings")) ?? "[]")),
+  save: (next) => Storage.setItem("pairings", JSON.stringify(next)),
+  online: () => network().online,
+});
+/** On the web, the machine serving the page, as the paired ones are known. */
+const remotes = signal<Record<string, Remote>>({});
+const allRemotes = () => ({ ...paired.remotes(), ...remotes() });
 
 /** On the web, the host serving the page, while connected. */
 const servedHost = signal<Mirror>();
 
 export const machines = (): Machine[] =>
-  [...(servingMachine ? [servingMachine] : []), ...pairings().map(({ address }) => address).filter((address) => address !== servingMachine)].map((address) => ({ address, ...remotes()[address] }));
+  [...(servingMachine ? [servingMachine] : []), ...paired.pairings().map(({ address }) => address).filter((address) => address !== servingMachine)].map((address) => ({
+    address,
+    ...allRemotes()[address],
+  }));
 
 const socketUrl = (address: string) => `${page?.protocol === "https:" ? "wss" : "ws"}://${address}`;
 
-/** Connects to `address`; a machine mirrored before takes up the new connection in place, so what shows it catches up rather than freezing. */
-async function open(address: string, secret: string, known?: Mirror) {
-  const channel = await openChannel(socketUrl(address));
-  if (!known) return connect(channel, secret);
-  await known.reconnect(channel);
-  return known;
-}
-
-/** `secret`: a pairing code (a new pairing), else the token, with which a mirror this device has of it reconnects. */
-async function reach(address: string, secret: string, pairing = false) {
-  try {
-    const host = await open(address, secret, pairing ? undefined : remotes()[address]?.host);
-    remotes.update((all) => ({ ...all, [address]: { host } }));
-    return host;
-  } catch (error) {
-    remotes.update((all) => ({ ...all, [address]: { host: all[address]?.host, error: error instanceof Error ? error.message : String(error) } }));
-    throw error;
-  }
-}
-
 /** Pairs with the host at `address` (`ip:port`), shown with its code on that desktop. */
-export async function pair(address: string, code: string) {
-  const host = await reach(address, code, true);
-  await save([...pairings().filter((pairing) => pairing.address !== address), { address, token: host.token }]);
-  return host;
-}
+export const pair = (address: string, code: string) => paired.pair(address, code);
 
-// A pairing link (`koi://pair?address=…&code=…`), as a phone's camera opens it from the desktop's QR code.
+/** A failed pairing link: the connect dialog opens with what it carried, and why it failed. */
+export const pairingLinkFailure = signal<{ address: string; code: string; error: string }>();
+
+// A pairing link (`koi://pair?address=…&code=…`), as a phone's camera opens it from the desktop's QR code: it says
+// whether it worked, and when not, the connect dialog opens with the link's address and code, to fix or try again.
 UrlScheme.on("open", ({ url }) => {
   const link = new URL(url);
   const address = link.searchParams.get("address");
   const code = link.searchParams.get("code");
-  if (link.host === "pair" && address && code) pair(address, code).catch(() => {});
+  if (link.host !== "pair" || !address || !code) return;
+  pair(address, code).then(
+    (host) => notify(`Connected to ${host.name}`),
+    (error: unknown) => {
+      pairingLinkFailure.set({ address, code, error: error instanceof Error ? error.message : String(error) });
+      pairingDialog.set("connect");
+    },
+  );
 });
 
-export const reconnect = (address: string) => {
+export const reconnect = (address: string): Promise<Host | undefined> => {
   if (address === servingMachine) return (retryNow(), Promise.resolve(undefined));
-  const pairing = pairings().find((saved) => saved.address === address);
-  return pairing ? reach(pairing.address, pairing.token) : Promise.reject(new Error(`Not paired with ${address}`));
+  return paired.retryNow(address);
 };
 
-export async function forget(address: string) {
-  remotes()[address]?.host?.close?.();
-  remotes.update(({ [address]: _, ...rest }) => rest);
-  await save(pairings().filter((pairing) => pairing.address !== address));
-}
+export const forget = (address: string) => paired.forget(address);
 
 // The web build: a window onto the Koi on the machine serving it, paired like any device: once with the code that
 // Koi shows, then with the lasting token it gave, kept in the page's storage. It reconnects as the desktop restarts: at once when the page comes back, the network returns or the
@@ -115,20 +109,18 @@ let attempt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let busy = false;
 
-/** The delay before the next try: 1 s doubling to 30 s, between half and all of it. */
-export const backoff = (attempt: number) => Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1)) * (0.5 + Math.random() / 2);
-
 async function attach(secret?: string) {
   if (!servingMachine || busy || webPhase() === "connected") return;
   clearTimeout(timer);
-  if (!network().online) return webPhase.set("offline");
+  if (!network().online) return (servedHost()?.setRetrying(false), webPhase.set("offline"));
   const used = secret ?? (await Storage.getItem(tokenKey)) ?? undefined;
   if (!used) return webPhase.set("unpaired");
   busy = true;
   webPhase.set("connecting");
   try {
     const known = servedHost();
-    const host = await open(servingMachine, used, known);
+    const channel = await openChannel(socketUrl(servingMachine));
+    const host = known ? (await known.reconnect(channel), known) : await connect(channel, used, { retry: retryNow });
     await Storage.setItem(tokenKey, host.token);
     attempt = 0;
     webPairingError.set(undefined);
@@ -159,16 +151,22 @@ async function attach(secret?: string) {
   }
 }
 
+/** The next try, while they last: then (or with the network gone) the page is offline, and what it sends fails at once. */
 function schedule() {
   clearTimeout(timer);
-  if (!network().online) return webPhase.set("offline");
+  const retrying = network().online && attempt < maxAttempts;
+  servedHost()?.setRetrying(retrying);
+  if (!retrying) return webPhase.set("offline");
   webPhase.set("backoff");
   timer = setTimeout(() => void attach(), backoff(++attempt));
 }
 
-/** Tries again now, when the page is waiting to. */
+/** Tries again now, when the page is waiting to, with a fresh round of tries after it. */
 function retryNow() {
-  if (webPhase() === "backoff" || webPhase() === "offline") void attach();
+  if (webPhase() !== "backoff" && webPhase() !== "offline") return;
+  attempt = 0;
+  servedHost()?.setRetrying(true);
+  void attach();
 }
 
 /** Pairs this page with the Koi serving it, with the code that desktop shows. */
@@ -181,14 +179,19 @@ if (servingMachine) {
     const [active, online] = [lifecycle() === "active", network().online, wakeCount()];
     untracked(() => {
       if (online && active) retryNow();
-      else if (!online && webPhase() === "backoff") (clearTimeout(timer), webPhase.set("offline"));
+      else if (!online && webPhase() === "backoff") (clearTimeout(timer), servedHost()?.setRetrying(false), webPhase.set("offline"));
     });
   });
-} else
-  Storage.getItem("pairings").then((saved) => {
-    pairings.set(saved ? JSON.parse(saved) : []);
-    pairings().forEach(({ address, token }) => reach(address, token).catch(() => {}));
+}
+// The app came back, the network returned, or the machine woke: every paired machine not connected is tried again at
+// once; with the network gone, those waiting to be are offline.
+effect(() => {
+  const [active, online] = [lifecycle() === "active", network().online, wakeCount()];
+  untracked(() => {
+    if (online && active) paired.retryAll();
+    else if (!online) paired.goneOffline();
   });
+});
 
 /** Every machine reachable now: this desktop first. */
 export const hosts = (): Host[] => [local, ...machines().map((machine) => machine.host)].filter((host): host is Host => !!host);

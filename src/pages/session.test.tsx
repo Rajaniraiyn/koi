@@ -67,7 +67,7 @@ test("while the agent works the timeline says so, a prompt steers it once the ag
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.type("label:Prompt", "hi");
   await app.press("role:button[Send]");
-  await app.waitFor("text:Waiting for your approval");
+  await app.waitFor("text:Needs approval");
   expect(app.shows("role:button[Stop]")).toBe(true);
   expect(app.shows("role:button[Send]")).toBe(false);
   await app.type("label:Prompt", "also this");

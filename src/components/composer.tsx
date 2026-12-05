@@ -7,7 +7,7 @@
 // the conversation, the card is a translucent material that blurs what scrolls
 // under it, where the platform blurs a backdrop (not Linux; not a terminal,
 // where nothing floats); elsewhere it is solid.
-import { cleanup, type InputRef, keymap, signal, token, View } from "nsh";
+import { cleanup, type InputRef, keymap, signal, Text, token, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp } from "nsh-icon-lucide";
@@ -17,6 +17,8 @@ import { Tip } from "../ui/icon-button";
 import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
 import type { ImageAttachment } from "../attachments";
+import type { Host } from "../host";
+import { Spinner } from "../ui/spinner";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { DictationButton } from "./dictation";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
@@ -56,9 +58,10 @@ export function Composer(props: {
   cleanup(() => unbindSend?.());
   return (
     <View
-      class={`rounded-2xl border border-border shadow-sm ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
+      class={`rounded-(--radius-pane) border border-border shadow-sm ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
       ios={{ backdropMaterial: "regular" }}
-      style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)` } : undefined}
+      // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur.
+      style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
     >
       <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
       <View class="px-4 pt-3.5 pb-2">
@@ -91,6 +94,7 @@ export function Composer(props: {
           model={props.model.model}
           lockedAgent={props.model.lockedAgent}
           onChange={props.model.onChange}
+          agentIssues={props.model.agentIssues}
           placement={props.docked ? "top" : "bottom"}
         />
         <If when={props.permission}>{(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={props.docked ? "top" : "bottom"} />}</If>
@@ -121,4 +125,38 @@ export function Composer(props: {
       </View>
     </View>
   );
+}
+
+/** What a composer notice offers to do: "Reconnect", "Check again", "Open Settings". */
+export type NoticeAction = { label: string; onPress: () => void };
+/** A line over the composer: what keeps a prompt from going as it should, and what to do about it. `waiting`: it will go once it can. */
+export type Notice = { text: string; tone?: "error" | "waiting"; actions?: NoticeAction[] };
+
+export function ComposerNotice(props: { notice: Notice }) {
+  return (
+    <View accessibilityLiveRegion="polite" class="min-h-7 flex-row flex-wrap items-center gap-x-1.5 px-1">
+      <If when={props.notice.tone === "waiting"}>
+        <Spinner size={iconSize.small} />
+      </If>
+      <Text class={`shrink text-sm ${props.notice.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}>{props.notice.text}</Text>
+      <Each of={props.notice.actions ?? []} key="index">
+        {(action) => (
+          <>
+            <Text class="text-sm text-faint">·</Text>
+            <Button accessibilityLabel={action().label} onPress={action().onPress} class="rounded-(--radius-control) hover:opacity-80 active:opacity-60">
+              <Text class="text-sm font-medium text-foreground">{action().label}</Text>
+            </Button>
+          </>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** A remote machine's connection, as the composer says it: a send waits while it reconnects; offline, Send is off until it is back. */
+export function connectionNotice(host: Host): Notice | undefined {
+  const connection = host.connection?.();
+  if (connection === "reconnecting") return { text: `Reconnecting to ${host.name}…`, tone: "waiting" };
+  if (connection === "offline") return { text: `${host.name} is offline`, tone: "error", actions: host.retry ? [{ label: "Reconnect", onPress: host.retry }] : [] };
+  return undefined;
 }

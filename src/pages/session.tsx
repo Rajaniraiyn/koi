@@ -4,17 +4,17 @@
 // composer's so it shows past its sides. In a terminal the composer sits below
 // it. The list keeps to its end as a reply streams in, and sending scrolls
 // there; scrolled up, it stays put.
-import { effect, type InputRef, keymap, List, type ListRef, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { effect, type InputRef, keymap, List, type ListRef, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
-import { attachmentsOf, setAttachments, takeAttachments } from "../attachments";
+import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
 import { MessageImages } from "../components/attachments";
-import { Composer } from "../components/composer";
-import { modelCatalog } from "../components/model-picker";
-import { type Segment, segments, Work, Working } from "../components/work";
+import { Composer, ComposerNotice, connectionNotice, type Notice } from "../components/composer";
+import { agentHealth, type ModelCatalog, modelCatalog } from "../components/model-picker";
+import { type Segment, segments, TurnUsage, Work, Working } from "../components/work";
 import { draftOf, setDraft } from "../drafts";
-import { type Agent, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { sidebar } from "../nav";
 import { Header } from "../ui/header";
@@ -49,6 +49,19 @@ export function turnsOf(messages: AgentMessage[]): Turn[] {
 
 const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim();
 
+/** A prompt's images as they were sent: its `file` parts' `data:` URLs back as attachments. */
+const imagesOf = (message: AgentMessage): ImageAttachment[] =>
+  message.parts.flatMap((part) => {
+    const data = part.type === "file" ? /^data:([^;,]+);base64,(.*)$/s.exec(part.url) : null;
+    return part.type === "file" && data ? [{ mediaType: data[1], data: data[2], name: part.filename }] : [];
+  });
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A model's label from the catalog, any agent's; its id when the catalog does not list it. */
+export const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string) =>
+  agentIds.flatMap((agent) => catalog?.[agent] ?? []).find((model) => model.id === id)?.label ?? id;
+
 /** Room above the first turn, under the last, and between turns (the spacing scale's 24, 16 and 32). */
 const top = 24;
 const bottom = 16;
@@ -57,6 +70,8 @@ const between = 32;
 const reach = 48;
 /** Within this of the end the list keeps to it as the reply grows; further up it stays put. */
 const follow = 48;
+/** Focuses the composer: Mod+L, or on the web (whose browser keeps Mod+L for its address bar) Alt+L, as `keys` does. */
+const focusKey = platform.os === "web" ? "alt+l" : "mod+l";
 
 /** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
@@ -71,6 +86,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const turns = () => turnsOf(chat().messages);
   /** Every agent's models. A started session keeps its agent. */
   const catalog = modelCatalog(() => props.host);
+  const health = agentHealth(() => props.host, catalog);
   const choose = async (agent: Agent, model: string) => {
     await props.host.setAgent(props.id, agent);
     await props.host.setModel(props.id, model);
@@ -131,19 +147,58 @@ export function Conversation(props: { host: Host; id: string }) {
     if (walking()) unbind.push(keymap.bind({ up: () => recall(-1), down: () => recall(1) }, { when: "always" }));
     return () => unbind.forEach((off) => off());
   });
-  keymap.bind("mod+l", () => input?.focus(), { when: "always" });
+  keymap.bind(focusKey, () => input?.focus(), { when: "always" });
 
-  const send = () => {
+  // Sending: the prompt leaves the composer only once the host took it. While the machine reconnects it waits; when
+  // it fails (offline, refused) the text and images stay, and why shows over the composer.
+  const sending = signal(false);
+  const sendError = signal<string>();
+  effect(() => {
+    if (props.host.connection?.() === "connected") untracked(() => sendError.set(undefined));
+  });
+  const sendPrompt = async (text: string, images: ImageAttachment[]) => {
+    sendError.set(undefined);
+    sending.set(true);
+    try {
+      await props.host.send(props.id, text, images.length ? images : undefined);
+      return true;
+    } catch (error) {
+      sendError.set(messageOf(error));
+      return false;
+    } finally {
+      sending.set(false);
+    }
+  };
+  const send = async () => {
     const text = draft().trim();
     // Images go with a new turn: while the agent works they wait for the next.
     const images = busy() ? [] : attachmentsOf(props.host, props.id);
-    if (!text && !images.length) return;
+    if ((!text && !images.length) || sending()) return;
     // A prompt sent while the agent works steers its turn: it waits at the end until the agent takes it in.
     recalled.set(null);
-    props.host.send(props.id, text, images.length ? takeAttachments(props.host, props.id) : undefined);
-    setDraft(props.host, props.id, "");
     toEnd();
+    if (!(await sendPrompt(text, images))) return;
+    if (draft().trim() === text) setDraft(props.host, props.id, "");
+    if (images.length) setAttachments(props.host, props.id, attachmentsOf(props.host, props.id).filter((image) => !images.includes(image)));
   };
+  /** A failed turn's Retry: its prompt again, as a new turn. */
+  const retry = () => {
+    const prompt = chat().messages.findLast((message) => message.role === "user");
+    if (prompt) void sendPrompt(textOf(prompt), imagesOf(prompt)).then((sent) => sent && toEnd());
+  };
+  const offline = () => props.host.connection?.() === "offline";
+  /** Over the composer: the machine offline, a send that failed, the machine reconnecting, or (before the first prompt) an agent that cannot run. */
+  const notice = (): Notice | undefined => {
+    const connection = connectionNotice(props.host);
+    const failed = sendError();
+    if (offline() || !failed) return connection ?? agentNotice();
+    return { text: failed, tone: "error" };
+  };
+  const agentNotice = (): Notice | undefined => {
+    const issue = !started() && info() ? health.issues()[info()?.agent ?? "claude-code"] : undefined;
+    return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: health.check }] } : undefined;
+  };
+  const modelName = () => modelNameIn(catalog());
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
   const folder = () => info()?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "";
   return (
@@ -166,10 +221,13 @@ export function Conversation(props: { host: Host; id: string }) {
           {(turn, index) => (
             <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
               <Each of={turn().messages} key={(message) => message.id}>
-                {(message) => <Message message={message()} onApprove={approve} />}
+                {(message) => <Message message={message()} onApprove={approve} modelName={modelName()} />}
               </Each>
               <If when={busy() && index() === turns().length - 1}>
                 <Working seconds={Math.max(0, Math.floor((now() - turnStart()) / 1000))} waiting={info()?.waiting} />
+              </If>
+              <If when={!busy() && index() === turns().length - 1 ? chat().error : undefined}>
+                {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sending()} />}
               </If>
               <Each of={turn().messages.flatMap(untaken)} key="index">
                 {(text) => <Bubble text={text()} note={busy() && index() === turns().length - 1 ? "Queued for the agent's next step" : "Not delivered"} />}
@@ -192,7 +250,9 @@ export function Conversation(props: { host: Host; id: string }) {
             <Button
               accessibilityLabel="Scroll to end"
               onPress={toEnd}
-              class={`${small} flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-3 shadow-sm hover:bg-accent active:bg-selected`}
+              // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur, where the platform blurs.
+              style={blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
+              class={`${small} flex-row items-center gap-1.5 rounded-full border border-border px-3 shadow-sm hover:bg-accent active:bg-selected ${blurs ? "bg-popover/80" : "bg-popover"}`}
             >
               <Icon icon={ArrowDown} size={iconSize.small} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">Scroll to end</Text>
@@ -210,17 +270,18 @@ export function Conversation(props: { host: Host; id: string }) {
               <If when={folder()}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
             </View>
           </If>
-          <If when={chat().error}>{(error) => <Text class="px-1 text-sm text-destructive">{error().message}</Text>}</If>
+          <If when={notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
           <Composer
             draft={draft()}
             onDraft={(text) => {
               if (text !== shownRecall()) recalled.set(null);
               setDraft(props.host, props.id, text);
             }}
-            onSend={send}
+            onSend={() => void send()}
             onStop={() => props.host.stop(props.id)}
             busy={busy()}
-            model={{ catalog: catalog(), agent: info()?.agent ?? "claude-code", model: info()?.model, lockedAgent: started() ? info()?.agent : undefined, onChange: choose }}
+            disabled={sending() || offline()}
+            model={{ catalog: catalog(), agent: info()?.agent ?? "claude-code", model: info()?.model, lockedAgent: started() ? info()?.agent : undefined, onChange: choose, agentIssues: health.picker() }}
             permission={permissionOf(info())}
             docked={started()}
             inputRef={(node) => (input = node)}
@@ -234,7 +295,7 @@ export function Conversation(props: { host: Host; id: string }) {
 }
 
 /** One message: the user's words in a bubble at the right; the agent's in full width, its work as muted lines among them. */
-export function Message(props: { message: AgentMessage; onApprove: Approve }) {
+export function Message(props: { message: AgentMessage; onApprove: Approve; modelName?: (id: string) => string }) {
   return (
     <If
       when={props.message.role === "user"}
@@ -247,6 +308,7 @@ export function Message(props: { message: AgentMessage; onApprove: Approve }) {
               </If>
             )}
           </Each>
+          <TurnUsage metadata={props.message.metadata} modelName={props.modelName} />
         </View>
       }
     >
@@ -261,12 +323,29 @@ export function Message(props: { message: AgentMessage; onApprove: Approve }) {
 /** The user's words: a bubble at the right, as a prompt or as a steer sent while the agent worked, with a `note` under it while the agent has not taken it in. */
 const Bubble = (props: { text: string; note?: string }) => (
   <View class="items-end gap-1">
-    <View selectable class={`max-w-[80%] rounded-2xl bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
+    <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
       <Text class="text-sm leading-relaxed text-secondary-foreground">{props.text}</Text>
     </View>
     <If when={props.note}>{(note) => <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>}</If>
   </View>
 );
+
+/** A turn that ended in an error: what the agent said, and Retry, which sends its prompt again. */
+function FailedTurn(props: { message: string; onRetry: () => void; retrying: boolean }) {
+  return (
+    <View accessibilityLiveRegion="polite" class="flex-row items-start gap-3 rounded-(--radius) border border-border bg-down-tint px-3 py-2">
+      <Text class="min-w-0 flex-1 py-1 text-sm text-destructive">{props.message}</Text>
+      <Button
+        accessibilityLabel="Retry"
+        disabled={props.retrying}
+        onPress={props.onRetry}
+        class={`${small} items-center justify-center rounded-(--radius-control) border border-border bg-field px-3 hover:bg-hover active:opacity-70 disabled:opacity-40`}
+      >
+        <Text class="text-sm font-medium text-foreground">Retry</Text>
+      </Button>
+    </View>
+  );
+}
 
 /** The steers sent in a reply that the agent has not taken in (`data-steer` parts no `steering-message` answers). */
 export function untaken(message: AgentMessage) {

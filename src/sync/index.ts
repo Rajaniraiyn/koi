@@ -3,8 +3,8 @@
 // (sent as calls), and each chat an AI SDK chat of its own, which resumes the
 // host's: its messages, then its running turn's chunks, replayed and followed.
 import { type ChatTransport, generateId, type UIMessageChunk, type WebSocketChatTransportResponse } from "ai";
-import { signal } from "nsh";
-import type { Actions, Host, LocalHost, SessionInfo } from "../host";
+import { type Accessor, signal, untracked } from "nsh";
+import type { Actions, Connection, Host, LocalHost, SessionInfo } from "../host";
 import { Chat } from "../host/chat-state";
 import type { AgentMessage } from "../host/messages";
 
@@ -119,29 +119,65 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, pairing?:
 export type Mirror = Host & {
   token: string;
   connected: () => boolean;
+  connection: Accessor<Connection>;
   pairing: () => Pairing | undefined;
+  /** Closes it for good: it is offline, and what waits for it fails. */
   close(): void;
   /** Calls `listener` whenever its connection closes. */
   onClose(listener: () => void): void;
-  /** Takes up `channel` after a disconnect, with the token: its lists are sent again, and every chat it shows resumes, in place. */
+  /** Takes up `channel` after a disconnect, with the token: its lists are sent again, every chat it shows resumes, in place, and the calls that waited go. */
   reconnect(channel: Channel): Promise<void>;
+  /** Whoever reconnects it says whether it still tries (calls wait) or gave up (calls fail at once); while connected it changes nothing. */
+  setRetrying(retrying: boolean): void;
 };
 
-/** A paired host on the other end of `channel`, mirrored here. */
-export async function connect(channel: Channel, secret: string): Promise<Mirror> {
+/** Thrown by a call to a mirror that is offline: its owner gave up reconnecting. */
+export class OfflineError extends Error {
+  constructor(name: string) {
+    super(`${name} is offline`);
+    this.name = "OfflineError";
+  }
+}
+
+/**
+ * A paired host on the other end of `channel`, mirrored here. Once the channel closes it is `reconnecting` and calls
+ * wait for the next `reconnect`, until its owner gives up (`setRetrying(false)`: `offline`), when they fail; `retry`
+ * is what its Reconnect does (its owner's).
+ */
+export async function connect(channel: Channel, secret: string, options: { retry?: () => void } = {}): Promise<Mirror> {
   const workspaces = signal<string[]>([]);
   const sessions = signal<SessionInfo[]>([]);
   const chats = new Map<string, Chat>();
   /** The turns being resumed, by request: their chat, stream and the number of the last chunk. */
   const requests = new Map<string, { session: string; stream: ReadableStreamDefaultController<UIMessageChunk>; sequence: number }>();
-  const connected = signal(false);
+  /** The host's name, once its hello gives it. */
+  let name = "The machine";
+  const connection = signal<Connection>("reconnecting");
+  /** The calls made while it reconnects: they go once it is back, and fail if it goes offline. */
+  const waiting = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
+  const settle = (next: Connection) => {
+    connection.set(next);
+    if (next === "reconnecting") return;
+    for (const each of waiting) {
+      if (next === "connected") each.resolve();
+      else each.reject(new OfflineError(name));
+    }
+    waiting.clear();
+  };
+  /** Resolves once a call can go: at once while connected, after the reconnect while reconnecting; fails while offline. */
+  const ready = () => {
+    const now = untracked(connection);
+    if (now === "connected") return Promise.resolve();
+    if (now === "offline") return Promise.reject(new OfflineError(name));
+    return new Promise<void>((resolve, reject) => void waiting.add({ resolve, reject }));
+  };
   const pairing = signal<Pairing>();
   const closeListeners = new Set<() => void>();
   let current: { channel: Channel; call: <K extends keyof Remote>(name: K, ...args: Parameters<Remote[K]>) => Promise<Awaited<ReturnType<Remote[K]>>> };
   let next = 0;
 
-  /** Takes up the host's chat: its messages, then its running turn (replayed from its start, then live). */
-  const resume = (session: string) => void chats.get(session)?.resumeStream();
+  /** Takes up the host's chat: its messages, then its running turn (replayed from its start, then live). Disconnected, the reconnect does. */
+  const resume = (session: string) => void untracked(() => connection() === "connected" && chats.get(session)?.resumeStream());
 
   const received = (frame: StreamFrame) => {
     const request = requests.get(frame.requestId);
@@ -192,21 +228,30 @@ export async function connect(channel: Channel, secret: string): Promise<Mirror>
       else waiting?.reject(new Error(message.error));
     });
     channel.onClose(() => {
-      for (const { reject } of pending.values()) reject(new Error("Disconnected"));
-      if (current?.channel !== channel) return;
-      connected.set(false);
+      // A call already sent may have reached the host or not: it fails, rather than run twice.
+      for (const { reject } of pending.values()) reject(new Error(`Lost the connection to ${name}`));
+      if (current?.channel !== channel || closed) return;
+      if (connection() === "connected") settle("reconnecting");
       closeListeners.forEach((listener) => listener());
     });
     const hello = await call("hello", secret);
     current = { channel, call };
     workspaces.set(hello.workspaces);
     sessions.set(hello.sessions);
-    connected.set(true);
+    name = hello.name;
+    settle("connected");
     return hello;
   }
 
+  let closed = false;
   const hello = await attach(channel, secret);
-  const actions = Object.fromEntries(actionNames.map((name) => [name, (...args: never[]) => (current.call as (name: keyof Remote, ...args: unknown[]) => Promise<unknown>)(name, ...args)])) as Actions;
+  const request = async (action: keyof Actions, args: unknown[]) => {
+    // An optional argument left out stays out: JSON would send it as `null`, which no default takes.
+    while (args.length && args.at(-1) === undefined) args = args.slice(0, -1);
+    await ready();
+    return (current.call as (name: keyof Remote, ...args: unknown[]) => Promise<unknown>)(action, ...args);
+  };
+  const actions = Object.fromEntries(actionNames.map((action) => [action, (...args: unknown[]) => request(action, args)])) as Actions;
 
   return {
     ...actions,
@@ -216,12 +261,22 @@ export async function connect(channel: Channel, secret: string): Promise<Mirror>
     pairing,
     workspaces,
     sessions,
-    connected,
-    close: () => current.channel.close(),
+    connected: () => connection() === "connected",
+    connection,
+    retry: options.retry,
+    close() {
+      closed = true;
+      settle("offline");
+      current.channel.close();
+    },
     onClose: (listener) => void closeListeners.add(listener),
     async reconnect(channel) {
       await attach(channel, hello.token);
+      closed = false;
       for (const session of chats.keys()) resume(session);
+    },
+    setRetrying(retrying) {
+      if (connection() !== "connected" && !closed) settle(retrying ? "reconnecting" : "offline");
     },
     chat(session) {
       let chat = chats.get(session);

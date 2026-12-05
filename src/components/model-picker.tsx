@@ -9,8 +9,10 @@ import { type Accessor, keymap, platform, resource, signal, Storage, Text, View 
 import { Button, Command, type CommandRef, MenuButton, type MenuButtonItem, Popover, Sheet, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
-import { type Agent, agentIds, agents, type HarnessModel, type Host } from "../host";
+import { type Agent, agentIds, agents, type HarnessModel, type Health, type Host } from "../host";
+import { openSettings } from "../nav";
 import { agentIcons } from "../ui/brand-icons";
+import { Glyph, terminal } from "../ui/glyph";
 import { Tip } from "../ui/icon-button";
 import { MenuTrigger, menuKind } from "../ui/menu";
 import { controlHeight } from "../ui/scale";
@@ -54,6 +56,51 @@ export function modelCatalog(host: Accessor<Host>) {
   });
 }
 
+/** Why an agent cannot run on `machine` now, as the composer says it; none while it is ready (or not checked yet). */
+export function healthIssue(agent: Agent, health: Health | undefined, machine: string) {
+  if (!health) return undefined;
+  if (!health.installed) return `${agents[agent].label} isn't installed on ${machine}`;
+  if (health.signedIn === false) return `Sign in to ${agents[agent].label} in a terminal`;
+  return undefined;
+}
+
+/** What a picker says about the agents that cannot run, and how to check them again. */
+export type AgentIssues = { issues: Partial<Record<Agent, string>>; onCheckAgain: () => void };
+
+/**
+ * The host's agents' health (`Host.health`, as Settings' Providers shows it), where a prompt is written: why an agent
+ * cannot run, and `check`, which asks the machine again (and lists its models again).
+ */
+export function agentHealth(host: Accessor<Host>, catalog: { refetch(): void }) {
+  const health = resource(host, (each, { refetching }) => each.health(refetching).catch(() => undefined));
+  const issues = () => {
+    const known = health();
+    return Object.fromEntries(agentIds.flatMap((agent) => {
+      const issue = healthIssue(agent, known?.[agent], host().name);
+      return issue ? [[agent, issue]] : [];
+    }));
+  };
+  const check = () => (health.refetch(), catalog.refetch());
+  return { issues, check, picker: (): AgentIssues => ({ issues: issues(), onCheckAgain: check }) };
+}
+
+/** An agent that cannot run, in place of its models: why, Check again, and Settings' Providers. */
+function AgentIssue(props: { agent: Agent; text: string; onCheckAgain: () => void }) {
+  return (
+    <View accessibilityLiveRegion="polite" class="items-center gap-3 px-4 py-6">
+      <Text class="text-center text-sm text-muted-foreground">{props.text}</Text>
+      <View class="flex-row gap-2">
+        <Button accessibilityLabel="Check again" onPress={props.onCheckAgain} class={`${controlHeight} items-center justify-center rounded-(--radius-control) border border-border px-3 hover:bg-hover active:opacity-70`}>
+          <Text class="text-sm font-medium text-foreground">Check again</Text>
+        </Button>
+        <Button accessibilityLabel="Open Settings" onPress={() => openSettings(props.agent)} class={`${controlHeight} items-center justify-center rounded-(--radius-control) px-3 hover:bg-hover active:opacity-70`}>
+          <Text class="text-sm font-medium text-foreground">Open Settings</Text>
+        </Button>
+      </View>
+    </View>
+  );
+}
+
 /** The model an agent uses when none is chosen: the one it marks default, else its first. */
 export const defaultModelOf = (models: CatalogModel[] | undefined) => (models?.find((model) => model.isDefault) ?? models?.find((model) => !model.legacy) ?? models?.[0])?.id;
 
@@ -90,6 +137,8 @@ export type ModelPickerProps = {
   lockedAgent?: Agent;
   onChange: (agent: Agent, model: string) => void;
   placement?: "top" | "bottom";
+  /** The agents that cannot run on the machine: said in place of their models. */
+  agentIssues?: AgentIssues;
 };
 
 export function ModelPicker(props: ModelPickerProps) {
@@ -104,7 +153,7 @@ export function ModelPicker(props: ModelPickerProps) {
   if (presentation === "popover") keymap.bind("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
   const trigger = () => <MenuTrigger icon={agentIcons[props.agent]} iconClass="text-foreground" label={chosen()?.label ?? "Model"} accessibilityLabel="Model" chevron />;
   const content = (catalog: ModelCatalog, grouped?: boolean) => (
-    <Content catalog={catalog} agent={props.agent} chosen={chosenId()} lockedAgent={props.lockedAgent} grouped={grouped} onChange={(agent, model) => (open.set(false), props.onChange(agent, model))} onClose={() => open.set(false)} />
+    <Content catalog={catalog} agent={props.agent} chosen={chosenId()} lockedAgent={props.lockedAgent} grouped={grouped} agentIssues={props.agentIssues} onChange={(agent, model) => (open.set(false), props.onChange(agent, model))} onClose={() => open.set(false)} />
   );
   return (
     <If
@@ -192,7 +241,7 @@ function systemMenu(catalog: ModelCatalog, agent: Agent, chosen: string | undefi
 }
 
 /** The picker's list; `grouped` (a phone's sheet): no rail, every agent's models under its own heading, favorites first. */
-function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | undefined; lockedAgent?: Agent; grouped?: boolean; onChange: (agent: Agent, model: string) => void; onClose: () => void }) {
+function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | undefined; lockedAgent?: Agent; grouped?: boolean; agentIssues?: AgentIssues; onChange: (agent: Agent, model: string) => void; onClose: () => void }) {
   const chosenModel = () => props.catalog[props.agent].find((model) => model.id === props.chosen);
   const tab = signal<Tab>(props.agent);
   const query = signal("");
@@ -215,6 +264,7 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
     const first = at === "favorites" ? props.agent : at;
     if (query().trim()) return [first, ...agentIds.filter((agent) => agent !== first)].flatMap((agent) => props.catalog[agent].map((model) => item(agent, model, agents[agent].label)));
     if (props.grouped) return groupedItems();
+    if (issueShown()) return [];
     if (at === "favorites") return favorites().flatMap((key) => {
       const found = byKey().get(key);
       return found ? [item(found.agent, found.model)] : [];
@@ -236,6 +286,18 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
     const toggle = { id: legacyRow, label: older() ? "Hide older models" : `Older models (${legacy})`, group: "More", keywords: [], checked: false, disabled: false };
     return [...favorite, ...models, ...(legacy ? [toggle] : [])];
   };
+  /** The tab's agent cannot run: why, in place of its (empty) list. */
+  const issueShown = () => {
+    const at = tab();
+    if (query().trim() || at === "favorites") return undefined;
+    const text = props.agentIssues?.issues[at];
+    return text ? { agent: at, text } : undefined;
+  };
+  const emptyText = () => {
+    const at = tab();
+    if (query().trim()) return "No models match";
+    return at === "favorites" ? "No favorites yet" : `${agents[at].label} lists no models`;
+  };
   const tabs = (): Tab[] => [...(favorites().length ? (["favorites"] as const) : []), ...agentIds];
   const pick = (next: Tab) => {
     tab.set(next);
@@ -246,7 +308,8 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
   return (
     <>
       <If when={!props.grouped}>
-        <ToggleGroup axis="vertical" class="w-12 items-center gap-1 border-r border-border bg-muted/40 py-2">
+        {/* A terminal draws no marks: its rail names the agents, as wide as their names. */}
+        <ToggleGroup axis="vertical" class={`gap-1 border-r border-border bg-muted/40 py-2 ${terminal ? "items-stretch px-1" : "w-12 items-center"}`}>
           <Each of={tabs()} key={(each) => each}>
             {(each) => {
               const tabOf = (): { label: string; icon: string; disabled: boolean } => {
@@ -260,9 +323,11 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
                     disabled={tabOf().disabled}
                     onChange={() => pick(each())}
                     accessibilityLabel={tabOf().disabled ? `${tabOf().label}: ${lockedReason}` : tabOf().label}
-                    class="min-h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover focus-visible:bg-hover aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm disabled:opacity-40"
+                    class={`min-h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover focus-visible:bg-hover aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm disabled:opacity-40 ${terminal ? "px-1" : ""}`}
                   >
-                    <Icon icon={tabOf().icon} size={16} />
+                    <If when={terminal} else={<Icon icon={tabOf().icon} size={16} />}>
+                      <Text class="text-sm text-muted-foreground">{tabOf().label}</Text>
+                    </If>
                   </Toggle>
                 </View>
               );
@@ -308,12 +373,16 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
             <Text class="border-t border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
           </If>
         }
-        empty={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{tab() === "favorites" && !query().trim() ? "No favorites yet" : "No models match"}</Text>}
+        empty={
+          <If when={issueShown()} else={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText()}</Text>}>
+            {(issue) => <AgentIssue agent={issue().agent} text={issue().text} onCheckAgain={() => props.agentIssues?.onCheckAgain()} />}
+          </If>
+        }
         renderItem={(entry) => {
           if (entry.id === legacyRow)
             return (
               <View class="w-full flex-row items-center gap-2">
-                <Icon icon={older() ? ChevronDown : ChevronRight} size={14} class="text-muted-foreground" />
+                <Glyph icon={older() ? ChevronDown : ChevronRight} size={14} class="text-muted-foreground" />
                 <Text class="text-sm text-muted-foreground">{entry.label}</Text>
               </View>
             );
@@ -325,7 +394,7 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
               <Icon icon={agentIcons[found?.agent ?? "claude-code"]} size={14} class="text-muted-foreground group-focus:text-accent-foreground" />
               <Text class="min-w-0 shrink text-sm text-popover-foreground line-clamp-1">{entry.label}</Text>
               <If when={entry.checked}>
-                <Icon icon={Check} size={14} class="text-foreground" />
+                <Glyph icon={Check} size={14} class="text-foreground" />
               </If>
               <View class="flex-1" />
               <Button

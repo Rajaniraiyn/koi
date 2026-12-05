@@ -34,7 +34,7 @@ export type SessionInfo = {
   id: string;
   workspace: string;
   agent: Agent;
-  /** The agent's own title once it names the session, else the first prompt's first 60 characters. */
+  /** The agent's own title once it names the session, else the first prompt's first line, cut to `titleLength` (`titleOf`). */
   title: string;
   status: ChatStatus;
   waiting: boolean;
@@ -60,6 +60,18 @@ export type DefaultsChange = { agent?: Agent | null; agents?: Partial<Record<Age
 export type ImageAttachment = { mediaType: string; data: string; name?: string };
 /** What one prompt carries at most: Claude's and Codex's image types, a few images, each under Claude's 5 MB. */
 export const imageLimits = { count: 4, bytes: 5_000_000, types: ["image/jpeg", "image/png", "image/gif", "image/webp"] };
+
+/** The longest title a first prompt gives a session. */
+export const titleLength = 60;
+
+/** A first prompt as a session's title: its first line, cut at a word within `titleLength` characters, with "…". */
+export function titleOf(prompt: string) {
+  const line = prompt.trim().split("\n", 1)[0].trim();
+  if (line.length <= titleLength) return line;
+  const room = line.slice(0, titleLength - 1);
+  const word = room.lastIndexOf(" ");
+  return `${(word > 0 ? room.slice(0, word) : room).trimEnd()}…`;
+}
 
 /** Where sessions without a workspace run: a folder of its own in the machine's home. */
 export const scratchPath = (home: string) => `${home}/.koi/scratch`;
@@ -111,8 +123,15 @@ export type Host = Actions & {
   chat(session: string): ChatView;
   /** A remote host's connection. */
   connected?: Accessor<boolean>;
+  /** A remote host's connection: up, being retried (calls wait), or given up on (calls fail at once). */
+  connection?: Accessor<Connection>;
+  /** Tries a remote host's connection again now. */
+  retry?(): void;
   close?(): void;
 };
+
+/** Where a remote host's connection is: `reconnecting` while its retries last, `offline` once they ran out. */
+export type Connection = "connected" | "reconnecting" | "offline";
 
 /** What a host's observers hear: its lists changed, or a turn started in a session. */
 export type HostEvent = { type: "lists" } | { type: "turn"; session: string };
@@ -245,7 +264,7 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       checkImages(images);
       if (images.length && transport.replay()) throw new Error("Images go with a new prompt: send them once the agent finishes");
       if (await transport.steer(text)) return setInfo(id, { updated: Date.now() });
-      setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: text.slice(0, 60) || "Image", updated: Date.now() });
+      setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: titleOf(text) || "Image", updated: Date.now() });
       remember(id);
       // The host stamps when the turn started: every view (here or a mirror, opened whenever) counts from it.
       // Given as parts, the message starts its turn at once: a prompt right after it steers that turn.

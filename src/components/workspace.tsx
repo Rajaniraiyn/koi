@@ -3,16 +3,16 @@
 // session's title, its workspace and machine). With nothing open it is never
 // empty: it is the draft of a new session in the workspace worked in last,
 // made when its first prompt is sent; with no workspace yet, T3's hero.
-import { keymap, resource, signal, Text, View } from "nsh";
+import { keymap, platform, resource, signal, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
 import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from "../host";
-import { attachmentsOf, setAttachments, takeAttachments } from "../attachments";
+import { attachmentsOf, setAttachments } from "../attachments";
 import { draftOf, setDraft } from "../drafts";
 import { hosts, local } from "../machines";
-import { island, openSession, pairingDialog, phone, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
+import { island, openSession, openSettings, pairingDialog, phone, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
 import { TitleBar } from "../ui/title-bar";
 import { addWorkspace, chooseTarget, draftTarget, folderName, newSession, runSessionAction, sessionActions, startScratch, StateMark, stateOf, type Target } from "../pages/home";
 import { Conversation } from "../pages/session";
@@ -20,8 +20,9 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
-import { Composer } from "./composer";
-import { defaultModelOf, modelCatalog } from "./model-picker";
+import { keys } from "./command-palette";
+import { Composer, ComposerNotice, connectionNotice, type Notice } from "./composer";
+import { agentHealth, defaultModelOf, modelCatalog } from "./model-picker";
 
 const targetName = (target: Target) => (target.scratch ? "No workspace" : folderName(target.path));
 
@@ -36,8 +37,8 @@ export function Bar(props: { children: JSX.Element }) {
     <TitleBar inset={island} class="border-b border-line">
       <If when={!sidebarDocked()}>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
-          <IconButton icon={PanelLeftOpen} label="Show sidebar" shortcut="mod+b" onPress={toggleSidebar} />
-          <IconButton icon={SquarePen} label="New session" shortcut="mod+n" onPress={newSession} />
+          <IconButton icon={PanelLeftOpen} label="Show sidebar" shortcut={keys.sidebar} onPress={toggleSidebar} />
+          <IconButton icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
           <ToolbarSeparator class="mx-1 h-4 w-px bg-line" />
         </Toolbar>
       </If>
@@ -119,6 +120,9 @@ function TargetPicker(props: { target: Target }) {
   );
 }
 
+/** In a terminal the draft's hero sits low, under a taller space than the one below it: a prompt line near the bottom, as a shell's. */
+const terminal = platform.idiom === "terminal";
+
 /** The draft's key in the drafts, per workspace: what was typed stays when you look elsewhere. */
 const draftKey = (target: Target) => `new\n${target.path}`;
 
@@ -135,33 +139,54 @@ function Draft(props: { target: Target }) {
   /** The model: picked, else the workspace's last, else the agent's default. */
   const model = () => picked().models[agent()] ?? defaults()?.agents[agent()].model ?? defaultModelOf(catalog()?.[agent()]);
   const chosenMode = () => picked().modes[agent()] ?? defaults()?.agents[agent()].permissionMode;
+  const health = agentHealth(host, catalog);
+  // The first prompt makes the session and starts it; only once the host took it does the draft clear and the session
+  // open. While the machine reconnects it waits; when it fails the text and images stay, and why shows over the composer.
   const sending = signal(false);
+  const sendError = signal<string>();
   const send = async () => {
     const prompt = text().trim();
     const target = props.target;
     const images = attachmentsOf(host(), draftKey(target));
     if ((!prompt && !images.length) || sending()) return;
     sending.set(true);
+    sendError.set(undefined);
+    let id: string | undefined;
     try {
-      const id = await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path));
+      id = await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path));
       await target.host.setAgent(id, agent());
       const chosen = model();
       if (chosen) await target.host.setModel(id, chosen);
       const permissionMode = chosenMode();
       if (permissionMode) await target.host.setPermissionMode(id, permissionMode);
-      setDraft(target.host, draftKey(target), "");
+      await target.host.send(id, prompt, images.length ? images : undefined);
+      if (text().trim() === prompt) setDraft(target.host, draftKey(target), "");
+      setAttachments(target.host, draftKey(target), attachmentsOf(target.host, draftKey(target)).filter((image) => !images.includes(image)));
       openSession(target.host, id);
-      await target.host.send(id, prompt, takeAttachments(target.host, draftKey(target)));
+    } catch (error) {
+      sendError.set(error instanceof Error ? error.message : String(error));
+      // The session never started: it goes, so a retry makes a fresh one.
+      if (id) target.host.removeSession(id).catch(() => {});
     } finally {
       sending.set(false);
     }
+  };
+  const offline = () => host().connection?.() === "offline";
+  /** Over the composer: the machine offline or reconnecting, a send that failed, or the chosen agent cannot run there. */
+  const notice = (): Notice | undefined => {
+    const connection = connectionNotice(host());
+    if (connection && (offline() || !sendError())) return connection;
+    const failed = sendError();
+    if (failed) return { text: failed, tone: "error" };
+    const issue = health.issues()[agent()];
+    return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: health.check }, { label: "Open Settings", onPress: () => openSettings(agent()) }] } : undefined;
   };
   return (
     <View class="flex-1">
       <Bar>
         <Text class="pl-1 text-sm font-semibold text-foreground">New session</Text>
       </Bar>
-      <View class="flex-1 justify-end px-4 pb-6">
+      <View class={`justify-end px-4 pb-6 ${terminal ? "grow-2" : "flex-1"}`}>
         <View class="w-full max-w-184 items-center gap-2 self-center">
           <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
           <View class="flex-row items-center gap-0.5">
@@ -170,14 +195,21 @@ function Draft(props: { target: Target }) {
           </View>
         </View>
       </View>
-      <View class="w-full max-w-184 self-center px-4">
+      <View class="w-full max-w-184 gap-2 self-center px-4">
+        <If when={notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
         <Composer
           draft={text()}
           onDraft={(value) => setDraft(host(), draftKey(props.target), value)}
-          onSend={send}
+          onSend={() => void send()}
           busy={false}
-          disabled={sending()}
-          model={{ catalog: catalog(), agent: agent(), model: model(), onChange: (next, id) => picked.update((was) => ({ ...was, agent: next, models: { ...was.models, [next]: id } })) }}
+          disabled={sending() || offline()}
+          model={{
+            catalog: catalog(),
+            agent: agent(),
+            model: model(),
+            onChange: (next, id) => picked.update((was) => ({ ...was, agent: next, models: { ...was.models, [next]: id } })),
+            agentIssues: health.picker(),
+          }}
           permission={{ modes: permissionModesOf(agent()), value: chosenMode() ?? "", onChange: (mode) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: mode } })) }}
           docked={false}
           attachments={{ images: attachmentsOf(host(), draftKey(props.target)), onChange: (images) => setAttachments(host(), draftKey(props.target), images) }}
@@ -203,7 +235,7 @@ function Empty(props: { icon: string; title: string; detail: string; children: J
         <Text class="mt-2 text-center text-sm leading-relaxed text-muted-foreground">{props.detail}</Text>
         <View class="mt-6 flex-row flex-wrap justify-center gap-2">{props.children}</View>
         <If when={!touch}>
-          <Text class="mt-8 text-center text-xs text-faint">{`${keymap.label("mod+k")} searches sessions and runs commands`}</Text>
+          <Text class="mt-8 text-center text-xs text-faint">{`${keymap.label(keys.palette)} searches sessions and runs commands`}</Text>
         </If>
       </View>
     </View>
