@@ -48,7 +48,7 @@ import { IconButton, Tip } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { SidebarRow } from "../ui/row";
 import { Spinner } from "../ui/spinner";
-import { material, noWindowControls, TitleBar } from "../ui/title-bar";
+import { material, TitleBar } from "../ui/title-bar";
 import { controlHeight, iconSize } from "../ui/scale";
 
 const close = () => settingsOpen.set(false);
@@ -130,10 +130,6 @@ function DesktopSettings() {
           <If when={window}>
             <TitleBar class="border-b border-line">
               <Text role="header" class="line-clamp-1 flex-1 pl-2 text-sm font-semibold text-foreground">{settingsTitle()}</Text>
-              {/* Where the system draws no close button (a tiling desktop's), the app's. */}
-              <If when={window && noWindowControls(window)}>
-                <CloseButton />
-              </If>
             </TitleBar>
           </If>
           <Scroll class="flex-1" contentClass="items-center px-8 pb-12">

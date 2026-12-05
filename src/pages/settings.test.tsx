@@ -72,7 +72,7 @@ test("a machine's defaults start the sessions of workspaces that remember nothin
   expect(back.agents.codex).toEqual({ model: undefined, permissionMode: "plan" });
 });
 
-test("Settings' window is titled with its page; where the desktop draws no close button (a tiling one's) it has its own", async () => {
+test("Settings' window is titled with its page, leaves closing to the desktop (its own bar, or a tiling one's keys) and Escape", async () => {
   const app = await open("../../app.tsx", { platform: "linux", width: 1100, height: 760 });
   await app.press("label:Settings");
   await app.waitFor("text:New sessions");
@@ -81,6 +81,7 @@ test("Settings' window is titled with its page; where the desktop draws no close
   expect(app.window("settings").state()?.contentBounds.size.width).toBeGreaterThanOrEqual(640);
   await app.press("label:Appearance");
   await app.waitFor("role:header[Appearance]");
-  await app.press("label:Close settings");
+  expect(app.shows("label:Close settings")).toBe(false);
+  await app.keyboard.press("escape");
   await app.waitUntil(() => app.window("settings").state() === null);
 });

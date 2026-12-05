@@ -386,7 +386,8 @@ export function Machine(props: { host: Host; onForget?: () => void }) {
           icon={FolderPlus}
           title="No workspaces yet"
           text={`Add a folder${several() ? ` on ${host.name}` : ""} to start sessions in it.`}
-          action={<Button variant="secondary" icon={FolderPlus} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} />}
+          // One machine: the main pane's welcome already offers it; several: this machine's own.
+          action={several() ? <Button variant="secondary" icon={FolderPlus} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} /> : undefined}
         />
       </If>
     </View>

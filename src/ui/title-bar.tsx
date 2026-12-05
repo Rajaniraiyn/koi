@@ -46,8 +46,6 @@ export const controlsOffset = () => {
 export const hiddenTitleBar = () => ({ style: "hidden" as const, height: appBarHeight(), controlsOffset: platform.os === "macos" ? controlsOffset() : undefined });
 /** The title bar's height where it is drawn now in `window`: the window's, else the app's own. */
 const barHeight = (window: WindowRef | undefined) => window?.titleBar().height || appBarHeight();
-/** Whether `window` draws no controls of its own in its bar (a tiling desktop's, Omarchy's): the app shows its close. */
-export const noWindowControls = (window: WindowRef) => window.titleBar().left + window.titleBar().right === 0;
 
 /**
  * `inset`: the row at the top of the main pane (the island, `shell.tsx`), level with the window's controls and the

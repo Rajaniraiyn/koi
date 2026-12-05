@@ -55,5 +55,6 @@ test("the draft's workspace is marked; with its last workspace removed, the mach
   await app.rightClick("label:Collapse work");
   await app.chooseMenuItem("Remove workspace");
   await app.waitFor("text:No workspaces yet");
-  expect(app.shows("role:button[Add workspace on preview]")).toBe(true);
+  // One machine: the main pane's welcome offers it, not a second button in the sidebar.
+  expect(app.shows("role:button[Add workspace on preview]")).toBe(false);
 });
