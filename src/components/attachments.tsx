@@ -11,6 +11,7 @@ import { imageLimits } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
+import { iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
 
 type Add = (images: ImageAttachment[]) => void;
@@ -19,12 +20,12 @@ type Add = (images: ImageAttachment[]) => void;
 export function AttachButton(props: { count: number; onAttach: Add; disabled?: boolean }) {
   const room = () => imageLimits.count - props.count;
   const add = async (from: "library" | "camera") => {
-    if (room() <= 0) return notify(`A prompt takes at most ${imageLimits.count} images`);
+    if (room() <= 0) return notify(`A prompt takes at most ${imageLimits.count} images`, { tone: "error" });
     try {
       const images = from === "camera" ? await takePhoto() : await pickImages(room());
       if (images.length) props.onAttach(images);
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error));
+      notify(error instanceof Error ? error.message : String(error), { tone: "error" });
     }
   };
   return (
@@ -53,14 +54,14 @@ export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (i
         <Each of={props.images}>
           {(image, index) => (
             <View class="size-14">
-              <Image src={imageUrl(image())} accessibilityLabel={image().name ?? "Image"} class="size-14 rounded-lg border border-border bg-muted" style={{ objectFit: "cover" }} />
+              <Image src={imageUrl(image())} accessibilityLabel={image().name ?? "Image"} class="size-14 rounded-(--radius-control) border border-border bg-muted" style={{ objectFit: "cover" }} />
               <Button
                 accessibilityLabel={`Remove ${image().name ?? "image"}`}
                 onPress={() => props.onRemove(index())}
                 hitSlop={6}
                 class="absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover hover:bg-accent active:bg-selected"
               >
-                <Icon icon={X} size={12} class="text-muted-foreground" />
+                <Icon icon={X} size={iconSize.tiny} class="text-muted-foreground" />
               </Button>
             </View>
           )}
@@ -77,7 +78,7 @@ export function MessageImages(props: { message: AgentMessage }) {
     <If when={images().length}>
       <View class="flex-row flex-wrap justify-end gap-2">
         <Each of={images()}>
-          {(image) => <Image src={image().url} accessibilityLabel={image().filename ?? "Image"} class="size-24 rounded-xl border border-border bg-muted" style={{ objectFit: "cover" }} />}
+          {(image) => <Image src={image().url} accessibilityLabel={image().filename ?? "Image"} class="size-24 rounded-(--radius) border border-border bg-muted" style={{ objectFit: "cover" }} />}
         </Each>
       </View>
     </If>

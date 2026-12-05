@@ -4,16 +4,19 @@
 // host (this machine's or a paired one's) the first time it is expanded. The
 // typed path and the tree follow each other: typing a path reveals it, Tab
 // completes it, and selecting a folder fills it in. Return adds it. For this
-// desktop's own folders the system's dialog is on offer.
+// desktop's own folders the system's dialog is on offer (`browseLocal`, which
+// "Add workspace…" opens straight away on the desktops). A terminal draws the
+// tree's rows itself: labels indented two Cells a level after its own ▸ / ▾.
 import { keymap, platform, signal, Text, View } from "nsh";
-import { touch } from "../nav";
+import { picking, touch } from "../nav";
 import { Checkbox, Sheet, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { AlertCircle, Check, ChevronRight, Folder, FolderOpen } from "nsh-icon-lucide";
 import { FolderPicker as SystemDialog } from "koi-folder-picker";
 import type { Host } from "../host";
 import { local } from "../machines";
-import { Button } from "../ui/button";
+import { Button, inDialogOrder } from "../ui/button";
+import { terminal } from "../ui/glyph";
 import { controlHeight, iconSize } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -21,6 +24,26 @@ import { Spinner } from "../ui/spinner";
 
 /** The system's dialog shows this machine's folders, in a window (not the terminal's). */
 const hasSystemDialog = (host: Host) => host === local && platform.idiom !== "terminal";
+
+/** Whether this machine's own folders can be chosen in the system's dialog: a desktop (not its terminal) running agents. */
+export const canBrowseLocal = () => !!local && hasSystemDialog(local) && !touch;
+
+/**
+ * Asks for one of this machine's folders in the system's dialog (from `from`, else home) and adds it as a workspace:
+ * the folder added, or undefined when cancelled. Where there is no such dialog (`canBrowseLocal`), it opens the
+ * app's picker on this machine instead.
+ */
+export async function browseLocal(from?: string): Promise<string | undefined> {
+  if (!local) return;
+  if (!canBrowseLocal()) {
+    picking.set(local);
+    return;
+  }
+  const picked = await SystemDialog.pick("Add a workspace", from ?? local.home);
+  if (!picked) return;
+  await local.addWorkspace(picked);
+  return picked;
+}
 
 /** A folder's listing: on its way, its folders' names, or why it cannot be read. */
 type Listing = { state: "loading" } | { state: "listed"; names: string[] } | { state: "failed"; reason: string };
@@ -195,8 +218,8 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
           selected={selected()}
           onSelectedChange={({ selected: id }) => (selected.set(id), typed.set(id === "/" ? "/" : `${id}/`))}
           onAction={({ id }) => !noteKind(id) && choose(id)}
-          itemClass="group rounded-(--radius-control) hover:bg-hover selected:bg-selected focus-visible:ring-2 focus-visible:ring-ring"
-          renderItem={row}
+          itemClass={`group rounded-(--radius-control) hover:bg-hover selected:bg-selected focus-visible:ring-2 focus-visible:ring-ring ${terminal ? "selected:font-bold selected:text-primary" : ""}`}
+          renderItem={terminal ? undefined : row}
           accessibilityLabel="Folders"
         />
       </View>
@@ -212,17 +235,20 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         </Checkbox>
         <View class="flex-1" />
         <If when={hasSystemDialog(props.host) && !touch}><Button label="Browse…" onPress={browse} /></If>
-        <Button label="Cancel" onPress={props.onClose} />
-        <Button variant="primary" label={`Add ${nameOf(chosen())}`} onPress={() => choose()} />
+        {/* A label that keeps its width as the selection moves; the path field shows which folder, and screen readers hear it. */}
+        {inDialogOrder([
+          <Button label="Cancel" onPress={props.onClose} />,
+          <Button variant="primary" label="Add" accessibilityLabel={`Add ${nameOf(chosen())}`} onPress={() => choose()} />,
+        ])}
       </View>
     </>
   );
   return touch ? (
-    <Sheet open onOpenChange={({ open }) => !open && props.onClose()} side="bottom" detents={["medium", "large"]} grabber popupClass="gap-3 rounded-t-2xl bg-popover p-4 pb-[env(safe-area-inset-bottom)]" backdropClass="bg-scrim" accessibilityLabel="Add a workspace">
+    <Sheet open onOpenChange={({ open }) => !open && props.onClose()} side="bottom" detents={["medium", "large"]} grabber popupClass="gap-3 rounded-t-(--radius-pane) bg-popover p-4 pb-[env(safe-area-inset-bottom)]" backdropClass="bg-scrim" accessibilityLabel="Add a workspace">
       {body}
     </Sheet>
   ) : (
-    <Dialog open onClose={props.onClose} class="m-auto h-[70%] w-full max-w-lg gap-3 rounded-(--radius) bg-popover p-5" accessibilityLabel="Add a workspace">
+    <Dialog open onClose={props.onClose} class="m-auto h-[70%] w-full max-w-lg gap-3 rounded-(--radius) border border-border bg-popover p-5 shadow-2xl" accessibilityLabel="Add a workspace">
       {body}
     </Dialog>
   );

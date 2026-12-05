@@ -22,7 +22,7 @@ export async function share(title: string, text: string, anchor?: ViewRef) {
 /** Shares `session`'s transcript, as far as this device has it. */
 export async function shareSession(host: Host, session: SessionInfo, anchor?: ViewRef) {
   const { messages } = host.chat(session.id);
-  if (!messages.length) return notify("Nothing to share yet");
+  if (!messages.length) return notify("Nothing to share yet", { tone: "error" });
   await share(session.title, transcript(session.title, messages), anchor);
 }
 

@@ -10,14 +10,16 @@ import { Bot, ChevronDown, ChevronRight, FilePen, FileSearch, FileText, Globe, L
 import type { JSX } from "nsh/jsx-runtime";
 import type { ApprovalDecision } from "../host";
 import type { AgentTools } from "../host/messages";
-import { Button } from "../ui/button";
+import { Button, inDialogOrder } from "../ui/button";
+import { Glyph } from "../ui/glyph";
+import { iconSize, smallHeight } from "../ui/scale";
 
 export type ToolPart = ToolUIPart<AgentTools> | DynamicToolUIPart;
 type Look = { icon: string; title: string; detail?: JSX.Element };
 
 /** A height that fits `lines` lines of code (of `line` points each), up to `most`. */
 const fit = (lines: number, line: number, most: number, pad = 16) => Math.min(most, Math.max(1, lines) * line + pad);
-const frame = "overflow-hidden rounded-lg border border-border bg-card";
+const frame = "overflow-hidden rounded-(--radius) border border-border bg-card";
 /** A command's output. Written again whenever its width in cells changes, so long lines wrap to the width it has (a phone's, a resized window's), never to the one it was made at. */
 function Output(props: { text: string }) {
   let view: TerminalRef | undefined;
@@ -58,12 +60,20 @@ export function changesOf(part: ToolPart): FileChange[] {
   }
 }
 const diffs = (part: ToolPart) => <Each of={changesOf(part)}>{(change) => <Diff {...change()} />}</Each>;
+/** A command in full, wrapped in the code font. */
+const command = (text: string) => (
+  <View selectable class={`${frame} px-2.5 py-2`}>
+    <Text accessibilityLabel="Command" class="font-mono text-xs text-foreground">{text}</Text>
+  </View>
+);
 const lines = (items: string[]) => <Text class="text-sm text-foreground/80">{items.join("\n")}</Text>;
 
 function look(part: ToolPart): Look {
   switch (part.type) {
     case "tool-bash": {
       const title = part.input?.command ?? "";
+      // Asking to run, the whole command, wrapped, so a long `rm` or `git push --force` is read before it is allowed.
+      if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: command(title) };
       if (part.state !== "output-available") return { icon: TerminalIcon, title };
       const out = part.output;
       return { icon: TerminalIcon, title, detail: terminal("output" in out ? (out.output ?? "") : [out.stdout, out.stderr].filter(Boolean).join("\n")) };
@@ -110,16 +120,25 @@ const states: Record<ToolPart["state"], string | null> = {
   "output-denied": "Denied",
 };
 
-/** One line of the timeline: an icon, a title, and what opening it shows. */
-export function Row(props: { icon: string; title: string; mono?: boolean; status?: string | null; failed?: boolean; detail?: JSX.Element; open?: boolean; onToggle?: () => void }) {
+/** The status's color: a failure's, one waiting on the user's (the sidebar's mark for it), else muted. */
+const statusTone = { failed: "text-destructive", waiting: "text-warn", none: "text-muted-foreground" };
+
+/** One line of the timeline: an icon, a title, and what opening it shows; one that opens is lit under the pointer. */
+export function Row(props: { icon: string; title: string; mono?: boolean; status?: string | null; failed?: boolean; waiting?: boolean; detail?: JSX.Element; open?: boolean; onToggle?: () => void }) {
+  const tone = () => statusTone[props.failed ? "failed" : props.waiting ? "waiting" : "none"];
   return (
     <Collapsible reveal open={!!props.open && !!props.detail} content={<View class="gap-2 pt-1 pb-2 pl-6">{props.detail}</View>}>
-      <Pressable onPress={() => props.onToggle?.()} disabled={!props.detail} accessibilityLabel={props.title} class="h-7 flex-row items-center gap-2 rounded-md active:opacity-60">
-        <Icon icon={props.icon} size={14} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
-        <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground`}>{props.title}</Text>
-        <If when={props.status}>{(status) => <Text class={`text-xs ${props.failed ? "text-destructive" : "text-muted-foreground"}`}>{status()}</Text>}</If>
+      <Pressable
+        onPress={() => props.onToggle?.()}
+        disabled={!props.detail}
+        accessibilityLabel={props.title}
+        class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${props.detail ? "hover:bg-hover active:bg-selected" : ""}`}
+      >
+        <Icon icon={props.icon} size={iconSize.small} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
+        <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${props.detail ? "group-hover:text-foreground" : ""}`}>{props.title}</Text>
+        <If when={props.status}>{(status) => <Text class={`text-xs ${tone()}`}>{status()}</Text>}</If>
         <If when={props.detail}>
-          <Icon icon={props.open ? ChevronDown : ChevronRight} size={12} class="text-muted-foreground" />
+          <Glyph icon={props.open ? ChevronDown : ChevronRight} size={iconSize.tiny} class="text-muted-foreground" />
         </If>
       </Pressable>
     </Collapsible>
@@ -128,11 +147,12 @@ export function Row(props: { icon: string; title: string; mono?: boolean; status
 
 /** Answers a tool approval: this call, like calls for the rest of the session, or no. */
 export type Approve = (approvalId: string, decision: ApprovalDecision) => void;
-const answers: { decision: ApprovalDecision; label: string; variant: "secondary" | "primary" }[] = [
+/** The answers, in the system's order: Allow last, or first on Windows. */
+const answers: { decision: ApprovalDecision; label: string; variant: "secondary" | "primary" }[] = inDialogOrder([
   { decision: "deny", label: "Deny", variant: "secondary" },
   { decision: "allow-session", label: "Allow for session", variant: "secondary" },
   { decision: "allow", label: "Allow", variant: "primary" },
-];
+] as const);
 
 export function Tool(props: { part: ToolPart; onApprove: Approve }) {
   const error = () => (props.part.state === "output-error" ? props.part.errorText : null);
@@ -142,13 +162,14 @@ export function Tool(props: { part: ToolPart; onApprove: Approve }) {
   const open = () => opened() || approval() !== null || error() !== null;
   const shown = () => look(props.part);
   return (
-    <View class={approval() ? "gap-2 rounded-lg border border-border bg-card px-3 py-2" : ""}>
+    <View class={approval() ? "gap-2 rounded-(--radius) border border-border bg-card px-3 py-2" : ""}>
       <Row
         icon={shown().icon}
         title={shown().title}
         mono={props.part.type === "tool-bash"}
         status={states[props.part.state]}
         failed={props.part.state === "output-error"}
+        waiting={props.part.state === "approval-requested"}
         detail={shown().detail}
         open={open()}
         onToggle={() => opened.set(!opened())}

@@ -1,6 +1,8 @@
 // A button: an action, in one of the app's variants, with an optional leading
-// icon. Its look is the theme's.
-import { Text } from "nsh";
+// icon. Its look is the theme's. `inDialogOrder` lays a dialog's buttons out as
+// the system does: the primary action last (macOS, GNOME, iOS, Android, the
+// web), or first on Windows (Fluent).
+import { platform, Text } from "nsh";
 import { Button as Base } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { controlHeight, iconSize } from "./scale";
@@ -26,3 +28,6 @@ export function Button(props: { label: string; onPress: () => void; variant?: ke
     </Base>
   );
 }
+
+/** A dialog's or a toolbar's buttons, given as macOS orders them (the primary action last), in the order this system puts them. */
+export const inDialogOrder = <T,>(buttons: readonly T[]): T[] => (platform.os === "windows" ? [...buttons].reverse() : [...buttons]);

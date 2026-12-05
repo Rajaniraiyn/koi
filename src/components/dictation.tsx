@@ -39,7 +39,7 @@ export function DictationButton(props: { text: string; onText: (text: string) =>
       if (text) props.onText(join(text));
       if (listening() === session) listening.set(undefined);
       const failure = error && failures[error];
-      if (failure) notify(failure);
+      if (failure) notify(failure, { tone: "error" });
     });
     listening.set(session);
   };

@@ -6,12 +6,15 @@
 // drawn: a bordered popover surface with a soft shadow, rows with an icon, and
 // for a choice of one, a check on the chosen row and what each choice does
 // under it. `MenuTrigger` is the button that opens a menu: an icon, a label, a
-// chevron.
+// chevron. In a terminal the check and the chevron are its characters
+// (`glyph.tsx`), and the chosen row is bold beside its check, so it reads apart
+// from the row the keyboard is on (which the terminal draws reversed).
 import { platform, Text, View } from "nsh";
 import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuButton, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
 import { isAvailable as hasSystemMenus, Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown } from "nsh-icon-lucide";
+import { Glyph, terminal } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { control, controlHeight, iconSize } from "./scale";
 
@@ -38,7 +41,7 @@ export type MenuAction<Id extends string = string> = {
 };
 type Props<Id extends string> = { items: readonly MenuAction<Id>[]; onSelect: (id: Id) => void };
 
-const popupClass = "min-w-48 max-w-80 rounded-lg border border-border bg-popover p-1 shadow-lg";
+const popupClass = "min-w-48 max-w-80 rounded-(--radius) border border-border bg-popover p-1 shadow-lg";
 
 const Items = <Id extends string>(props: Props<Id>) => (
   <Each of={props.items}>
@@ -53,17 +56,17 @@ const Items = <Id extends string>(props: Props<Id>) => (
           checked={item().checked}
           role={item().checked === undefined ? undefined : "menuitemradio"}
           accessibilityLabel={item().accessibilityLabel ?? item().label}
-          class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent focus:bg-accent data-destructive:hover:bg-down-tint data-destructive:focus:bg-down-tint`}
+          class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 hover:bg-accent focus:bg-accent data-destructive:hover:bg-down-tint data-destructive:focus:bg-down-tint`}
         >
           <If when={item().icon}>
             {(icon) => <Icon icon={icon()} size={iconSize.base} class="text-muted-foreground group-data-destructive:text-destructive" />}
           </If>
           <View class="min-w-0 flex-1">
-            <Text class="text-sm text-popover-foreground group-data-destructive:text-destructive">{item().label}</Text>
+            <Text class={`text-sm text-popover-foreground group-data-destructive:text-destructive ${terminal && item().checked ? "font-bold" : ""}`}>{item().label}</Text>
             <If when={item().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
           </View>
           <If when={item().checked}>
-            <Icon icon={Check} size={iconSize.small} class="text-foreground" />
+            <Glyph icon={Check} size={iconSize.small} class="text-foreground" />
           </If>
         </MenuItem>
       </>
@@ -143,7 +146,7 @@ export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: 
     <If when={props.label}>{(label) => <Text class="line-clamp-1 shrink text-sm font-medium text-foreground">{label()}</Text>}</If>
     {props.children}
     <If when={props.chevron}>
-      <Icon icon={ChevronDown} size={iconSize.tiny} class="text-faint" />
+      <Glyph icon={ChevronDown} size={iconSize.tiny} class="text-faint" />
     </If>
   </View>
 );

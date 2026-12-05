@@ -8,6 +8,8 @@ import { touch } from "../nav";
 export const control = touch ? "h-(--control-touch) min-w-(--control-touch)" : "h-(--control) min-w-(--control)";
 export const controlHeight = touch ? "min-h-(--control-touch)" : "min-h-(--control)";
 export const small = touch ? "h-(--control-sm-touch)" : "h-(--control-sm)";
+/** A small row's least height (a timeline's tool call), growing with large text rather than clipping it. */
+export const smallHeight = touch ? "min-h-(--control-sm-touch)" : "min-h-(--control-sm)";
 export const tiny = "h-(--control-xs) min-w-(--control-xs)";
 
 /** Icon sizes in points: beside a label or in a control (`base`), in a row's text (`small`), a chevron or a mark (`tiny`). */
