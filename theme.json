@@ -14,6 +14,7 @@
       "icon-sm": "14px",
       "icon": "16px",
       "content-width": "736px",
+      "thread-width": "784px",
       "sidebar-width": "272px",
       "sidebar-min": "224px",
       "sidebar-max": "440px",

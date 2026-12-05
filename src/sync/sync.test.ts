@@ -83,12 +83,15 @@ test("a device sets a session's permission mode, allows for the session, and ste
   const tool = () => chat.messages.at(-1)?.parts.find((part) => part.type === "tool-bash");
   await until(() => tool()?.state === "approval-requested");
   await remote.send(id, "also this");
-  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "steering-message" && part.parts[0]?.type === "text" && part.parts[0].text === "also this") ?? false);
-  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "text" && part.text === "steered: also this") ?? false);
+  // Queued until the agent takes it in (the echo agent: after its tool), then in the reply where it did.
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "data-steer" && part.data.text === "also this") ?? false);
+  expect(chat.messages.at(-1)?.parts.some((part) => part.type === "steering-message")).toBe(false);
   expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
 
   await remote.approve(id, "a", "allow-session");
   await until(() => chat.status === "ready" && tool()?.state === "output-available");
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "steering-message" && part.parts[0]?.type === "text" && part.parts[0].text === "also this") ?? false);
+  expect(chat.messages.at(-1)?.parts.some((part) => part.type === "text" && part.text === "steered: also this")).toBe(true);
   const bash = tool();
   if (bash?.type === "tool-bash" && bash.state === "output-available") expect((bash.output as { stdout: string }).stdout).toBe("ran for the session in acceptEdits");
   else throw new Error(`expected a finished tool-bash part, got ${bash?.type}`);

@@ -3,14 +3,18 @@
 // the send (or, while the agent works and nothing is typed, stop) button. On a
 // keyboard Return sends and Shift+Return breaks the line, or the other way
 // round as Settings says; Mod+Return always sends. Touch keyboards' Return
-// breaks the line. While the agent works a prompt steers its turn.
-import { cleanup, type InputRef, keymap, signal, View } from "nsh";
+// breaks the line. While the agent works a prompt steers its turn. Docked over
+// the conversation, the card is a translucent material that blurs what scrolls
+// under it, where the platform blurs a backdrop (not Linux; not a terminal,
+// where nothing floats); elsewhere it is solid.
+import { cleanup, type InputRef, keymap, signal, token, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp } from "nsh-icon-lucide";
 import { touch } from "../nav";
 import { sendKey } from "../settings";
 import { Tip } from "../ui/icon-button";
+import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
 import type { ImageAttachment } from "../attachments";
 import { AttachButton, AttachmentStrip } from "./attachments";
@@ -51,7 +55,11 @@ export function Composer(props: {
   let unbindSend: (() => void) | undefined;
   cleanup(() => unbindSend?.());
   return (
-    <View class="rounded-2xl border border-border bg-card shadow-sm">
+    <View
+      class={`rounded-2xl border border-border shadow-sm ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
+      ios={{ backdropMaterial: "regular" }}
+      style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)` } : undefined}
+    >
       <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
       <View class="px-4 pt-3.5 pb-2">
         <Input

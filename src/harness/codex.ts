@@ -132,6 +132,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       let compacting = false;
       const streaming = new Set<string>(); // text and reasoning items mid-stream
       const approvals = new Map<string, ServerRequest["id"]>();
+      /** Steers Codex accepted and has not reported taking in, by their `clientUserMessageId`. */
+      const steers = new Map<string, () => void>();
       let mode: CodexMode = start.permissionMode ? specModes[start.permissionMode] : "auto";
 
       /** The session's thread: resumed (`thread/resume`) if it has one, else started. */
@@ -175,8 +177,12 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           case "item/reasoning/summaryPartAdded":
             if (streaming.has(message.params.itemId)) stream("reasoning", message.params.itemId, "\n\n");
             return;
-          case "item/started":
-            return started(message.params.item, emit);
+          case "item/started": {
+            const { item } = message.params;
+            const steer = item.type === "userMessage" && item.clientId;
+            if (steer) (steers.get(steer)?.(), steers.delete(steer));
+            return started(item, emit);
+          }
           case "item/completed": {
             const { item } = message.params;
             if (item.type === "agentMessage" || item.type === "reasoning") {
@@ -206,9 +212,14 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             if (error) emit({ type: "error", error: new Error(error.message) });
             const unified = status === "completed" ? "stop" : status === "interrupted" ? "interrupted" : "error";
             const metadata: CodexFinishMetadata = { threadId: message.params.threadId, turnId: id };
-            finishTurn(emit, { unified, raw: status }, turn.usage && toUsage(turn.usage), { codex: metadata });
-            turn.finished();
+            const { finished, usage } = turn;
             turn = undefined;
+            const finish = () => (finishTurn(emit, { unified, raw: status }, usage && toUsage(usage), { codex: metadata }), finished());
+            // A completed turn took in every steer Codex accepted: one it did not report joins the reply before its end.
+            if (!steers.size || status !== "completed") return (steers.clear(), finish());
+            steers.forEach((taken) => taken());
+            steers.clear();
+            setTimeout(finish);
             return;
           }
           case "item/commandExecution/requestApproval":
@@ -245,9 +256,15 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             const decision: CommandExecutionApprovalDecision & FileChangeApprovalDecision = !approved ? "decline" : session ? "acceptForSession" : "accept";
             if (id !== undefined) codex.respond(id, { decision });
           },
-          // Steering: adds the message to the running turn.
+          // Steering: adds the message to the running turn, which takes it in at its next step (its `userMessage` item).
           submitUserMessage: async (text: string) => {
-            await codex.request<"turn/steer", TurnSteerResponse>("turn/steer", { threadId, expectedTurnId: started.id, input: toInput(text) });
+            const clientUserMessageId = crypto.randomUUID();
+            const taken = new Promise<void>((resolve) => steers.set(clientUserMessageId, resolve));
+            await codex.request<"turn/steer", TurnSteerResponse>("turn/steer", { threadId, expectedTurnId: started.id, clientUserMessageId, input: toInput(text) }).catch((error) => {
+              steers.delete(clientUserMessageId);
+              throw error;
+            });
+            await taken;
           },
           submitToolResult: noHostTools,
         };

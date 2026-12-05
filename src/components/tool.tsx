@@ -117,9 +117,9 @@ export function Row(props: { icon: string; title: string; mono?: boolean; status
       <Pressable onPress={() => props.onToggle?.()} disabled={!props.detail} accessibilityLabel={props.title} class="h-7 flex-row items-center gap-2 rounded-md active:opacity-60">
         <Icon icon={props.icon} size={14} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
         <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground`}>{props.title}</Text>
-        <If when={props.status}>{(status) => <Text class={`text-xs ${props.failed ? "text-destructive" : "text-muted-foreground/70"}`}>{status()}</Text>}</If>
+        <If when={props.status}>{(status) => <Text class={`text-xs ${props.failed ? "text-destructive" : "text-muted-foreground"}`}>{status()}</Text>}</If>
         <If when={props.detail}>
-          <Icon icon={props.open ? ChevronDown : ChevronRight} size={12} class="text-muted-foreground/70" />
+          <Icon icon={props.open ? ChevronDown : ChevronRight} size={12} class="text-muted-foreground" />
         </If>
       </Pressable>
     </Collapsible>

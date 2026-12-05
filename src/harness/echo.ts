@@ -1,6 +1,7 @@
 // A harness that bills nothing, for tests and previews: it echoes the prompt,
 // then calls a typed bash tool that waits for approval. A message sent
-// mid-turn (steering) is echoed too, and the tool's output says how it was
+// mid-turn (steering) is taken in once the tool is answered, as Claude takes
+// one in after a tool's result, and echoed; the tool's output says how it was
 // allowed and in which permission mode. `/rename <title>` names the session,
 // as an agent reports its own title.
 import { claudeCodeTools, claudePermissionModes } from "./claude-code";
@@ -15,7 +16,7 @@ export const echo = defineHarness("echo", (_start, _resumed, events) => {
     async promptTurn(options) {
       const { emit } = options;
       let decide!: (answer: Answer) => void;
-      let steers = 0;
+      const steers: { text: string; taken: () => void }[] = [];
       startTurn(options, "echo");
       const text = promptContent(options.prompt);
       const rename = typeof text === "string" && /^\/rename (.+)/.exec(text);
@@ -29,20 +30,22 @@ export const echo = defineHarness("echo", (_start, _resumed, events) => {
       emit({ type: "tool-input-end", id: "c" });
       emit({ type: "tool-call", toolCallId: "c", toolName: "bash", input: `{"command":"ls"}`, providerExecuted: true });
       emit({ type: "tool-approval-request", approvalId: "a", toolCallId: "c" });
-      const done = new Promise<Answer>((resolve) => (decide = resolve)).then(({ approved, session }) => {
+      const done = new Promise<Answer>((resolve) => (decide = resolve)).then(async ({ approved, session }) => {
         const stdout = [session ? "ran for the session" : "ran", mode === "default" ? "" : `in ${mode}`].filter(Boolean).join(" ");
         emit({ type: "tool-result", toolCallId: "c", toolName: "bash", result: approved ? { stdout, stderr: "", interrupted: false } : "denied", isError: !approved });
+        for (const [index, { text, taken }] of steers.entries()) {
+          taken();
+          await new Promise((resolve) => setTimeout(resolve)); // its steering-message comes first
+          emit({ type: "text-start", id: `s${index}` });
+          emit({ type: "text-delta", id: `s${index}`, delta: `steered: ${text}` });
+          emit({ type: "text-end", id: `s${index}` });
+        }
         finishTurn(emit, { unified: "stop", raw: "stop" });
       });
       return {
         done,
         submitToolApproval: async (answer: Answer) => decide(answer),
-        submitUserMessage: async (text: string) => {
-          const id = `s${steers++}`;
-          emit({ type: "text-start", id });
-          emit({ type: "text-delta", id, delta: `steered: ${text}` });
-          emit({ type: "text-end", id });
-        },
+        submitUserMessage: (text: string) => new Promise<void>((taken) => steers.push({ text, taken })),
         submitToolResult: noHostTools,
       };
     },

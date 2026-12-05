@@ -114,7 +114,8 @@ const routes = {
 } satisfies { [K in keyof Options]-?: Route<K> };
 
 function route(options: Options) {
-  const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
+  // `--replay-user-messages`: the CLI echoes each message it takes into the conversation, a steer once it folds it in.
+  const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages"];
   const forQuery: Record<string, unknown> = {};
   const warnings = [];
   if (options.canUseTool) args.push("--permission-prompt-tool", "stdio");
@@ -187,8 +188,10 @@ export const createClaudeCode = (settings: Options = {}) =>
       const blocks = new Map<number, { kind: "text" | "reasoning" | "tool"; id: string }>();
       let messageId = "";
 
-      const send = (content: SDKUserMessage["message"]["content"]) => {
-        inbox.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null });
+      /** Steers sent and not folded in yet, by uuid: their echo resolves them. */
+      const steers = new Map<string, () => void>();
+      const send = (content: SDKUserMessage["message"]["content"], uuid?: SDKUserMessage["uuid"]) => {
+        inbox.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
         wake();
       };
       async function* prompts() {
@@ -286,6 +289,9 @@ export const createClaudeCode = (settings: Options = {}) =>
             blocks.delete(event.index);
             if (block) emit({ type: block.kind === "tool" ? "tool-input-end" : `${block.kind}-end`, id: block.id });
           }
+        } else if (message.type === "user" && "isReplay" in message) {
+          steers.get(message.uuid)?.();
+          steers.delete(message.uuid);
         } else if (message.type === "assistant") {
           for (const block of message.message.content) {
             if (block.type !== "tool_use") continue;
@@ -303,6 +309,8 @@ export const createClaudeCode = (settings: Options = {}) =>
             emit({ type: "tool-result", toolCallId: block.tool_use_id, toolName, result, isError: block.is_error, dynamic });
           }
         } else if (message.type === "result") {
+          // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
+          if (steers.size) return;
           if (message.subtype !== "success") emit({ type: "error", error: new Error(message.errors.join("\n") || message.subtype) });
           const { input_tokens, output_tokens, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite } = message.usage;
           end(
@@ -322,7 +330,7 @@ export const createClaudeCode = (settings: Options = {}) =>
         else if (options.model && options.model !== model) await session.setModel((model = options.model));
         startTurn(options, model, warnings);
         warnings = [];
-        options.abortSignal?.addEventListener("abort", () => session?.interrupt(), { once: true });
+        options.abortSignal?.addEventListener("abort", () => (steers.clear(), session?.interrupt()), { once: true });
         send(toContent(options.prompt));
         return {
           done,
@@ -330,8 +338,13 @@ export const createClaudeCode = (settings: Options = {}) =>
             approvals.get(approvalId)?.({ approved, reason, session });
             approvals.delete(approvalId);
           },
-          // Steering: Claude reads a message sent mid-turn at its next step.
-          submitUserMessage: async (text: string) => send(text),
+          // Steering: Claude reads a message sent mid-turn at its next step, and echoes it then.
+          submitUserMessage: (text: string) =>
+            new Promise<void>((taken) => {
+              const uuid = crypto.randomUUID();
+              steers.set(uuid, taken);
+              send(text, uuid);
+            }),
           submitToolResult: noHostTools,
         };
       }

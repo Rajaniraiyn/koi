@@ -1,7 +1,8 @@
 // An AI SDK `ChatTransport` over a harness session. Each sent message is a
 // prompt turn, streamed as a UI message stream (`createUIMessageStream`) of the
 // harness's stream parts. The user's answers to approvals and messages sent
-// mid-turn (steering) join that stream as the SDK's own chunks. The running
+// mid-turn (steering) join that stream as the SDK's own chunks, a steer once
+// the agent takes it in. The running
 // turn's chunks are kept, so a late reader (`reconnectToStream`: a mirror
 // opening the session, or reconnecting) replays the turn, then follows it live.
 import type { HarnessV1Prompt, HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
@@ -62,11 +63,19 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       turn?.writer.write({ type: "tool-approval-response", approvalId, approved, providerExecuted: true });
       await (await control())?.submitToolApproval({ approvalId, approved, session: decision === "allow-session" });
     },
-    /** Adds `text` to the running turn, which the agent reads mid-turn; false when no turn runs. */
+    /**
+     * Adds `text` to the running turn; false when no turn runs. It waits as a `data-steer` part until the agent takes
+     * it in, then joins the reply where it did, as the SDK's `steering-message` (with the same id).
+     */
     async steer(text: string) {
-      if (!turn) return false;
-      turn.writer.write({ type: "steering-message", id: generateId(), parts: [{ type: "text", text }] });
-      await (await control())?.submitUserMessage?.(text);
+      const current = turn;
+      if (!current) return false;
+      const id = generateId();
+      current.writer.write({ type: "data-steer", id, data: { text } });
+      const taken = (await current.control).submitUserMessage?.(text);
+      // Not taken in (the turn ended, or the agent refused it): it stays a `data-steer`, shown as not delivered.
+      const join = () => turn === current && current.writer.write({ type: "steering-message", id, parts: [{ type: "text", text }] });
+      void Promise.resolve(taken).then(join, () => {});
       return true;
     },
     /** Changes the running session's mode; a session not started yet takes it with its first turn. */

@@ -1,8 +1,9 @@
 // One session: its messages, as the AI SDK's UI parts, and the composer, which
 // floats over the conversation: it scrolls on under the composer, fading into a
-// blur (src/ui/progressive-blur.tsx). In a terminal the composer sits below it. A sent prompt scrolls to the
-// top of the view and the reply streams in below it; an opened session shows
-// its end.
+// blur (src/ui/progressive-blur.tsx), in a column a step wider than the
+// composer's so it shows past its sides. In a terminal the composer sits below
+// it. The list keeps to its end as a reply streams in, and sending scrolls
+// there; scrolled up, it stays put.
 import { effect, type InputRef, keymap, List, type ListRef, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -17,7 +18,7 @@ import { type Agent, type Host, permissionModesOf, type SessionInfo } from "../h
 import type { AgentMessage } from "../host/messages";
 import { sidebar } from "../nav";
 import { Header } from "../ui/header";
-import { floats, ProgressiveBlur } from "../ui/progressive-blur";
+import { blurs, floats, ProgressiveBlur } from "../ui/progressive-blur";
 import { iconSize, small } from "../ui/scale";
 
 type Approve = import("../components/tool").Approve;
@@ -32,7 +33,7 @@ export function Session(props: { host: Host; id: string }) {
   );
 }
 
-/** A prompt and what the agent did with it: the list's row, so a sent prompt can take the top of the view. */
+/** A prompt and what the agent did with it: the list's row. */
 type Turn = { key: string; messages: AgentMessage[] };
 
 /** Messages as turns: each user message starts one. */
@@ -48,11 +49,14 @@ export function turnsOf(messages: AgentMessage[]): Turn[] {
 
 const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim();
 
-/** Room above the first turn and above a sent prompt at the top of the view (the spacing scale's 24). */
+/** Room above the first turn, under the last, and between turns (the spacing scale's 24, 16 and 32). */
 const top = 24;
-/** Room under the last turn, and between turns (16 and 32). */
 const bottom = 16;
 const between = 32;
+/** How far the blur behind the floating composer reaches above it (its `-top-12`, 48): the end rests clear of it. */
+const reach = 48;
+/** Within this of the end the list keeps to it as the reply grows; further up it stays put. */
+const follow = 48;
 
 /** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
@@ -72,27 +76,16 @@ export function Conversation(props: { host: Host; id: string }) {
     await props.host.setModel(props.id, model);
   };
 
-  // Scrolling: the list's viewport, and whether the end is in view.
+  // Scrolling: whether the list is more than a view from its end, which the pill then offers the way back to.
   let list: ListRef | undefined;
   let input: InputRef | undefined;
-  const viewport = signal(0);
   const away = signal(false);
   /** The composer floats over the conversation, which scrolls under it: once started, but in a terminal. */
   const floating = () => started() && floats;
-  /** The floating composer's height: the room kept under the last turn so it can scroll clear of it. */
+  /** The floating composer's height, with its blur's reach: the room kept under the last turn so it rests clear of both. */
   const dock = signal(0);
-  const under = () => (floating() ? dock() : 0);
-  /** The turn a prompt sent from here started: it takes the top of the view, the room under it kept for the reply. */
-  const anchor = signal<number | null>(null);
-  const pending = signal(false);
-  effect(() => {
-    const index = anchor();
-    if (!pending() || index === null || turns().length <= index) return;
-    pending.set(false);
-    setTimeout(() => list?.scrollToIndex({ index, viewOffset: top, animated: !reduceMotion() }), 0);
-  });
-  /** The anchored turn is at least a view tall, so its prompt can sit at the top. */
-  const room = (index: number) => (index === anchor() && index === turns().length - 1 ? Math.max(0, viewport() - top - bottom - under()) : 0);
+  const under = () => (floating() ? dock() + reach : 0);
+  const toEnd = () => list?.scrollToEnd({ animated: !reduceMotion() });
 
   // How long the agent has been at it, ticking each second while it works: from when the host started the turn (its
   // prompt's `createdAt`), so every device, whenever it opened the session, counts the same.
@@ -145,14 +138,11 @@ export function Conversation(props: { host: Host; id: string }) {
     // Images go with a new turn: while the agent works they wait for the next.
     const images = busy() ? [] : attachmentsOf(props.host, props.id);
     if (!text && !images.length) return;
-    // A prompt sent while the agent works steers its turn, which keeps its place; a new one takes the top.
-    if (!busy()) {
-      anchor.set(turns().length);
-      pending.set(true);
-    }
+    // A prompt sent while the agent works steers its turn: it waits at the end until the agent takes it in.
     recalled.set(null);
     props.host.send(props.id, text, images.length ? takeAttachments(props.host, props.id) : undefined);
     setDraft(props.host, props.id, "");
+    toEnd();
   };
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
   const folder = () => info()?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "";
@@ -164,23 +154,26 @@ export function Conversation(props: { host: Host; id: string }) {
           each={turns()}
           keyExtractor={(turn) => turn.key}
           initialScrollAtEnd
-          maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 24 }}
+          maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() }}
           estimatedItemSize={240}
-          onLayout={({ bounds }) => viewport.set(bounds.size.height)}
-          onScroll={({ offset, contentSize, size }) => away.set(contentSize.height - offset.y - size.height > 96)}
+          onScroll={({ offset, contentSize, size }) => away.set(contentSize.height - offset.y - size.height > size.height)}
           scrollEventThrottle={50}
           contentStyle={{ paddingTop: top, paddingBottom: bottom + under(), gap: between }}
+          scrollbarInset={{ bottom: under() }}
           testID="conversation"
           class="flex-1"
         >
           {(turn, index) => (
-            <View class="w-full max-w-(--content-width) gap-6 self-center px-4" style={{ minHeight: room(index()) }}>
+            <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
               <Each of={turn().messages} key={(message) => message.id}>
                 {(message) => <Message message={message()} onApprove={approve} />}
               </Each>
               <If when={busy() && index() === turns().length - 1}>
                 <Working seconds={Math.max(0, Math.floor((now() - turnStart()) / 1000))} waiting={info()?.waiting} />
               </If>
+              <Each of={turn().messages.flatMap(untaken)} key="index">
+                {(text) => <Bubble text={text()} note={busy() && index() === turns().length - 1 ? "Queued for the agent's next step" : "Not delivered"} />}
+              </Each>
             </View>
           )}
         </List>
@@ -198,7 +191,7 @@ export function Conversation(props: { host: Host; id: string }) {
           <View class="absolute inset-x-0 bottom-full items-center pb-2" style={{ pointerEvents: "box-none" }}>
             <Button
               accessibilityLabel="Scroll to end"
-              onPress={() => list?.scrollToEnd({ animated: !reduceMotion() })}
+              onPress={toEnd}
               class={`${small} flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-3 shadow-sm hover:bg-accent active:bg-selected`}
             >
               <Icon icon={ArrowDown} size={iconSize.small} class="text-muted-foreground" />
@@ -206,7 +199,11 @@ export function Conversation(props: { host: Host; id: string }) {
             </Button>
           </View>
         </If>
-        <View class="w-full max-w-(--content-width) gap-2 self-center px-4 pb-4">
+        {/* Where nothing blurs, a hairline marks where the conversation goes under the composer. */}
+        <If when={floating() && !blurs}>
+          <View class="h-px bg-line" />
+        </If>
+        <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 pb-4 ${floating() && !blurs ? "pt-2" : ""}`}>
           <If when={!started()}>
             <View class="gap-1.5 pb-4">
               <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
@@ -261,14 +258,21 @@ export function Message(props: { message: AgentMessage; onApprove: Approve }) {
   );
 }
 
-/** The user's words: a bubble at the right, as a prompt or as a steer sent while the agent worked. */
-const Bubble = (props: { text: string }) => (
-  <View class="items-end">
-    <View selectable class="max-w-[80%] rounded-2xl bg-secondary px-4 py-2.5">
+/** The user's words: a bubble at the right, as a prompt or as a steer sent while the agent worked, with a `note` under it while the agent has not taken it in. */
+const Bubble = (props: { text: string; note?: string }) => (
+  <View class="items-end gap-1">
+    <View selectable class={`max-w-[80%] rounded-2xl bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
       <Text class="text-sm leading-relaxed text-secondary-foreground">{props.text}</Text>
     </View>
+    <If when={props.note}>{(note) => <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>}</If>
   </View>
 );
+
+/** The steers sent in a reply that the agent has not taken in (`data-steer` parts no `steering-message` answers). */
+export function untaken(message: AgentMessage) {
+  const taken = new Set(message.parts.flatMap((part) => (part.type === "steering-message" ? [part.id] : [])));
+  return message.parts.flatMap((part) => (part.type === "data-steer" && !taken.has(part.id ?? "") ? [part.data.text] : []));
+}
 
 const stepsOf = (segment: Segment) => (segment.kind === "work" ? segment.steps : null);
 const steerOf = (segment: Segment) => (segment.kind === "steer" ? segment.text : null);

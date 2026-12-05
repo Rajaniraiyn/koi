@@ -62,7 +62,7 @@ test("on a phone the composer and its model picker work", async () => {
   await app.waitFor("text:Sonnet 5.5");
 });
 
-test("while the agent works the timeline says so, a prompt steers it, and Escape stops it", async () => {
+test("while the agent works the timeline says so, a prompt steers it once the agent takes it in, and Escape stops it", async () => {
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.type("label:Prompt", "hi");
   await app.press("role:button[Send]");
@@ -71,11 +71,22 @@ test("while the agent works the timeline says so, a prompt steers it, and Escape
   expect(app.shows("role:button[Send]")).toBe(false);
   await app.type("label:Prompt", "also this");
   await app.press("role:button[Send]");
+  // The echo agent takes a steer in after its tool: until then it waits, queued.
+  await app.waitFor("text:Queued for the agent's next step");
+  await app.press("role:button[Allow]");
   await app.waitFor("text:steered: also this");
   expect(app.shows("text:also this")).toBe(true);
+  expect(app.shows("text:Queued for the agent's next step")).toBe(false);
+  // A steer the agent never took in says so once the turn stops.
+  await app.type("label:Prompt", "next");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Allow]");
+  await app.type("label:Prompt", "too late");
+  await app.press("role:button[Send]");
   await app.keyboard.press("mod+l");
   await app.keyboard.press("escape");
   await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.waitFor("text:Not delivered");
 });
 
 test("up in an empty composer recalls the prompts sent before", async () => {

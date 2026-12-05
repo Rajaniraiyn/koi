@@ -24,6 +24,8 @@ export const metadataSchema = z.object({
 
 export const dataSchemas = {
   "file-change": z.object({ event: z.enum(["create", "modify", "delete"]), path: z.string() }),
+  /** A message sent mid-turn that the agent has not taken in yet: once it has, a `steering-message` part with its id follows. */
+  steer: z.object({ text: z.string() }),
 };
 
 export type AgentMetadata = z.infer<typeof metadataSchema>;

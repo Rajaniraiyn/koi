@@ -13,6 +13,9 @@ import { platform, token, View } from "nsh";
 /** Whether a bar floats over the content here, which scrolls on under it: everywhere but a terminal's cells. */
 export const floats = platform.idiom !== "terminal";
 
+/** Where a floating bar can blur what is behind it (`backdropFilter`): everywhere it floats but Linux. */
+export const blurs = floats && platform.os !== "linux";
+
 /** Where the system blurs behind a view through a gradient mask. */
 const masksBlur = platform.os !== "windows" && platform.os !== "linux";
 

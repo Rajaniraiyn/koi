@@ -39,6 +39,8 @@ export type Health = { installed: boolean; version?: string; signedIn?: boolean;
 /** A turn's control, whose approvals also take a scope (`session`: allow like calls for the rest of the session). */
 export type PromptControl = HarnessV1PromptControl & {
   submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
+  /** Resolves once the agent has taken the message into the turn (it may wait for the turn's next step); never, if it does not. */
+  submitUserMessage?(text: string): PromiseLike<void>;
 };
 
 /** A session that can change its permission mode while it runs. */
