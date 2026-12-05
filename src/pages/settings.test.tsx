@@ -1,12 +1,16 @@
 import { expect, open, test } from "nsh/test";
+import { echoHarnesses } from "../harness/echo";
+import { createHost } from "../host";
 
 const desktop = { platform: "macos", width: 1100, height: 760 } as const;
 
 test("Settings opens from the sidebar, switches the scheme and the accent, and closes", async () => {
   const app = await open("../../app.tsx", desktop);
   await app.press("label:Settings");
-  await app.waitFor("text:Appearance");
-  for (const section of ["Devices", "Agents", "About"]) expect(app.shows(`text:${section}`)).toBe(true);
+  await app.waitFor("text:New sessions");
+  for (const page of ["General", "Appearance", "Keyboard", "Claude Code", "Codex", "Devices", "About"]) expect(app.shows(`label:${page}`)).toBe(true);
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
   const saved = () => JSON.parse(app.storage().appearance ?? "{}");
   await app.press("text:Dark");
   await app.waitUntil(() => saved().scheme === "dark");
@@ -15,8 +19,50 @@ test("Settings opens from the sidebar, switches the scheme and the accent, and c
   // Kept between launches.
   await app.reopen();
   await app.press("label:Settings");
-  await app.waitFor("text:Appearance");
+  await app.waitFor("text:Accent");
   expect(saved()).toEqual({ scheme: "dark", accent: "blue" });
   await app.press("label:Close settings");
-  await app.waitFor("text:Appearance", { state: "gone" });
+  await app.waitFor("text:Accent", { state: "gone" });
+});
+
+test("General keeps what Return does and which notifications show", async () => {
+  const app = await open("../../app.tsx", desktop);
+  await app.press("label:Settings");
+  await app.waitFor("text:Send with");
+  const saved = () => JSON.parse(app.storage().preferences ?? "{}");
+  await app.press("label:Notify when a session finishes");
+  await app.waitUntil(() => saved().notifyOn?.finished === false);
+  await app.press("text:⌘↩");
+  await app.waitUntil(() => saved().sendKey === "mod+enter");
+  await app.press("label:Keyboard");
+  await app.waitFor("text:Focus the composer");
+});
+
+test("a phone lists Settings' pages and opens each in its place", async () => {
+  const app = await open("../../app.tsx", { platform: "ios" });
+  await app.press("label:Settings");
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
+  expect(app.shows("label:Keyboard")).toBe(false);
+  await app.press("text:Back");
+  await app.waitFor("label:Devices");
+});
+
+test("a machine's defaults start the sessions of workspaces that remember nothing", async () => {
+  const host = createHost("test", echoHarnesses);
+  await host.setDefaults({ agent: "codex", agents: { codex: { model: "gpt-x", permissionMode: "plan" } } });
+  const fresh = await host.workspaceDefaults("/fresh");
+  expect(fresh.agent).toBe("codex");
+  expect(fresh.agents.codex).toEqual({ model: "gpt-x", permissionMode: "plan" });
+  expect((await host.defaults()).lastUsed).toBe(false);
+  // A workspace whose session used Claude Code remembers it, over the machine's.
+  const id = await host.createSession("/used");
+  await host.setAgent(id, "claude-code");
+  expect((await host.workspaceDefaults("/used")).agent).toBe("claude-code");
+  expect((await host.workspaceDefaults("/other")).agent).toBe("codex");
+  // An unknown mode is not kept; null gives back the last used agent and the agent's own model.
+  await host.setDefaults({ agent: null, agents: { codex: { model: null, permissionMode: "nope" } } });
+  const back = await host.defaults();
+  expect(back.lastUsed).toBe(true);
+  expect(back.agents.codex).toEqual({ model: undefined, permissionMode: "plan" });
 });

@@ -13,6 +13,8 @@ export function PermissionPicker(props: {
   value: string;
   onChange: (mode: string) => void;
   placement?: "top" | "bottom";
+  /** Its label shows at every width (Settings); else compact widths show the icon alone. */
+  labeled?: boolean;
 }) {
   const chosen = () => props.modes.find((mode) => mode.id === props.value);
   const label = () => chosen()?.label ?? "Default";
@@ -30,7 +32,7 @@ export function PermissionPicker(props: {
             chevron
           >
             {/* Compact widths show the icon alone; the label is in the accessibility label. */}
-            <Text class="hidden shrink text-sm font-medium text-foreground sm:flex">{label()}</Text>
+            <Text class={`${props.labeled ? "" : "hidden sm:flex"} shrink text-sm font-medium text-foreground`}>{label()}</Text>
           </MenuTrigger>
         }
       />

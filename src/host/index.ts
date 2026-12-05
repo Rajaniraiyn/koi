@@ -53,6 +53,9 @@ export type WorkspaceDefaults = {
   agents: Record<Agent, { model?: string; permissionMode: string }>;
 };
 
+/** A change to a machine's defaults (`setDefaults`): an agent (null: the last used), and per agent a model (null: the agent's own default) or a permission mode. */
+export type DefaultsChange = { agent?: Agent | null; agents?: Partial<Record<Agent, { model?: string | null; permissionMode?: string }>> };
+
 /** Where sessions without a workspace run: a folder of its own in the machine's home. */
 export const scratchPath = (home: string) => `${home}/.koi/scratch`;
 
@@ -84,8 +87,12 @@ export type Actions = {
   setModel(session: string, model: string | null): Promise<void>;
   /** Sets the session's permission mode (an id of its agent's), at once where the agent allows it. */
   setPermissionMode(session: string, mode: string): Promise<void>;
-  /** What new sessions in `workspace` start with: what its sessions last used (agent, model, mode), else each agent's own defaults. */
+  /** What new sessions in `workspace` start with: what its sessions last used (agent, model, mode), else the machine's `defaults`. */
   workspaceDefaults(workspace: string): Promise<WorkspaceDefaults>;
+  /** What new sessions start with in a workspace that remembers nothing: the agent, and each agent's model and mode, as set in Settings (else the last used agent and each agent's own defaults). */
+  defaults(): Promise<WorkspaceDefaults & { lastUsed: boolean }>;
+  /** Changes the machine's `defaults`. */
+  setDefaults(change: DefaultsChange): Promise<void>;
   /** Whether each agent's CLI is installed and signed in; cached, asked again with `refresh`. */
   health(refresh?: boolean): Promise<Record<Agent, Health>>;
 };
@@ -127,9 +134,12 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
   /** Per workspace, what its sessions last used (`WorkspaceDefaults`, as saved). */
   type Used = { agent?: Agent; agents?: Partial<Record<Agent, { model?: string; permissionMode?: string }>> };
   let used: Record<string, Used> = {};
+  /** The machine's own defaults, set in Settings: what a workspace that remembers nothing starts with. */
+  let chosen: Used = {};
   const loaded = Promise.all([
     Storage.getItem("agent").then((saved) => (lastAgent = agentIds.find((id) => id === saved) ?? lastAgent)),
     Storage.getItem("workspace-defaults").then((saved) => saved && (used = JSON.parse(saved))),
+    Storage.getItem("defaults").then((saved) => saved && (chosen = JSON.parse(saved))),
   ]).catch(() => {});
   const modesOf = (agent: Agent) => harnesses[agent].harness.permissionModes;
   /** `mode` if `agent` has it, else the agent's own default. */
@@ -137,10 +147,13 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     const modes = modesOf(agent);
     return (modes.find((each) => each.id === mode) ?? modes.find((each) => each.isDefault) ?? modes[0])?.id ?? "";
   };
-  const defaultsOf = (workspace: string): WorkspaceDefaults => {
-    const saved = used[workspace] ?? {};
-    const agent = agentIds.find((id) => id === saved.agent) ?? lastAgent;
-    const each = (id: Agent) => ({ model: saved.agents?.[id]?.model, permissionMode: modeFor(id, saved.agents?.[id]?.permissionMode) });
+  const defaultsOf = (workspace?: string): WorkspaceDefaults => {
+    const saved = (workspace && used[workspace]) || {};
+    const agent = agentIds.find((id) => id === (saved.agent ?? chosen.agent)) ?? lastAgent;
+    const each = (id: Agent) => {
+      const own = saved.agents?.[id];
+      return { model: own ? own.model : chosen.agents?.[id]?.model, permissionMode: modeFor(id, own?.permissionMode ?? chosen.agents?.[id]?.permissionMode) };
+    };
     return { agent, agents: { "claude-code": each("claude-code"), codex: each("codex") } };
   };
   /** The session's agent, model and mode become its workspace's defaults. */
@@ -258,6 +271,25 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     async workspaceDefaults(workspace) {
       await loaded;
       return defaultsOf(workspace);
+    },
+    async defaults() {
+      await loaded;
+      return { ...defaultsOf(), lastUsed: !chosen.agent };
+    },
+    async setDefaults(change) {
+      await loaded;
+      const agents = { ...chosen.agents };
+      for (const id of agentIds) {
+        const next = change.agents?.[id];
+        if (!next) continue;
+        const was = agents[id] ?? {};
+        agents[id] = {
+          model: next.model === undefined ? was.model : (next.model ?? undefined),
+          permissionMode: next.permissionMode && modesOf(id).some((mode) => mode.id === next.permissionMode) ? next.permissionMode : was.permissionMode,
+        };
+      }
+      chosen = { agent: change.agent === undefined ? chosen.agent : (change.agent ?? undefined), agents };
+      await Storage.setItem("defaults", JSON.stringify(chosen));
     },
     health(refresh) {
       if (refresh || !checked) {

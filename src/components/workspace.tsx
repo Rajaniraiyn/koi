@@ -3,15 +3,15 @@
 // session's title, its workspace and machine). With nothing open it is never
 // empty: it is the draft of a new session in the workspace worked in last,
 // made when its first prompt is sent; with no workspace yet, T3's hero.
-import { resource, signal, Text, View } from "nsh";
+import { keymap, resource, signal, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Ellipsis, Folder, FolderPlus, Laptop, MessageSquareDashed, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
+import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
 import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from "../host";
 import { draftOf, setDraft } from "../drafts";
 import { hosts, local } from "../machines";
-import { openSession, shown, sidebarDocked, toggleSidebar } from "../nav";
+import { openSession, pairingDialog, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
 import { settingsOpen } from "../settings";
 import { Settings } from "../pages/settings";
 import { TitleBar } from "../ui/title-bar";
@@ -20,6 +20,7 @@ import { Conversation } from "../pages/session";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
+import { iconSize } from "../ui/scale";
 import { Composer } from "./composer";
 import { defaultModelOf, modelCatalog } from "./model-picker";
 
@@ -170,8 +171,8 @@ function Draft(props: { target: Target }) {
           draft={text()}
           onDraft={(value) => setDraft(host(), draftKey(props.target), value)}
           onSend={send}
-          onStop={() => {}}
-          busy={sending()}
+          busy={false}
+          disabled={sending()}
           model={{ catalog: catalog(), agent: agent(), model: model(), onChange: (next, id) => picked.update((was) => ({ ...was, agent: next, models: { ...was.models, [next]: id } })) }}
           permission={{ modes: permissionModesOf(agent()), value: chosenMode() ?? "", onChange: (mode) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: mode } })) }}
           docked={false}
@@ -182,22 +183,44 @@ function Draft(props: { target: Target }) {
   );
 }
 
-/** No workspace anywhere yet: T3 Code's hero, what to start. */
-function Welcome() {
+/** An empty state's message: a mark, what is missing, what it is for, and what to do. */
+function Empty(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
   return (
     <View class="flex-1">
       <Bar>
         <View class="flex-1" />
       </Bar>
-      <View class="m-auto w-full max-w-md items-center gap-2 px-8">
-        <Text class="text-2xl tracking-tight text-foreground">What should we work on?</Text>
-        <Text class="text-center text-sm text-muted-foreground">Add a project folder to run Claude Code and Codex in it, or start without one.</Text>
-        <View class="mt-4 flex-row justify-center gap-2">
-          <Button variant="primary" icon={FolderPlus} label="Add workspace" onPress={addWorkspace} />
-          <Button icon={MessageSquareDashed} label="Start without a workspace" onPress={() => void startScratch()} />
+      <View class="m-auto w-full max-w-md items-center px-8 pb-12">
+        <View class="mb-5 size-12 items-center justify-center rounded-(--radius) border border-border bg-card shadow-xs">
+          <Icon icon={props.icon} size={iconSize.base} class="text-muted-foreground" />
         </View>
+        <Text role="header" class="text-center text-xl font-semibold tracking-tight text-foreground">{props.title}</Text>
+        <Text class="mt-2 text-center text-sm leading-relaxed text-muted-foreground">{props.detail}</Text>
+        <View class="mt-6 flex-row flex-wrap justify-center gap-2">{props.children}</View>
+        <If when={!touch}>
+          <Text class="mt-8 text-center text-xs text-faint">{`${keymap.label("mod+k")} searches sessions and runs commands`}</Text>
+        </If>
       </View>
     </View>
+  );
+}
+
+/** No workspace anywhere yet (T3 Code's hero), or no machine to run agents on. */
+function Welcome() {
+  return (
+    <If
+      when={hosts().length}
+      else={
+        <Empty icon={MonitorSmartphone} title="Connect to a machine" detail="Claude Code and Codex run on a desktop with Koi. Connect this device to one to drive its agents.">
+          <Button variant="primary" icon={Link} label="Connect to a machine…" onPress={() => pairingDialog.set("connect")} />
+        </Empty>
+      }
+    >
+      <Empty icon={FolderOpen} title="What should we work on?" detail="Add a project folder to run Claude Code and Codex in it, or start a session without one.">
+        <Button variant="primary" icon={FolderPlus} label="Add workspace…" accessibilityLabel="Add workspace" onPress={addWorkspace} />
+        <Button icon={MessageSquareDashed} label="Start without a workspace" onPress={() => void startScratch()} />
+      </Empty>
+    </If>
   );
 }
 

@@ -42,7 +42,7 @@ type Event =
   | { event: "turn"; session: string }
   | ({ event: "stream" } & StreamFrame);
 
-const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSession", "createScratchSession", "removeSession", "send", "approve", "stop", "models", "setModel", "setAgent", "setPermissionMode", "workspaceDefaults", "health"] as const satisfies (keyof Actions)[];
+const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSession", "createScratchSession", "removeSession", "send", "approve", "stop", "models", "setModel", "setAgent", "setPermissionMode", "workspaceDefaults", "defaults", "setDefaults", "health"] as const satisfies (keyof Actions)[];
 
 /** Decides a hello: the device's lasting token, or none for a wrong secret. */
 export type Admit = (secret: string) => string | undefined;

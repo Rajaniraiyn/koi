@@ -5,6 +5,7 @@ import { Haptics } from "nsh/mobile";
 import type { Host, SessionInfo } from "./host";
 import { hostNamed } from "./machines";
 import { isOpen, openSession } from "./nav";
+import { notifyOn } from "./settings";
 
 let asked = false;
 
@@ -23,9 +24,10 @@ export function watchSessions(host: Host) {
       const was = before.get(id);
       if (!was) continue;
       const watching = lifecycle() === "active" && isOpen(host, id);
-      if (session.waiting && !was.waiting) notify(host, session, "Needs your approval", !watching);
-      else if (was.status === "streaming" && session.status === "ready" && !watching) notify(host, session, "Finished", true);
-      else if (session.status === "error" && was.status !== "error" && !watching) notify(host, session, "Stopped with an error", true);
+      const { finished, approval } = notifyOn();
+      if (session.waiting && !was.waiting) notify(host, session, "Needs your approval", approval && !watching);
+      else if (was.status === "streaming" && session.status === "ready" && !watching) notify(host, session, "Finished", finished);
+      else if (session.status === "error" && was.status !== "error" && !watching) notify(host, session, "Stopped with an error", finished);
     }
     before = now;
   });

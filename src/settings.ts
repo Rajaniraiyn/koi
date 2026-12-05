@@ -1,11 +1,45 @@
 // What the user sets in Settings, kept on this device and applied at launch:
 // the appearance (System, Light or Dark) and the accent color, which replaces
-// the theme's primary (and its ring and first chart color) in both schemes.
+// the theme's primary (and its ring and first chart color) in both schemes;
+// what Return does in the composer, and which notifications show. (A machine's
+// default agent, model and mode are the machine's: `Host.setDefaults`.)
 import { setColorScheme, setTheme, signal, Storage, type Theme } from "nsh";
 import base from "../theme.json";
+import type { Agent } from "./host";
 
 /** Settings shown in the main pane (desktops) or pushed as a page (phones). */
 export const settingsOpen = signal(false);
+
+/** Settings' pages: Providers has one per agent. */
+export type SettingsSection = "general" | "appearance" | Agent | "devices" | "keyboard" | "about";
+/** The page the desktop's Settings shows. */
+export const settingsSection = signal<SettingsSection>("general");
+
+/** What sends a prompt on a keyboard: Return (Shift+Return for a new line), or Mod+Return (Return for a new line). Mod+Return always sends. */
+export type SendKey = "enter" | "mod+enter";
+export const sendKey = signal<SendKey>("enter");
+/** Which notifications show: a session finished (or stopped with an error) out of sight, or one needs an approval. */
+export const notifyOn = signal({ finished: true, approval: true });
+
+const preferencesKey = "preferences";
+const savePreferences = () => void Storage.setItem(preferencesKey, JSON.stringify({ sendKey: sendKey(), notifyOn: notifyOn() }));
+
+export function setSendKey(next: SendKey) {
+  sendKey.set(next);
+  savePreferences();
+}
+
+export function setNotifyOn(change: Partial<ReturnType<typeof notifyOn>>) {
+  notifyOn.update((was) => ({ ...was, ...change }));
+  savePreferences();
+}
+
+Storage.getItem(preferencesKey).then((saved) => {
+  if (!saved) return;
+  const kept = JSON.parse(saved) as { sendKey?: string; notifyOn?: Partial<ReturnType<typeof notifyOn>> };
+  if (kept.sendKey === "enter" || kept.sendKey === "mod+enter") sendKey.set(kept.sendKey);
+  if (kept.notifyOn) notifyOn.update((was) => ({ ...was, ...kept.notifyOn }));
+});
 
 export type Scheme = "system" | "light" | "dark";
 type Pair = { light: string; dark: string };

@@ -1,61 +1,205 @@
-// Settings, one short column: Appearance (the scheme and the accent), Devices
-// (this machine's pairing code, the machines paired with), Agents (whether
-// Claude Code and Codex are installed and signed in, per machine) and About.
-// The desktops show it in the main pane under the window's bar; phones push it
-// as a page.
-import { appInfo, colorScheme, effect, platform, Scroll, signal, Text, untracked, View } from "nsh";
-import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup } from "nsh/base";
+// Settings, in pages as T3 Code's: General (what new sessions start with, the
+// composer's Return, notifications), Appearance (the scheme, drawn small in
+// each scheme's own colors, and the accent), one page per provider (installed,
+// signed in, its default model and mode, per machine), Devices (pairing, the
+// machines paired with), Keyboard (the shortcuts; keyboards only) and About.
+// The desktops show it in the main pane, its pages listed at the left; phones
+// push a list of the pages, and each page over it.
+import { appInfo, colorScheme, effect, keymap, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
+import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup, Switch } from "nsh/base";
+import { Haptics } from "nsh/mobile";
 import { Icon } from "nsh-icon";
-import { Check, Laptop, Link, RotateCw, Server, X } from "nsh-icon-lucide";
+import { Check, ChevronRight, Info, Keyboard, Laptop, Link, Monitor, MonitorSmartphone, Moon, Palette, RotateCw, Server, Settings2, Sun, SunMoon, X } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
+import base from "../../theme.json";
 import { pairUrl } from "../sync/server";
 import { QrCode } from "../components/qr-code";
-import { agentIds, agents, type Agent, type Health, type Host } from "../host";
+import { type CatalogModel, defaultModelOf, modelCatalog } from "../components/model-picker";
+import { PermissionPicker } from "../components/permission-picker";
+import { commands } from "../components/command-palette";
+import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
 import { forget, hosts, local, machines, type Machine, pairing, reconnect, servingMachine, webStatus } from "../machines";
-import { pairingDialog, phone } from "../nav";
-import { accent, accentOf, accents, type Scheme, scheme, setAccent, setScheme, settingsOpen } from "../settings";
+import { pairingDialog, phone, touch } from "../nav";
+import {
+  accent,
+  accentOf,
+  accents,
+  notifyOn,
+  type Scheme,
+  scheme,
+  sendKey,
+  setAccent,
+  setNotifyOn,
+  setScheme,
+  setSendKey,
+  settingsOpen,
+  type SettingsSection,
+  settingsSection,
+} from "../settings";
+import { agentIcons } from "../ui/brand-icons";
 import { Button } from "../ui/button";
 import { Header } from "../ui/header";
-import { IconButton } from "../ui/icon-button";
+import { IconButton, Tip } from "../ui/icon-button";
+import { Menu, MenuTrigger } from "../ui/menu";
+import { SidebarRow } from "../ui/row";
 import { Spinner } from "../ui/spinner";
+import { controlHeight, iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
 
 const close = () => settingsOpen.set(false);
 
-export function Settings() {
-  const body = (
-    <Scroll class="flex-1" contentClass={`items-center ${phone ? "px-4" : "px-8"} pb-12`}>
-      <View class={`w-full max-w-155 gap-8 ${phone ? "pt-4" : "pt-8"}`}>
-        <Appearance />
-        <Devices />
-        <Agents />
-        <About />
-      </View>
-    </Scroll>
-  );
-  if (phone)
-    return (
-      <NavPage title="Settings" header={<Header title="Settings" onBack={close} />} onDismiss={close} class="bg-background">
-        {body}
-      </NavPage>
-    );
+type Page = { id: SettingsSection; label: string; icon: string; about: string };
+
+/** Settings' pages, in groups: the shell can map them to routes. */
+export const settingsPages: Page[][] = [
+  [
+    { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device." },
+    { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device." },
+    ...(touch ? [] : [{ id: "keyboard" as const, label: "Keyboard", icon: Keyboard, about: "Koi's shortcuts, as this keyboard writes them." }]),
+  ],
+  agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: agentIcons[agent], about: `Whether ${agents[agent].label} is ready on each machine, and what its new sessions start with.` })),
+  [
+    { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer." },
+    { id: "about", label: "About", icon: Info, about: "" },
+  ],
+];
+const groupTitles = ["", "Providers", ""];
+const pageOf = (id: SettingsSection) => settingsPages.flat().find((page) => page.id === id) ?? settingsPages[0][0];
+
+/**
+ * Settings: the desktop's pane, or on a phone the list of pages, a page opening in its place (`section`: shown from
+ * the start, for a route that pushes it).
+ */
+export function Settings(props: { section?: SettingsSection }) {
+  return phone ? <PhoneSettings section={props.section} /> : <DesktopSettings />;
+}
+
+function DesktopSettings() {
+  /** The pane's width: a narrow one lists the pages as icons. */
+  const width = signal(1000);
+  const compact = () => width() < 640;
+  keymap.bind("escape", close, { when: "notEditing" });
   return (
     <View class="flex-1 bg-background">
       <TitleBar class="border-b border-line">
         <Text class="flex-1 pl-2 text-sm font-semibold text-foreground">Settings</Text>
-        <IconButton icon={X} label="Close settings" onPress={close} />
+        <IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />
       </TitleBar>
-      {body}
+      <View class="flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+        <Scroll class={`shrink-0 border-r border-line ${compact() ? "w-14" : "w-56"}`} contentClass="gap-4 p-2">
+          <Each of={settingsPages}>
+            {(group, index) => (
+              <View class="gap-0.5">
+                <If when={groupTitles[index()] && !compact()}>
+                  <Text class="px-2.5 pb-1 text-xs font-medium text-faint">{groupTitles[index()]}</Text>
+                </If>
+                <Each of={group()}>
+                  {(page) => (
+                    <View tooltip={compact() ? <Tip label={page().label} /> : undefined}>
+                      <SidebarRow selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
+                        <Icon icon={page().icon} size={iconSize.base} class="text-muted-foreground group-selected:text-foreground" />
+                        <If when={!compact()}>
+                          <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
+                        </If>
+                      </SidebarRow>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+        <Scroll class="flex-1" contentClass="items-center px-8 pb-12">
+          <View class="w-full max-w-155 gap-8 pt-8">
+            <View class="gap-1">
+              <Text role="header" class="text-xl font-semibold tracking-tight text-foreground">{pageOf(settingsSection()).label}</Text>
+              <If when={pageOf(settingsSection()).about}>{(about) => <Text class="text-sm text-muted-foreground">{about()}</Text>}</If>
+            </View>
+            {body(settingsSection())}
+          </View>
+        </Scroll>
+      </View>
     </View>
   );
 }
 
-/** A section: its title, then its rows in one rounded group. */
-function Section(props: { title: string; action?: JSX.Element; children: JSX.Element }) {
+/** A phone's Settings: its pages as an inset grouped list; one opened takes the page's place, back returns to the list. */
+function PhoneSettings(props: { section?: SettingsSection }) {
+  const shown = signal(props.section);
+  const back = () => (shown() && !props.section ? shown.set(undefined) : close());
+  const title = () => (shown() ? pageOf(shown() ?? "general").label : "Settings");
+  return (
+    <NavPage title={title()} header={<Header title={title()} onBack={back} />} onDismiss={close} class="bg-background">
+      <If when={shown()} else={<PageList onOpen={shown.set} />}>
+        {(id) => (
+          <Scroll class="flex-1" contentClass="gap-8 px-4 pt-4 pb-12">
+            <If when={pageOf(id()).about}>{(about) => <Text class="px-1 text-sm text-muted-foreground">{about()}</Text>}</If>
+            {body(id())}
+          </Scroll>
+        )}
+      </If>
+    </NavPage>
+  );
+}
+
+function PageList(props: { onOpen: (id: SettingsSection) => void }) {
+  return (
+    <Scroll class="flex-1" contentClass="gap-6 px-4 pt-4 pb-12">
+      <Each of={settingsPages}>
+        {(group, index) => (
+          <View class="gap-2">
+            <If when={groupTitles[index()]}>
+              <Text role="header" class="px-4 text-xs font-medium text-muted-foreground">{groupTitles[index()]}</Text>
+            </If>
+            <View class="overflow-hidden rounded-(--radius) border border-border bg-card px-1 py-1">
+              <Each of={group()}>
+                {(page) => (
+                  <SidebarRow onPress={() => props.onOpen(page().id)} accessibilityLabel={page().label}>
+                    <View class="size-7 items-center justify-center rounded-md bg-muted">
+                      <Icon icon={page().icon} size={iconSize.base} class="text-foreground" />
+                    </View>
+                    <Text class="flex-1 text-base text-foreground">{page().label}</Text>
+                    <Icon icon={ChevronRight} size={iconSize.base} class="text-faint" />
+                  </SidebarRow>
+                )}
+              </Each>
+            </View>
+          </View>
+        )}
+      </Each>
+    </Scroll>
+  );
+}
+
+/** A page's sections, built again only when the page changes. */
+const body = (id: SettingsSection) => untracked(() => sections(id));
+
+function sections(id: SettingsSection) {
+  switch (id) {
+    case "general":
+      return <General />;
+    case "appearance":
+      return <Appearance />;
+    case "devices":
+      return <Devices />;
+    case "keyboard":
+      return <Shortcuts />;
+    case "about":
+      return <About />;
+    default:
+      return <Provider agent={id} />;
+  }
+}
+
+/** A group of settings: its title (and what it is about), then its rows in one rounded card. */
+function Section(props: { title: string; detail?: string; action?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-2.5">
-      <View class="min-h-7 flex-row items-center px-1">
-        <Text class="flex-1 text-sm font-semibold text-foreground">{props.title}</Text>
+      <View class="min-h-7 flex-row items-center gap-2 px-1">
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text role="header" class="text-sm font-semibold text-foreground">{props.title}</Text>
+          <If when={props.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
+        </View>
         {props.action}
       </View>
       <View class="rounded-(--radius) border border-border bg-card">{props.children}</View>
@@ -64,65 +208,375 @@ function Section(props: { title: string; action?: JSX.Element; children: JSX.Ele
 }
 
 /** A row of a section: a label over an optional detail, its control at the end; `stacked` puts the control below. */
-function Row(props: { label: string; detail?: string; first?: boolean; stacked?: boolean; children?: JSX.Element }) {
+function Row(props: { label: string; detail?: string; icon?: string; first?: boolean; stacked?: boolean; dense?: boolean; children?: JSX.Element }) {
   return (
-    <View class={`${props.stacked ? "gap-3" : "flex-row items-center gap-4"} px-4 py-3 ${props.first ? "" : "border-t border-line"} ${phone ? "min-h-14" : "min-h-12"}`}>
-      <View class={`${props.stacked ? "" : "flex-1"} min-w-0 gap-0.5`}>
-        <Text class="text-sm text-foreground">{props.label}</Text>
-        <If when={props.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
+    <View class={`${props.stacked ? "gap-3" : "flex-row items-center gap-4"} px-4 ${props.dense ? `py-1.5 ${controlHeight}` : `py-3 ${touch ? "min-h-14" : "min-h-12"}`} ${props.first ? "" : "border-t border-line"}`}>
+      <View class={`${props.stacked ? "" : "flex-1"} min-w-0 flex-row items-center gap-3`}>
+        <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.base} class="text-muted-foreground" />}</If>
+        <View class="min-w-0 flex-1 gap-0.5">
+          <Text class="text-sm text-foreground">{props.label}</Text>
+          <If when={props.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
+        </View>
       </View>
       {props.children}
     </View>
   );
 }
 
+/** A setting that takes effect at once. */
+const Toggle = (props: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => (
+  <Switch
+    checked={props.checked}
+    onChange={({ checked }) => props.onChange(checked)}
+    accessibilityLabel={props.label}
+    trackClass="w-11 rounded-full bg-muted p-0.5 transition-colors checked:bg-primary"
+    thumbClass="size-5 rounded-full bg-background shadow-sm transition-transform checked:translate-x-5 checked:bg-primary-foreground"
+  />
+);
+
+/** A choice of a few, side by side: one silhouette, the chosen segment raised. */
+function Segmented<Id extends string>(props: { label: string; options: { id: Id; label: string; icon?: string }[]; value: Id; onChange: (id: Id) => void }) {
+  return (
+    <RadioGroup axis="horizontal" accessibilityLabel={props.label} class="flex-row rounded-(--radius-control) bg-muted p-0.5">
+      <Each of={props.options}>
+        {(option) => (
+          <Radio
+            checked={props.value === option().id}
+            onChange={() => {
+              if (!platform.desktop) Haptics.selection();
+              props.onChange(option().id);
+            }}
+            class="group min-h-7 flex-row items-center justify-center gap-1.5 rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm"
+          >
+            <If when={option().icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class="text-muted-foreground group-checked:text-foreground" />}</If>
+            <Text class="text-sm text-muted-foreground group-checked:text-foreground">{option().label}</Text>
+          </Radio>
+        )}
+      </Each>
+    </RadioGroup>
+  );
+}
+
+/** Each connected machine's part of a section, titled with its name when there are several. */
+function PerMachine(props: { empty: string; each: (props: { host: Host }) => JSX.Element }) {
+  const Part = props.each;
+  return (
+    <>
+      <Each of={hosts()}>
+        {(host, index) => (
+          <>
+            <If when={hosts().length > 1}>
+              <View class={`flex-row items-center gap-2 px-4 pt-3 pb-1 ${index() ? "border-t border-line" : ""}`}>
+                <Icon icon={host() === local ? Laptop : Server} size={iconSize.small} class="text-faint" />
+                <Text class="text-xs font-medium text-faint">{host().name}</Text>
+              </View>
+            </If>
+            <Part host={host()} />
+          </>
+        )}
+      </Each>
+      <If when={!hosts().length}>
+        <Row first label="No machine connected" detail={props.empty} />
+      </If>
+    </>
+  );
+}
+
+// General
+
+function General() {
+  return (
+    <>
+      <Section title="New sessions" detail="Where a workspace has no sessions yet. After that, each workspace starts with what its last session used.">
+        <PerMachine empty="Agents run on a desktop; connect to one under Devices." each={MachineDefaults} />
+      </Section>
+      <If when={!touch}>
+        <Section title="Composer">
+          <Row first label="Send with" detail={sendKey() === "enter" ? `${keymap.label("shift+enter")} adds a line` : `${keymap.label("enter")} adds a line`}>
+            <Segmented
+              label="Send with"
+              options={[
+                { id: "enter", label: keymap.label("enter") },
+                { id: "mod+enter", label: keymap.label("mod+enter") },
+              ]}
+              value={sendKey()}
+              onChange={setSendKey}
+            />
+          </Row>
+        </Section>
+      </If>
+      <Section title="Notifications" detail="Only for sessions you are not looking at.">
+        <Row first label="Finished" detail="A session finished, or stopped with an error.">
+          <Toggle label="Notify when a session finishes" checked={notifyOn().finished} onChange={(finished) => setNotifyOn({ finished })} />
+        </Row>
+        <Row label="Needs approval" detail="A session waits for you to allow a tool.">
+          <Toggle label="Notify when a session needs approval" checked={notifyOn().approval} onChange={(approval) => setNotifyOn({ approval })} />
+        </Row>
+      </Section>
+    </>
+  );
+}
+
+/** A machine's defaults, and a change to them that shows at once. */
+function machineDefaults(host: Host) {
+  const defaults = resource(() => host, (each) => each.defaults());
+  const change = async (next: DefaultsChange) => {
+    await host.setDefaults(next);
+    defaults.refetch();
+  };
+  return { defaults, change };
+}
+
+/** The machine's default agent, and each agent's model and mode. */
+function MachineDefaults(props: { host: Host }) {
+  const { defaults, change } = machineDefaults(props.host);
+  const catalog = modelCatalog(() => props.host);
+  const agentChoice = () => (defaults()?.lastUsed ? "last" : defaults()?.agent);
+  return (
+    <>
+      <Row first={hosts().length < 2} label="Agent">
+        <Menu
+          items={[
+            { id: "last", label: "Last used", icon: RotateCw, checked: agentChoice() === "last" },
+            ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: agentIcons[agent], checked: agentChoice() === agent })),
+          ]}
+          onSelect={(id) => void change({ agent: agentIds.find((agent) => agent === id) ?? null })}
+          trigger={
+            <MenuTrigger
+              icon={agentChoice() === "last" ? RotateCw : agentIcons[defaults()?.agent ?? agentIds[0]]}
+              iconClass="text-foreground"
+              label={agentChoice() === "last" ? `Last used (${agents[defaults()?.agent ?? agentIds[0]].label})` : agents[defaults()?.agent ?? agentIds[0]].label}
+              accessibilityLabel="Default agent"
+              chevron
+            />
+          }
+        />
+      </Row>
+      <Each of={agentIds}>
+        {(agent) => (
+          <Row label={agents[agent()].label} icon={agentIcons[agent()]}>
+            <View class="flex-row items-center gap-1">
+              <ModelChoice agent={agent()} models={catalog()?.[agent()]} value={defaults()?.agents[agent()].model} onChange={(model) => void change({ agents: { [agent()]: { model } } })} />
+              <PermissionPicker
+                labeled
+                modes={permissionModesOf(agent())}
+                value={defaults()?.agents[agent()].permissionMode ?? ""}
+                onChange={(permissionMode) => void change({ agents: { [agent()]: { permissionMode } } })}
+              />
+            </View>
+          </Row>
+        )}
+      </Each>
+    </>
+  );
+}
+
+/** A default model: the agent's own (none), or one of its current models. */
+function ModelChoice(props: { agent: Agent; models: CatalogModel[] | undefined; value: string | undefined; onChange: (model: string | null) => void }) {
+  const own = () => props.models?.find((model) => model.id === defaultModelOf(props.models))?.label;
+  const chosen = () => props.models?.find((model) => model.id === props.value)?.label;
+  return (
+    <If when={props.models} else={<Spinner size={iconSize.small} class="text-faint" />}>
+      {(models) => (
+        <Menu
+          items={[
+            { id: "", label: "Agent's default", detail: own(), checked: !props.value },
+            ...models()
+              .filter((model) => !model.legacy || model.id === props.value)
+              .map((model, index) => ({ id: model.id, label: model.label, checked: model.id === props.value, separated: index === 0 })),
+          ]}
+          onSelect={(id) => props.onChange(id || null)}
+          trigger={<MenuTrigger label={chosen() ?? `Default (${own() ?? "…"})`} accessibilityLabel={`${agents[props.agent].label} default model`} chevron />}
+        />
+      )}
+    </If>
+  );
+}
+
 // Appearance
 
-const schemes: { id: Scheme; label: string }[] = [
-  { id: "system", label: "System" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
+const schemes: { id: Scheme; label: string; icon: string }[] = [
+  { id: "system", label: "System", icon: SunMoon },
+  { id: "light", label: "Light", icon: Sun },
+  { id: "dark", label: "Dark", icon: Moon },
 ];
+
+/** A theme token's value in `mode`, its `var(--…)` references followed. */
+function tokenOf(mode: "light" | "dark", name: string) {
+  const vars: Record<string, string> = base.cssVars[mode];
+  let value = vars[name];
+  while (value?.startsWith("var(--")) value = vars[value.slice(6, -1)];
+  return value;
+}
+
+/** Koi drawn small in `mode`'s own colors: the sidebar, a prompt, the agent's lines, the composer with its send button. */
+function Miniature(props: { mode: "light" | "dark"; side?: "left" | "right" }) {
+  const color = (name: string) => tokenOf(props.mode, name);
+  const fill = (name: string) => ({ backgroundColor: color(name) });
+  return (
+    <View class={`absolute inset-y-0 ${props.side === "right" ? "right-0" : "left-0"} w-28 flex-row`} style={fill("background")}>
+      <View class="w-8 gap-1 border-r p-1.5" style={{ ...fill("sidebar"), borderColor: color("sidebar-border") }}>
+        <View class="h-1 w-4 rounded-full" style={fill("faint")} />
+        <View class="mt-1 h-1.5 rounded-xs" style={fill("raised")} />
+        <View class="h-1.5 rounded-xs" style={fill("border")} />
+        <View class="h-1.5 rounded-xs" style={fill("border")} />
+      </View>
+      <View class="flex-1 justify-between p-1.5">
+        <View class="h-2.5 w-9 self-end rounded-sm" style={fill("raised")} />
+        <View class="gap-1">
+          <View class="h-1 w-14 rounded-full" style={fill("faint")} />
+          <View class="h-1 w-10 rounded-full" style={fill("border")} />
+        </View>
+        <View class="h-4.5 flex-row items-center justify-end rounded-sm border px-0.5" style={{ ...fill("card"), borderColor: color("border") }}>
+          <View class="size-3 rounded-full" style={{ backgroundColor: accentOf(accent()).color[props.mode] }} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function SchemePreview(props: { scheme: Scheme }) {
+  return (
+    <View class="relative h-18 w-28 flex-row overflow-hidden rounded-md">
+      <If when={props.scheme === "system"} else={<Miniature mode={props.scheme === "dark" ? "dark" : "light"} />}>
+        <View class="relative w-14 overflow-hidden">
+          <Miniature mode="light" />
+        </View>
+        <View class="relative w-14 overflow-hidden">
+          <Miniature mode="dark" side="right" />
+        </View>
+      </If>
+    </View>
+  );
+}
 
 function Appearance() {
   return (
-    <Section title="Appearance">
-      <Row first label="Theme" detail={scheme() === "system" ? "Follows your system's appearance" : undefined}>
-        {/* A segmented control: one silhouette, the chosen segment filled. */}
-        <RadioGroup axis="horizontal" accessibilityLabel="Theme" class="flex-row rounded-(--radius-control) bg-muted p-0.5">
-          <Each of={schemes}>
-            {(each) => (
-              <Radio
-                checked={scheme() === each().id}
-                onChange={() => setScheme(each().id)}
-                class="group min-h-7 items-center justify-center rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm"
-              >
-                <Text class="text-sm text-muted-foreground group-checked:text-foreground">{each().label}</Text>
-              </Radio>
-            )}
-          </Each>
-        </RadioGroup>
+    <>
+      <Section title="Theme" detail={scheme() === "system" ? "Follows your system's appearance." : undefined}>
+        <View class="p-4">
+          <RadioGroup axis="horizontal" accessibilityLabel="Theme" class="flex-row flex-wrap gap-4">
+            <Each of={schemes}>
+              {(each) => (
+                <Radio
+                  checked={scheme() === each().id}
+                  onChange={() => {
+                    if (!platform.desktop) Haptics.selection();
+                    setScheme(each().id);
+                  }}
+                  accessibilityLabel={each().label}
+                  class="group items-center gap-2"
+                >
+                  <View class="rounded-(--radius) border-2 border-transparent p-0.5 group-checked:border-primary">
+                    <View class="overflow-hidden rounded-md border border-border">
+                      <SchemePreview scheme={each().id} />
+                    </View>
+                  </View>
+                  <View class="flex-row items-center gap-1.5">
+                    <Icon icon={each().icon} size={iconSize.small} class="text-muted-foreground group-checked:text-foreground" />
+                    <Text class="text-sm text-muted-foreground group-checked:font-medium group-checked:text-foreground">{each().label}</Text>
+                  </View>
+                </Radio>
+              )}
+            </Each>
+          </RadioGroup>
+        </View>
+      </Section>
+      <Section title="Accent" detail="Buttons, selection and focus rings.">
+        <Row first label={accentOf(accent()).label}>
+          <ColorPicker value={accentOf(accent()).color[colorScheme()]} class="flex-row flex-wrap justify-end gap-2">
+            <Each of={accents}>
+              {(each) => (
+                <ColorSwatch
+                  color={each().color[colorScheme()]}
+                  accessibilityLabel={each().label}
+                  onPress={() => setAccent(each().id)}
+                  class={`group ${touch ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border`}
+                >
+                  <View class="opacity-0 group-selected:opacity-100">
+                    {/* Only the chosen accent shows its check, and it is the theme's primary now. */}
+                    <Icon icon={Check} size={iconSize.small} class="text-primary-foreground" />
+                  </View>
+                </ColorSwatch>
+              )}
+            </Each>
+          </ColorPicker>
+        </Row>
+      </Section>
+    </>
+  );
+}
+
+// Providers
+
+function Provider(props: { agent: Agent }) {
+  const refreshes = signal(0);
+  return (
+    <>
+      <Section
+        title="Status"
+        action={<Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={() => refreshes.update((n) => n + 1)} />}
+      >
+        <PerMachine empty="Agents run on a desktop; connect to one under Devices." each={(part) => <AgentHealth host={part.host} agent={props.agent} refreshes={refreshes} />} />
+      </Section>
+      <Section title="New sessions" detail="Where a workspace has no sessions with this agent yet.">
+        <PerMachine empty="Connect to a machine under Devices." each={(part) => <AgentDefaults host={part.host} agent={props.agent} />} />
+      </Section>
+    </>
+  );
+}
+
+function AgentHealth(props: { host: Host; agent: Agent; refreshes: () => number }) {
+  const health = signal<Record<Agent, Health>>();
+  const loading = signal(false);
+  const load = (refresh: boolean) => {
+    loading.set(true);
+    props.host.health(refresh).then(health.set, () => {}).finally(() => loading.set(false));
+  };
+  // At first what the host knows; asked again with each Check again.
+  effect(() => {
+    const refresh = props.refreshes() > 0;
+    untracked(() => load(refresh));
+  });
+  const state = () => health()?.[props.agent];
+  return (
+    <>
+      <Row first={hosts().length < 2} label="Installed" detail={state() ? (state()?.installed ? state()?.version || "Version unknown" : state()?.message || "Not found on this machine") : loading() ? "Checking…" : "Unknown"}>
+        <Mark loading={loading()} on={state()?.installed} off="bg-destructive" />
       </Row>
-      <Row label="Accent" detail={accentOf(accent()).label}>
-        <ColorPicker value={accentOf(accent()).color[colorScheme()]} class="flex-row flex-wrap justify-end gap-2">
-          <Each of={accents}>
-            {(each) => (
-              <ColorSwatch
-                color={each().color[colorScheme()]}
-                accessibilityLabel={each().label}
-                onPress={() => setAccent(each().id)}
-                class="group size-6 items-center justify-center rounded-full border border-border"
-              >
-                <View class="opacity-0 group-selected:opacity-100">
-                  {/* Only the chosen accent shows its check, and it is the theme's primary now. */}
-                  <Icon icon={Check} size={13} class="text-primary-foreground" />
-                </View>
-              </ColorSwatch>
-            )}
-          </Each>
-        </ColorPicker>
+      <If when={state()?.installed}>
+        <Row label="Signed in" detail={state()?.signedIn === false ? `Sign in with ${agents[props.agent].label} in a terminal on this machine.` : state()?.signedIn ? undefined : state()?.message}>
+          <Mark loading={loading()} on={state()?.signedIn} off="bg-warn" />
+        </Row>
+      </If>
+    </>
+  );
+}
+
+/** A status: a spinner while checking, then a dot, green for yes and `off`'s tone for no. */
+const Mark = (props: { loading: boolean; on: boolean | undefined; off: string }) => (
+  <If when={!props.loading} else={<Spinner size={iconSize.small} class="text-faint" />}>
+    <View accessibilityLabel={props.on ? "Yes" : "No"} class={`size-2 rounded-full ${props.on === undefined ? "bg-faint" : props.on ? "bg-up" : props.off}`} />
+  </If>
+);
+
+function AgentDefaults(props: { host: Host; agent: Agent }) {
+  const { defaults, change } = machineDefaults(props.host);
+  const catalog = modelCatalog(() => props.host);
+  return (
+    <>
+      <Row first={hosts().length < 2} label="Model">
+        <ModelChoice agent={props.agent} models={catalog()?.[props.agent]} value={defaults()?.agents[props.agent].model} onChange={(model) => void change({ agents: { [props.agent]: { model } } })} />
       </Row>
-    </Section>
+      <Row label="Permission mode" detail={permissionModesOf(props.agent).find((mode) => mode.id === defaults()?.agents[props.agent].permissionMode)?.description}>
+        <PermissionPicker
+          labeled
+          modes={permissionModesOf(props.agent)}
+          value={defaults()?.agents[props.agent].permissionMode ?? ""}
+          onChange={(permissionMode) => void change({ agents: { [props.agent]: { permissionMode } } })}
+        />
+      </Row>
+    </>
   );
 }
 
@@ -130,32 +584,39 @@ function Appearance() {
 
 function Devices() {
   return (
-    <Section
-      title="Devices"
-      action={servingMachine ? undefined : <Button variant="ghost" icon={Link} label="Connect to a machine…" onPress={() => pairingDialog.set("connect")} />}
-    >
+    <>
       <If when={pairing()}>
         {(at) => (
-          <Row first label="Pair a device" detail="Scan with a phone's camera, or enter this address and code on the other device. The code works once, for five minutes.">
-            <View class="items-center gap-1.5">
-              <QrCode value={pairUrl(at())} size={phone ? 104 : 96} accessibilityLabel="Pairing QR code" />
-              <Text class="font-mono text-xs text-foreground">{at().code}</Text>
+          <Section title="Pair a device" detail="Scan with a phone's camera, or enter this address and code on the other device. The code works once, for five minutes.">
+            <View class={`${phone ? "" : "flex-row"} items-center gap-5 p-4`}>
+              <View class="rounded-md bg-background p-2">
+                <QrCode value={pairUrl(at())} size={phone ? 136 : 112} accessibilityLabel="Pairing QR code" />
+              </View>
+              <View selectable class="flex-1 gap-3">
+                <View class="gap-0.5">
+                  <Text class="text-xs text-muted-foreground">Code</Text>
+                  <Text class="font-mono text-xl tracking-widest text-foreground">{at().code}</Text>
+                </View>
+                <View class="gap-0.5">
+                  <Text class="text-xs text-muted-foreground">{local?.name ?? servingMachine ?? "This machine"}</Text>
+                  <Text class="font-mono text-sm text-foreground">{at().address}</Text>
+                </View>
+              </View>
             </View>
-          </Row>
+          </Section>
         )}
       </If>
-      <If when={pairing()}>
-        {(at) => (
-          <Row label="This machine" detail={local?.name ?? servingMachine ?? ""}>
-            <Text class="font-mono text-xs text-muted-foreground">{at().address}</Text>
-          </Row>
-        )}
-      </If>
-      <Each of={machines()}>{(machine) => <MachineRow machine={machine()} first={!pairing()} />}</Each>
-      <If when={!pairing() && !machines().length}>
-        <Row first label="No machines yet" detail={phone ? "Connect to a desktop running Koi to drive its agents." : "Pair a phone, or connect to another desktop running Koi."} />
-      </If>
-    </Section>
+      <Section
+        title="Machines"
+        detail={servingMachine ? undefined : "Other desktops running Koi, whose agents this device drives."}
+        action={servingMachine ? undefined : <Button variant="ghost" icon={Link} label="Connect…" accessibilityLabel="Connect to a machine…" onPress={() => pairingDialog.set("connect")} />}
+      >
+        <Each of={machines()}>{(machine, index) => <MachineRow machine={machine()} first={index() === 0} />}</Each>
+        <If when={!machines().length}>
+          <Row first icon={Monitor} label="No machines yet" detail={phone ? "Connect to a desktop running Koi to drive its agents." : "Connect to another desktop running Koi."} />
+        </If>
+      </Section>
+    </>
   );
 }
 
@@ -169,8 +630,8 @@ function MachineRow(props: { machine: Machine; first: boolean }) {
     return { label: "Connecting…", tone: "bg-faint" };
   };
   return (
-    <View class={`flex-row items-center gap-3 px-4 py-2.5 ${props.first ? "" : "border-t border-line"} ${phone ? "min-h-14" : "min-h-12"}`}>
-      <Icon icon={Server} size={15} class="text-muted-foreground" />
+    <View class={`flex-row items-center gap-3 px-4 py-2.5 ${props.first ? "" : "border-t border-line"} ${touch ? "min-h-14" : "min-h-12"}`}>
+      <Icon icon={Server} size={iconSize.base} class="text-muted-foreground" />
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="line-clamp-1 text-sm text-foreground">{props.machine.host?.name ?? props.machine.address}</Text>
         <View class="flex-row items-center gap-1.5">
@@ -188,67 +649,55 @@ function MachineRow(props: { machine: Machine; first: boolean }) {
   );
 }
 
-// Agents
+// Keyboard
 
-function Agents() {
-  const refreshes = signal(0);
+/** The shortcuts the composer and the conversation bind (src/components/composer.tsx, src/pages/session.tsx, the model picker). */
+const composerKeys: { label: string; keys: string[] }[] = [
+  { label: "Send", keys: ["enter"] },
+  { label: "New line", keys: ["shift+enter"] },
+  { label: "Send, whichever key Send with names", keys: ["mod+enter"] },
+  { label: "Stop the running turn", keys: ["escape"] },
+  { label: "Focus the composer", keys: ["mod+l"] },
+  { label: "Previous and next prompt", keys: ["up", "down"] },
+  { label: "Choose a model", keys: ["mod+shift+m"] },
+];
+const paletteKeys: { label: string; keys: string[] }[] = [
+  { label: "Command palette", keys: ["mod+k"] },
+  { label: "Commands", keys: ["mod+shift+p"] },
+];
+
+const Keys = (props: { keys: string[] }) => (
+  <View class="flex-row gap-1">
+    <Each of={props.keys}>
+      {(key) => (
+        <View class="min-w-6 items-center rounded-md border border-border bg-muted px-1.5 py-0.5">
+          <Text class="font-mono text-xs text-foreground">{keymap.label(key())}</Text>
+        </View>
+      )}
+    </Each>
+  </View>
+);
+
+function ShortcutList(props: { title: string; list: { label: string; keys: string[] }[] }) {
   return (
-    <Section
-      title="Agents"
-      action={<Button variant="ghost" icon={RotateCw} label="Refresh" accessibilityLabel="Refresh agents" onPress={() => refreshes.update((n) => n + 1)} />}
-    >
-      <Each of={hosts()}>
-        {(host, index) => <HostAgents host={host()} first={index() === 0} titled={hosts().length > 1} refreshes={refreshes} />}
+    <Section title={props.title}>
+      <Each of={props.list}>
+        {(each, index) => (
+          <Row dense first={index() === 0} label={each().label}>
+            <Keys keys={each().keys} />
+          </Row>
+        )}
       </Each>
-      <If when={!hosts().length}>
-        <Row first label="No machine connected" detail="Agents run on a desktop; connect to one under Devices." />
-      </If>
     </Section>
   );
 }
 
-function HostAgents(props: { host: Host; first: boolean; titled: boolean; refreshes: () => number }) {
-  const health = signal<Record<Agent, Health>>();
-  const loading = signal(false);
-  const load = (refresh: boolean) => {
-    loading.set(true);
-    props.host.health(refresh).then(health.set, () => {}).finally(() => loading.set(false));
-  };
-  // At first what the host knows; asked again with each Refresh.
-  effect(() => {
-    const refresh = props.refreshes() > 0;
-    untracked(() => load(refresh));
-  });
+function Shortcuts() {
+  const swapped = () => (sendKey() === "enter" ? composerKeys : composerKeys.map((each) => (each.label === "Send" ? { ...each, keys: ["mod+enter"] } : each.label === "New line" ? { ...each, keys: ["enter"] } : each)));
   return (
     <>
-      <If when={props.titled}>
-        <View class={`flex-row items-center gap-2 px-4 pt-3 pb-1 ${props.first ? "" : "border-t border-line"}`}>
-          <Icon icon={props.host === local ? Laptop : Server} size={13} class="text-faint" />
-          <Text class="text-xs font-medium text-faint">{props.host.name}</Text>
-        </View>
-      </If>
-      <Each of={agentIds}>
-        {(agent, index) => {
-          const state = () => health()?.[agent()];
-          const detail = () => {
-            const now = state();
-            if (!now) return loading() ? "Checking…" : "Unknown";
-            if (!now.installed) return now.message || "Not installed";
-            return [now.version, now.signedIn === false ? "Not signed in" : now.signedIn ? "Signed in" : undefined].filter(Boolean).join(" · ") || now.message;
-          };
-          const tone = () => {
-            const now = state();
-            return !now ? "bg-faint" : !now.installed ? "bg-destructive" : now.signedIn === false ? "bg-warn" : "bg-up";
-          };
-          return (
-            <Row first={props.first && !props.titled && index() === 0} label={agents[agent()].label} detail={detail()}>
-              <If when={loading()} else={<View accessibilityLabel={state()?.installed ? "Ready" : "Unavailable"} class={`size-2 rounded-full ${tone()}`} />}>
-                <Spinner size={14} class="text-faint" />
-              </If>
-            </Row>
-          );
-        }}
-      </Each>
+      <ShortcutList title="App" list={[...commands.flatMap((command) => (command.shortcut ? [{ label: command.title, keys: [command.shortcut] }] : [])), ...paletteKeys]} />
+      <ShortcutList title="Composer" list={swapped().filter((each) => sendKey() === "enter" || !each.label.startsWith("Send,"))} />
     </>
   );
 }
@@ -259,10 +708,10 @@ function About() {
   const info = appInfo();
   const version = [info.version ?? "dev", info.build ? `(${info.build})` : "", info.development ? "· development" : ""].filter(Boolean).join(" ");
   return (
-    <Section title="About">
-      <Row first label={info.name ?? "Koi"} detail={`Version ${version}`}>
-        <Text class="text-xs text-faint">{platform.name}</Text>
-      </Row>
+    <Section title="Koi">
+      <Row first label="Version" detail={version} />
+      <Row label="Platform" detail={platform.name} />
+      <If when={local}>{(host) => <Row label="This machine" detail={host().name} />}</If>
     </Section>
   );
 }
