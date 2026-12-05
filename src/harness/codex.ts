@@ -3,7 +3,7 @@
 // Settings are the server's own `ThreadStartParams`. Its types are generated
 // from the installed CLI by `bun install` (codex-protocol/).
 import type { HarnessV1PromptTurnOptions } from "@ai-sdk/harness";
-import type { LanguageModelV4Usage } from "@ai-sdk/provider";
+import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
 import { Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
@@ -12,7 +12,7 @@ import type { ClientRequest, InitializeResponse, ServerNotification, ServerReque
 import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
 import type {
   ApprovalsReviewer, AskForApproval, CommandExecutionApprovalDecision, FileChangeApprovalDecision, GetAccountResponse, ModelListResponse, SandboxMode, SandboxPolicy,
-  ThreadItem, ThreadResumeResponse, ThreadStartParams, ThreadStartResponse, TokenUsageBreakdown, TurnStartResponse, TurnSteerResponse, UserInput,
+  ThreadItem, ThreadResumeResponse, ThreadStartParams, ThreadStartResponse, TokenUsageBreakdown, TurnPlanUpdatedNotification, TurnStartResponse, TurnSteerResponse, UserInput,
 } from "./codex-protocol/v2";
 import { defineHarness, type Emit, finishTurn, type Health, noHostTools, type PermissionMode, promptContent, startTurn } from "./define";
 import { lines } from "./sandbox";
@@ -112,6 +112,7 @@ export const codexTools = {
   bash: common<Pick<Command, "command"> & Partial<Pick<Command, "cwd" | "commandActions">>, { output: Command["aggregatedOutput"] } & Pick<Command, "exitCode" | "status">>()("bash", "shell", "bash"),
   webSearch: common<Pick<WebSearchItem, "query"> & Partial<Pick<WebSearchItem, "action">>, Pick<WebSearchItem, "action" | "results">>()("webSearch", "web_search", "readonly"),
   fileChange: native<Pick<FileChange, "changes">, Pick<FileChange, "status">>(),
+  update_plan: native<Pick<TurnPlanUpdatedNotification, "explanation" | "plan">, Pick<TurnPlanUpdatedNotification, "plan">>(),
 } as const satisfies ToolSet;
 const nameTool = toolNamer(codexTools);
 
@@ -127,7 +128,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       let threadId = resumed?.threadId;
       let model = settings.model ?? undefined;
       let opened: Promise<{ codex: Server; threadId: string }> | undefined;
-      let turn: { emit: Emit; finished: () => void; usage?: TokenUsageBreakdown; seen?: number } | undefined;
+      let turn: { emit: Emit; finished: () => void; usage?: TokenUsageBreakdown; seen?: number; plans?: number } | undefined;
       let stopListening = () => {};
       let compacting = false;
       const streaming = new Set<string>(); // text and reasoning items mid-stream
@@ -185,15 +186,24 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           }
           case "item/completed": {
             const { item } = message.params;
-            if (item.type === "agentMessage" || item.type === "reasoning") {
-              const kind = item.type === "agentMessage" ? "text" : "reasoning";
-              const text = item.type === "agentMessage" ? item.text : item.summary.join("\n\n");
+            // A proposed plan (plan mode) is the agent's words, as its TUI shows it; its deltas are not final, so it comes whole.
+            if (item.type === "agentMessage" || item.type === "reasoning" || item.type === "plan") {
+              const kind = item.type === "reasoning" ? "reasoning" : "text";
+              const text = item.type === "reasoning" ? item.summary.join("\n\n") : item.text;
               if (!streaming.has(item.id) && text) stream(kind, item.id, text);
               if (streaming.delete(item.id)) emit({ type: `${kind}-end`, id: item.id });
             } else if (item.type === "contextCompaction") {
               emit({ type: "compaction", trigger: compacting ? "manual" : "auto", summary: "" });
               compacting = false;
             } else completed(item, emit);
+            return;
+          }
+          // Its to-do list (its `update_plan` tool), each update a call of its own, as Claude Code's TodoWrite.
+          case "turn/plan/updated": {
+            const { explanation, plan, turnId } = message.params;
+            const toolCallId = `plan:${turnId}:${(turn.plans = (turn.plans ?? 0) + 1)}`;
+            emit({ type: "tool-call", toolCallId, ...nameTool("update_plan"), input: JSON.stringify({ explanation, plan }), providerExecuted: true });
+            emit({ type: "tool-result", toolCallId, toolName: "update_plan", result: { plan }, isError: false });
             return;
           }
           case "thread/tokenUsage/updated": {
@@ -346,17 +356,39 @@ function started(item: ThreadItem, emit: Emit) {
 
 function completed(item: ThreadItem, emit: Emit) {
   const tool = asTool(item);
-  if (!tool) return item.type === "plan" ? emit({ type: "raw", rawValue: item }) : undefined;
-  const status = "status" in item ? item.status : "completed";
-  const isError = status === "failed" || status === "declined";
-  const result: JsonValue =
-    item.type === "commandExecution" ? { output: item.aggregatedOutput, exitCode: item.exitCode, status: item.status }
-    : item.type === "webSearch" ? { action: item.action, results: item.results }
-    : item.type === "mcpToolCall" ? (item.result?.structuredContent ?? item.result?.content ?? (item.error && { error: item.error.message }) ?? null)
-    : { status };
-  emit({ type: "tool-result", toolCallId: item.id, toolName: tool.toolName, result: result ?? "", isError, dynamic: tool.dynamic });
+  if (!tool) return;
+  const { result, isError } = toolResult(item);
+  emit({ type: "tool-result", toolCallId: item.id, toolName: tool.toolName, result, isError, dynamic: tool.dynamic });
   if (item.type === "fileChange" && !isError)
     for (const { kind, path } of item.changes) emit({ type: "file-change", event: kind.type === "add" ? "create" : kind.type === "delete" ? "delete" : "modify", path });
+}
+
+/**
+ * A tool item's result, as the harness reports it. A command ran whatever its exit code: a failed one's result is
+ * its output, exit code and status, as a successful one's, and only a declined one is an error (as Claude Code's
+ * Bash reports a non-zero exit). An error's result is a short message, never the item.
+ */
+export function toolResult(item: ThreadItem): { result: NonNullable<JSONValue>; isError: boolean } {
+  const ok = (result: JsonValue) => ({ result: result ?? "", isError: false });
+  const error = (message: string) => ({ result: message, isError: true });
+  switch (item.type) {
+    case "commandExecution":
+      return item.status === "declined" ? error("Declined") : ok({ output: item.aggregatedOutput, exitCode: item.exitCode, status: item.status });
+    case "fileChange":
+      return item.status === "declined" ? error("Declined") : item.status === "failed" ? error("The patch did not apply") : ok({ status: item.status });
+    case "webSearch":
+      return ok({ action: item.action, results: item.results });
+    // An MCP tool's content blocks, as the model reads them (else its structured content).
+    case "mcpToolCall":
+      if (item.status === "failed" || item.error) return error(item.error?.message || "The tool failed");
+      return ok(item.result?.content.length ? item.result.content : (item.result?.structuredContent ?? ""));
+    case "dynamicToolCall": {
+      const text = (item.contentItems ?? []).flatMap((content) => (content.type === "inputText" ? [content.text] : [])).join("\n");
+      return item.status === "failed" || item.success === false ? error(text || "The tool failed") : ok(text);
+    }
+    default:
+      return ok("");
+  }
 }
 
 /** The app-server's `initialize` user agent and `account/read`: nothing billed. */

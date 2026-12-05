@@ -149,9 +149,12 @@ export function allowForSession(toolName: string, suggestions: PermissionUpdate[
   return updates.length ? updates : [{ type: "addRules", rules: [{ toolName }], behavior: "allow", destination: "session" }];
 }
 
+/** Bash's result: with the exit code of a command that exited non-zero, which the CLI reports only in its error's text. */
+type BashOutput = Tools.BashOutput & { exitCode?: number };
+
 /** Claude Code's tools as the UI sees them, typed by the Agent SDK's own tool types: common names where the AI SDK has one. */
 export const claudeCodeTools = {
-  bash: common<Tools.BashInput, Tools.BashOutput>()("bash", "Bash", "bash"),
+  bash: common<Tools.BashInput, BashOutput>()("bash", "Bash", "bash"),
   read: common<Tools.FileReadInput, Tools.FileReadOutput>()("read", "Read", "readonly"),
   write: common<Tools.FileWriteInput, Tools.FileWriteOutput>()("write", "Write", "edit"),
   edit: common<Tools.FileEditInput, Tools.FileEditOutput>()("edit", "Edit", "edit"),
@@ -301,12 +304,12 @@ export const createClaudeCode = (settings: Options = {}) =>
         } else if (message.type === "user" && Array.isArray(message.message.content)) {
           const results = message.message.content.flatMap((block) => (block.type === "tool_result" ? [block] : []));
           for (const block of results) {
-            const { toolName, dynamic } = nameTool(toolNames.get(block.tool_use_id) ?? "unknown");
+            const nativeName = toolNames.get(block.tool_use_id) ?? "unknown";
+            const { toolName, dynamic } = nameTool(nativeName);
             toolNames.delete(block.tool_use_id);
-            const text = typeof block.content === "string" ? block.content : (block.content ?? []).map((part) => ("text" in part ? part.text : "")).join("");
             // The CLI's structured result (`BashOutput`, …) belongs to the message's only tool result.
-            const result = (results.length === 1 && message.tool_use_result !== undefined ? message.tool_use_result : text) as NonNullable<JSONValue>;
-            emit({ type: "tool-result", toolCallId: block.tool_use_id, toolName, result, isError: block.is_error, dynamic });
+            const { result, isError } = toolResult(nativeName, block, results.length === 1 ? message.tool_use_result : undefined);
+            emit({ type: "tool-result", toolCallId: block.tool_use_id, toolName, result, isError, dynamic });
           }
         } else if (message.type === "result") {
           // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
@@ -380,6 +383,24 @@ export const createClaudeCode = (settings: Options = {}) =>
 type SessionTitleChanged = { type: "system"; subtype: "session_title_changed"; title: string; uuid?: string; session_id?: string };
 
 type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
+type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
+
+/**
+ * A tool's result as the harness reports it: the CLI's `structured` one (`BashOutput`, …) where it sent one, else its
+ * text. A command that exited non-zero is no error of the tool: it ran, and its result is its output and exit code
+ * (the CLI says `Exit code 2` over its output), as Codex reports one. Other errors are their message alone, without
+ * the CLI's `<tool_use_error>` tags.
+ */
+export function toolResult(nativeName: string, block: ToolResultBlock, structured: unknown): { result: NonNullable<JSONValue>; isError: boolean } {
+  const text = typeof block.content === "string" ? block.content : (block.content ?? []).map((part) => ("text" in part ? part.text : "")).join("");
+  // The CLI's results are JSON.
+  if (!block.is_error) return { result: (structured ?? text) as NonNullable<JSONValue>, isError: false };
+  const message = text.replace(/<\/?tool_use_error>/g, "").replace(/^Error: /, "").trim();
+  const exited = nativeName === "Bash" ? /^Exit code (\d+)\n?/.exec(message) : null;
+  if (!exited) return { result: message || "The tool failed", isError: true };
+  const output = { stdout: message.slice(exited[0].length), stderr: "", interrupted: false, exitCode: Number(exited[1]) } satisfies BashOutput;
+  return { result: output, isError: false };
+}
 type ImageType = Extract<Extract<ContentBlock, { type: "image" }>["source"], { type: "base64" }>["media_type"];
 const imageTypes: string[] = ["image/jpeg", "image/png", "image/gif", "image/webp"] satisfies ImageType[];
 const isImageType = (type: string): type is ImageType => imageTypes.includes(type);

@@ -1,15 +1,18 @@
 // An agent's tool call with nsh's own elements: a command's output in a
-// terminal, edits in a diff view. Parts are typed by the adapters'
-// `builtinTools`, and `look` must handle every one: a new tool fails
-// `bun check` until it is drawn here. Other (dynamic) tools show their input.
+// terminal (a failed command's too, its exit code a quiet status), edits in a
+// diff view, a plan as a to-do list, what a page or an agent said as Markdown.
+// Parts are typed by the adapters' `builtinTools`, and `look` must handle every
+// one: a new tool fails `bun check` until it is drawn here. Other (dynamic,
+// MCP) tools show their arguments and what they returned. A call's error is a
+// short message, never its data.
 // While a call waits for approval, Mod+Return allows it and Escape denies it,
 // from anywhere in the window (the composer too); an open popover or dialog
 // keeps its own Escape.
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import { effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button as Pressable, Collapsible, DiffView, Terminal, type TerminalRef, Toolbar } from "nsh/base";
+import { Button as Pressable, Collapsible, DiffView, Terminal, type TerminalRef, TextView, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Bot, ChevronDown, ChevronRight, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
+import { Bot, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDot, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, Plug, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import type { ApprovalDecision } from "../host";
 import type { AgentTools } from "../host/messages";
@@ -19,7 +22,8 @@ import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 
 export type ToolPart = ToolUIPart<AgentTools> | DynamicToolUIPart;
-type Look = { icon: string; title: string; detail?: JSX.Element };
+/** A call's row: `status` says how a finished call ended where that is news (a command's exit code); `open`: shown open (a plan, a question). */
+type Look = { icon: string; title: string; status?: string; detail?: JSX.Element; open?: boolean };
 
 /** A height that fits `lines` lines of code (of `line` points each), up to `most`. */
 const fit = (lines: number, line: number, most: number, pad = 16) => Math.min(most, Math.max(1, lines) * line + pad);
@@ -71,6 +75,82 @@ const command = (text: string) => (
   </View>
 );
 const lines = (items: string[]) => <Text class="text-sm text-foreground/80">{items.join("\n")}</Text>;
+/** Words a tool returned (a fetched page's answer, an agent's report), as Markdown, quieter than the agent's own. */
+const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border border-border bg-card", codeBlockCode: "font-mono text-xs" };
+const words = (markdown: string) => <TextView selectable markdown={markdown} classes={prose} />;
+/** Data with no view of its own (an MCP tool's structured result), as code. */
+const data = (value: unknown) => command(typeof value === "string" ? value : JSON.stringify(value, null, 2));
+/** A tool's arguments, one `name: value` a line (a nested value as compact JSON). */
+const fields = (entries: [string, unknown][]) => command(entries.map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n"));
+/** Paths a search found. */
+const files = (paths: string[]) => (paths.length ? <Text class="font-mono text-xs text-foreground/80">{paths.join("\n")}</Text> : undefined);
+
+/** A to-do list (Claude Code's TodoWrite, Codex's plan): each step with its state's mark, the current one in full. */
+type Todo = { text: string; status: "pending" | "in_progress" | "completed" };
+const marks = { pending: Circle, in_progress: CircleDot, completed: CircleCheck };
+const todos = (items: Todo[]) => (
+  <View accessibilityLabel="To-dos" class="gap-1">
+    <Each of={items} key="index">
+      {(todo) => (
+        <View class="flex-row items-start gap-2">
+          <Icon icon={marks[todo().status]} size={iconSize.small} class={todo().status === "in_progress" ? "text-foreground" : "text-muted-foreground"} />
+          <Text class={`shrink text-sm ${todo().status === "completed" ? "text-muted-foreground line-through" : todo().status === "in_progress" ? "text-foreground" : "text-foreground/80"}`}>{todo().text}</Text>
+        </View>
+      )}
+    </Each>
+  </View>
+);
+
+/** Pages a web search found. */
+type Hit = { title: string; url: string };
+const hits = (found: Hit[]) =>
+  found.length ? (
+    <View class="gap-1">
+      <Each of={found} key="index">
+        {(hit) => (
+          <View class="gap-0.5">
+            <Text class="line-clamp-1 text-sm text-foreground/80">{hit().title}</Text>
+            <Text class="line-clamp-1 text-xs text-muted-foreground">{hit().url}</Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  ) : undefined;
+/** A JSON value's object, if it is one. */
+const record = (value: unknown) => (typeof value === "object" && value !== null && !Array.isArray(value) ? Object.entries(value) : null);
+/** The pages in a search's results: Claude Code's (the hits of each search), or Codex's (opaque, each with a `url`). */
+function hitsOf(results: unknown[]): Hit[] {
+  return results.flatMap((result): Hit[] => {
+    const fields = new Map(record(result) ?? []);
+    const content = fields.get("content");
+    if (Array.isArray(content)) return hitsOf(content);
+    const url = fields.get("url");
+    const title = fields.get("title");
+    return typeof url === "string" ? [{ url, title: typeof title === "string" && title ? title : url }] : [];
+  });
+}
+
+/** A command's output and how it ended, from either agent's result: an exit code other than 0 ("Exit 2"), or a failure with none. */
+function ran(out: Extract<ToolPart, { type: "tool-bash"; state: "output-available" }>["output"]) {
+  const exit = out.exitCode ? `Exit ${out.exitCode}` : undefined;
+  if ("output" in out) return { text: out.output ?? "", status: exit ?? (out.status === "failed" ? "Failed" : undefined) };
+  return { text: [out.stdout, out.stderr].filter(Boolean).join("\n"), status: exit ?? (out.interrupted ? "Interrupted" : undefined) };
+}
+
+/** What an MCP (or other dynamic) tool returned: its text content as words (its images left out), else its data as code. */
+function returned(output: unknown) {
+  if (output === undefined || output === null || output === "") return undefined;
+  if (typeof output === "string") return words(output);
+  const blocks = Array.isArray(output) ? output.map((block) => new Map(record(block) ?? [])) : [];
+  const text = blocks.flatMap((block) => (block.get("type") === "text" && typeof block.get("text") === "string" ? [String(block.get("text"))] : []));
+  if (text.length) return words(text.join("\n\n"));
+  return data(output);
+}
+/** An MCP tool as `server: tool` (Claude Code's and Koi's `mcp__<server>__<tool>`); another dynamic tool by its name. */
+const toolTitle = (name: string) => {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  return server ? `${server}: ${tool}` : name;
+};
 
 function look(part: ToolPart): Look {
   switch (part.type) {
@@ -79,8 +159,9 @@ function look(part: ToolPart): Look {
       // Asking to run, the whole command, wrapped, so a long `rm` or `git push --force` is read before it is allowed.
       if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: command(title) };
       if (part.state !== "output-available") return { icon: TerminalIcon, title };
-      const out = part.output;
-      return { icon: TerminalIcon, title, detail: terminal("output" in out ? (out.output ?? "") : [out.stdout, out.stderr].filter(Boolean).join("\n")) };
+      // A command that exited non-zero still ran: its output, and its exit code as a quiet status.
+      const { text, status } = ran(part.output);
+      return { icon: TerminalIcon, title, status, detail: text.trim() ? terminal(text) : undefined };
     }
     case "tool-read":
       return { icon: FileText, title: `Read ${part.input?.file_path ?? ""}` };
@@ -88,28 +169,65 @@ function look(part: ToolPart): Look {
       return { icon: FilePen, title: `Write ${part.input?.file_path ?? ""}`, detail: diffs(part) };
     case "tool-edit":
       return { icon: FilePen, title: `Edit ${part.input?.file_path ?? ""}`, detail: diffs(part) };
-    case "tool-grep":
-      return { icon: FileSearch, title: `Search “${part.input?.pattern ?? ""}”${part.input?.path ? ` in ${part.input.path}` : ""}` };
-    case "tool-glob":
-      return { icon: FileSearch, title: `Find ${part.input?.pattern ?? ""}` };
-    case "tool-webSearch":
-      return { icon: Globe, title: `Search the web: ${part.input?.query ?? ""}` };
-    case "tool-WebFetch":
-      return { icon: Globe, title: `Fetch ${part.input?.url ?? ""}` };
-    case "tool-Agent":
-      return { icon: Bot, title: `Agent: ${part.input?.description ?? ""}` };
+    case "tool-grep": {
+      const title = `Search “${part.input?.pattern ?? ""}”${part.input?.path ? ` in ${part.input.path}` : ""}`;
+      if (part.state !== "output-available") return { icon: FileSearch, title };
+      const out = part.output;
+      if (!out.numFiles && !out.content) return { icon: FileSearch, title, status: "No matches" };
+      return { icon: FileSearch, title, detail: out.content ? terminal(out.content) : files(out.filenames) };
+    }
+    case "tool-glob": {
+      const title = `Find ${part.input?.pattern ?? ""}`;
+      if (part.state !== "output-available") return { icon: FileSearch, title };
+      return { icon: FileSearch, title, status: part.output.numFiles ? undefined : "No matches", detail: files(part.output.filenames) };
+    }
+    case "tool-webSearch": {
+      const input = part.input;
+      const action = input && "action" in input ? input.action : undefined;
+      const page = action && "url" in action ? action.url : undefined;
+      const title = input?.query ? `Search the web: ${input.query}` : page ? `Open ${page}` : "Search the web";
+      if (part.state !== "output-available") return { icon: Globe, title };
+      const found = hitsOf(part.output.results ?? []);
+      // Claude Code's results also hold its words about them.
+      const said = "action" in part.output ? [] : part.output.results.flatMap((result) => (typeof result === "string" ? [result] : []));
+      return { icon: Globe, title, detail: found.length || said.length ? <View class="gap-2">{hits(found)}{said.length ? words(said.join("\n\n")) : undefined}</View> : undefined };
+    }
+    case "tool-WebFetch": {
+      const title = `Fetch ${part.input?.url ?? ""}`;
+      if (part.state !== "output-available") return { icon: Globe, title };
+      const { code, codeText, result } = part.output;
+      return { icon: Globe, title, status: code >= 400 ? `${code} ${codeText}` : undefined, detail: result ? words(result) : undefined };
+    }
+    case "tool-Agent": {
+      const title = `Agent: ${part.input?.description ?? ""}`;
+      if (part.state !== "output-available") return { icon: Bot, title };
+      const out = part.output;
+      if (out.status !== "completed") return { icon: Bot, title, status: "In the background" };
+      const report = out.content.map((block) => block.text).join("\n\n");
+      return { icon: Bot, title, detail: report ? words(report) : undefined };
+    }
     case "tool-TodoWrite":
-      return { icon: ListTodo, title: "Plan", detail: lines((part.input?.todos ?? []).map((todo) => `${todo?.status === "completed" ? "Done" : todo?.status === "in_progress" ? "Now" : "Next"}: ${todo?.content ?? ""}`)) };
+      return { icon: ListTodo, title: "Plan", open: true, detail: todos((part.input?.todos ?? []).map((todo) => ({ text: (todo?.status === "in_progress" && todo.activeForm) || (todo?.content ?? ""), status: todo?.status ?? "pending" }))) };
+    case "tool-update_plan": {
+      const steps = (part.input?.plan ?? []).map((step): Todo => ({ text: step?.step ?? "", status: step?.status === "inProgress" ? "in_progress" : (step?.status ?? "pending") }));
+      const explanation = part.input?.explanation;
+      return { icon: ListTodo, title: "Plan", open: true, detail: <View class="gap-2">{explanation ? words(explanation) : undefined}{todos(steps)}</View> };
+    }
     case "tool-AskUserQuestion":
-      return { icon: MessageCircleQuestion, title: part.input?.questions?.[0]?.question ?? "Question", detail: lines((part.input?.questions?.[0]?.options ?? []).map((option) => option?.label ?? "")) };
+      return { icon: MessageCircleQuestion, title: part.input?.questions?.[0]?.question ?? "Question", open: true, detail: lines((part.input?.questions?.[0]?.options ?? []).map((option) => option?.label ?? "")) };
     case "tool-fileChange":
       return {
         icon: FilePen,
         title: `Edit ${part.input?.changes?.map((change) => change?.path).join(", ") ?? ""}`,
         detail: diffs(part),
       };
-    case "dynamic-tool":
-      return { icon: Wrench, title: `${part.toolName} ${JSON.stringify(part.input ?? "")}` };
+    case "dynamic-tool": {
+      const title = toolTitle(part.toolName);
+      const args = record(part.input);
+      const given = args?.length ? fields(args) : undefined;
+      const result = part.state === "output-available" ? returned(part.output) : undefined;
+      return { icon: part.toolName.startsWith("mcp__") ? Plug : Wrench, title, detail: given || result ? <View class="gap-2">{given}{result}</View> : undefined };
+    }
   }
 }
 
@@ -175,9 +293,10 @@ const answers: { decision: ApprovalDecision; label: string; variant: "secondary"
 export function Tool(props: { part: ToolPart; onApprove: Approve }) {
   const error = () => (props.part.state === "output-error" ? props.part.errorText : null);
   const approval = () => (props.part.state === "approval-requested" ? props.part.approval.id : null);
-  const opened = signal(false);
-  /** Closed to its line, unless the user opened it or it needs them. */
-  const open = () => opened() || approval() !== null || error() !== null;
+  /** The user's choice, once they open or close it. */
+  const opened = signal<boolean | undefined>(undefined);
+  /** Closed to its line, unless it needs the user (an approval), or until they close it: a failure, a plan or a question. */
+  const open = () => approval() !== null || (opened() ?? (error() !== null || shown().open === true));
   const shown = () => look(props.part);
   // While it waits: its keys, wherever the focus is (Mod+Return over the composer's own); gone once it is answered.
   // Escape gives way to what has the focus and keeps it (an open menu, a popover, a dialog, a text field); the
@@ -202,14 +321,14 @@ export function Tool(props: { part: ToolPart; onApprove: Approve }) {
         icon={shown().icon}
         title={shown().title}
         mono={props.part.type === "tool-bash"}
-        status={states[props.part.state]}
+        status={shown().status ?? states[props.part.state]}
         failed={props.part.state === "output-error"}
         waiting={props.part.state === "approval-requested"}
         detail={shown().detail}
         open={open()}
-        onToggle={() => opened.set(!opened())}
+        onToggle={() => opened.set(!open())}
       />
-      <If when={error()}>{(text) => <Text class="pl-6 text-xs text-destructive">{text()}</Text>}</If>
+      <If when={error()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-destructive">{text()}</Text>}</If>
       <If when={approval()}>
         {(id) => (
           <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">

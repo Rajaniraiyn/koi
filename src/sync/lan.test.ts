@@ -33,7 +33,7 @@ test("a device pairs over the network, once per code, then reconnects with its t
   const tool = () => chat.messages.at(-1)?.parts.find((part) => part.type === "tool-bash");
   await until(() => tool()?.state === "approval-requested");
   await remote.approve(id, "a", false);
-  await until(() => chat.status === "ready" && tool()?.state === "output-error");
+  await until(() => chat.status === "ready" && tool()?.state === "output-denied");
   expect(chat.messages[1].parts.some((part) => part.type === "text" && part.text === "echo: over the network")).toBe(true);
   remote.close();
 });

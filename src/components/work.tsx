@@ -5,7 +5,7 @@
 // the plan) or failed stands alone and open. One call is its own row.
 import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
 import { signal, Text, View } from "nsh";
-import { Button as Pressable, Collapsible, Tooltip } from "nsh/base";
+import { Button as Pressable, Collapsible, TextView, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { AgentMetadata, AgentPart } from "../host/messages";
@@ -20,7 +20,7 @@ const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";
 
 /** Calls the user must see: never folded away. */
 const standsAlone = (part: ToolPart) =>
-  part.state === "approval-requested" || part.state === "output-error" || part.type === "tool-TodoWrite" || part.type === "tool-AskUserQuestion";
+  part.state === "approval-requested" || part.state === "output-error" || part.type === "tool-TodoWrite" || part.type === "tool-update_plan" || part.type === "tool-AskUserQuestion";
 
 /** A message's parts as text and groups of work. */
 export function segments(parts: AgentPart[]): Segment[] {
@@ -71,6 +71,9 @@ export function summary(steps: Step[]) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
+/** A thought's Markdown (Codex's summaries open with a bold title), muted. */
+const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-xs" };
+
 /** Reasoning as a muted line that opens to the thought: "Thinking" while it streams. */
 function Thought(props: { step: ReasoningUIPart }) {
   const open = signal(false);
@@ -78,7 +81,7 @@ function Thought(props: { step: ReasoningUIPart }) {
     <Row
       icon={Brain}
       title={props.step.state === "streaming" ? "Thinking" : "Thought"}
-      detail={<Text class="text-sm text-muted-foreground">{props.step.text}</Text>}
+      detail={<TextView markdown={props.step.text} options={{ streaming: props.step.state === "streaming" }} classes={thought} />}
       open={open()}
       onToggle={() => open.set(!open())}
     />

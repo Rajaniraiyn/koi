@@ -28,6 +28,9 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   const control = async () => (turn ? await turn.control : undefined);
   /** The running turn's chunks from its start, then live; none when no turn runs. */
   const replay = () => turn?.replay.read() ?? null;
+  /** The calls each approval asks about, and those the user denied: a denied call's error is the SDK's `tool-output-denied`. */
+  const asked = new Map<string, string>();
+  const denied = new Set<string>();
   return {
     resumeStreamIsReplay: true,
     async sendMessages({ chatId, messages, abortSignal }) {
@@ -51,6 +54,8 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
             const emit = (part: HarnessV1StreamPart) => {
               if (part.type === "stream-start") reported = part.modelId;
               if (part.type === "finish") return writer.write(finishOf(part, { model: model ?? reported, durationMs: Date.now() - startedAt }));
+              if (part.type === "tool-approval-request") asked.set(part.approvalId, part.toolCallId);
+              if (part.type === "tool-result" && part.isError && denied.delete(part.toolCallId)) return writer.write({ type: "tool-output-denied", toolCallId: part.toolCallId });
               toChunks(part, harness).forEach((chunk) => writer.write(chunk));
             };
             return open.doPromptTurn({ prompt, model, tools: [], skills: [], abortSignal, emit });
@@ -69,6 +74,9 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     replay,
     async approve(approvalId: string, decision: ApprovalDecision) {
       const approved = decision !== "deny";
+      const call = asked.get(approvalId);
+      asked.delete(approvalId);
+      if (!approved && call) denied.add(call);
       turn?.writer.write({ type: "tool-approval-response", approvalId, approved, providerExecuted: true });
       await (await control())?.submitToolApproval({ approvalId, approved, session: decision === "allow-session" });
     },
@@ -165,7 +173,7 @@ function toChunks(part: HarnessV1StreamPart, harness: Harness): AgentChunk[] {
       return [{ type: part.type, approvalId: part.approvalId, toolCallId: part.toolCallId }];
     case "tool-result":
       return [part.isError
-        ? { type: "tool-output-error", toolCallId: part.toolCallId, errorText: typeof part.result === "string" ? part.result : JSON.stringify(part.result), providerExecuted: true, dynamic: dynamic(part.toolName) }
+        ? { type: "tool-output-error", toolCallId: part.toolCallId, errorText: errorText(part.result), providerExecuted: true, dynamic: dynamic(part.toolName) }
         : { type: "tool-output-available", toolCallId: part.toolCallId, output: part.result, providerExecuted: true, dynamic: dynamic(part.toolName) }];
     case "file-change": return [{ type: "data-file-change", data: { event: part.event, path: part.path } }];
     case "finish-step": return [{ type: "finish-step" }];
@@ -173,6 +181,20 @@ function toChunks(part: HarnessV1StreamPart, harness: Harness): AgentChunk[] {
     case "error": return [{ type: "error", errorText: message(part.error) }];
     default: return [];
   }
+}
+
+/**
+ * A failed tool's error, as a short message: the adapters report one as text (a command that exited non-zero is no
+ * error: its result is its output). Any other result says its `message` or `error`, or that the tool failed; never the
+ * data itself.
+ */
+export function errorText(result: unknown) {
+  if (typeof result === "string") return result.trim() || "The tool failed";
+  if (typeof result === "object" && result !== null) {
+    if ("message" in result && typeof result.message === "string" && result.message.trim()) return result.message.trim();
+    if ("error" in result && typeof result.error === "string" && result.error.trim()) return result.error.trim();
+  }
+  return "The tool failed";
 }
 
 /** Leaves out what is unknown, so a message's metadata holds only what the agent reported. */

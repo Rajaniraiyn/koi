@@ -1,7 +1,7 @@
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import { expect, test } from "nsh/test";
-import { createCodex } from "./codex";
+import { createCodex, toolResult } from "./codex";
 
 type Message = { id?: number; method?: string; params?: any; result?: any };
 
@@ -115,4 +115,46 @@ test("Codex lists every page of its models, without the hidden ones", async () =
     if (message.method === "model/list") send({ id: message.id, result: pages[message.params.cursor ?? "first"] });
   });
   expect((await createCodex().models(sandbox)).map((model) => model.id)).toEqual(["a", "c"]);
+});
+
+const command = (status: "completed" | "failed" | "declined", aggregatedOutput: string | null, exitCode: number | null) => ({
+  type: "commandExecution" as const, id: "c", command: "make", cwd: "/w", pluginId: null, scriptPath: null, processId: null, source: "agent" as const, status, commandActions: [], aggregatedOutput, exitCode, durationMs: 1,
+});
+
+test("a Codex command that failed ran: its output, exit code and status; only a declined one is an error", () => {
+  expect(toolResult(command("failed", "# tsllvm\n", 2))).toEqual({ result: { output: "# tsllvm\n", exitCode: 2, status: "failed" }, isError: false });
+  expect(toolResult(command("declined", null, null))).toEqual({ result: "Declined", isError: true });
+});
+
+test("Codex's other failures are short messages, and an MCP result is its content", () => {
+  expect(toolResult({ type: "fileChange", id: "f", changes: [], status: "failed" })).toEqual({ result: "The patch did not apply", isError: true });
+  const mcp = { type: "mcpToolCall" as const, id: "m", server: "docs", environmentId: null, tool: "lookup", arguments: {}, appContext: null, mcpAppUi: null, pluginId: null, readOnlyHint: null, durationMs: 1 };
+  expect(toolResult({ ...mcp, status: "failed", result: null, error: { message: "Connection closed" } })).toEqual({ result: "Connection closed", isError: true });
+  const content = [{ type: "text", text: "hi" }];
+  expect(toolResult({ ...mcp, status: "completed", result: { content, structuredContent: { a: 1 }, _meta: null }, error: null })).toEqual({ result: content, isError: false });
+  const dynamic = { type: "dynamicToolCall" as const, id: "d", namespace: null, tool: "t", arguments: {}, durationMs: 1 };
+  expect(toolResult({ ...dynamic, status: "completed", contentItems: [{ type: "inputText", text: "done" }], success: true })).toEqual({ result: "done", isError: false });
+  expect(toolResult({ ...dynamic, status: "failed", contentItems: null, success: false })).toEqual({ result: "The tool failed", isError: true });
+});
+
+test("Codex's plan updates are update_plan calls, and a proposed plan is its words", async () => {
+  const at = { threadId: "th1", turnId: "tu1" };
+  const { sandbox } = fakeAppServer((message, send) => {
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1", name: null }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "turn/plan/updated", params: { ...at, explanation: null, plan: [{ step: "Fix it", status: "inProgress" }] } });
+      send({ method: "item/completed", params: { ...at, item: { type: "plan", id: "p1", text: "1. Fix it" } } });
+      send({ method: "item/completed", params: { ...at, item: command("failed", "boom\n", 2) } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed", error: null } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn({ prompt: "plan", tools: [], skills: [], emit: (part) => parts.push(part) })).done;
+  expect(parts.find((part) => part.type === "tool-call")).toMatchObject({ toolCallId: "plan:tu1:1", toolName: "update_plan", input: JSON.stringify({ explanation: null, plan: [{ step: "Fix it", status: "inProgress" }] }) });
+  expect(parts.filter((part) => part.type === "text-delta")).toEqual([{ type: "text-delta", id: "p1", delta: "1. Fix it" }]);
+  expect(parts.find((part) => part.type === "tool-result" && part.toolName === "bash")).toMatchObject({ result: { output: "boom\n", exitCode: 2, status: "failed" }, isError: false });
+  await session.doDestroy();
 });

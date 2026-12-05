@@ -5,9 +5,14 @@
 // allowed and in which permission mode. `/rename <title>` names the session,
 // as an agent reports its own title; `/fail` fails the turn, as an agent that
 // errs does. Each turn reports a made-up usage and cost, as Claude Code does.
-import { claudeCodeTools, claudePermissionModes } from "./claude-code";
-import type { LanguageModelV4Usage } from "@ai-sdk/provider";
+// `/exit` runs commands that exit non-zero, as each agent reports them, and
+// `/tools` calls every other kind of tool once: their results go through the
+// real adapters' mapping, so a view of each shape can be seen and tested.
+import { claudeCodeTools, claudePermissionModes, toolResult as claudeResult } from "./claude-code";
+import type { HarnessV1StreamPart } from "@ai-sdk/harness";
+import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { ClaudeCodeFinishMetadata } from "./claude-code";
+import { codexTools, toolResult as codexResult } from "./codex";
 import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "./define";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
@@ -34,6 +39,11 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
       if (text === "/fail") {
         emit({ type: "error", error: new Error("The agent stopped: echo failed on purpose") });
         finishTurn(emit, { unified: "error", raw: "error" });
+        return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+      }
+      if (text === "/exit" || text === "/tools") {
+        (text === "/exit" ? exits : tools).forEach((part) => emit(part));
+        finishTurn(emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(start.sessionId));
         return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
       }
       emit({ type: "text-start", id: "t" });
@@ -70,7 +80,52 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
     state: () => ({}),
     close() {},
   };
-}, { builtinTools: { bash: claudeCodeTools.bash }, supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes });
+}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes });
+
+/** Claude Code's tools, and Codex's own. */
+function echoTools() {
+  return { ...claudeCodeTools, fileChange: codexTools.fileChange, update_plan: codexTools.update_plan };
+}
+
+/** A finished call: its input, then its result as the adapter maps it. */
+function call(toolCallId: string, toolName: string, input: object, { result, isError }: { result: NonNullable<JSONValue>; isError: boolean }, dynamic?: boolean): HarnessV1StreamPart[] {
+  return [
+    { type: "tool-call", toolCallId, toolName, input: JSON.stringify(input), providerExecuted: true, dynamic },
+    { type: "tool-result", toolCallId, toolName, result, isError, dynamic },
+  ];
+}
+const text = (id: string, words: string): HarnessV1StreamPart[] => [{ type: "text-start", id }, { type: "text-delta", id, delta: words }, { type: "text-end", id }];
+/** A Claude Code tool result block, as the CLI sends it. */
+const block = (content: string, isError = false) => ({ type: "tool_result" as const, tool_use_id: "", content, is_error: isError });
+/** A Codex command item, finished. */
+const command = (id: string, cmd: string, status: "completed" | "failed" | "declined", aggregatedOutput: string | null, exitCode: number | null) => ({
+  type: "commandExecution" as const, id, command: cmd, cwd: "/work", pluginId: null, scriptPath: null, processId: null, source: "agent" as const,
+  status, commandActions: [], aggregatedOutput, exitCode, durationMs: 10,
+});
+
+/** `/exit`: a command each agent ran that exited 2, its output in the terminal, and one that exited 1 with none. */
+const exits: HarnessV1StreamPart[] = [
+  ...text("t", "Both builds failed."),
+  ...call("x1", "bash", { command: "make tsllvm" }, codexResult(command("x1", "make tsllvm", "failed", "# tsllvm\n\nerror: no rule to make target\n", 2))),
+  ...call("x2", "bash", { command: "cargo build" }, claudeResult("Bash", block("Exit code 2\nerror[E0425]: cannot find value `x`", true), undefined)),
+  ...call("x3", "bash", { command: "false" }, codexResult(command("x3", "false", "failed", "", 1))),
+];
+
+/** `/tools`: every other kind of call, once, and a failed edit and MCP call. */
+const tools: HarnessV1StreamPart[] = [
+  { type: "reasoning-start", id: "r" },
+  { type: "reasoning-delta", id: "r", delta: "**Looking around**\n\nThe `src` folder first." },
+  { type: "reasoning-end", id: "r" },
+  ...call("g", "grep", { pattern: "TODO" }, claudeResult("Grep", block(""), { mode: "files_with_matches", numFiles: 2, filenames: ["src/a.ts", "src/b.ts"] })),
+  ...call("f", "glob", { pattern: "*.md" }, claudeResult("Glob", block(""), { durationMs: 1, numFiles: 0, filenames: [], truncated: false })),
+  ...call("w", "webSearch", { query: "nsh terminal" }, claudeResult("WebSearch", block(""), { query: "nsh terminal", durationSeconds: 1, results: [{ tool_use_id: "s", content: [{ title: "Terminal docs", url: "https://example.com/terminal" }] }, "One page matched."] })),
+  ...call("p", "WebFetch", { url: "https://example.com", prompt: "Summarize" }, claudeResult("WebFetch", block(""), { bytes: 10, code: 200, codeText: "OK", result: "A **short** summary.", durationMs: 5, url: "https://example.com" })),
+  ...call("e", "edit", { file_path: "src/a.ts", old_string: "a", new_string: "b" }, claudeResult("Edit", block("<tool_use_error>String to replace not found in file.</tool_use_error>", true), undefined)),
+  ...call("t1", "TodoWrite", { todos: [{ content: "Read the code", activeForm: "Reading the code", status: "completed" }, { content: "Fix the bug", activeForm: "Fixing the bug", status: "in_progress" }, { content: "Test it", activeForm: "Testing it", status: "pending" }] }, claudeResult("TodoWrite", block(""), { oldTodos: [], newTodos: [] })),
+  ...call("t2", "update_plan", { explanation: null, plan: [{ step: "Ship it", status: "inProgress" }] }, { result: { plan: [] }, isError: false }),
+  ...call("m1", "mcp__docs__lookup", { topic: "terminal" }, claudeResult("mcp__docs__lookup", block(""), [{ type: "text", text: "Terminal shows a command's output." }]), true),
+  ...call("m2", "mcp__docs__broken", { topic: "x" }, claudeResult("mcp__docs__broken", block("MCP error -32000: Connection closed", true), undefined), true),
+];
 
 /** Each agent's echo, listing models shaped like the real ones (an older version of a family among them). */
 const listing = (models: { id: string; label: string; isDefault?: boolean }[]): typeof echo => ({ ...echo, models: async () => models });
