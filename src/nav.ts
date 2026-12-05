@@ -4,7 +4,7 @@
 // that hides, beside one session at a time, as T3 Code and noop show threads (no
 // tabs: the sidebar is the list of what is open, Mod+Shift+[ and ] step through
 // it); Settings in a window of its own (`shell.tsx`).
-import { computed, effect, platform, signal, Storage, token, windowSize } from "nsh";
+import { computed, effect, lifecycle, platform, signal, Storage, token, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { Host, SessionInfo } from "./host";
 import { settingsOpen, type SettingsSection } from "./settings";
@@ -26,7 +26,7 @@ const sessionKey = (host: Host, id: string) => `${host.name}\n${id}`;
 const unread = signal<string[]>([]);
 export const isUnread = (host: Host, id: string) => unread().includes(sessionKey(host, id));
 
-/** Marks `host`'s sessions unread when a turn ends out of sight, while the calling component lives. */
+/** Marks `host`'s sessions unread when a turn ends out of sight (another session shown, or the window hidden or minimized), while the calling component lives. */
 export function watchUnread(host: Host) {
   let before = new Map<string, SessionInfo>();
   effect(() => {
@@ -34,9 +34,15 @@ export function watchUnread(host: Host) {
     for (const [id, session] of now) {
       const was = before.get(id);
       const ended = was && (was.status === "streaming" || was.status === "submitted") && (session.status === "ready" || session.status === "error");
-      if (ended && !isOpen(host, id) && !isUnread(host, id)) unread.update((all) => [...all, sessionKey(host, id)]);
+      const seen = isOpen(host, id) && lifecycle() !== "background";
+      if (ended && !seen && !isUnread(host, id)) unread.update((all) => [...all, sessionKey(host, id)]);
     }
     before = now;
+  });
+  // Coming back to the window (shown again from the Dock or the tray) reads the session it shows.
+  effect(() => {
+    const open = shown();
+    if (open?.host === host && lifecycle() !== "background") unread.update((all) => all.filter((key) => key !== sessionKey(host, open.id)));
   });
 }
 

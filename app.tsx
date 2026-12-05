@@ -3,14 +3,18 @@
 // bar (src/ui/title-bar.tsx), its height from the theme, the system's window
 // controls centered in it, over the system's sidebar material where the window
 // has one (macOS; Windows 11's Mica Alt). On macOS the commands are in the menu bar too.
+// Its presence outside the window (badge, tray, hide on close): src/presence.ts.
 import { keymap, mount, platform } from "nsh";
 import { Menu, Window } from "nsh/desktop";
 import { commands, showCommands, togglePalette } from "./src/components/command-palette";
 import { App, material } from "./src/components/shell";
+import { hosts } from "./src/machines";
+import { hideMain, hidesOnClose, showPresence } from "./src/presence";
 import { appBarHeight } from "./src/ui/title-bar";
 
 const mac = platform.os === "macos";
 
+showPresence(hosts);
 for (const command of commands) if (command.shortcut) keymap.bind(command.shortcut, () => void command.run());
 if (mac) {
   const item = (id: string) => {
@@ -46,6 +50,8 @@ mount(() => (
     minSize={{ width: 640, height: 420 }}
     titleBar={{ style: "hidden", height: appBarHeight(), controlsOffset: mac ? trafficLights() : undefined }}
     backdrop={material ? "sidebar" : undefined}
+    closeOnPress={!hidesOnClose}
+    onClosePress={hidesOnClose ? hideMain : undefined}
   >
     {App}
   </Window>
