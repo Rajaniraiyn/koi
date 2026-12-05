@@ -44,7 +44,8 @@ test("a phone lists Settings' pages and pushes each over the list", async () => 
   const app = await open("../../app.tsx", { platform: "ios" });
   await app.press("label:Sessions >> nth=0");
   await app.press("label:Settings");
-  await app.waitFor("label:Search sessions", { state: "gone" });
+  // The drawer gone, the list of pages under its large title.
+  await app.waitFor("text:No machines yet", { state: "gone" });
   await app.press("label:Appearance");
   await app.waitFor("text:Accent");
   expect(app.shows("label:Keyboard")).toBe(false);
@@ -69,4 +70,17 @@ test("a machine's defaults start the sessions of workspaces that remember nothin
   const back = await host.defaults();
   expect(back.lastUsed).toBe(true);
   expect(back.agents.codex).toEqual({ model: undefined, permissionMode: "plan" });
+});
+
+test("Settings' window is titled with its page; where the desktop draws no close button (a tiling one's) it has its own", async () => {
+  const app = await open("../../app.tsx", { platform: "linux", width: 1100, height: 760 });
+  await app.press("label:Settings");
+  await app.waitFor("text:New sessions");
+  await app.waitUntil(() => app.window("settings").state()?.visible === true);
+  // Never so narrow that its pages collapse to icons.
+  expect(app.window("settings").state()?.contentBounds.size.width).toBeGreaterThanOrEqual(640);
+  await app.press("label:Appearance");
+  await app.waitFor("role:header[Appearance]");
+  await app.press("label:Close settings");
+  await app.waitUntil(() => app.window("settings").state() === null);
 });

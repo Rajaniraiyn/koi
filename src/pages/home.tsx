@@ -1,7 +1,7 @@
 // The sidebar: each machine, its workspaces and their sessions, as T3 Code
 // groups threads by project, in noop's rows. A row's other actions are in its
 // context menu (right-click, or long-press on touch). A search field at the top
-// narrows the sessions by title.
+// narrows the sessions by title, once there are sessions to narrow.
 import { cleanup, Clipboard, computed, keymap, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button as BaseButton, Input, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -16,7 +16,6 @@ import {
   MessageSquareDashed,
   MonitorSmartphone,
   PanelLeft,
-  Plus,
   RotateCw,
   Search,
   Server,
@@ -32,15 +31,18 @@ import type { JSX } from "nsh/jsx-runtime";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import { draftOf } from "../drafts";
 import { forget, hosts, local, machines, reconnect, servingMachine, webStatus } from "../machines";
+import { keys } from "../components/command-palette";
+import { browseLocal, canBrowseLocal } from "../components/folder-picker";
 import { closeDrawer, closeSession, drawer, isOpen, isUnread, openSession, openSettings, pairingDialog, phone, picking, search, shown, toggleSidebar, touch } from "../nav";
 import { settingsOpen } from "../settings";
 import { shareSession } from "../share";
 import { Button } from "../ui/button";
-import { IconButton } from "../ui/icon-button";
+import { IconButton, Tip } from "../ui/icon-button";
 import { ContextMenu } from "../ui/menu";
 import { rowHeight, SidebarRow } from "../ui/row";
 import { Spinner } from "../ui/spinner";
-import { ago } from "../ui/age";
+import { ago, fullTime } from "../ui/age";
+import { terminal } from "../ui/glyph";
 import { confirm } from "../ui/confirm";
 import { TitleBar } from "../ui/title-bar";
 import { iconSize, small } from "../ui/scale";
@@ -62,15 +64,22 @@ export function stateOf(host: Host, session: SessionInfo): SessionState {
 }
 export const stateLabels: Record<SessionState, string> = { approval: "Needs approval", working: "Working", failed: "Failed", unread: "Finished", idle: "" };
 
-/** A session's state as its row's mark: a spinner while it works, else a dot in the state's color. */
+const stateDots: Record<SessionState, string> = { approval: "bg-warn", failed: "bg-destructive", unread: "bg-primary", working: "bg-info", idle: "" };
+const stateTexts: Record<SessionState, string> = { approval: "text-warn", failed: "text-destructive", unread: "text-primary", working: "text-info", idle: "" };
+/** The states as a terminal's characters: its 16 colors draw warn and primary the same yellow, so the shape tells them apart. */
+const stateGlyphs: Record<SessionState, string> = { approval: "!", failed: "✕", unread: "●", working: "", idle: "" };
+
+/** A session's state as its row's mark: a spinner while it works, else a dot in the state's color (a terminal's glyph). */
 export function StateMark(props: { state: SessionState }) {
   return (
     <If when={props.state === "working"} else={
       <If when={props.state !== "idle"}>
-        <View
-          accessibilityLabel={stateLabels[props.state]}
-          class={`size-2 rounded-full ${props.state === "approval" ? "bg-warn" : props.state === "failed" ? "bg-destructive" : "bg-primary"}`}
-        />
+        <If
+          when={terminal}
+          else={<View accessibilityLabel={stateLabels[props.state]} class={`size-2 rounded-full ${stateDots[props.state]}`} />}
+        >
+          <Text accessibilityLabel={stateLabels[props.state]} class={`font-bold ${stateTexts[props.state]}`}>{stateGlyphs[props.state]}</Text>
+        </If>
       </If>
     }>
       <Spinner size={iconSize.small} class="text-info" label="Working" />
@@ -167,10 +176,23 @@ export function newSession() {
 }
 /** The machine a new workspace or scratch session goes on: this one, else the first connected. */
 const firstHost = () => hosts()[0];
+/**
+ * Adds a workspace on `host`: this desktop's folders in the system's dialog (NSOpenPanel, IFileDialog, the XDG
+ * portal), another machine's (or a terminal's) in the folder picker's tree, which also stands in when the dialog fails.
+ */
+export function addWorkspaceOn(host: Host) {
+  if (host !== local || !canBrowseLocal()) return picking.set(host);
+  browseLocal(host.home).catch(() => picking.set(host));
+}
 export const addWorkspace = () => {
   const host = firstHost();
-  if (host) picking.set(host);
+  if (host) addWorkspaceOn(host);
 };
+
+/** Forgets a paired machine, once confirmed: its sessions leave the sidebar until it is paired again. */
+export async function forgetMachine(address: string, name = address) {
+  if (await confirm(`Forget ${name}?`, "Forget", "Pair again with a new code from that desktop.")) forget(address);
+}
 export function startScratch() {
   const host = firstHost();
   if (host) return startIn({ host, path: scratchPath(host.home), scratch: true });
@@ -211,7 +233,7 @@ export function Machines() {
             when={machine().host}
             else={
               <View>
-                <ContextMenu items={[{ id: "forget", label: "Forget this machine", icon: Unlink, destructive: true }]} onSelect={() => forget(machine().address)}>
+                <ContextMenu items={[{ id: "forget", label: "Forget this machine…", icon: Unlink, destructive: true }]} onSelect={() => void forgetMachine(machine().address)}>
                   <SideHeading title={machine().address} icon={machine().error ? WifiOff : Server} />
                 </ContextMenu>
                 <If
@@ -233,7 +255,7 @@ export function Machines() {
               </View>
             }
           >
-            {(host) => <Machine host={host()} onForget={() => forget(machine().address)} />}
+            {(host) => <Machine host={host()} onForget={() => void forgetMachine(machine().address, host().name)} />}
           </If>
         )}
       </Each>
@@ -264,23 +286,26 @@ function SideEmpty(props: { icon: string; title: string; text: string; action?: 
   );
 }
 
-/** Filters the sessions by title. */
+/** Filters the sessions by title: there once a listed machine has sessions (or while it holds a search). */
 function SearchField() {
+  const any = () => !!search() || listed().some((host) => host.sessions().length);
   return (
-    <View class={`mx-2 mb-1 ${small} flex-row items-center gap-2 rounded-(--radius-control) bg-hover px-2.5`}>
-      <Icon icon={Search} size={iconSize.small} class="text-faint" />
-      <Input
-        value={search()}
-        onChange={({ value }) => search.set(value)}
-        placeholder="Search sessions"
-        accessibilityLabel="Search sessions"
-        autoCorrect={false}
-        class="h-full flex-1 bg-transparent text-sm text-sidebar-foreground placeholder:text-faint"
-      />
-      <If when={search()}>
-        <IconButton small icon={X} label="Clear search" onPress={() => search.set("")} />
-      </If>
-    </View>
+    <If when={any()}>
+      <View class={`mx-2 mb-1 ${small} flex-row items-center gap-2 rounded-(--radius-control) bg-hover px-2.5`}>
+        <Icon icon={Search} size={iconSize.small} class="text-faint" />
+        <Input
+          value={search()}
+          onChange={({ value }) => search.set(value)}
+          placeholder="Search sessions"
+          accessibilityLabel="Search sessions"
+          autoCorrect={false}
+          class="h-full flex-1 bg-transparent text-sm text-sidebar-foreground placeholder:text-faint"
+        />
+        <If when={search()}>
+          <IconButton small icon={X} label="Clear search" onPress={() => search.set("")} />
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -293,11 +318,11 @@ function SearchField() {
 export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
   return (
     <View class="flex-1">
-      <TitleBar inset={props.floating}>
+      <TitleBar floating={props.floating}>
         <Text class="flex-1 pl-2 text-sm font-semibold tracking-tight text-sidebar-foreground">Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
-          <IconButton icon={SquarePen} label="New session" shortcut="mod+n" onPress={newSession} />
-          <IconButton icon={PanelLeft} label={drawer() ? "Close sidebar" : "Hide sidebar"} shortcut="mod+b" onPress={toggleSidebar} />
+          <IconButton icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
+          <IconButton icon={PanelLeft} label={drawer() ? "Close sidebar" : "Hide sidebar"} shortcut={keys.sidebar} onPress={toggleSidebar} />
         </Toolbar>
       </TitleBar>
       <SearchField />
@@ -310,11 +335,11 @@ export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
         <Machines />
       )}
       <View class="border-t border-sidebar-border p-2">
-        <SidebarRow selected={settingsOpen()} onPress={openSettings} accessibilityLabel="Settings">
+        <SidebarRow selected={settingsOpen()} onPress={() => openSettings()} accessibilityLabel="Settings">
           <Icon icon={Settings} size={iconSize.base} class="text-muted-foreground" />
           <Text class="flex-1 text-sm text-sidebar-foreground">Settings</Text>
           <If when={!touch}>
-            <Text class="text-xs text-faint">{keymap.label("mod+,")}</Text>
+            <Text class="text-xs text-faint">{keymap.label(keys.settings)}</Text>
           </If>
         </SidebarRow>
       </View>
@@ -343,17 +368,26 @@ export function Machine(props: { host: Host; onForget?: () => void }) {
   return (
     <View>
       <If when={several() || offline()}>
-        <ContextMenu items={props.onForget ? [{ id: "forget", label: "Forget this machine", icon: Unlink, destructive: true }] : []} onSelect={() => props.onForget?.()}>
+        <ContextMenu items={props.onForget ? [{ id: "forget", label: "Forget this machine…", icon: Unlink, destructive: true }] : []} onSelect={() => props.onForget?.()}>
           <SideHeading
             title={offline() ? `${host.name} · offline` : host.name}
             icon={offline() ? WifiOff : host === local ? Laptop : Server}
-            action={<IconButton small icon={FolderPlus} label={`Add a workspace on ${host.name}`} onPress={() => picking.set(host)} />}
+            action={<IconButton small icon={FolderPlus} label={`Add a workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} />}
           />
         </ContextMenu>
       </If>
       <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} />}</Each>
       <If when={hasScratch()}>
         <WorkspaceGroup host={host} path={scratch()} scratch />
+      </If>
+      {/* A first run: the machine is there, nothing to list on it yet. */}
+      <If when={!offline() && !host.workspaces().length && !hasScratch() && !search().trim()}>
+        <SideEmpty
+          icon={FolderPlus}
+          title="No workspaces yet"
+          text={`Add a folder${several() ? ` on ${host.name}` : ""} to start sessions in it.`}
+          action={<Button variant="secondary" icon={FolderPlus} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} />}
+        />
       </If>
     </View>
   );
@@ -375,6 +409,8 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
   /** Folded, the most urgent state of its sessions shows on its label. */
   const folded = () => (open() ? "idle" : (["approval", "working", "failed", "unread"] as const).find((state) => sessions().some((session) => stateOf(host, session) === state)) ?? "idle");
   const start = () => startIn({ host, path: props.path, scratch: props.scratch });
+  /** Where the new-session draft shown now sends. */
+  const drafting = () => !shown() && !settingsOpen() && draftTarget()?.host === host && draftTarget()?.path === props.path;
   const newLabel = props.scratch ? "New session without a workspace" : `New session in ${name}`;
   const items = [
     { id: "new", label: "New session", icon: SquarePen },
@@ -394,14 +430,15 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
             <BaseButton
               onPress={() => toggleCollapsed(key)}
               expanded={open()}
+              selected={drafting()}
               accessibilityLabel={open() ? `Collapse ${name}` : `Expand ${name}`}
-              class="h-full min-w-0 flex-1 flex-row items-center gap-2.5 rounded-(--radius-control) pl-2.5 focus-visible:bg-hover"
+              class="h-full min-w-0 flex-1 flex-row items-center gap-2.5 rounded-(--radius-control) pl-2.5 selected:bg-selected focus-visible:bg-hover"
             >
               {/* In the rows' mark column: the folder, open while its sessions show. */}
               <View class="w-4 items-center">
                 <Icon icon={props.scratch ? MessageSquareDashed : open() ? FolderOpen : Folder} size={iconSize.small} class="text-faint group-hover:text-muted-foreground" />
               </View>
-              <Text class="line-clamp-1 shrink text-xs font-semibold text-muted-foreground group-hover:text-sidebar-foreground">{name}</Text>
+              <Text class={`line-clamp-1 shrink text-xs font-semibold ${drafting() ? "text-sidebar-foreground" : "text-muted-foreground"} group-hover:text-sidebar-foreground`}>{name}</Text>
               <View class="flex-1" />
               <If when={folded() !== "idle"}>
                 <StateMark state={folded()} />
@@ -410,7 +447,7 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
                 <Text class="text-xs text-faint">{String(sessions().length)}</Text>
               </If>
             </BaseButton>
-            <IconButton small icon={Plus} label={newLabel} onPress={start} class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+            <IconButton small icon={SquarePen} label={newLabel} onPress={start} class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
           </View>
         </ContextMenu>
         <If when={open()}>
@@ -458,8 +495,15 @@ function SessionRow(props: { host: Host; session: () => SessionInfo }) {
           >
             {untitled() && draft() ? draft() : session().title}
           </Text>
-          <If when={state() === "approval"} else={<Text class="text-xs text-faint">{ago(session().updated)}</Text>}>
-            <Text class="text-xs font-medium text-warn">Approve</Text>
+          <If
+            when={state() === "approval"}
+            else={
+              <View tooltip={<Tip label={fullTime(session().updated)} />}>
+                <Text class="text-xs text-faint">{ago(session().updated)}</Text>
+              </View>
+            }
+          >
+            <Text class="text-xs font-medium text-warn">{stateLabels.approval}</Text>
           </If>
         </SidebarRow>
       </SwipeRow>

@@ -4,8 +4,10 @@
 // signed in, its default model and mode, per machine), Devices (pairing, the
 // machines paired with), Keyboard (the shortcuts; keyboards only) and About.
 // The desktops show it in a window of its own (a dialog where there are no
-// windows: `shell.tsx`), its pages listed at the left; phones push a list of
-// the pages, and each page over it as a route of its own.
+// windows: `shell.tsx`), its pages listed at the left on the window's material
+// as macOS's System Settings lists them, the page's name in the window's title
+// and its title bar; phones push a list of the pages, and each page over it as
+// a route of its own.
 import { appInfo, colorScheme, effect, keymap, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
 import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup, Switch } from "nsh/base";
 import { Haptics } from "nsh/mobile";
@@ -17,11 +19,12 @@ import { pairUrl } from "../sync/server";
 import { QrCode } from "../components/qr-code";
 import { type CatalogModel, defaultModelOf, modelCatalog } from "../components/model-picker";
 import { PermissionPicker } from "../components/permission-picker";
-import { commands } from "../components/command-palette";
+import { commands, keys } from "../components/command-palette";
 import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
-import { forget, hosts, local, machines, type Machine, pairing, reconnect, servingMachine, webStatus } from "../machines";
-import { isAvailable as hasWindows } from "nsh/desktop";
+import { hosts, local, machines, type Machine, pairing, reconnect, servingMachine, webStatus } from "../machines";
+import { currentWindow, isAvailable as hasWindows } from "nsh/desktop";
 import { pairingDialog, phone, sidebar, touch } from "../nav";
+import { forgetMachine } from "./home";
 import {
   accent,
   accentOf,
@@ -45,6 +48,7 @@ import { IconButton, Tip } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { SidebarRow } from "../ui/row";
 import { Spinner } from "../ui/spinner";
+import { material, noWindowControls, TitleBar } from "../ui/title-bar";
 import { controlHeight, iconSize } from "../ui/scale";
 
 const close = () => settingsOpen.set(false);
@@ -66,6 +70,10 @@ export const settingsPages: Page[][] = [
 ];
 const groupTitles = ["", "Providers", ""];
 const pageOf = (id: SettingsSection) => settingsPages.flat().find((page) => page.id === id) ?? settingsPages[0][0];
+/** The open page's name: Settings' window's title, as System Settings titles its window. */
+export const settingsTitle = () => pageOf(settingsSection()).label;
+/** Below this width Settings' pane lists its pages as icons (a dialog's; its window is never narrower). */
+export const compactWidth = 640;
 
 /**
  * Settings: the desktop's pane, or on a phone the list of pages, a page opening in its place (`section`: shown from
@@ -78,47 +86,69 @@ export function Settings(props: { section?: SettingsSection }) {
 function DesktopSettings() {
   /** The pane's width: a narrow one lists the pages as icons. */
   const width = signal(1000);
-  const compact = () => width() < 640;
+  const compact = () => width() < compactWidth;
   keymap.bind("escape", close, { when: "notEditing" });
+  /** In its window: the page list on the window's material, the page's name in the title bar over the page. */
+  const window = hasWindows ? currentWindow() : undefined;
+  const CloseButton = () => <IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />;
   return (
-    <View class="flex-1 bg-background">
-      {/* A window has the system's title and close button; a dialog its own. */}
-      <If when={!hasWindows}>
-        <Header title="Settings" right={<IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />} />
+    <View class={`flex-1 ${window ? `flex-row ${material ? "bg-transparent" : "bg-sidebar"}` : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      {/* A dialog has no title bar: its own header and close. */}
+      <If when={!window}>
+        <Header title="Settings" right={<CloseButton />} />
       </If>
-      <View class="flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-        <Scroll class={`shrink-0 border-r border-line ${compact() ? "w-14" : "w-56"}`} contentClass="gap-4 p-2">
-          <Each of={settingsPages}>
-            {(group, index) => (
-              <View class="gap-0.5">
-                <If when={groupTitles[index()] && !compact()}>
-                  <Text class="px-2.5 pb-1 text-xs font-medium text-faint">{groupTitles[index()]}</Text>
+      <View class="flex-1 flex-row">
+        <View class={`shrink-0 ${window ? "" : "border-r border-line"} ${compact() ? "w-14" : "w-56"}`}>
+          <If when={window}>
+            <TitleBar>{null}</TitleBar>
+          </If>
+          <Scroll class="flex-1 bg-transparent" contentClass="gap-4 p-2">
+            <Each of={settingsPages}>
+              {(group, index) => (
+                <View class="gap-0.5">
+                  <If when={groupTitles[index()] && !compact()}>
+                    <Text class="px-2.5 pb-1 text-xs font-medium text-faint">{groupTitles[index()]}</Text>
+                  </If>
+                  <Each of={group()}>
+                    {(page) => (
+                      <View tooltip={compact() ? <Tip label={page().label} /> : undefined}>
+                        <SidebarRow selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
+                          <Icon icon={page().icon} size={iconSize.base} class="text-muted-foreground group-selected:text-foreground" />
+                          <If when={!compact()}>
+                            <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
+                          </If>
+                        </SidebarRow>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              )}
+            </Each>
+          </Scroll>
+        </View>
+        <View class={`flex-1 bg-background ${window ? "border-l border-line" : ""}`}>
+          <If when={window}>
+            <TitleBar class="border-b border-line">
+              <Text role="header" class="line-clamp-1 flex-1 pl-2 text-sm font-semibold text-foreground">{settingsTitle()}</Text>
+              {/* Where the system draws no close button (a tiling desktop's), the app's. */}
+              <If when={window && noWindowControls(window)}>
+                <CloseButton />
+              </If>
+            </TitleBar>
+          </If>
+          <Scroll class="flex-1" contentClass="items-center px-8 pb-12">
+            <View class={`w-full max-w-155 gap-8 ${window ? "pt-6" : "pt-8"}`}>
+              <View class="gap-1">
+                {/* The title bar names the page in a window; a dialog names it here. */}
+                <If when={!window}>
+                  <Text role="header" class="text-xl font-semibold tracking-tight text-foreground">{settingsTitle()}</Text>
                 </If>
-                <Each of={group()}>
-                  {(page) => (
-                    <View tooltip={compact() ? <Tip label={page().label} /> : undefined}>
-                      <SidebarRow selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
-                        <Icon icon={page().icon} size={iconSize.base} class="text-muted-foreground group-selected:text-foreground" />
-                        <If when={!compact()}>
-                          <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
-                        </If>
-                      </SidebarRow>
-                    </View>
-                  )}
-                </Each>
+                <If when={pageOf(settingsSection()).about}>{(about) => <Text class="text-sm text-muted-foreground">{about()}</Text>}</If>
               </View>
-            )}
-          </Each>
-        </Scroll>
-        <Scroll class="flex-1" contentClass="items-center px-8 pb-12">
-          <View class="w-full max-w-155 gap-8 pt-8">
-            <View class="gap-1">
-              <Text role="header" class="text-xl font-semibold tracking-tight text-foreground">{pageOf(settingsSection()).label}</Text>
-              <If when={pageOf(settingsSection()).about}>{(about) => <Text class="text-sm text-muted-foreground">{about()}</Text>}</If>
+              {body(settingsSection())}
             </View>
-            {body(settingsSection())}
-          </View>
-        </Scroll>
+          </Scroll>
+        </View>
       </View>
     </View>
   );
@@ -128,7 +158,7 @@ function DesktopSettings() {
 function PhoneSettings(props: { section?: SettingsSection }) {
   const title = props.section ? pageOf(props.section).label : "Settings";
   return (
-    <NavPage title={title} header={<Header title={title} onBack={() => (props.section ? sidebar.pop() : close())} />} class="bg-background">
+    <NavPage title={title} headerLargeTitle={!props.section} header={<Header title={title} onBack={() => (props.section ? sidebar.pop() : close())} />} class="bg-background">
       <If when={props.section} else={<PageList onOpen={(section) => sidebar.push({ name: "settings", section })} />}>
         {(id) => (
           <Scroll class="flex-1" contentClass="gap-8 px-4 pt-4 pb-12">
@@ -228,7 +258,7 @@ const Toggle = (props: { label: string; checked: boolean; onChange: (checked: bo
     checked={props.checked}
     onChange={({ checked }) => props.onChange(checked)}
     accessibilityLabel={props.label}
-    trackClass="w-11 rounded-full bg-muted p-0.5 transition-colors checked:bg-primary"
+    trackClass="w-11 rounded-full bg-input p-0.5 transition-colors checked:bg-primary"
     thumbClass="size-5 rounded-full bg-background shadow-sm transition-transform checked:translate-x-5 checked:bg-primary-foreground"
   />
 );
@@ -236,7 +266,7 @@ const Toggle = (props: { label: string; checked: boolean; onChange: (checked: bo
 /** A choice of a few, side by side: one silhouette, the chosen segment raised. */
 function Segmented<Id extends string>(props: { label: string; options: { id: Id; label: string; icon?: string }[]; value: Id; onChange: (id: Id) => void }) {
   return (
-    <RadioGroup axis="horizontal" accessibilityLabel={props.label} class="flex-row rounded-(--radius-control) bg-muted p-0.5">
+    <RadioGroup axis="horizontal" accessibilityLabel={props.label} class="flex-row rounded-(--radius-control) border border-input bg-muted p-0.5">
       <Each of={props.options}>
         {(option) => (
           <Radio
@@ -245,7 +275,7 @@ function Segmented<Id extends string>(props: { label: string; options: { id: Id;
               if (!platform.desktop) Haptics.selection();
               props.onChange(option().id);
             }}
-            class="group min-h-7 flex-row items-center justify-center gap-1.5 rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm"
+            class={`group ${touch ? "min-h-(--control-touch)" : "min-h-(--control-sm)"} flex-row items-center justify-center gap-1.5 rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm`}
           >
             <If when={option().icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class="text-muted-foreground group-checked:text-foreground" />}</If>
             <Text class="text-sm text-muted-foreground group-checked:text-foreground">{option().label}</Text>
@@ -648,7 +678,7 @@ function MachineRow(props: { machine: Machine; first: boolean }) {
         <IconButton icon={RotateCw} label={`Reconnect to ${props.machine.address}`} onPress={() => reconnect(props.machine.address).catch(() => {})} />
       </If>
       <If when={!served}>
-        <Button variant="ghost" label="Forget" accessibilityLabel={`Forget ${props.machine.address}`} onPress={() => forget(props.machine.address)} />
+        <Button variant="ghost" label="Forget" accessibilityLabel={`Forget ${props.machine.address}`} onPress={() => void forgetMachine(props.machine.address, props.machine.host?.name)} />
       </If>
     </View>
   );
@@ -667,8 +697,8 @@ const composerKeys: { label: string; keys: string[] }[] = [
   { label: "Choose a model", keys: ["mod+shift+m"] },
 ];
 const paletteKeys: { label: string; keys: string[] }[] = [
-  { label: "Command palette", keys: ["mod+k"] },
-  { label: "Commands", keys: ["mod+shift+p"] },
+  { label: "Command palette", keys: [keys.palette] },
+  { label: "Commands", keys: [keys.commands] },
 ];
 
 const Keys = (props: { keys: string[] }) => (

@@ -7,7 +7,7 @@
 import { computed, effect, lifecycle, platform, signal, Storage, token, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { Host, SessionInfo } from "./host";
-import { settingsOpen, type SettingsSection } from "./settings";
+import { settingsOpen, type SettingsSection, settingsSection } from "./settings";
 
 export type Route = { name: "home" } | { name: "settings"; section?: SettingsSection };
 
@@ -53,10 +53,14 @@ export function openSession(host: Host, id: string) {
   closeDrawer();
 }
 
-/** Opens Settings: its window on the desktops, a page pushed over the session on phones. */
-export function openSettings() {
+/**
+ * Opens Settings: its window on the desktops, a page pushed over the session on phones; at `section` when given (a
+ * provider's page, Devices), else where it was left.
+ */
+export function openSettings(section?: SettingsSection) {
+  if (section) settingsSection.set(section);
   settingsOpen.set(true);
-  if (phone) sidebar.setRoutes([{ name: "home" }, { name: "settings" }]);
+  if (phone) sidebar.setRoutes(section ? [{ name: "home" }, { name: "settings" }, { name: "settings", section }] : [{ name: "home" }, { name: "settings" }]);
   closeDrawer();
 }
 // Closed from its own page (its back or close), a phone goes back to the session.
@@ -73,12 +77,15 @@ export const search = signal("");
 
 /** The desktop's sidebar: shown (Mod+B) and its width, kept between launches. */
 export const sidebarShown = signal(true);
+/** The least width a session's pane reads at beside the sidebar: a composer and a line of the conversation. */
+const paneMin = 480;
 /**
- * Below this width the window has no room for the sidebar beside a session (T3 Code's `collapseOnResize`): it
- * hides, and Mod+B lays it over the session as a drawer until a row is chosen. Wider again, it comes back as it was.
+ * Below this width the window has no room for the sidebar beside a session (T3 Code's `collapseOnResize`): its
+ * smallest width and the pane's, so a half-screen tile (Hyprland's, Windows' snap) keeps it. Narrower, it hides,
+ * and Mod+B lays it over the session as a drawer until a row is chosen. Wider again, it comes back as it was.
  */
-export const narrowWidth = 760;
-export const narrow = computed(() => !phone && windowSize().width < narrowWidth);
+export const narrowWidth = () => token("sidebar-min") + paneMin;
+export const narrow = computed(() => !phone && windowSize().width < narrowWidth());
 /** The sidebar laid over the session: a narrow window's, a phone's. */
 export const drawerOpen = signal(false);
 export const closeDrawer = () => drawerOpen.set(false);

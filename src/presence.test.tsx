@@ -61,3 +61,11 @@ test("the app's main window hides on macOS's close press and comes back on reope
   await app.reopen();
   await app.waitUntil(() => app.window("main").state()?.visible === true);
 });
+
+test("the taskbar's progress: paused while a session waits on an approval, red for one failed unseen, indeterminate while one works", async () => {
+  const { progressFor } = await import("./presence");
+  expect(progressFor([])).toBeNull();
+  expect(progressFor(["working"])).toEqual({ state: "indeterminate" });
+  expect(progressFor(["working", "failed"])).toEqual({ state: "error", value: 1 });
+  expect(progressFor(["failed", "approval", "working"])).toEqual({ state: "paused", value: 1 });
+});

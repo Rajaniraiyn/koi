@@ -3,7 +3,7 @@
 // the theme's primary (and its ring and first chart color) in both schemes;
 // what Return does in the composer, and which notifications show. (A machine's
 // default agent, model and mode are the machine's: `Host.setDefaults`.)
-import { setColorScheme, setTheme, signal, Storage, type Theme } from "nsh";
+import { platform, setColorScheme, setTheme, signal, Storage, type Theme } from "nsh";
 import base from "../theme.json";
 import type { Agent } from "./host";
 
@@ -61,6 +61,10 @@ export const accent = signal(accents[0].id);
 
 const key = "appearance";
 
+/** The theme's tokens that differ by platform, which theme.json cannot say: Material's 48dp touch target on Android, over iOS's 44pt. */
+const platformTokens: Record<string, string> = platform.os === "android" ? { "control-touch": "48px" } : {};
+const ownTheme = !Object.keys(platformTokens).length;
+
 function themeWith(choice: Accent): Theme {
   const swap = (mode: "light" | "dark") => ({
     ...base.cssVars[mode],
@@ -69,14 +73,15 @@ function themeWith(choice: Accent): Theme {
     ring: `color-mix(in srgb, ${choice.color[mode]} ${mode === "light" ? 45 : 50}%, transparent)`,
     "chart-1": choice.color[mode],
   });
-  return { cssVars: { theme: base.cssVars.theme, light: swap("light"), dark: swap("dark") } };
+  return { cssVars: { theme: { ...base.cssVars.theme, ...platformTokens }, light: swap("light"), dark: swap("dark") } };
 }
 
 function apply() {
   setColorScheme(scheme());
-  // The orange is the theme's own: give back the one the app was built with.
-  setTheme(accent() === accents[0].id ? null : themeWith(accentOf(accent())));
+  // The orange is the theme's own: give back the one the app was built with, where no platform changes it.
+  setTheme(accent() === accents[0].id && ownTheme ? null : themeWith(accentOf(accent())));
 }
+if (!ownTheme) apply();
 
 const save = () => void Storage.setItem(key, JSON.stringify({ scheme: scheme(), accent: accent() }));
 

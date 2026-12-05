@@ -2,6 +2,17 @@ import { expect, open, test } from "nsh/test";
 import { until } from "./src/sync/testing";
 
 const desktop = { platform: "macos", width: 1100, height: 720 } as const;
+/** The system's folder dialog (`koi-folder-picker`), answering `path`; without one it fails, and the tree stands in. */
+const folderDialog = (path?: string) => ({
+  "koi-folder-picker": {
+    "FolderPicker.pick": () => {
+      if (!path) throw new Error("no dialog");
+      return path;
+    },
+  },
+});
+/** The sidebar's foot: the sidebar shows. */
+const sidebarShown = "role:button[Settings]";
 
 test("a desktop shows a pairing QR code and its one-use code, and no session yet", async () => {
   const app = await open("./app.tsx", desktop);
@@ -13,8 +24,19 @@ test("a desktop shows a pairing QR code and its one-use code, and no session yet
   await app.waitFor("text:/· \\d{6}$/");
 });
 
-test("a workspace is added from the folder picker's tree, with the system's dialog on offer", async () => {
-  const app = await open("./app.tsx", desktop);
+test("Add workspace opens the system's folder dialog on a desktop, and adds what it chose", async () => {
+  const app = await open("./app.tsx", { ...desktop, modules: folderDialog("/tmp") });
+  await app.waitFor("text:No workspaces yet");
+  // No sessions yet: nothing to search.
+  expect(app.shows("label:Search sessions")).toBe(false);
+  await app.press("role:button[Add workspace] >> nth=0");
+  await app.waitFor("label:Collapse tmp");
+  expect(app.shows("text:/^Add a workspace on/")).toBe(false);
+  expect(app.shows("text:No workspaces yet")).toBe(false);
+});
+
+test("a workspace is added from the folder picker's tree where the system's dialog fails, with the dialog on offer", async () => {
+  const app = await open("./app.tsx", { ...desktop, modules: folderDialog() });
   await app.press("role:button[Add workspace] >> nth=0");
   await app.waitFor("text:/^Add a workspace on/");
   expect(app.shows("role:button[Browse…]")).toBe(true);
@@ -37,24 +59,19 @@ test("a workspace is added from the folder picker's tree, with the system's dial
   expect(app.shows("text:/^Add a workspace on/")).toBe(false);
 });
 
-test("the command palette starts a session in a workspace", async () => {
-  const app = await open("./app.tsx", desktop);
+test("the command palette opens a workspace's draft, its label selected; macOS's menu bar runs Mod+B once", async () => {
+  const app = await open("./app.tsx", { ...desktop, modules: folderDialog("/tmp") });
   await app.press("role:button[Add workspace] >> nth=0");
-  await app.clear("label:Path");
-  await app.type("label:Path", "/tmp");
-  await app.submit("label:Path");
+  await app.waitFor("label:Collapse tmp");
   await app.keyboard.press("mod+k");
   await app.type("label:Search commands", "tmp");
   await app.press("label:Command palette >> text:New session in tmp");
-  await app.waitFor("label:Model");
-  // Its shortcuts: another session in its workspace, then back to the first.
-  await app.keyboard.press("mod+n");
-  await until(() => app.count("text:now") === 2);
-  await app.keyboard.press("mod+shift+]");
+  await until(() => app.accessibility("label:Collapse tmp")?.selected === true);
+  // On macOS the menu bar's item owns Mod+B: one press hides the sidebar (a second run would show it again).
   await app.keyboard.press("mod+b");
-  expect(app.shows("label:Search sessions")).toBe(false);
+  await app.waitFor("label:Hide sidebar", { state: "gone" });
   await app.press("label:Show sidebar");
-  await app.waitFor("label:Search sessions");
+  await app.waitFor("label:Hide sidebar");
 });
 
 test("a session starts without a workspace, listed under No workspace", async () => {
@@ -98,34 +115,31 @@ test("Settings opens in a window of its own from the sidebar's foot and from Mod
 });
 
 test("a narrow window collapses the sidebar, which Mod+B lays over the session as a drawer", async () => {
-  const app = await open("./app.tsx", { platform: "macos", width: 700, height: 600 });
+  const app = await open("./app.tsx", { platform: "linux", width: 700, height: 600 });
   await app.waitFor("text:What should we work on?");
-  expect(app.shows("label:Search sessions")).toBe(false);
+  expect(app.shows(sidebarShown)).toBe(false);
   await app.press("label:Show sidebar");
-  await app.waitFor("label:Search sessions");
+  await app.waitFor("label:Close sidebar");
   await app.keyboard.press("escape");
-  await app.waitFor("label:Search sessions", { state: "gone" });
-  // Wide again, it is back beside the session.
-  await app.setViewport(1100, 720);
-  await app.waitFor("label:Search sessions");
+  await app.waitFor(sidebarShown, { state: "gone" });
+  // A half-screen tile (757 points) has room for it beside the session.
+  await app.setViewport(757, 720);
+  await app.waitFor("label:Hide sidebar");
 });
 
 test("a phone opens to a new session; its sessions and Settings are in a drawer from the leading edge", async () => {
   const app = await open("./app.tsx", { platform: "android", network: "live" });
   await app.waitFor("role:button[New session] >> nth=0");
-  expect(app.shows("label:Search sessions")).toBe(false);
+  expect(app.shows(sidebarShown)).toBe(false);
   await app.press("role:button[Sessions] >> nth=0");
-  await app.waitFor("label:Search sessions");
+  await app.waitFor(sidebarShown);
   await app.press("role:button[Settings]");
   await app.waitFor("label:Appearance");
 });
 
 test("copying a workspace's path says so in a toast", async () => {
-  const app = await open("./app.tsx", desktop);
+  const app = await open("./app.tsx", { ...desktop, modules: folderDialog("/tmp") });
   await app.press("role:button[Add workspace] >> nth=0");
-  await app.clear("label:Path");
-  await app.type("label:Path", "/tmp");
-  await app.submit("label:Path");
   await app.rightClick("label:Collapse tmp");
   await app.chooseMenuItem("Copy path");
   await app.waitFor("text:Path copied");
@@ -133,10 +147,10 @@ test("copying a workspace's path says so in a toast", async () => {
 
 test("the sidebar's edge snaps it shut past half its smallest width, and open again as the same drag comes back", async () => {
   const app = await open("./app.tsx", desktop);
-  await app.waitFor("label:Search sessions");
+  await app.waitFor(sidebarShown);
   const handle = "label:Resize the sidebar";
   await app.touch([{ id: 1, actions: [{ type: "down", target: handle }, { type: "move", position: { x: -200, y: 0 } }] }]);
-  expect(app.shows("label:Search sessions")).toBe(false);
+  expect(app.shows(sidebarShown)).toBe(false);
   await app.touch([{ id: 1, actions: [{ type: "move", position: { x: 400, y: 0 } }, { type: "up" }] }]);
-  await app.waitFor("label:Search sessions");
+  await app.waitFor(sidebarShown);
 });

@@ -10,12 +10,17 @@
 // control in the pane's corner are concentric with the pane's; the window's bar
 // is that row and the pane's inset above and below it. Windows draws its caption
 // buttons flush in the window's top right corner, as tall as the bar: there the
-// pane meets the window's top edge and its row is the window's bar.
+// pane meets the window's top edge and its row is the window's bar. A narrow
+// window's pane goes edge to edge (`shell.tsx`), as libadwaita's does when it
+// collapses: its row is then the window's bar too.
 import { platform, token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
-import { isAvailable as hasWindow, titleBar } from "nsh/desktop";
+import { currentWindow, isAvailable as hasWindow, type WindowRef } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
-import { touch } from "../nav";
+import { narrow, touch } from "../nav";
+
+/** The window has a system material behind it: macOS's sidebar material, Windows 11's Mica Alt (GTK draws none). */
+export const material = platform.os === "macos" || platform.os === "windows";
 
 /** A control's height, a pointer's or a finger's. */
 const control = () => token(touch ? "control-touch" : "control");
@@ -29,22 +34,37 @@ const paneRow = () => control() + 2 * cornerGap();
 const hairline = 1;
 /** The window's title bar's height: the pane's row and its distance from the window's top above and below it. */
 export const appBarHeight = () => paneRow() + 2 * paneTop();
-/** The title bar's height where it is drawn now: the window's, else the app's own. */
-export const barHeight = () => (hasWindow && titleBar().height) || appBarHeight();
+/**
+ * macOS's traffic lights (14 points tall), centered in the bar and as far from the window's left edge as from its top:
+ * in the sidebar's row, or in the main pane's corner with the sidebar hidden, as far from the pane's edges.
+ */
+export const controlsOffset = () => {
+  const at = (appBarHeight() - 14) / 2;
+  return { x: at, y: at };
+};
+/** The window's title bar, hidden for the app's own, as `app.tsx` and Settings' window give it. */
+export const hiddenTitleBar = () => ({ style: "hidden" as const, height: appBarHeight(), controlsOffset: platform.os === "macos" ? controlsOffset() : undefined });
+/** The title bar's height where it is drawn now in `window`: the window's, else the app's own. */
+const barHeight = (window: WindowRef | undefined) => window?.titleBar().height || appBarHeight();
+/** Whether `window` draws no controls of its own in its bar (a tiling desktop's, Omarchy's): the app shows its close. */
+export const noWindowControls = (window: WindowRef) => window.titleBar().left + window.titleBar().right === 0;
 
 /**
  * `inset`: the row at the top of the main pane (the island, `shell.tsx`), level with the window's controls and the
- * sidebar's row, its controls the corner's gap from the pane's edges.
+ * sidebar's row, its controls the corner's gap from the pane's edges; edge to edge in a narrow window, the window's
+ * bar. `floating`: the row of a panel floating inset over the window (the narrow window's drawer), always inset.
  */
-export function TitleBar(props: { class?: string; inset?: boolean; children: JSX.Element }) {
-  const height = () => (props.inset ? Math.max(barHeight() - 2 * paneTop(), paneRow()) - 2 * hairline : barHeight());
+export function TitleBar(props: { class?: string; inset?: boolean; floating?: boolean; children: JSX.Element }) {
+  const window = hasWindow ? currentWindow() : undefined;
+  const inset = () => props.floating || (props.inset && !narrow());
+  const height = () => (inset() ? Math.max(barHeight(window) - 2 * paneTop(), paneRow()) - 2 * hairline : barHeight(window));
   return (
     <Base class={`shrink-0 ${props.class ?? ""}`} style={{ minHeight: height() }}>
       {/* Its own padding past the controls' room: TitleBar's is the controls' only. */}
       <View
         desktop={{ windowDrag: true }}
-        class={`min-w-0 flex-1 flex-row items-center gap-1 ${props.inset ? "" : "px-2"}`}
-        style={{ minHeight: height(), paddingHorizontal: props.inset ? cornerGap() - hairline : undefined }}
+        class={`min-w-0 flex-1 flex-row items-center gap-1 ${inset() ? "" : "px-2"}`}
+        style={{ minHeight: height(), paddingHorizontal: inset() ? cornerGap() - hairline : undefined }}
       >
         {props.children}
       </View>

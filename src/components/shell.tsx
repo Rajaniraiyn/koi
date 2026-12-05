@@ -1,16 +1,18 @@
 // The app's window content: on phones one stack (the session shown, Settings'
 // pages pushed over it) and the sidebar in a drawer; elsewhere the sidebar on
 // the window's base beside the main pane, which floats over it as an island
-// (noop's and macOS's inset panes), and Settings in a window of its own, owned
-// by the main one (macOS's Settings window; a centered owned window on Windows
-// and Linux), or a dialog where there are no windows (the web, a tablet, a
+// (noop's and macOS's inset panes; edge to edge in a narrow window, as
+// libadwaita's collapses), and Settings in a window of its own, owned by the
+// main one (macOS's Settings window; a centered owned window on Windows and
+// Linux), or a dialog where there are no windows (the web, a tablet, a
 // terminal). See app.tsx for the window and its menus.
-import { cleanup, PanResponder, platform, View } from "nsh";
+import { cleanup, PanResponder, platform, Text, View } from "nsh";
 import { NavPage, NavStack, Sheet } from "nsh/base";
-import { Haptics, isAvailable as mobile } from "nsh/mobile";
-import { PanelLeft, Plus } from "nsh-icon-lucide";
-import { isAvailable as hasWindows, Window } from "nsh/desktop";
-import type { Host } from "../host";
+import { BackHandler, Haptics, isAvailable as mobile } from "nsh/mobile";
+import { Head } from "nsh/web";
+import { PanelLeft, SquarePen } from "nsh-icon-lucide";
+import { isAvailable as hasWindows, type MenuItem, Window } from "nsh/desktop";
+import { type Host, scratchPath, type SessionInfo } from "../host";
 import "../address";
 import { hosts } from "../machines";
 import { CommandPalette } from "./command-palette";
@@ -18,19 +20,26 @@ import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
 import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, picking, type Route, shown, sidebar, sidebarDocked, sidebarWidth, watchUnread } from "../nav";
 import { watchSessions } from "../notify";
-import { newSession, Sidebar } from "../pages/home";
-import { Settings } from "../pages/settings";
+import { draftTarget, folderName, newSession, runSessionAction, sessionActions, Sidebar } from "../pages/home";
+import { compactWidth, Settings, settingsTitle } from "../pages/settings";
+import { waitingCount } from "../presence";
 import { settingsOpen } from "../settings";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { Dialog } from "../ui/dialog";
 import { Header } from "../ui/header";
 import { IconButton } from "../ui/icon-button";
 import { ResizeHandle } from "../ui/resize-handle";
-import { paneTop } from "../ui/title-bar";
+import { hiddenTitleBar, material, paneTop } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 
-/** The window has a system material behind it: macOS's sidebar material, Windows 11's Mica Alt (GTK draws none). */
-export const material = platform.os === "macos" || platform.os === "windows";
+export { material };
+
+/** The session shown, with its info. */
+function current(): { host: Host; session: SessionInfo } | undefined {
+  const at = shown();
+  const session = at?.host.sessions().find((each) => each.id === at.id);
+  return at && session ? { host: at.host, session } : undefined;
+}
 
 /** Opens the phone's drawer, with the system's tap where it has one. */
 function openDrawer() {
@@ -38,22 +47,70 @@ function openDrawer() {
   drawerOpen.set(true);
 }
 
+/** The session actions as iOS's header menu: SF Symbols for the sidebar's and the bar's Lucide icons. */
+const symbols = { copy: "doc.on.doc", share: "square.and.arrow.up", delete: "trash" };
+const actionMenu = (host: Host, session: SessionInfo): MenuItem[] =>
+  sessionActions.flatMap((action) =>
+    action.id === "new" ? [] : [{ label: action.label, symbol: symbols[action.id], destructive: action.id === "delete", onSelect: () => void runSessionAction(host, session, action.id) }],
+  );
+
+/** Under the phone's title: where the session (or the draft) runs, `folder · machine`, or that its machine is offline. */
+function subtitle() {
+  const here = current();
+  const host = here?.host ?? draftTarget()?.host;
+  const path = here?.session.workspace ?? draftTarget()?.path;
+  if (!host || !path) return undefined;
+  if (host.connected?.() === false) return `${host.name} · offline`;
+  return `${path === scratchPath(host.home) ? "No workspace" : folderName(path)} · ${host.name}`;
+}
+
 /**
  * A phone's first page, as chat apps open: the session shown, or a new session's draft, under a bar with the sessions
- * (the drawer, also a swipe from the leading edge) and New session.
+ * (the drawer; on iOS also a swipe from the leading edge, on Android Back) and New session; on iOS the system's bar
+ * buttons, the session's actions in its ⋯ menu.
  */
 function PhoneHome() {
-  const title = () => shown()?.host.sessions().find((session) => session.id === shown()?.id)?.title ?? "New session";
+  const title = () => current()?.session.title ?? "New session";
   const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
-  const add = () => <IconButton icon={Plus} label="New session" onPress={newSession} />;
+  const add = () => <IconButton icon={SquarePen} label="New session" onPress={newSession} />;
+  const titleView = () => (
+    <View class={platform.os === "ios" ? "items-center" : "items-start"}>
+      <Text class="line-clamp-1 text-base font-semibold text-foreground">{title()}</Text>
+      <If when={subtitle()}>{(text) => <Text class="line-clamp-1 text-xs text-muted-foreground">{text()}</Text>}</If>
+    </View>
+  );
+  const rightItems = () => {
+    const here = current();
+    return [
+      { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newSession },
+      ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: actionMenu(here.host, here.session) }] : []),
+    ];
+  };
+  // iOS: a swipe from the leading edge opens the drawer. Android keeps that edge for the system's Back.
   const edge = PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => gesture.dx > 10 && Math.abs(gesture.dy) < gesture.dx,
     onPanResponderRelease: (_, gesture) => gesture.dx > 40 && openDrawer(),
   });
+  // Android: Back over a session opens the sessions (as Gmail's does); from there, or the draft, it leaves as the system's predictive back shows.
+  if (platform.os === "android")
+    BackHandler.on("press", () => {
+      if (!shown() || drawerOpen() || sidebar.routes().length > 1) return false;
+      openDrawer();
+      return true;
+    });
   return (
-    <NavPage title={title()} headerLeft={sessions()} headerRight={add()} header={<Header title={title()} left={sessions()} right={add()} />}>
+    <NavPage
+      title={title()}
+      headerTitle={titleView()}
+      headerLeft={sessions()}
+      headerRight={add()}
+      ios={{ headerLeftSymbol: "sidebar.left", headerRightItems: rightItems() }}
+      header={<Header title={title()} left={sessions()} right={add()} />}
+    >
       <Workspace />
-      <View {...edge.panHandlers} class="absolute inset-y-0 left-0 w-4" />
+      <If when={platform.os === "ios"}>
+        <View {...edge.panHandlers} class="absolute inset-y-0 left-0 w-4" />
+      </If>
     </NavPage>
   );
 }
@@ -72,18 +129,25 @@ function Page(props: { route: Route }) {
 
 const closeSettings = () => settingsOpen.set(false);
 
-/** Settings beside the session: a window owned by the main one, or a dialog where there are no windows. */
+/**
+ * Settings beside the session: a window owned by the main one, on its material with the app's title bar, titled with
+ * the page shown and opening where it was left; or a dialog where there are no windows.
+ */
 const SettingsWindow = () =>
   hasWindows ? (
     <Window
       id="settings"
-      title="Settings"
+      title={settingsTitle()}
       parent="main"
       open={settingsOpen()}
       onOpenChange={({ open }) => !open && closeSettings()}
       defaultSize={{ width: 880, height: 640 }}
-      minSize={{ width: 560, height: 420 }}
+      // Never so narrow that its page list collapses to icons.
+      minSize={{ width: compactWidth, height: 420 }}
       defaultPosition="parentCenter"
+      restoreBounds
+      titleBar={hiddenTitleBar()}
+      backdrop={material ? "sidebar" : undefined}
     >
       <Settings />
     </Window>
@@ -98,12 +162,14 @@ const Watch = (props: { host: Host }) => (watchSessions(props.host), watchUnread
 
 /**
  * The desktop's main pane: an island inset on the window's base, its corners nested in the window's (on Windows it
- * meets the window's top right corner, where the caption buttons are: `title-bar.tsx`), or the plain pane in a terminal.
+ * meets the window's top right corner, where the caption buttons are: `title-bar.tsx`); in a narrow window edge to
+ * edge, without inset, corners or border, as libadwaita's pane when its sidebar collapses; the plain pane in a terminal.
  */
 const cornered = platform.os === "windows";
+const inset = () => island && !narrow();
 const pane = () =>
-  island
-    ? `mb-(--pane-inset) ${cornered ? "" : "mr-(--pane-inset)"} ${narrow() ? "ml-(--pane-inset)" : ""} overflow-hidden rounded-(--radius-pane) ${cornered ? "rounded-tr-none" : ""} border border-line bg-background shadow-xs`
+  inset()
+    ? `mb-(--pane-inset) ${cornered ? "" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) ${cornered ? "rounded-tr-none" : ""} border border-line bg-background shadow-xs`
     : "bg-background";
 
 /** The sidebar beside the main pane, its edge dragged to resize it, snapping shut and open again as VS Code's does. */
@@ -112,24 +178,35 @@ function Split() {
   return (
     <View class="flex-1 flex-row">
       <If when={sidebarDocked()}>
-        <View style={{ width: sidebarWidth() }}>
+        {/* A terminal's sidebar has no island beside it to set it apart: a divider does. */}
+        <View class={island ? "" : "border-r border-sidebar-border"} style={{ width: sidebarWidth() }}>
           <Sidebar />
         </View>
       </If>
       <If when={!narrow()}>
         <ResizeHandle label="Resize the sidebar" gap={!sidebarDocked()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} />
       </If>
-      <View class={`min-w-0 flex-1 ${pane()}`} style={{ marginTop: island ? paneTop() : 0 }}>
+      <View class={`min-w-0 flex-1 ${pane()}`} style={{ marginTop: inset() ? paneTop() : 0 }}>
         <Workspace />
       </View>
     </View>
   );
 }
 
+/** The browser tab's title: the session shown (or Settings), after how many sessions wait on you. */
+function tabTitle() {
+  const waiting = waitingCount(hosts());
+  const title = settingsOpen() ? "Settings" : (current()?.session.title ?? "Koi");
+  return waiting ? `(${waiting}) ${title}` : title;
+}
+
 export const App = () => (
   // The window's base: the system's sidebar material where the window has one (macOS, Windows 11's Mica Alt), else
   // the theme's sidebar color; the sidebar sits on it and the main pane floats over it.
   <View class={`flex-1 ${phone ? "bg-background" : material ? "bg-transparent" : "bg-sidebar"}`}>
+    <If when={platform.os === "web"}>
+      <Head title={tabTitle()} />
+    </If>
     <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
     {phone ? <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack> : <Split />}
     {/* A phone's or a narrow window's sidebar, floating over its session. */}
@@ -153,4 +230,3 @@ export const App = () => (
     <Toasts />
   </View>
 );
-

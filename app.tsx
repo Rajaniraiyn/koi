@@ -2,45 +2,89 @@
 // shell (src/components/shell.tsx). On the desktops the app draws its own title
 // bar (src/ui/title-bar.tsx), its height from the theme, the system's window
 // controls centered in it, over the system's sidebar material where the window
-// has one (macOS; Windows 11's Mica Alt). On macOS the commands are in the menu bar too.
-// Its presence outside the window (badge, tray, hide on close): src/presence.ts.
-import { keymap, mount, platform } from "nsh";
-import { Menu, Window } from "nsh/desktop";
-import { commands, showCommands, togglePalette } from "./src/components/command-palette";
+// has one (macOS; Windows 11's Mica Alt). It opens where it was left.
+//
+// The global commands (the command palette's, `commands`) have one owner each,
+// so none runs twice: on macOS the menu bar's items, whose shortcuts choose
+// them; elsewhere the keymap. The Session menu lists the palette's entries for
+// the session shown, dimmed while there is none. Shortcuts that components bind
+// themselves (the palette's Mod+K, the model picker's Mod+Shift+M) are shown on
+// their items too: a keystroke goes to a binding first and to the menu only
+// when nothing bound it, so it runs once either way.
+// Its presence outside the window (badge, tray, taskbar, hide on close): src/presence.ts.
+import { effect, keymap, mount, platform } from "nsh";
+import { Menu, type MenuItem, Window } from "nsh/desktop";
+import { commands, type Entry, keys, sessionCommands, showCommands, togglePalette } from "./src/components/command-palette";
 import { App, material } from "./src/components/shell";
 import { hosts } from "./src/machines";
+import { openSettings } from "./src/nav";
+import { addWorkspace } from "./src/pages/home";
 import { hideMain, hidesOnClose, showPresence } from "./src/presence";
-import { appBarHeight } from "./src/ui/title-bar";
+import { hiddenTitleBar } from "./src/ui/title-bar";
 
 const mac = platform.os === "macos";
 
 showPresence(hosts);
-for (const command of commands) if (command.shortcut) keymap.bind(command.shortcut, () => void command.run());
-if (mac) {
-  const item = (id: string) => {
-    const command = commands.find((each) => each.id === id);
-    return command && { label: command.title, shortcut: command.shortcut, onSelect: () => void command.run() };
-  };
-  Menu.setApplicationMenu([
-    { label: "Koi", submenu: [{ role: "about" }, { type: "separator" }, { ...item("settings"), label: "Settings…" }, { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" }, { type: "separator" }, { role: "quit" }] },
-    { label: "File", submenu: [item("new-session"), item("new-scratch"), { type: "separator" }, { role: "close" }] },
+
+/** A palette entry as a menu item, `label` in the menu's Title Case; dimmed while there is no such entry now. */
+function item(entry: Entry | undefined, label: string, shortcut = entry?.shortcut): MenuItem {
+  return { label, shortcut, disabled: !entry, onSelect: () => void entry?.run() };
+}
+
+/** macOS's menu bar, from the palette's entries: built again as they change (a session shown, one working). */
+function menuBar(): MenuItem[] {
+  const command = (id: string) => commands.find((each) => each.id === id);
+  const session = sessionCommands();
+  const ofSession = (id: string, label: string, shortcut?: string) => item(session.find((each) => each.id === id), label, shortcut);
+  return [
+    { label: "Koi", submenu: [{ role: "about" }, { type: "separator" }, item(command("settings"), "Settings…"), { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" }, { type: "separator" }, { role: "quit" }] },
+    {
+      label: "File",
+      submenu: [
+        item(command("new-session"), "New Session"),
+        item(command("new-scratch"), "New Session Without a Workspace"),
+        { type: "separator" },
+        { label: "Add Workspace…", shortcut: "mod+o", disabled: !hosts().length, onSelect: addWorkspace },
+        { type: "separator" },
+        { role: "close" },
+      ],
+    },
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     {
       label: "View",
-      submenu: [{ label: "Command Palette…", shortcut: "mod+k", onSelect: togglePalette }, { label: "Commands…", shortcut: "mod+shift+p", onSelect: showCommands }, { type: "separator" }, item("sidebar"), item("previous"), item("next"), { type: "separator" }, { role: "toggleFullScreen" }],
+      submenu: [
+        { label: "Command Palette…", shortcut: keys.palette, onSelect: togglePalette },
+        { label: "Commands…", shortcut: keys.commands, onSelect: showCommands },
+        { type: "separator" },
+        item(command("sidebar"), "Toggle Sidebar"),
+        item(command("previous"), "Previous Session"),
+        item(command("next"), "Next Session"),
+        { type: "separator" },
+        { role: "toggleFullScreen" },
+      ],
+    },
+    {
+      label: "Session",
+      submenu: [
+        ofSession("stop", "Stop", "mod+."),
+        { type: "separator" },
+        ofSession("model", "Model…", "mod+shift+m"),
+        ofSession("permissions", "Mode…"),
+        { type: "separator" },
+        ofSession("copy-path", "Copy Path"),
+        ofSession("share", "Share…"),
+        { type: "separator" },
+        ofSession("delete", "Delete…"),
+      ],
     },
     { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }] },
-  ]);
+    // macOS adds its menu search to a menu titled Help.
+    { label: "Help", submenu: [{ label: "Keyboard Shortcuts", onSelect: () => openSettings("keyboard") }] },
+  ];
 }
 
-/**
- * macOS's traffic lights (14 points tall), centered in the bar and as far from the window's left edge as from its top:
- * in the sidebar's row, or in the main pane's corner with the sidebar hidden, as far from the pane's edges.
- */
-function trafficLights() {
-  const at = (appBarHeight() - 14) / 2;
-  return { x: at, y: at };
-}
+if (mac) effect(() => Menu.setApplicationMenu(menuBar()));
+else for (const command of commands) if (command.shortcut) keymap.bind(command.shortcut, () => void command.run());
 
 mount(() => (
   <Window
@@ -48,7 +92,8 @@ mount(() => (
     title="Koi"
     defaultSize={{ width: 1180, height: 760 }}
     minSize={{ width: 640, height: 420 }}
-    titleBar={{ style: "hidden", height: appBarHeight(), controlsOffset: mac ? trafficLights() : undefined }}
+    restoreBounds
+    titleBar={hiddenTitleBar()}
     backdrop={material ? "sidebar" : undefined}
     closeOnPress={!hidesOnClose}
     onClosePress={hidesOnClose ? hideMain : undefined}
