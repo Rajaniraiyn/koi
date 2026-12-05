@@ -1,22 +1,30 @@
-// The app's window content: on phones one stack (the sidebar, a session pushed
-// over it); elsewhere the sidebar on the window's base beside the main pane,
-// which floats over it as an island (noop's and macOS's inset panes). See
-// app.tsx for the window and its menus.
-import { cleanup, platform, View } from "nsh";
-import { NavStack, Sheet } from "nsh/base";
+// The app's window content: on phones one stack (the session shown, Settings'
+// pages pushed over it) and the sidebar in a drawer; elsewhere the sidebar on
+// the window's base beside the main pane, which floats over it as an island
+// (noop's and macOS's inset panes), and Settings in a window of its own, owned
+// by the main one (macOS's Settings window; a centered owned window on Windows
+// and Linux), or a dialog where there are no windows (the web, a tablet, a
+// terminal). See app.tsx for the window and its menus.
+import { cleanup, PanResponder, platform, View } from "nsh";
+import { NavPage, NavStack, Sheet } from "nsh/base";
+import { Haptics, isAvailable as mobile } from "nsh/mobile";
+import { PanelLeft, Plus } from "nsh-icon-lucide";
+import { isAvailable as hasWindows, Window } from "nsh/desktop";
 import type { Host } from "../host";
 import "../address";
 import { hosts } from "../machines";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { closeDrawer, dragSidebar, drawerOpen, island, narrow, phone, picking, type Route, sidebar, sidebarDocked, sidebarWidth, watchUnread } from "../nav";
+import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, picking, type Route, shown, sidebar, sidebarDocked, sidebarWidth, watchUnread } from "../nav";
 import { watchSessions } from "../notify";
-import { Home, Sidebar } from "../pages/home";
+import { newSession, Sidebar } from "../pages/home";
 import { Settings } from "../pages/settings";
 import { settingsOpen } from "../settings";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
-import { Session } from "../pages/session";
+import { Dialog } from "../ui/dialog";
+import { Header } from "../ui/header";
+import { IconButton } from "../ui/icon-button";
 import { ResizeHandle } from "../ui/resize-handle";
 import { paneTop } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
@@ -24,19 +32,66 @@ import { Toasts } from "../ui/toast";
 /** The window has a system material behind it: macOS's sidebar material, Windows 11's Mica Alt (GTK draws none). */
 export const material = platform.os === "macos" || platform.os === "windows";
 
+/** Opens the phone's drawer, with the system's tap where it has one. */
+function openDrawer() {
+  if (mobile) Haptics.selection();
+  drawerOpen.set(true);
+}
+
+/**
+ * A phone's first page, as chat apps open: the session shown, or a new session's draft, under a bar with the sessions
+ * (the drawer, also a swipe from the leading edge) and New session.
+ */
+function PhoneHome() {
+  const title = () => shown()?.host.sessions().find((session) => session.id === shown()?.id)?.title ?? "New session";
+  const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
+  const add = () => <IconButton icon={Plus} label="New session" onPress={newSession} />;
+  const edge = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, gesture) => gesture.dx > 10 && Math.abs(gesture.dy) < gesture.dx,
+    onPanResponderRelease: (_, gesture) => gesture.dx > 40 && openDrawer(),
+  });
+  return (
+    <NavPage title={title()} headerLeft={sessions()} headerRight={add()} header={<Header title={title()} left={sessions()} right={add()} />}>
+      <Workspace />
+      <View {...edge.panHandlers} class="absolute inset-y-0 left-0 w-4" />
+    </NavPage>
+  );
+}
+
 function Page(props: { route: Route }) {
   const route = props.route;
   switch (route.name) {
     case "home":
-      return <Home />;
-    case "session":
-      return <Session host={route.host} id={route.id} />;
+      return <PhoneHome />;
     case "settings":
-      // Popped (back, a swipe), Settings is closed.
-      cleanup(() => settingsOpen.set(false));
-      return <Settings />;
+      // Its last page popped (back, a swipe), Settings is closed.
+      cleanup(() => sidebar.routes().some((each) => each.name === "settings") || settingsOpen.set(false));
+      return <Settings section={route.section} />;
   }
 }
+
+const closeSettings = () => settingsOpen.set(false);
+
+/** Settings beside the session: a window owned by the main one, or a dialog where there are no windows. */
+const SettingsWindow = () =>
+  hasWindows ? (
+    <Window
+      id="settings"
+      title="Settings"
+      parent="main"
+      open={settingsOpen()}
+      onOpenChange={({ open }) => !open && closeSettings()}
+      defaultSize={{ width: 880, height: 640 }}
+      minSize={{ width: 560, height: 420 }}
+      defaultPosition="parentCenter"
+    >
+      <Settings />
+    </Window>
+  ) : (
+    <Dialog open={settingsOpen()} onClose={closeSettings} accessibilityLabel="Settings" class="m-auto h-[85%] w-full max-w-220 shrink overflow-hidden rounded-(--radius-pane) border border-border bg-background shadow-2xl">
+      <Settings />
+    </Dialog>
+  );
 
 /** Notifies about a machine's sessions, and marks the ones that finish out of sight, while it is connected. */
 const Watch = (props: { host: Host }) => (watchSessions(props.host), watchUnread(props.host), null);
@@ -77,9 +132,9 @@ export const App = () => (
   <View class={`flex-1 ${phone ? "bg-background" : material ? "bg-transparent" : "bg-sidebar"}`}>
     <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
     {phone ? <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack> : <Split />}
-    {/* A narrow window's sidebar, floating over its session. */}
+    {/* A phone's or a narrow window's sidebar, floating over its session. */}
     <Sheet
-      open={narrow() && drawerOpen()}
+      open={drawer() && drawerOpen()}
       onOpenChange={({ open }) => !open && closeDrawer()}
       side="left"
       accessibilityLabel="Sidebar"
@@ -91,7 +146,10 @@ export const App = () => (
     <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
     <PairingCodeDialog />
     <ConnectDialog />
-    <If when={!phone}><CommandPalette /></If>
+    <If when={!phone}>
+      <CommandPalette />
+      <SettingsWindow />
+    </If>
     <Toasts />
   </View>
 );

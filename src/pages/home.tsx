@@ -3,7 +3,7 @@
 // context menu (right-click, or long-press on touch). A search field at the top
 // narrows the sessions by title.
 import { cleanup, Clipboard, computed, keymap, Scroll, signal, Storage, Text, View } from "nsh";
-import { Button as BaseButton, Input, NavPage, Toolbar } from "nsh/base";
+import { Button as BaseButton, Input, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
   Copy,
@@ -32,11 +32,10 @@ import type { JSX } from "nsh/jsx-runtime";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import { draftOf } from "../drafts";
 import { forget, hosts, local, machines, reconnect, servingMachine, webStatus } from "../machines";
-import { closeDrawer, closeSession, isOpen, isUnread, narrow, openSession, openSettings, pairingDialog, phone, picking, search, shown, toggleSidebar, touch } from "../nav";
+import { closeDrawer, closeSession, drawer, isOpen, isUnread, openSession, openSettings, pairingDialog, phone, picking, search, shown, toggleSidebar, touch } from "../nav";
 import { settingsOpen } from "../settings";
 import { shareSession } from "../share";
 import { Button } from "../ui/button";
-import { Header } from "../ui/header";
 import { IconButton } from "../ui/icon-button";
 import { ContextMenu } from "../ui/menu";
 import { rowHeight, SidebarRow } from "../ui/row";
@@ -148,11 +147,10 @@ export const draftTarget = computed(() => {
 export const chooseTarget = (target: Target) => chosenTarget.set(target);
 
 /**
- * A new session in `target`, as T3 Code starts a thread: on the desktops the draft (the main pane with nothing
- * open), which makes the session when its first prompt is sent; on phones, a session at once.
+ * A new session in `target`, as T3 Code starts a thread: the draft (the main pane, a phone's first page, with nothing
+ * open), which makes the session when its first prompt is sent.
  */
-export async function startIn(target: Target) {
-  if (phone) return openSession(target.host, await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path)));
+export function startIn(target: Target) {
   chooseTarget(target);
   settingsOpen.set(false);
   shown.set(undefined);
@@ -180,7 +178,6 @@ export function startScratch() {
 
 /** Whether `session`'s title has what the search field holds. */
 const matches = (session: SessionInfo) => !search().trim() || session.title.toLowerCase().includes(search().trim().toLowerCase());
-const anyWorkspace = () => hosts().some((host) => host.workspaces().length || host.sessions().length);
 
 /** The machines the sidebar lists now: what "No sessions match" looks through. */
 const listed = signal<Host[]>([]);
@@ -267,17 +264,6 @@ function SideEmpty(props: { icon: string; title: string; text: string; action?: 
   );
 }
 
-/** A phone's first page: the system's bar with Settings, then the sidebar's content. */
-export function Home() {
-  const settingsButton = <IconButton icon={Settings} label="Settings" onPress={openSettings} />;
-  return (
-    <NavPage title="Koi" headerRight={settingsButton} header={<Header title="Koi" right={settingsButton} />}>
-      <SearchField />
-      <Machines />
-    </NavPage>
-  );
-}
-
 /** Filters the sessions by title. */
 function SearchField() {
   return (
@@ -311,7 +297,7 @@ export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
         <Text class="flex-1 pl-2 text-sm font-semibold tracking-tight text-sidebar-foreground">Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
           <IconButton icon={SquarePen} label="New session" shortcut="mod+n" onPress={newSession} />
-          <IconButton icon={PanelLeft} label={narrow() ? "Close sidebar" : "Hide sidebar"} shortcut="mod+b" onPress={toggleSidebar} />
+          <IconButton icon={PanelLeft} label={drawer() ? "Close sidebar" : "Hide sidebar"} shortcut="mod+b" onPress={toggleSidebar} />
         </Toolbar>
       </TitleBar>
       <SearchField />
@@ -368,15 +354,6 @@ export function Machine(props: { host: Host; onForget?: () => void }) {
       <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} />}</Each>
       <If when={hasScratch()}>
         <WorkspaceGroup host={host} path={scratch()} scratch />
-      </If>
-      {/* On a phone; the desktop's main pane says it already, with the same actions. */}
-      <If when={phone && host === local && !anyWorkspace() && !search()}>
-        <SideEmpty
-          icon={Folder}
-          title="No workspaces yet"
-          text="Add a project folder, and its sessions gather here."
-          action={<Button icon={FolderPlus} label="Add workspace" accessibilityLabel={`Add a workspace on ${host.name}`} onPress={() => picking.set(host)} />}
-        />
       </If>
     </View>
   );
@@ -477,7 +454,7 @@ function SessionRow(props: { host: Host; session: () => SessionInfo }) {
             </If>
           </View>
           <Text
-            class={`line-clamp-1 flex-1 text-sm ${untitled() && draft() ? "text-faint" : selected() || state() === "unread" ? "text-sidebar-foreground" : "text-sidebar-foreground/85"} ${selected() || state() === "unread" ? "font-medium" : ""}`}
+            class={`line-clamp-1 flex-1 text-sm ${untitled() ? "text-faint" : selected() || state() === "unread" ? "text-sidebar-foreground" : "text-sidebar-foreground/85"} ${selected() || state() === "unread" ? "font-medium" : ""}`}
           >
             {untitled() && draft() ? draft() : session().title}
           </Text>

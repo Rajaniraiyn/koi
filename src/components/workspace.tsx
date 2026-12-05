@@ -12,9 +12,7 @@ import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from 
 import { attachmentsOf, setAttachments, takeAttachments } from "../attachments";
 import { draftOf, setDraft } from "../drafts";
 import { hosts, local } from "../machines";
-import { island, openSession, pairingDialog, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
-import { settingsOpen } from "../settings";
-import { Settings } from "../pages/settings";
+import { island, openSession, pairingDialog, phone, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
 import { TitleBar } from "../ui/title-bar";
 import { addWorkspace, chooseTarget, draftTarget, folderName, newSession, runSessionAction, sessionActions, startScratch, StateMark, stateOf, type Target } from "../pages/home";
 import { Conversation } from "../pages/session";
@@ -30,8 +28,10 @@ const targetName = (target: Target) => (target.scratch ? "No workspace" : folder
 /**
  * The main pane's row of the window's title bar (nsh's `TitleBar`: the platform's height, the window's controls' room
  * where it overlaps them). With the sidebar hidden or collapsed it starts with the sidebar's toggle and New session.
+ * Phones have none: their page's header (`PhoneHome`) holds the same.
  */
 export function Bar(props: { children: JSX.Element }) {
+  if (phone) return null;
   return (
     <TitleBar inset={island} class="border-b border-line">
       <If when={!sidebarDocked()}>
@@ -231,10 +231,6 @@ export function Workspace() {
   return (
     <View class="flex-1 bg-background">
       <If
-        when={!settingsOpen()}
-        else={<Settings />}
-      >
-      <If
         when={shown()}
         else={
           <If when={draftTarget()} else={<Welcome />}>
@@ -248,7 +244,6 @@ export function Workspace() {
             {session() ? <Conversation host={session().host} id={session().id} /> : null}
           </View>
         )}
-      </If>
       </If>
     </View>
   );

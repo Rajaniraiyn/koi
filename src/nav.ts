@@ -1,16 +1,15 @@
-// Navigation. Phones: one stack, a session pushed over the sidebar. Desktops,
-// tablets and the web: a sidebar that hides, beside one session at a time, as
-// T3 Code and noop show threads (no tabs: the sidebar is the list of what is
-// open, Mod+Shift+[ and ] step through it).
+// Navigation. Phones: one stack whose first page is the session shown (or a new
+// session's draft), as chat apps open, the sessions in a drawer from the leading
+// edge, Settings' pages pushed over it. Desktops, tablets and the web: a sidebar
+// that hides, beside one session at a time, as T3 Code and noop show threads (no
+// tabs: the sidebar is the list of what is open, Mod+Shift+[ and ] step through
+// it); Settings in a window of its own (`shell.tsx`).
 import { computed, effect, platform, signal, Storage, token, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { Host, SessionInfo } from "./host";
-import { settingsOpen } from "./settings";
+import { settingsOpen, type SettingsSection } from "./settings";
 
-export type Route =
-  | { name: "home" }
-  | { name: "session"; host: Host; id: string }
-  | { name: "settings" };
+export type Route = { name: "home" } | { name: "settings"; section?: SettingsSection };
 
 export const phone = platform.idiom === "phone";
 /** A touch screen (phones, tablets; not a terminal, nor Mac Catalyst's Mac idiom): 44-point rows and targets. */
@@ -45,24 +44,22 @@ export function openSession(host: Host, id: string) {
   settingsOpen.set(false);
   shown.set({ host, id });
   unread.update((all) => all.filter((key) => key !== sessionKey(host, id)));
-  if (phone) sidebar.setRoutes([{ name: "home" }, { name: "session", host, id }]);
   closeDrawer();
 }
 
-/** Opens Settings: the main pane on the desktops, a page pushed over the sidebar on phones. */
+/** Opens Settings: its window on the desktops, a page pushed over the session on phones. */
 export function openSettings() {
   settingsOpen.set(true);
   if (phone) sidebar.setRoutes([{ name: "home" }, { name: "settings" }]);
   closeDrawer();
 }
-// Closed from its own page (its back or close), a phone goes back to the sidebar.
+// Closed from its own page (its back or close), a phone goes back to the session.
 effect(() => {
   if (phone && !settingsOpen() && sidebar.routes().at(-1)?.name === "settings") sidebar.setRoutes([{ name: "home" }]);
 });
 
 export function closeSession(host: Host, id: string) {
   if (isOpen(host, id)) shown.set(undefined);
-  if (phone) sidebar.setRoutes([{ name: "home" }]);
 }
 
 /** What the sidebar's search field holds: sessions whose title has it. */
@@ -76,7 +73,7 @@ export const sidebarShown = signal(true);
  */
 export const narrowWidth = 760;
 export const narrow = computed(() => !phone && windowSize().width < narrowWidth);
-/** The sidebar laid over the session in a narrow window. */
+/** The sidebar laid over the session: a narrow window's, a phone's. */
 export const drawerOpen = signal(false);
 export const closeDrawer = () => drawerOpen.set(false);
 effect(() => (narrow(), closeDrawer()));
@@ -106,7 +103,9 @@ export function setSidebarShown(shown: boolean) {
   sidebarShown.set(shown);
   saveSidebar();
 }
-export const toggleSidebar = () => (narrow() ? drawerOpen.set(!drawerOpen()) : setSidebarShown(!sidebarShown()));
+/** The sidebar is a drawer over the session (a phone, a narrow window), not beside it. */
+export const drawer = () => phone || narrow();
+export const toggleSidebar = () => (drawer() ? drawerOpen.set(!drawerOpen()) : setSidebarShown(!sidebarShown()));
 
 /**
  * A drag of the sidebar's edge, as VS Code's: it follows within range; dragged below half its smallest width it snaps

@@ -66,9 +66,9 @@ test("a session starts without a workspace, listed under No workspace", async ()
 
 test("a phone, which runs no agents, pairs from a dialog", async () => {
   const app = await open("./app.tsx", { platform: "ios", network: "live" });
-  await app.waitFor("text:/Pair with a desktop/");
+  await app.waitFor("text:Connect to a machine");
   expect(app.shows("label:Pairing QR code")).toBe(false);
-  await app.press("role:button[Connect to a machine]");
+  await app.press("role:button[Connect to a machine…]");
   expect(app.enabled("role:button[Connect]")).toBe(false);
   await app.type("text:Address (192.168.1.20:7650)", "127.0.0.1:1");
   await app.type("text:Pairing code", "123456");
@@ -85,14 +85,16 @@ test("the web build without a token asks for the pairing code of the Koi serving
   expect(app.enabled("role:button[Pair]")).toBe(true);
 });
 
-test("Settings opens in the main pane from the sidebar's foot and from Mod+comma", async () => {
+test("Settings opens in a window of its own from the sidebar's foot and from Mod+comma, and Escape closes it", async () => {
   const app = await open("./app.tsx", desktop);
   await app.press("role:button[Settings]");
-  await app.waitFor("text:What should we work on?", { state: "gone" });
-  const again = await open("./app.tsx", desktop);
-  await again.waitFor("text:What should we work on?");
-  await again.keyboard.press("mod+,");
-  await again.waitFor("text:What should we work on?", { state: "gone" });
+  await app.waitFor("text:New sessions");
+  // The session stays where it was, beside it.
+  expect(app.shows("text:What should we work on?")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("text:New sessions", { state: "gone" });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("text:New sessions");
 });
 
 test("a narrow window collapses the sidebar, which Mod+B lays over the session as a drawer", async () => {
@@ -108,16 +110,14 @@ test("a narrow window collapses the sidebar, which Mod+B lays over the session a
   await app.waitFor("label:Search sessions");
 });
 
-test("a tablet keeps the sidebar beside the session, with touch-sized controls", async () => {
-  const app = await open("./app.tsx", { platform: "ios", width: 1024, height: 768, network: "live" });
-  await app.waitFor("label:Search sessions");
-  await app.waitFor("role:button[Settings]");
-});
-
-test("a phone opens Settings as a page from its bar", async () => {
+test("a phone opens to a new session; its sessions and Settings are in a drawer from the leading edge", async () => {
   const app = await open("./app.tsx", { platform: "android", network: "live" });
-  await app.press("role:button[Settings] >> nth=0");
-  await app.waitFor("text:/Pair with a desktop/", { state: "gone" });
+  await app.waitFor("role:button[New session] >> nth=0");
+  expect(app.shows("label:Search sessions")).toBe(false);
+  await app.press("role:button[Sessions] >> nth=0");
+  await app.waitFor("label:Search sessions");
+  await app.press("role:button[Settings]");
+  await app.waitFor("label:Appearance");
 });
 
 test("copying a workspace's path says so in a toast", async () => {

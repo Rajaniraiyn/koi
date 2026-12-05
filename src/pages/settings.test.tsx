@@ -21,7 +21,9 @@ test("Settings opens from the sidebar, switches the scheme and the accent, and c
   await app.press("label:Settings");
   await app.waitFor("text:Accent");
   expect(saved()).toEqual({ scheme: "dark", accent: "blue" });
-  await app.press("label:Close settings");
+  // Escape closes its window once it has the keyboard, as a press in it gives it.
+  await app.press("label:Appearance");
+  await app.keyboard.press("escape");
   await app.waitFor("text:Accent", { state: "gone" });
 });
 
@@ -38,9 +40,11 @@ test("General keeps what Return does and which notifications show", async () => 
   await app.waitFor("text:Focus the composer");
 });
 
-test("a phone lists Settings' pages and opens each in its place", async () => {
+test("a phone lists Settings' pages and pushes each over the list", async () => {
   const app = await open("../../app.tsx", { platform: "ios" });
+  await app.press("label:Sessions >> nth=0");
   await app.press("label:Settings");
+  await app.waitFor("label:Search sessions", { state: "gone" });
   await app.press("label:Appearance");
   await app.waitFor("text:Accent");
   expect(app.shows("label:Keyboard")).toBe(false);

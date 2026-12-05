@@ -3,8 +3,9 @@
 // each scheme's own colors, and the accent), one page per provider (installed,
 // signed in, its default model and mode, per machine), Devices (pairing, the
 // machines paired with), Keyboard (the shortcuts; keyboards only) and About.
-// The desktops show it in the main pane, its pages listed at the left; phones
-// push a list of the pages, and each page over it.
+// The desktops show it in a window of its own (a dialog where there are no
+// windows: `shell.tsx`), its pages listed at the left; phones push a list of
+// the pages, and each page over it as a route of its own.
 import { appInfo, colorScheme, effect, keymap, platform, resource, Scroll, signal, Text, untracked, View } from "nsh";
 import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup, Switch } from "nsh/base";
 import { Haptics } from "nsh/mobile";
@@ -19,7 +20,8 @@ import { PermissionPicker } from "../components/permission-picker";
 import { commands } from "../components/command-palette";
 import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
 import { forget, hosts, local, machines, type Machine, pairing, reconnect, servingMachine, webStatus } from "../machines";
-import { island, pairingDialog, phone, touch } from "../nav";
+import { isAvailable as hasWindows } from "nsh/desktop";
+import { pairingDialog, phone, sidebar, touch } from "../nav";
 import {
   accent,
   accentOf,
@@ -44,7 +46,6 @@ import { Menu, MenuTrigger } from "../ui/menu";
 import { SidebarRow } from "../ui/row";
 import { Spinner } from "../ui/spinner";
 import { controlHeight, iconSize } from "../ui/scale";
-import { TitleBar } from "../ui/title-bar";
 
 const close = () => settingsOpen.set(false);
 
@@ -81,10 +82,10 @@ function DesktopSettings() {
   keymap.bind("escape", close, { when: "notEditing" });
   return (
     <View class="flex-1 bg-background">
-      <TitleBar inset={island} class="border-b border-line">
-        <Text class="flex-1 pl-2 text-sm font-semibold text-foreground">Settings</Text>
-        <IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />
-      </TitleBar>
+      {/* A window has the system's title and close button; a dialog its own. */}
+      <If when={!hasWindows}>
+        <Header title="Settings" right={<IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />} />
+      </If>
       <View class="flex-1 flex-row" onLayout={({ bounds }) => width.set(bounds.size.width)}>
         <Scroll class={`shrink-0 border-r border-line ${compact() ? "w-14" : "w-56"}`} contentClass="gap-4 p-2">
           <Each of={settingsPages}>
@@ -123,14 +124,12 @@ function DesktopSettings() {
   );
 }
 
-/** A phone's Settings: its pages as an inset grouped list; one opened takes the page's place, back returns to the list. */
+/** A phone's Settings: its pages as an inset grouped list, each opened pushed over it (`section`), back returns to the list. */
 function PhoneSettings(props: { section?: SettingsSection }) {
-  const shown = signal(props.section);
-  const back = () => (shown() && !props.section ? shown.set(undefined) : close());
-  const title = () => (shown() ? pageOf(shown() ?? "general").label : "Settings");
+  const title = props.section ? pageOf(props.section).label : "Settings";
   return (
-    <NavPage title={title()} header={<Header title={title()} onBack={back} />} onDismiss={close} class="bg-background">
-      <If when={shown()} else={<PageList onOpen={shown.set} />}>
+    <NavPage title={title} header={<Header title={title} onBack={() => (props.section ? sidebar.pop() : close())} />} class="bg-background">
+      <If when={props.section} else={<PageList onOpen={(section) => sidebar.push({ name: "settings", section })} />}>
         {(id) => (
           <Scroll class="flex-1" contentClass="gap-8 px-4 pt-4 pb-12">
             <If when={pageOf(id()).about}>{(about) => <Text class="px-1 text-sm text-muted-foreground">{about()}</Text>}</If>
@@ -355,8 +354,11 @@ function MachineDefaults(props: { host: Host }) {
       <Each of={agentIds}>
         {(agent) => (
           <Row label={agents[agent()].label} icon={agentIcons[agent()]}>
+            {/* Each named: the model and the mode can both be the agent's "Default". */}
             <View class="flex-row items-center gap-1">
+              <Text class="text-xs text-faint">Model</Text>
               <ModelChoice agent={agent()} models={catalog()?.[agent()]} value={defaults()?.agents[agent()].model} onChange={(model) => void change({ agents: { [agent()]: { model } } })} />
+              <Text class="ml-2 text-xs text-faint">Mode</Text>
               <PermissionPicker
                 labeled
                 modes={permissionModesOf(agent())}
@@ -386,7 +388,8 @@ function ModelChoice(props: { agent: Agent; models: CatalogModel[] | undefined; 
               .map((model, index) => ({ id: model.id, label: model.label, checked: model.id === props.value, separated: index === 0 })),
           ]}
           onSelect={(id) => props.onChange(id || null)}
-          trigger={<MenuTrigger label={chosen() ?? `Default (${own() ?? "…"})`} accessibilityLabel={`${agents[props.agent].label} default model`} chevron />}
+          // The model itself, the agent's default or not: its menu says which.
+          trigger={<MenuTrigger label={chosen() ?? own() ?? "…"} accessibilityLabel={`${agents[props.agent].label} default model`} chevron />}
         />
       )}
     </If>
