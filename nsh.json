@@ -9,6 +9,7 @@
   "schemes": [
     "koi"
   ],
+  "singleInstance": true,
   "capabilities": {
     "application": true,
     "process": {

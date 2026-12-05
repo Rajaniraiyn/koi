@@ -1,11 +1,17 @@
 // Notifications for a machine's sessions: when one needs an approval, or
-// finishes while you look elsewhere. Pressing one opens the session.
+// finishes while you look elsewhere. Pressing one opens the session. On an
+// iPhone, iPad or Android device (not a phone's browser, nor a desktop) each
+// also plays the haptic of how it ended: an error's, a wait's (an approval),
+// else success's.
 import { effect, lifecycle, Notifications, platform } from "nsh";
 import { Haptics } from "nsh/mobile";
 import type { Host, SessionInfo } from "./host";
 import { hostNamed } from "./machines";
 import { isOpen, openSession } from "./nav";
 import { notifyOn } from "./settings";
+
+/** Where there are haptics to play: iOS and Android themselves (a browser on a phone has none, nor has a Mac). */
+const haptics = platform.os === "ios" || platform.os === "android";
 
 let asked = false;
 
@@ -34,7 +40,7 @@ export function watchSessions(host: Host) {
 }
 
 async function notify(host: Host, session: SessionInfo, what: string, show: boolean) {
-  if (!platform.desktop) Haptics.notification(session.status === "error" ? "error" : session.waiting ? "warning" : "success");
+  if (haptics) Haptics.notification(session.status === "error" ? "error" : session.waiting ? "warning" : "success");
   if (!show) return;
   if (!asked) (asked = true), await Notifications.requestPermission();
   if ((await Notifications.permission()) !== "granted") return;
