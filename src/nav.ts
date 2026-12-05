@@ -2,7 +2,7 @@
 // tablets and the web: a sidebar that hides, beside one session at a time, as
 // T3 Code and noop show threads (no tabs: the sidebar is the list of what is
 // open, Mod+Shift+[ and ] step through it).
-import { computed, effect, platform, signal, Storage, windowSize } from "nsh";
+import { computed, effect, platform, signal, Storage, token, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { Host, SessionInfo } from "./host";
 import { settingsOpen } from "./settings";
@@ -82,13 +82,22 @@ export const closeDrawer = () => drawerOpen.set(false);
 effect(() => (narrow(), closeDrawer()));
 /** Whether the sidebar is beside the session now (not hidden, not collapsed by a narrow window). */
 export const sidebarDocked = () => sidebarShown() && !narrow();
-export const sidebarWidth = signal(288);
-/** The width a drag may give it; dropped below the smallest, it collapses (the handle stops a little lower). */
-export const sidebarRange = { min: 220, max: 440, floor: 160 };
+/** The width a drag may give it, from the theme: below half its smallest it snaps shut, and opens again as the drag comes back. */
+export const sidebarRange = {
+  get min() {
+    return token("sidebar-min");
+  },
+  get max() {
+    return token("sidebar-max");
+  },
+};
+/** The width the user gave it, kept between launches; until then the theme's. */
+const chosenWidth = signal<number>();
+export const sidebarWidth = () => chosenWidth() ?? token("sidebar-width");
 Storage.getItem("sidebar").then((saved) => {
   const { shown, width } = saved ? JSON.parse(saved) : {};
   if (typeof shown === "boolean") sidebarShown.set(shown);
-  if (typeof width === "number") sidebarWidth.set(width);
+  if (typeof width === "number") chosenWidth.set(width);
 });
 const saveSidebar = () => void Storage.setItem("sidebar", JSON.stringify({ shown: sidebarShown(), width: sidebarWidth() }));
 
@@ -99,12 +108,25 @@ export function setSidebarShown(shown: boolean) {
 }
 export const toggleSidebar = () => (narrow() ? drawerOpen.set(!drawerOpen()) : setSidebarShown(!sidebarShown()));
 
-/** A drag of its edge ended at `width`: kept within range, or, dropped below it, the sidebar collapses. */
-export function resizeSidebar(width: number) {
-  if (width < sidebarRange.min) return setSidebarShown(false);
-  sidebarWidth.set(Math.min(width, sidebarRange.max));
-  saveSidebar();
+/**
+ * A drag of the sidebar's edge, as VS Code's: it follows within range; dragged below half its smallest width it snaps
+ * shut, and dragged back out past that it opens at its smallest and follows again. Kept when the drag ends.
+ */
+export function dragSidebar() {
+  const start = sidebarShown() ? sidebarWidth() : 0;
+  return {
+    move(dx: number) {
+      const width = start + dx;
+      const open = width >= sidebarRange.min / 2;
+      if (open !== sidebarShown()) sidebarShown.set(open);
+      if (open) chosenWidth.set(Math.min(Math.max(width, sidebarRange.min), sidebarRange.max));
+    },
+    end: saveSidebar,
+  };
 }
+
+/** Whether the main pane floats as an island on the window's base (the sidebar's material), inset from its edges: everywhere but phones and terminals. */
+export const island = !phone && platform.idiom !== "terminal";
 
 /** The machine whose folders the picker shows, while it is open. */
 export const picking = signal<Host>();

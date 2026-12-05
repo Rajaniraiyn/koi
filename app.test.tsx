@@ -130,3 +130,13 @@ test("copying a workspace's path says so in a toast", async () => {
   await app.press("Copy path");
   await app.waitFor("text:Path copied");
 });
+
+test("the sidebar's edge snaps it shut past half its smallest width, and open again as the same drag comes back", async () => {
+  const app = await open("./app.tsx", desktop);
+  await app.waitFor("label:Search sessions");
+  const handle = "label:Resize the sidebar";
+  await app.touch([{ id: 1, actions: [{ type: "down", target: handle }, { type: "move", position: { x: -200, y: 0 } }] }]);
+  expect(app.shows("label:Search sessions")).toBe(false);
+  await app.touch([{ id: 1, actions: [{ type: "move", position: { x: 400, y: 0 } }, { type: "up" }] }]);
+  await app.waitFor("label:Search sessions");
+});

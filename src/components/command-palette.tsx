@@ -32,6 +32,7 @@ import {
 } from "nsh-icon-lucide";
 import { agents, agentIds, permissionModesOf, scratchPath } from "../host";
 import { Dialog } from "../ui/dialog";
+import { controlHeight, iconSize } from "../ui/scale";
 import { addWorkspace, copyPath, deleteSession, folderName, newSession, startScratch, StateMark, stateOf, type SessionState } from "../pages/home";
 import { hosts, pairing, servingMachine } from "../machines";
 import { closeSession, openSession, openSettings, pairingDialog, picking, shown, toggleSidebar, touch } from "../nav";
@@ -245,12 +246,12 @@ export function CommandPalette() {
         accessibilityLabel="Commands"
         searchAccessibilityLabel="Search commands"
         separator={false}
-        searchPrefix={<Icon icon={Search} size={16} class="text-muted-foreground" />}
+        searchPrefix={<Icon icon={Search} size={iconSize.base} class="text-muted-foreground" />}
         searchSuffix={<If when={page()}>{(at) => <Text class="rounded-sm bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{at().title}</Text>}</If>}
         searchBarClass="flex-row items-center gap-2 border-b border-border px-4"
         searchClass={`${touch ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
         listClass="max-h-96 px-2 py-2"
-        itemClass={`group ${touch ? "min-h-11" : "min-h-9"} justify-center rounded-md px-2 focus:bg-accent`}
+        itemClass={`group ${controlHeight} justify-center rounded-md px-2 focus:bg-accent`}
         groupClass="px-2 pt-2 pb-1"
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         renderItem={(entry) => {
@@ -258,7 +259,7 @@ export function CommandPalette() {
           return (
             <View class="w-full min-w-0 flex-row items-center gap-3">
               <View class="w-4 items-center">
-                <Icon icon={row()?.icon ?? MessageSquare} size={16} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
+                <Icon icon={row()?.icon ?? MessageSquare} size={iconSize.base} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
               </View>
               <View class="min-w-0 flex-1 flex-row items-baseline gap-2 overflow-hidden">
                 <Text class={`min-w-0 shrink line-clamp-1 text-sm ${row()?.danger ? "text-destructive" : "text-popover-foreground"}`}>{entry.label}</Text>

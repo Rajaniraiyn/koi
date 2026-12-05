@@ -14,6 +14,7 @@ import { FolderPicker as SystemDialog } from "koi-folder-picker";
 import type { Host } from "../host";
 import { local } from "../machines";
 import { Button } from "../ui/button";
+import { controlHeight, iconSize } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
@@ -144,18 +145,18 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
   const row = (entry: TreeEntry) => {
     const kind = noteKind(entry.id);
     return (
-      <View class={`${touch ? "min-h-11" : "min-h-8"} min-w-0 flex-1 flex-row items-center gap-1.5 pr-2`} style={{ paddingLeft: 8 + entry.depth * (touch ? 20 : 16) }}>
+      <View class={`${controlHeight} min-w-0 flex-1 flex-row items-center gap-1.5 pr-2`} style={{ paddingLeft: 8 + entry.depth * (touch ? 20 : 16) }}>
         {kind ? (
           <>
             <View class="w-4" />
-            {kind === "loading" ? <Spinner size={14} /> : kind === "failed" ? <Icon icon={AlertCircle} size={14} class="text-destructive" /> : <View class="w-3.5" />}
+            {kind === "loading" ? <Spinner size={iconSize.small} /> : kind === "failed" ? <Icon icon={AlertCircle} size={iconSize.small} class="text-destructive" /> : <View class="w-3.5" />}
             <Text class={`line-clamp-1 flex-1 text-sm ${kind === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{entry.label}</Text>
           </>
         ) : (
           <>
-            <Icon icon={ChevronRight} size={14} class="text-faint group-aria-expanded:rotate-90" />
-            <View class="group-aria-expanded:hidden"><Icon icon={Folder} size={16} class="text-muted-foreground" /></View>
-            <View class="hidden group-aria-expanded:flex"><Icon icon={FolderOpen} size={16} class="text-muted-foreground" /></View>
+            <Icon icon={ChevronRight} size={iconSize.small} class="text-faint group-aria-expanded:rotate-90" />
+            <View class="group-aria-expanded:hidden"><Icon icon={Folder} size={iconSize.base} class="text-muted-foreground" /></View>
+            <View class="hidden group-aria-expanded:flex"><Icon icon={FolderOpen} size={iconSize.base} class="text-muted-foreground" /></View>
             <Text class="line-clamp-1 flex-1 text-sm text-foreground">{entry.label}</Text>
             <If when={entry.id === home}><Text class="text-xs text-faint">Home</Text></If>
           </>
@@ -203,9 +204,9 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         <Checkbox
           checked={hidden()}
           onChange={({ checked }) => (hidden.set(checked), reload())}
-          class={`${touch ? "min-h-11" : ""} flex-row items-center gap-2`}
+          class={`${controlHeight} flex-row items-center gap-2`}
           indicatorClass="size-4 items-center justify-center rounded border border-input bg-field checked:border-primary checked:bg-primary"
-          indicator={<If when={hidden()}><Icon icon={Check} size={12} class="text-primary-foreground" /></If>}
+          indicator={<If when={hidden()}><Icon icon={Check} size={iconSize.tiny} class="text-primary-foreground" /></If>}
         >
           <Text class="text-sm text-muted-foreground">Hidden folders</Text>
         </Checkbox>

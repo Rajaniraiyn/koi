@@ -1,10 +1,10 @@
-// A sidebar row: 34 points high with a pointer (44 on touch), its content in a
-// row; selected it keeps the selected fill, hovered a fainter one.
+// A sidebar row: a control's height (the theme's, a pointer's or a finger's), its
+// content in a row; selected it keeps the selected fill, hovered a fainter one.
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { touch } from "../nav";
+import { controlHeight } from "./scale";
 
-export const rowHeight = touch ? "min-h-11" : "min-h-8.5";
+export const rowHeight = controlHeight;
 
 export function SidebarRow(props: { selected?: boolean; onPress: () => void; accessibilityLabel?: string; children: JSX.Element }) {
   return (

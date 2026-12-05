@@ -5,10 +5,7 @@
 import { keymap, Text } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { touch } from "../nav";
-
-/** A toolbar control's least size: 32 points with a pointer, 44 on touch. */
-export const controlSize = touch ? "h-11 min-w-11" : "h-8 min-w-8";
+import { control, iconSize, tiny } from "./scale";
 
 /** The app's tooltip: a control's name and, when it has one, its shortcut. */
 export const Tip = (props: { label: string; shortcut?: string }) => (
@@ -24,8 +21,8 @@ export const IconButton = (props: { icon: string; label: string; onPress: () => 
     accessibilityLabel={props.label}
     hitSlop={props.small ? 4 : undefined}
     tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-    class={`group ${props.small ? "h-6 min-w-6 rounded-md" : `${controlSize} rounded-(--radius-control)`} items-center justify-center hover:bg-hover active:bg-selected focus-visible:bg-hover ${props.class ?? ""}`}
+    class={`group ${props.small ? `${tiny} rounded-md` : `${control} rounded-(--radius-control)`} items-center justify-center hover:bg-hover active:bg-selected focus-visible:bg-hover ${props.class ?? ""}`}
   >
-    <Icon icon={props.icon} size={props.small ? 14 : 16} class="text-muted-foreground group-hover:text-foreground" />
+    <Icon icon={props.icon} size={props.small ? iconSize.small : iconSize.base} class="text-muted-foreground group-hover:text-foreground" />
   </Button>
 );

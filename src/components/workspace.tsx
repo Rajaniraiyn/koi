@@ -12,7 +12,7 @@ import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from 
 import { attachmentsOf, setAttachments, takeAttachments } from "../attachments";
 import { draftOf, setDraft } from "../drafts";
 import { hosts, local } from "../machines";
-import { openSession, pairingDialog, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
+import { island, openSession, pairingDialog, shown, sidebarDocked, toggleSidebar, touch } from "../nav";
 import { settingsOpen } from "../settings";
 import { Settings } from "../pages/settings";
 import { TitleBar } from "../ui/title-bar";
@@ -33,7 +33,7 @@ const targetName = (target: Target) => (target.scratch ? "No workspace" : folder
  */
 export function Bar(props: { children: JSX.Element }) {
   return (
-    <TitleBar class="border-b border-line bg-background">
+    <TitleBar inset={island} class="border-b border-line">
       <If when={!sidebarDocked()}>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
           <IconButton icon={PanelLeftOpen} label="Show sidebar" shortcut="mod+b" onPress={toggleSidebar} />
@@ -50,10 +50,10 @@ export function Bar(props: { children: JSX.Element }) {
 function Breadcrumb(props: { host: Host; path: string; scratch?: boolean }) {
   return (
     <View class="min-w-0 max-w-[45%] shrink-0 flex-row items-center gap-1.5">
-      <Icon icon={props.scratch ? MessageSquareDashed : Folder} size={13} class="text-faint" />
+      <Icon icon={props.scratch ? MessageSquareDashed : Folder} size={iconSize.small} class="text-faint" />
       <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{props.scratch ? "No workspace" : folderName(props.path)}</Text>
       <Text class="text-sm text-faint">·</Text>
-      <Icon icon={props.host === local ? Laptop : Server} size={13} class="text-faint" />
+      <Icon icon={props.host === local ? Laptop : Server} size={iconSize.small} class="text-faint" />
       <Text class="line-clamp-1 shrink-2 text-sm text-faint">{props.host.name}</Text>
     </View>
   );

@@ -2,21 +2,20 @@
 // groups threads by project, in noop's rows. A row's other actions are in its
 // context menu (right-click, or long-press on touch). A search field at the top
 // narrows the sessions by title.
-import { cleanup, Clipboard, computed, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
+import { cleanup, Clipboard, computed, keymap, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button as BaseButton, Input, NavPage, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
-  ChevronDown,
-  ChevronRight,
   Copy,
   Folder,
   FolderMinus,
+  FolderOpen,
   FolderPlus,
   Laptop,
   Link,
   MessageSquareDashed,
   MonitorSmartphone,
-  PanelLeftClose,
+  PanelLeft,
   Plus,
   RotateCw,
   Search,
@@ -45,6 +44,8 @@ import { Spinner } from "../ui/spinner";
 import { ago } from "../ui/age";
 import { confirm } from "../ui/confirm";
 import { TitleBar } from "../ui/title-bar";
+import { iconSize, small } from "../ui/scale";
+import { SwipeRow } from "../ui/swipe-row";
 import { notify } from "../ui/toast";
 
 export const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
@@ -73,7 +74,7 @@ export function StateMark(props: { state: SessionState }) {
         />
       </If>
     }>
-      <Spinner size={14} class="text-info" label="Working" />
+      <Spinner size={iconSize.small} class="text-info" label="Working" />
     </If>
   );
 }
@@ -195,9 +196,17 @@ const NoMatch = () => (
  */
 const several = () => (local ? 1 : 0) + machines().length > 1;
 
+/** A pull on a touch screen reconnects the paired machines that are offline (the sessions of those connected are live already). */
+const refreshing = signal(false);
+async function refresh() {
+  refreshing.set(true);
+  await Promise.allSettled(machines().filter((machine) => !machine.host || machine.host.connected?.() === false).map((machine) => reconnect(machine.address)));
+  refreshing.set(false);
+}
+
 export function Machines() {
   return (
-    <Scroll class="flex-1" contentClass="px-2 pb-3">
+    <Scroll class="flex-1" contentClass="px-2 pb-3" refreshing={refreshing()} onRefresh={touch && machines().length ? refresh : undefined}>
       <If when={local}>{(host) => <Machine host={host()} />}</If>
       <Each of={machines()}>
         {(machine) => (
@@ -212,13 +221,13 @@ export function Machines() {
                   when={machine().error || servingMachine}
                   else={
                     <View class={`${rowHeight} flex-row items-center gap-2.5 px-2.5`}>
-                      <Spinner size={14} class="text-faint" />
+                      <Spinner size={iconSize.small} class="text-faint" />
                       <Text class="text-sm text-faint">Connecting…</Text>
                     </View>
                   }
                 >
                   <SidebarRow onPress={() => reconnect(machine().address).catch(() => {})} accessibilityLabel={`Reconnect to ${machine().address}`}>
-                    <Icon icon={RotateCw} size={14} class="text-faint" />
+                    <Icon icon={RotateCw} size={iconSize.small} class="text-faint" />
                     <Text class="line-clamp-1 flex-1 text-sm text-faint">
                       {servingMachine ? webStatus() : "Offline · Reconnect"}
                     </Text>
@@ -248,7 +257,7 @@ export function Machines() {
 function SideEmpty(props: { icon: string; title: string; text: string; action?: JSX.Element }) {
   return (
     <View class="mx-1 mt-2 items-start gap-1 rounded-(--radius) border border-dashed border-sidebar-border p-3.5">
-      <Icon icon={props.icon} size={16} class="text-faint" />
+      <Icon icon={props.icon} size={iconSize.base} class="text-faint" />
       <Text class="pt-1 text-sm font-medium text-sidebar-foreground">{props.title}</Text>
       <Text class="text-sm text-muted-foreground">{props.text}</Text>
       <If when={props.action}>
@@ -272,8 +281,8 @@ export function Home() {
 /** Filters the sessions by title. */
 function SearchField() {
   return (
-    <View class={`mx-2 mb-1 ${touch ? "h-10" : "h-8"} flex-row items-center gap-2 rounded-(--radius-control) bg-hover px-2.5`}>
-      <Icon icon={Search} size={14} class="text-faint" />
+    <View class={`mx-2 mb-1 ${small} flex-row items-center gap-2 rounded-(--radius-control) bg-hover px-2.5`}>
+      <Icon icon={Search} size={iconSize.small} class="text-faint" />
       <Input
         value={search()}
         onChange={({ value }) => search.set(value)}
@@ -291,17 +300,17 @@ function SearchField() {
 
 /**
  * The desktop's sidebar: its title bar row (the app's name and its actions, beside macOS's traffic lights), the search
- * field, the workspaces and their sessions, and Settings at its foot. On macOS the window's sidebar material shows
- * through it; elsewhere it is the theme's sidebar color.
+ * field, the workspaces and their sessions, and Settings at its foot. It has no fill of its own: it sits on the window's
+ * base (the system's sidebar material, or the theme's sidebar color), or on the drawer's.
  */
 export function Sidebar(props: { children?: JSX.Element }) {
   return (
-    <View class={`flex-1 ${platform.os === "macos" ? "bg-transparent" : "bg-sidebar"}`}>
+    <View class="flex-1">
       <TitleBar>
         <Text class="flex-1 pl-2 text-sm font-semibold tracking-tight text-sidebar-foreground">Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
           <IconButton icon={SquarePen} label="New session" shortcut="mod+n" onPress={newSession} />
-          <IconButton icon={PanelLeftClose} label={narrow() ? "Close sidebar" : "Hide sidebar"} shortcut="mod+b" onPress={toggleSidebar} />
+          <IconButton icon={PanelLeft} label={narrow() ? "Close sidebar" : "Hide sidebar"} shortcut="mod+b" onPress={toggleSidebar} />
         </Toolbar>
       </TitleBar>
       <SearchField />
@@ -315,7 +324,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
       )}
       <View class="border-t border-sidebar-border p-2">
         <SidebarRow selected={settingsOpen()} onPress={openSettings} accessibilityLabel="Settings">
-          <Icon icon={Settings} size={16} class="text-muted-foreground" />
+          <Icon icon={Settings} size={iconSize.base} class="text-muted-foreground" />
           <Text class="flex-1 text-sm text-sidebar-foreground">Settings</Text>
           <If when={!touch}>
             <Text class="text-xs text-faint">{keymap.label("mod+,")}</Text>
@@ -329,8 +338,8 @@ export function Sidebar(props: { children?: JSX.Element }) {
 /** A machine's heading, shown only when there are several: small and muted, its action at the end. */
 function SideHeading(props: { title: string; icon: string; action?: JSX.Element }) {
   return (
-    <View class="h-8 flex-row items-center gap-2 pt-2 pr-1 pl-2.5">
-      <Icon icon={props.icon} size={13} class="text-faint" />
+    <View class={`${small} mt-2 flex-row items-center gap-2.5 pr-1 pl-2.5`}>
+      <Icon icon={props.icon} size={iconSize.small} class="text-faint" />
       <Text class="line-clamp-1 flex-1 text-xs font-semibold tracking-wide text-faint">{props.title}</Text>
       {props.action}
     </View>
@@ -403,15 +412,18 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
     <If when={!searching() || sessions().length}>
       <View class="pt-2">
         <ContextMenu items={items} onSelect={choose}>
-          <View class={`group ${touch ? "h-9" : "h-7"} flex-row items-center rounded-(--radius-control) pr-1`}>
+          <View class={`group ${small} flex-row items-center rounded-(--radius-control) pr-1`}>
             <BaseButton
               onPress={() => toggleCollapsed(key)}
               expanded={open()}
               accessibilityLabel={open() ? `Collapse ${name}` : `Expand ${name}`}
-              class="h-full min-w-0 flex-1 flex-row items-center gap-1.5 rounded-(--radius-control) pl-2.5 focus-visible:bg-hover"
+              class="h-full min-w-0 flex-1 flex-row items-center gap-2.5 rounded-(--radius-control) pl-2.5 focus-visible:bg-hover"
             >
-              <Text class="line-clamp-1 shrink text-xs font-medium text-faint group-hover:text-muted-foreground">{name}</Text>
-              <Icon icon={open() ? ChevronDown : ChevronRight} size={12} class="text-faint opacity-0 group-hover:opacity-100" />
+              {/* In the rows' mark column: the folder, open while its sessions show. */}
+              <View class="w-4 items-center">
+                <Icon icon={props.scratch ? MessageSquareDashed : open() ? FolderOpen : Folder} size={iconSize.small} class="text-faint group-hover:text-muted-foreground" />
+              </View>
+              <Text class="line-clamp-1 shrink text-xs font-semibold text-muted-foreground group-hover:text-sidebar-foreground">{name}</Text>
               <View class="flex-1" />
               <If when={folded() !== "idle"}>
                 <StateMark state={folded()} />
@@ -449,28 +461,30 @@ function SessionRow(props: { host: Host; session: () => SessionInfo }) {
   const state = () => stateOf(host, session());
   return (
     <ContextMenu items={sessionActions} onSelect={(id) => runSessionAction(host, session(), id)}>
-      <SidebarRow selected={selected()} onPress={() => openSession(host, session().id)}>
-        <View class="w-4 items-center justify-center">
-          <If
-            when={state() !== "idle"}
-            else={
-              <If when={draft()}>
-                <Icon icon={SquarePen} size={12} label="Draft" class="text-faint" />
-              </If>
-            }
+      <SwipeRow label="Delete" icon={Trash2} onAction={() => void deleteSession(host, session())}>
+        <SidebarRow selected={selected()} onPress={() => openSession(host, session().id)}>
+          <View class="w-4 items-center justify-center">
+            <If
+              when={state() !== "idle"}
+              else={
+                <If when={draft()}>
+                  <Icon icon={SquarePen} size={iconSize.tiny} label="Draft" class="text-faint" />
+                </If>
+              }
+            >
+              <StateMark state={state()} />
+            </If>
+          </View>
+          <Text
+            class={`line-clamp-1 flex-1 text-sm ${untitled() && draft() ? "text-faint" : selected() || state() === "unread" ? "text-sidebar-foreground" : "text-sidebar-foreground/85"} ${selected() || state() === "unread" ? "font-medium" : ""}`}
           >
-            <StateMark state={state()} />
+            {untitled() && draft() ? draft() : session().title}
+          </Text>
+          <If when={state() === "approval"} else={<Text class="text-xs text-faint">{ago(session().updated)}</Text>}>
+            <Text class="text-xs font-medium text-warn">Approve</Text>
           </If>
-        </View>
-        <Text
-          class={`line-clamp-1 flex-1 text-sm ${untitled() && draft() ? "text-faint" : selected() || state() === "unread" ? "text-sidebar-foreground" : "text-sidebar-foreground/85"} ${selected() || state() === "unread" ? "font-medium" : ""}`}
-        >
-          {untitled() && draft() ? draft() : session().title}
-        </Text>
-        <If when={state() === "approval"} else={<Text class="text-xs text-faint">{ago(session().updated)}</Text>}>
-          <Text class="text-xs font-medium text-warn">Approve</Text>
-        </If>
-      </SidebarRow>
+        </SidebarRow>
+      </SwipeRow>
     </ContextMenu>
   );
 }

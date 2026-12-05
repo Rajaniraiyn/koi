@@ -8,7 +8,7 @@ import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuItem, MenuSeparat
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { touch } from "../nav";
+import { control, controlHeight, iconSize } from "./scale";
 
 export type MenuAction<Id extends string = string> = {
   id: Id;
@@ -41,17 +41,17 @@ const Items = <Id extends string>(props: Props<Id>) => (
           checked={item().checked}
           role={item().checked === undefined ? undefined : "menuitemradio"}
           accessibilityLabel={item().accessibilityLabel ?? item().label}
-          class={`group ${touch ? "min-h-11" : "min-h-8"} flex-row items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent focus:bg-accent data-destructive:hover:bg-down-tint data-destructive:focus:bg-down-tint`}
+          class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-md px-2 py-1 hover:bg-accent focus:bg-accent data-destructive:hover:bg-down-tint data-destructive:focus:bg-down-tint`}
         >
           <If when={item().icon}>
-            {(icon) => <Icon icon={icon()} size={15} class="text-muted-foreground group-data-destructive:text-destructive" />}
+            {(icon) => <Icon icon={icon()} size={iconSize.base} class="text-muted-foreground group-data-destructive:text-destructive" />}
           </If>
           <View class="min-w-0 flex-1">
             <Text class="text-sm text-popover-foreground group-data-destructive:text-destructive">{item().label}</Text>
             <If when={item().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
           </View>
           <If when={item().checked}>
-            <Icon icon={Check} size={14} class="text-foreground" />
+            <Icon icon={Check} size={iconSize.small} class="text-foreground" />
           </If>
         </MenuItem>
       </>
@@ -77,13 +77,13 @@ export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: 
     role="button"
     accessibilityLabel={props.accessibilityLabel}
     desktop={{ windowDrag: false }}
-    class={`group ${touch ? "h-11 min-w-11" : "h-8 min-w-8"} min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected`}
+    class={`group ${control} min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected`}
   >
-    <If when={props.icon}>{(icon) => <Icon icon={icon()} size={14} class={props.iconClass ?? "text-muted-foreground group-hover:text-foreground"} />}</If>
+    <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class={props.iconClass ?? "text-muted-foreground group-hover:text-foreground"} />}</If>
     <If when={props.label}>{(label) => <Text class="line-clamp-1 shrink text-sm font-medium text-foreground">{label()}</Text>}</If>
     {props.children}
     <If when={props.chevron}>
-      <Icon icon={ChevronDown} size={12} class="text-faint" />
+      <Icon icon={ChevronDown} size={iconSize.tiny} class="text-faint" />
     </If>
   </View>
 );

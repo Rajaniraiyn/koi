@@ -3,7 +3,7 @@
 import { Text } from "nsh";
 import { Button as Base } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { touch } from "../nav";
+import { controlHeight, iconSize } from "./scale";
 
 const looks = {
   primary: ["bg-primary hover:opacity-90", "text-primary-foreground"],
@@ -19,9 +19,9 @@ export function Button(props: { label: string; onPress: () => void; variant?: ke
       onPress={props.onPress}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
-      class={`${touch ? "min-h-11" : "min-h-8"} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-3 active:opacity-70 disabled:opacity-40 ${look()[0]} ${props.class ?? ""}`}
+      class={`${controlHeight} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-3 active:opacity-70 disabled:opacity-40 ${look()[0]} ${props.class ?? ""}`}
     >
-      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={15} class={look()[1]} />}</If>
+      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.base} class={look()[1]} />}</If>
       <Text class={`text-sm font-medium ${look()[1]}`}>{props.label}</Text>
     </Base>
   );

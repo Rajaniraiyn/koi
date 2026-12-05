@@ -1,6 +1,8 @@
-// One session: its messages, as the AI SDK's UI parts, and the composer under
-// them. A sent prompt scrolls to the top of the view and the reply streams in
-// below it; an opened session shows its end.
+// One session: its messages, as the AI SDK's UI parts, and the composer, which
+// floats over the conversation: it scrolls on under the composer, fading into a
+// blur (src/ui/progressive-blur.tsx). In a terminal the composer sits below it. A sent prompt scrolls to the
+// top of the view and the reply streams in below it; an opened session shows
+// its end.
 import { effect, type InputRef, keymap, List, type ListRef, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -15,6 +17,8 @@ import { type Agent, type Host, permissionModesOf, type SessionInfo } from "../h
 import type { AgentMessage } from "../host/messages";
 import { sidebar } from "../nav";
 import { Header } from "../ui/header";
+import { floats, ProgressiveBlur } from "../ui/progressive-blur";
+import { iconSize, small } from "../ui/scale";
 
 type Approve = import("../components/tool").Approve;
 
@@ -44,10 +48,11 @@ export function turnsOf(messages: AgentMessage[]): Turn[] {
 
 const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim();
 
-/** Room above the first turn and above a sent prompt at the top of the view. */
+/** Room above the first turn and above a sent prompt at the top of the view (the spacing scale's 24). */
 const top = 24;
-/** Room under the last turn. */
+/** Room under the last turn, and between turns (16 and 32). */
 const bottom = 16;
+const between = 32;
 
 /** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
@@ -72,6 +77,11 @@ export function Conversation(props: { host: Host; id: string }) {
   let input: InputRef | undefined;
   const viewport = signal(0);
   const away = signal(false);
+  /** The composer floats over the conversation, which scrolls under it: once started, but in a terminal. */
+  const floating = () => started() && floats;
+  /** The floating composer's height: the room kept under the last turn so it can scroll clear of it. */
+  const dock = signal(0);
+  const under = () => (floating() ? dock() : 0);
   /** The turn a prompt sent from here started: it takes the top of the view, the room under it kept for the reply. */
   const anchor = signal<number | null>(null);
   const pending = signal(false);
@@ -82,7 +92,7 @@ export function Conversation(props: { host: Host; id: string }) {
     setTimeout(() => list?.scrollToIndex({ index, viewOffset: top, animated: !reduceMotion() }), 0);
   });
   /** The anchored turn is at least a view tall, so its prompt can sit at the top. */
-  const room = (index: number) => (index === anchor() && index === turns().length - 1 ? Math.max(0, viewport() - top - bottom) : 0);
+  const room = (index: number) => (index === anchor() && index === turns().length - 1 ? Math.max(0, viewport() - top - bottom - under()) : 0);
 
   // How long the agent has been at it, ticking each second while it works: from when the host started the turn (its
   // prompt's `createdAt`), so every device, whenever it opened the session, counts the same.
@@ -159,12 +169,12 @@ export function Conversation(props: { host: Host; id: string }) {
           onLayout={({ bounds }) => viewport.set(bounds.size.height)}
           onScroll={({ offset, contentSize, size }) => away.set(contentSize.height - offset.y - size.height > 96)}
           scrollEventThrottle={50}
-          contentStyle={{ paddingTop: top, paddingBottom: bottom, gap: 32 }}
+          contentStyle={{ paddingTop: top, paddingBottom: bottom + under(), gap: between }}
           testID="conversation"
           class="flex-1"
         >
           {(turn, index) => (
-            <View class="w-full max-w-184 gap-6 self-center px-4" style={{ minHeight: room(index()) }}>
+            <View class="w-full max-w-(--content-width) gap-6 self-center px-4" style={{ minHeight: room(index()) }}>
               <Each of={turn().messages} key={(message) => message.id}>
                 {(message) => <Message message={message()} onApprove={approve} />}
               </Each>
@@ -175,20 +185,28 @@ export function Conversation(props: { host: Host; id: string }) {
           )}
         </List>
       </If>
-      <View class={`pb-[env(safe-area-inset-bottom)] ${started() ? "" : "flex-1 justify-center"}`}>
+      <View
+        onLayout={({ bounds }) => dock.set(bounds.size.height)}
+        style={{ pointerEvents: "box-none" }}
+        class={`pb-[env(safe-area-inset-bottom)] ${floating() ? "absolute inset-x-0 bottom-0" : started() ? "" : "flex-1 justify-center"}`}
+      >
+        {/* Behind the composer, reaching a little above it: what scrolls under blurs more the lower it goes. */}
+        <If when={floating()}>
+          <ProgressiveBlur class="absolute inset-x-0 -top-12 bottom-0" />
+        </If>
         <If when={started() && away()}>
           <View class="absolute inset-x-0 bottom-full items-center pb-2" style={{ pointerEvents: "box-none" }}>
             <Button
               accessibilityLabel="Scroll to end"
               onPress={() => list?.scrollToEnd({ animated: !reduceMotion() })}
-              class="h-7 flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-3 shadow-sm hover:bg-accent active:bg-selected"
+              class={`${small} flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-3 shadow-sm hover:bg-accent active:bg-selected`}
             >
-              <Icon icon={ArrowDown} size={14} class="text-muted-foreground" />
+              <Icon icon={ArrowDown} size={iconSize.small} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">Scroll to end</Text>
             </Button>
           </View>
         </If>
-        <View class="w-full max-w-184 gap-2 self-center px-4 pb-4">
+        <View class="w-full max-w-(--content-width) gap-2 self-center px-4 pb-4">
           <If when={!started()}>
             <View class="gap-1.5 pb-4">
               <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>

@@ -3,7 +3,23 @@
   "cssVars": {
     "theme": {
       "radius": "10px",
-      "radius-control": "8px"
+      "radius-control": "8px",
+      "radius-pane": "12px",
+      "control": "32px",
+      "control-touch": "44px",
+      "control-sm": "28px",
+      "control-sm-touch": "36px",
+      "control-xs": "24px",
+      "icon-xs": "12px",
+      "icon-sm": "14px",
+      "icon": "16px",
+      "content-width": "736px",
+      "sidebar-width": "272px",
+      "sidebar-min": "224px",
+      "sidebar-max": "440px",
+      "drawer-width": "288px",
+      "pane-inset": "8px",
+      "blur-bar": "14px"
     },
     "light": {
       "background": "#ffffff",
