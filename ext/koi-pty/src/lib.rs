@@ -173,9 +173,26 @@ mod desktop {
     /// the terminal's shell gets them, not every child, as
     /// `capabilities.process.env` would give them.
     const SHELL_ENV: &[&str] = &[
-        "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "USERNAME", "ComSpec", "PATHEXT", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles",
-        "SystemDrive", "windir", "HOMEDRIVE", "HOMEPATH", "PSModulePath",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "SSH_AUTH_SOCK",
+        "USERNAME",
+        "ComSpec",
+        "PATHEXT",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "ProgramData",
+        "ProgramFiles",
+        "SystemDrive",
+        "windir",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "PSModulePath",
     ];
+
+    /// Chunks of output waiting for the engine (at most 16 KiB each) before the shell is made to wait.
+    const BACKLOG: usize = 64;
 
     /// A running shell: its terminal, its input and how to end it.
     pub struct Shell {
@@ -207,7 +224,7 @@ mod desktop {
             let killer = child.clone_killer();
             let pid = child.process_id();
             let master = Arc::new(Mutex::new(Some(pair.master)));
-            let (events, received) = async_channel::unbounded();
+            let (events, received) = async_channel::bounded(BACKLOG);
 
             // Output, as whole characters, until the terminal closes.
             let (read_all, all_read) = mpsc::channel::<()>();
@@ -294,7 +311,8 @@ mod desktop {
         command.env_clear();
         for (name, value) in std::env::vars_os() {
             let Some(text) = name.to_str() else { continue };
-            let inherited = CHILD_ENV.iter().chain(SHELL_ENV).any(|known| same_name(known, text)) || text.get(..3).is_some_and(|prefix| same_name(prefix, "LC_"));
+            let inherited =
+                CHILD_ENV.iter().chain(SHELL_ENV).any(|known| same_name(known, text)) || text.get(..3).is_some_and(|prefix| same_name(prefix, "LC_"));
             if inherited || sys.access.allows_env(text) {
                 command.env(&name, value);
             }
@@ -440,7 +458,8 @@ mod tests {
 
         #[test]
         fn a_shell_or_folder_not_granted_is_refused() {
-            let refused = |capabilities: &str, cwd: &str| Shell::start(&system(capabilities), cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
+            let refused =
+                |capabilities: &str, cwd: &str| Shell::start(&system(capabilities), cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
             assert_eq!(refused(r#"{ "fs": { "write": ["/"] } }"#, "/").as_deref(), Some("ERR_ACCESS_DENIED"));
             let home_only = granted().replace(r#"["/"]"#, r#"["/nonexistent-koi"]"#);
             assert_eq!(refused(&home_only, "/").as_deref(), Some("ERR_ACCESS_DENIED"));

@@ -11,6 +11,15 @@
 //! be granted by `capabilities.fs.read`; the home folder and the file
 //! system's root are not indexed, being too large to walk. iOS, Android and
 //! the web have no workspaces: `Finder.available()` is false there.
+//!
+//! Data flow: calls, not streams. TSX asks (`find` per keystroke, `list` per
+//! folder opened) and gets one answer; the index is the state, in Rust, so
+//! nothing but the matches (path, score, UTF-16 offsets) crosses. Every call
+//! runs on a thread of its own, since the first waits for a walk and a query
+//! scans the index; the engine thread only awaits the answer. The index, its
+//! watcher and its git statuses live as long as the process (a watcher
+//! holds a few file handles per folder, for the few workspaces one person
+//! opens); the watcher is what keeps later answers current, so TSX never polls.
 
 use nsh_core::prelude::*;
 
@@ -372,7 +381,8 @@ mod tests {
         #[test]
         fn lists_a_folder_as_git_sees_it() {
             let root = workspace("list");
-            let top: Vec<(String, bool, Option<String>)> = list(&root, None, "").unwrap().into_iter().map(|entry| (entry.name, entry.folder, entry.status)).collect();
+            let top: Vec<(String, bool, Option<String>)> =
+                list(&root, None, "").unwrap().into_iter().map(|entry| (entry.name, entry.folder, entry.status)).collect();
             // Folders first, ignored target/ left out, hidden ones in; everything untracked in a repository with no commit.
             let names: Vec<&str> = top.iter().map(|(name, _, _)| name.as_str()).collect();
             assert_eq!(names, [".github", "src", ".gitignore", "README.md"], "{top:?}");
