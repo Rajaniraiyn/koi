@@ -1,11 +1,5 @@
-// The desktop's side of pairing: accepts devices on the local network through
-// koi-lan. Every connection pairs, this machine's own browser too: once with a
-// code that works one time and for five minutes (renewed after ten wrong
-// tries), then with a token of its own to reconnect with, kept as
-// "device-tokens". A connection from this machine may instead bring this
-// launch's local secret, which koi-lan leaves in its rendezvous file for this
-// user only: how another Koi here, or one reaching this machine over SSH
-// (`ssh -W` arrives on loopback), comes in without a code.
+// The desktop's side of pairing through koi-lan. A one-use code (five minutes, renewed after ten wrong tries) earns a
+// lasting token ("device-tokens"). A local connection may bring this launch's secret from the rendezvous file instead.
 import { LanServer } from "koi-lan";
 import { signal, Storage } from "nsh";
 import { z } from "zod";
@@ -14,7 +8,6 @@ import { messageOf } from "../lib/errors";
 import { persisted } from "../lib/persisted";
 import { type Channel, type Pairing, type PairingFeed, serve } from ".";
 
-/** Koi's usual port. */
 export const defaultPort = 7650;
 const lifetime = 5 * 60_000;
 const maxFailures = 10;
@@ -22,7 +15,7 @@ const random = (digits: number) => String(crypto.getRandomValues(new Uint32Array
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 let id: Promise<string> | undefined;
-/** This install's id ("koi-id", made once): which Koi this is, however a device reaches it (the hello's, the rendezvous's). */
+/** This install's id, made once: which Koi this is, however a device reaches it. */
 export function installId(): Promise<string> {
   id ??= Storage.getItem("koi-id")
     .catch(() => null)
@@ -35,21 +28,15 @@ export function installId(): Promise<string> {
   return id;
 }
 
-/**
- * Serves `host` at `port` (another free one when it is taken), as this install (`installId`). `secret`: this launch's
- * local secret, admitted only from this machine's connections, and left in koi-lan's rendezvous file where the app
- * keeps files (a test's engine keeps none, and leaves the user's rendezvous alone).
- */
+/** Serves `host` at `port` (or a free one if taken). `secret` is admitted only from local connections and written to the rendezvous file when the app has a data dir. */
 export function listen(host: LocalHost, port = defaultPort) {
   const pairing = signal<Pairing>();
   const watchers = new Set<() => void>();
   const feed: PairingFeed = { current: pairing, observe: (watcher) => (watchers.add(watcher), () => void watchers.delete(watcher)) };
-  /** The devices' lasting tokens. */
   const tokens = persisted("device-tokens", [], z.array(z.string()));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let address = "";
   let failures = 0;
-  /** A new code, which the next one replaces when it is used or expires. */
   const renew = () => {
     clearTimeout(timer);
     failures = 0;
@@ -103,8 +90,7 @@ export function listen(host: LocalHost, port = defaultPort) {
           onClose: (listener) => void created.close.add(listener),
           close: () => server.close(id),
         };
-        // A paired browser or app on this machine also shows the pairing code, to pair phones from it; a device on
-        // another machine learns the address its pages are at (`Host.address`): this machine's localhost is not its.
+        // Local clients show the pairing code; remote ones learn the address, since localhost is not this machine's to them.
         serve(host, channel, admit, { id: self, local: event.local, ...(event.local ? { pairing: feed } : { address: LanServer.address() ?? undefined }) });
       }
       if (text == null) {
@@ -116,5 +102,4 @@ export function listen(host: LocalHost, port = defaultPort) {
   return { pairing, renew, secret };
 }
 
-/** The link a phone's camera opens Koi with, to pair with this desktop. */
 export const pairUrl = ({ address, code }: Pairing) => `koi://pair?address=${encodeURIComponent(address)}&code=${code}`;

@@ -1,6 +1,5 @@
-// A test-only app: an SSH link to a fake machine (testing/fake-ssh.sh: no network, no sshd), driven through one
-// scenario that `host.params.scenario` names; its lines say what happened, `done` or `failed …` last. The far machine
-// is a scratch folder under /tmp/claude-1000, made here and removed at the end. No agent runs (echo harnesses).
+// Test app: an SSH link to a fake machine (testing/fake-ssh.sh), driving the scenario `host.params.scenario` names;
+// `done` or `failed …` comes last. The far machine is a scratch folder under /tmp/claude-1000.
 import { host, mount, signal, Text, View } from "nsh";
 import { homedir } from "os";
 import { echoHarnesses } from "../harness/echo";

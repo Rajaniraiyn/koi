@@ -4,34 +4,19 @@ import { isWithin } from "../host/files";
 import { answer, type Channel } from "./rpc";
 import { type Event, type Lists, type PairingFeed, refusal, type Remote, remoteNames } from "./protocol";
 
-/**
- * Decides a hello: the token the device reconnects with, or none for a wrong secret. `local`: the connection comes from
- * this machine (a loopback address: another Koi here, or one reaching this over SSH), which may bring a secret only
- * this machine's user can read.
- */
+/** Decides a hello: the token to reconnect with, or none for a wrong secret. `local`: the connection is from this machine's loopback. */
 export type Admit = (secret: string, local: boolean) => string | undefined;
 
-/**
- * What `serve` knows of a connection and tells it beyond the host's lists: which Koi this is (`id`, the hello's: this
- * install's, rather than the in-process host's own), whether the connection is from this machine (`local`, for
- * `Admit`), the pairing code (`pairing`, for a connection from this machine), or the host's address on the network
- * (`address`, for one from another machine, `Host.address`).
- */
+/** `id`: this install's, not the in-process host's. `pairing`: for local connections. `address`: for remote ones (`Host.address`). */
 export type ServeOptions = { id?: string; local?: boolean; pairing?: PairingFeed; address?: string };
 
-/**
- * Serves `host` on `channel` once its hello is admitted. A device reads files (`readFile`) only in the host's home
- * folder and its workspaces (`isWithin`); this machine's own app reads any its capabilities grant.
- */
+/** Serves `host` on `channel` once its hello is admitted. A device may read files only in the host's home folder and workspaces. */
 export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = host.id, local = false, pairing, address }: ServeOptions = {}) {
   const lists = (): Lists => ({ workspaces: host.workspaces(), sessions: host.sessions() });
   const stops = new Set<() => void>();
-  /** The chats this connection resumed, each with the turn it follows, if one runs. */
   const following = new Map<string, ReadableStreamDefaultReader<UIMessageChunk> | undefined>();
-  /** The terminals this connection follows, each with its unsubscribe. */
   const terminals = new Map<string, () => void>();
   let paired = false;
-  /** What a device may read and list: the host's home folder and its workspaces. */
   const roots = () => [host.home, ...host.workspaces(), ...host.sessions().map((session) => session.workspace)];
   const within = (path: string) => {
     if (!isWithin(path, roots())) throw new Error(`${path} is outside ${host.name}'s home folder and workspaces`);
@@ -49,7 +34,6 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
           else if (following.has(event.session)) tell({ event: "turn", session: event.session });
         }),
       );
-      // This machine's own browser shows the desktop's pairing code, to pair phones from it.
       if (pairing) {
         const tellPairing = () => tell({ event: "pairing", pairing: pairing.current() });
         stops.add(pairing.observe(tellPairing));
@@ -89,7 +73,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     guard: (name) => {
       if (!paired && name !== "hello") throw new Error("Not paired");
     },
-    // A device that was refused is dropped.
+    // A refused device is dropped.
     failed: (name) => name === "hello" && channel.close(),
   });
 

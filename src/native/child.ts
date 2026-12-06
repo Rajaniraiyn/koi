@@ -1,7 +1,5 @@
-// A program run with pipes, its output a line at a time: how Koi runs `ssh` (src/ssh), whose connections carry
-// everything an SSH machine does. It is not a shell's child and not nsh's: `koi-pty`'s `Child`, which gives `ssh`
-// (and only `ssh`) the user's SSH agent (`SSH_AUTH_SOCK`), queues any amount of input, and does not count against
-// nsh's children. Only desktops run programs (`canSpawn`).
+// A program run with pipes, output by line: how Koi runs `ssh`. Uses `koi-pty`'s `Child` rather than nsh's: it gives
+// `ssh` (only) the user's SSH agent, queues any input, and is not counted against nsh's children.
 import { Child } from "koi-pty";
 
 /** A running program: its output as lines, its input, and its end. */

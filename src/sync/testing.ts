@@ -1,4 +1,3 @@
-// Test helpers: waiting for a condition, and the echo harness.
 import { signal } from "nsh";
 import { expect } from "nsh/test";
 import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
@@ -8,10 +7,7 @@ import { type Admit, type Channel, serve } from ".";
 import type { Machine, MachineStore } from "./machine";
 export { echoHarnesses } from "../harness/echo";
 
-/**
- * Harnesses whose first turn fails (as a Codex turn did when its app-server exited) and whose later turns echo their
- * prompt and finish: what Retry is for. `prompts` lists every prompt the agent was given.
- */
+/** Harnesses whose first turn fails and later turns echo their prompt. `prompts` lists every prompt given. */
 export function failingOnce() {
   const prompts: string[] = [];
   const harness = defineHarness("flaky", () => ({
@@ -20,7 +16,7 @@ export function failingOnce() {
       prompts.push(typeof text === "string" ? text : "");
       const failing = prompts.length === 1;
       startTurn(options, "flaky");
-      // A moment later, as an agent answers: a device following the turn sees it end.
+      // Delayed so a following device sees the turn end.
       const done = new Promise<void>((resolve) => setTimeout(resolve, 20)).then(() => {
         if (failing) options.emit({ type: "error", error: new Error("Codex stopped unexpectedly. Retry resumes the conversation.") });
         else {
@@ -43,7 +39,7 @@ export const until = async (check: () => boolean) => {
   expect(check()).toBe(true);
 };
 
-/** A list kept in memory: `saved` is every list set; the kept one loads at once, or when `load` is called with `later`. */
+/** `saved` is every list set; loads at once, or on `load` when `later`. */
 function memoryList<T>(kept: T[], later: boolean) {
   const value = signal<T[]>([]);
   const saved: T[][] = [];
@@ -54,14 +50,9 @@ function memoryList<T>(kept: T[], later: boolean) {
   return { store, saved, load };
 }
 
-/** Machines kept in memory (the registry's store). */
 export const memoryMachines = (kept: Machine[] = [], later = false): ReturnType<typeof memoryList<Machine>> & { store: MachineStore } => memoryList(kept, later);
 
-/**
- * A byte stream to a Koi serving `host` in line mode, as `ssh -W` to its koi-lan would be: what is written is split
- * into lines, the first the greeting (`greeting()`), the rest messages to `serve`; what it sends comes back as lines.
- * The connection is this machine's own (`local`), as one through SSH arrives on the far loopback. `exit` ends the stream.
- */
+/** A line-mode stream to a Koi serving `host`, as `ssh -W` to its koi-lan would be: the first line written is the greeting, the rest go to `serve` as local messages. `exit` ends it. */
 export function lineStream(host: LocalHost, admit: Admit, id = host.id) {
   const stdout = new Set<(line: string) => void>();
   const exits = new Set<(code: number | null) => void>();

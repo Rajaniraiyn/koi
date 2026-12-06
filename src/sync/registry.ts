@@ -1,15 +1,7 @@
-// The machines a device drives, kept and reached: each through its kind's transport (`Transports`), keyed by its id.
-//
-// A lost connection is tried again after a jittered wait doubling from a second (`backoff`), a bounded number of
-// times: meanwhile the machine's host is `reconnecting` and what is sent waits for it; once the tries run out it is
-// `offline` and what is sent fails at once, until the user (or the app coming back, the network returning, the machine
-// waking) tries again. Two refusals stop the tries until the user acts: a Koi that refuses its token (it forgot this
-// device) is `unpaired`, listed and waiting for a new code (`pair`) or to be forgotten; an SSH machine that asks for a
-// password, a passphrase or a host key needs the user to sign in (`signIn`).
-//
-// A Koi is known by the id its hello gives: one kept under another (a pairing older Kois kept, known by its address)
-// takes its own id once reached, merging with the machine already kept under it, so the same Koi over several routes
-// is one machine.
+// Keeps and reaches the machines, each through its kind's transport. A lost connection is retried with backoff a bounded
+// number of times (`reconnecting`, calls wait), then goes `offline` (calls fail) until a user action or resume retries.
+// A Koi refusing its token is `unpaired`; an SSH machine needing a password or host key waits for `signIn`.
+// A Koi kept under a route id takes its hello's id once reached, merging with any machine already kept under it.
 import { signal, Storage } from "nsh";
 import { z } from "zod";
 import type { Host } from "../host";
@@ -29,18 +21,18 @@ import {
   type Transports,
 } from "./machine";
 
-/** How many times a lost machine is tried again before it shows offline (about a minute of waits). */
+/** Tries before a lost machine shows offline (about a minute of waits). */
 const maxAttempts = 6;
 
-/** The delay before the next try: 1 s doubling to 30 s, between half and all of it. */
+/** 1 s doubling to 30 s, jittered between half and all of it. */
 export const backoff = (attempt: number) => Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1)) * (0.5 + Math.random() / 2);
 
-/** The id a Koi is kept under until its hello names it: where it is. */
+/** The id a Koi is kept under until its hello names it. */
 export const routeId = (route: Route) => (route.via === "lan" ? `lan:${route.address}` : route.via === "ssh" ? `koi-ssh:${route.target}` : "here");
-/** Where a route goes, as a machine is named until its hello names it: an address, an SSH target, or here. */
+/** A machine's name until its hello names it. */
 export const routeName = (route: Route) => (route.via === "lan" ? route.address : route.via === "ssh" ? route.target : "This machine");
 
-/** `machine` with what `other` (the same machine, reached another way) adds: its routes, and its token when it has one. */
+/** `machine` plus the routes and token `other` (the same machine) adds. */
 function merged(machine: Machine, other: Machine): Machine {
   if (machine.kind !== "koi" || other.kind !== "koi") return other;
   const key = (route: Route) => JSON.stringify(route);
@@ -48,7 +40,6 @@ function merged(machine: Machine, other: Machine): Machine {
   return { ...machine, name: other.name, routes, token: other.token ?? machine.token };
 }
 
-/** One machine as the registry works it: its connection once reached, its tries, and the reach under way. */
 type Entry = { id: string; reached?: Reached; attempt: number; timer?: ReturnType<typeof setTimeout>; reaching?: Promise<Host> };
 
 export function createRegistry(options: {
@@ -61,7 +52,6 @@ export function createRegistry(options: {
 }) {
   const { store, transports, attempts = maxAttempts, delay = backoff, online = () => true } = options;
   const states = signal<Record<string, MachineState>>({});
-  /** Whether the kept machines have loaded (and are being reached). */
   const restored = signal(false);
   const entries = new Map<string, Entry>();
   const update = (id: string, change: MachineState) => states.update((all) => ({ ...all, [id]: { ...all[id], ...change } }));
@@ -75,7 +65,6 @@ export function createRegistry(options: {
     entries.set(id, entry);
     return entry;
   }
-  /** Drops `entry`: its tries stop and its connection closes. */
   function drop(entry: Entry) {
     clearTimeout(entry.timer);
     if (live(entry)) entries.delete(entry.id);
@@ -84,7 +73,7 @@ export function createRegistry(options: {
     reached?.close();
   }
 
-  /** Writes `machine` into the kept list, merged with the one kept under its id, in place of those under `replacing`. */
+  /** Writes `machine` into the kept list, merged with any under its id, replacing those under `replacing`. */
   async function keep(machine: Machine, replacing: string[] = []) {
     await loaded;
     const all = store();
@@ -95,7 +84,6 @@ export function createRegistry(options: {
     if (JSON.stringify(list) !== JSON.stringify(all)) store.set(list);
   }
 
-  /** Takes up the connection `entry` had again, else reaches `machine` afresh through its kind's transport. */
   function open(entry: Entry, machine: Machine, reach: ReachOptions, fresh: boolean): Promise<Reached> {
     const known = fresh ? undefined : entry.reached;
     if (known) return known.reconnect({ signIn: reach.signIn }).then(() => known);
@@ -103,7 +91,6 @@ export function createRegistry(options: {
     return machine.kind === "koi" ? transports.koi.reach(machine, withRetry) : transports.ssh.reach(machine, withRetry);
   }
 
-  /** `reached` is where `entry`'s machine is now: kept under the id it gave, its state connected. */
   async function adopt(entry: Entry, machine: Machine, reached: Reached): Promise<Host> {
     if (!live(entry)) {
       if (reached !== entry.reached) reached.close();
@@ -112,19 +99,18 @@ export function createRegistry(options: {
     if (reached !== entry.reached) {
       const before = entry.reached;
       entry.reached = reached;
-      before?.close(); // paired again: the new connection replaces it
+      before?.close(); // the new connection replaces it
       reached.onClose(() => live(entry) && entry.reached === reached && schedule(entry.id));
     }
     clearTimeout(entry.timer);
     entry.timer = undefined;
     entry.attempt = 0;
     const was = entry.id;
-    // A Koi is kept as its hello names it, with the token it gave when it gave one; an SSH machine as it was added.
     const learned: Machine = machine.kind === "koi" ? { ...machine, id: reached.host.id, name: reached.host.name, token: reached.token ?? machine.token } : machine;
     const { id } = learned;
     const other = entries.get(id);
     if (id !== was && other && connected(other)) {
-      // The same Koi, already reached under its own id: it stays the one connection.
+      // Already reached under its own id: keep that connection.
       drop(entry);
       states.update(({ [was]: _, ...rest }) => rest);
       await keep(learned, [was]);
@@ -142,7 +128,7 @@ export function createRegistry(options: {
     return reached.host;
   }
 
-  /** Reaches `machine` as `id`: one reach at a time (`fresh`: a new connection, as pairing makes, whatever runs). */
+  /** One reach at a time; `fresh` forces a new connection whatever runs. */
   function reach(id: string, machine: Machine, options: ReachOptions = {}, fresh = false): Promise<Host> {
     const entry = entryOf(id);
     if (entry.reaching && !fresh) return entry.reaching;
@@ -159,7 +145,6 @@ export function createRegistry(options: {
     return reaching;
   }
 
-  /** The next try after a lost connection or a failed try, until they run out: then it is offline. */
   function schedule(id: string) {
     const entry = entryOf(id);
     clearTimeout(entry.timer);
@@ -170,16 +155,12 @@ export function createRegistry(options: {
     if (retrying) entry.timer = setTimeout(() => ((entry.timer = undefined), void tryOnce(entry.id).catch(() => {})), delay(++entry.attempt));
   }
 
-  /**
-   * Reaches kept machine `id`; a failure schedules the next try, unless the machine refused this device: a Koi that
-   * refused its token is unpaired, an SSH machine that wants a sign-in waits for one.
-   */
+  /** Reaches kept machine `id`; a failure schedules the next try unless the machine refused this device (unpaired, or awaiting sign-in). */
   async function tryOnce(id: string, options: ReachOptions = {}) {
     const machine = kept(id);
     if (!machine) throw new Error(`No machine ${id} is kept`);
     const entry = entryOf(id);
-    // A Koi reached only over its network admits this device by the token it gave: without one (never paired), it
-    // waits for a code rather than being tried.
+    // Never paired over the network: wait for a code rather than try.
     if (!options.secret && machine.kind === "koi" && !machine.token && machine.routes.every((route) => route.via === "lan")) {
       update(id, { unpaired: true, retrying: false });
       throw new Error(refusal);
@@ -206,7 +187,6 @@ export function createRegistry(options: {
     }
   }
 
-  /** Tries machine `id` again now, with a fresh round of tries after it. */
   function retryNow(id: string): Promise<Host> {
     if (!kept(id)) return Promise.reject(new Error(`No machine ${id} is kept`));
     const state = states()[id];
@@ -221,13 +201,12 @@ export function createRegistry(options: {
     return tryOnce(id);
   }
 
-  /** The sign-in `entry`'s machine shows (`states[id].signIn`), with the terminal ssh asks in while one runs. */
   const showSignIn =
     (entry: Entry): ReachOptions["signIn"] =>
     (terminal) =>
       update(entry.id, { signIn: terminal ? { terminal } : undefined });
 
-  /** Reaches `machine`, not kept yet, afresh: kept once reached; one that cannot be is forgotten again. */
+  /** Reaches an unkept `machine`: kept once reached, forgotten if it cannot be. */
   async function reachNew(machine: Machine, options: ReachOptions | ((entry: Entry) => ReachOptions)) {
     const entry = entryOf(machine.id);
     try {
@@ -241,8 +220,7 @@ export function createRegistry(options: {
     }
   }
 
-  // The kept machines load once; a machine reached before they did (a pairing link that launched the app) joins them,
-  // never drops them.
+  // A machine reached before the kept ones load (a pairing link) joins them.
   const loaded: Promise<void> = store.loaded.then(() => {
     const made = states();
     restored.set(true);
@@ -254,27 +232,22 @@ export function createRegistry(options: {
     states,
     restored,
     loaded,
-    /** Pairs with the Koi at `route` with the code it shows: kept under its own id, with the token it gave this device. */
     pair(route: Route, code: string): Promise<Host> {
       const machine: KoiMachine = { id: routeId(route), kind: "koi", name: routeName(route), routes: [route] };
       return reachNew(machine, { secret: code });
     },
-    /**
-     * Adds `machine` (an SSH machine, or a Koi over SSH, which needs no code): reached once, signing in if it must
-     * (`signIn`, the default: the sign-in shows in `states`), then kept. One that cannot be reached is not kept.
-     */
+    /** Reaches `machine` (no code needed), signing in if it must (shown in `states`), then keeps it. */
     add(machine: Machine, { signIn = true }: { signIn?: boolean } = {}): Promise<Host> {
       return reachNew(machine, (entry) => (signIn ? { signIn: showSignIn(entry) } : {}));
     },
     retryNow,
-    /** Tries every machine not connected now (but those waiting for the user): the app came back, the network returned, or the machine woke. */
+    /** Tries every unconnected machine not waiting for the user. */
     retryAll() {
       for (const { id } of store()) {
         const state = states()[id];
         if (!connected(entries.get(id)) && !state?.unpaired && !state?.signIn && !entries.get(id)?.reaching) retryNow(id).catch(() => {});
       }
     },
-    /** Every machine still waiting for a try is offline now: the network went. */
     goneOffline() {
       for (const entry of entries.values()) {
         if (entry.timer === undefined) continue;
@@ -282,7 +255,6 @@ export function createRegistry(options: {
         schedule(entry.id);
       }
     },
-    /** Reaches machine `id` again, letting the user sign in: the terminal ssh asks in shows in `states[id].signIn` meanwhile. */
     async signIn(id: string): Promise<Host> {
       const entry = entryOf(id);
       await entry.reaching?.catch(() => {});
@@ -292,7 +264,6 @@ export function createRegistry(options: {
       update(id, { retrying: true });
       return tryOnce(id, { signIn: showSignIn(entry) });
     },
-    /** Forgets machine `id`: it is no longer kept, listed or reached. */
     async forget(id: string) {
       const entry = entries.get(id);
       if (entry) drop(entry);
@@ -302,19 +273,13 @@ export function createRegistry(options: {
     },
   };
 }
-export type Registry = ReturnType<typeof createRegistry>;
 
-/** The machines kept on this device ("machines"). */
 export function machineStore(): MachineStore {
   const machines = persisted("machines", [], z.array(machineSchema));
   return Object.assign(() => machines(), { set: machines.set, loaded: machines.loaded });
 }
 
-/**
- * The web build's one machine: the Koi serving the page, at `address` (koi-lan there), always listed. Only its token is
- * kept ("web-token"): without one it is unpaired (it asks for the code that Koi shows); paired, it is reached with the
- * lasting token it gave.
- */
+/** The web build's one machine, the Koi serving the page, always listed; only its token is kept ("web-token"). */
 export function webMachineStore(address: string): MachineStore {
   const route: Route = { via: "lan", address };
   const page = (token?: string): Machine => ({ id: routeId(route), kind: "koi", name: address, routes: [route], ...(token ? { token } : {}) });

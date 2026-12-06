@@ -1,4 +1,3 @@
-// A `Channel` over nsh's WebSocket client: how a device reaches a paired host.
 import { connect } from "websocket";
 import type { Channel } from "./rpc";
 

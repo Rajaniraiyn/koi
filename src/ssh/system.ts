@@ -1,7 +1,5 @@
-// An SSH machine as a host's `System` (src/host/system.ts): its home, its sandbox (src/ssh/sandbox.ts), its login shell
-// in a terminal over the link, and its workspaces' files indexed here. Nothing watches files there, so each
-// workspace's index is the list git gives (`git ls-files`, with `git status`'s changes; a bounded `find` outside git),
-// read again when a turn in it ends, when the files panel opens its root, and at a search once it is 30 s old.
+// Nothing watches files on the far machine, so each workspace's index is what git lists (a bounded `find` outside git),
+// read again when a turn ends, when the files panel opens its root, and at a search once it is 30 s old.
 import type { System } from "../host/system";
 import { type FileIndex, fileIndex, type IndexedFile } from "../native/find";
 import type { SshLink } from "./link";
@@ -19,7 +17,7 @@ export async function sshSystem(link: SshLink): Promise<System> {
   const sandbox = sshSandbox(link, home);
   const workspaces = new Map<string, { index: FileIndex; readAt: number; reading?: Promise<void> }>();
 
-  /** Reads `workspace`'s files again, once at a time: a read in flight is the one asked for. */
+  /** Reads `workspace`'s files again; a read in flight is reused. */
   function refresh(workspace: string) {
     const entry = workspaces.get(workspace) ?? { index: fileIndex(), readAt: 0 };
     workspaces.set(workspace, entry);
@@ -32,7 +30,7 @@ export async function sshSystem(link: SshLink): Promise<System> {
       .finally(() => (entry.reading = undefined));
     return entry.reading;
   }
-  /** `workspace`'s index: read first if it never was, read again in the background once stale. */
+  /** `workspace`'s index: read if never read, refreshed in the background once stale. */
   async function indexOf(workspace: string) {
     const entry = workspaces.get(workspace);
     if (!entry?.readAt) await refresh(workspace);
@@ -64,7 +62,6 @@ export async function sshSystem(link: SshLink): Promise<System> {
   };
 }
 
-/** The far machine's home folder. */
 async function remoteHome(link: SshLink) {
   const { exitCode, stdout } = await sshSandbox(link, "/").run({ command: `printf '%s\\n' "$HOME"` });
   const home = stdout.slice(0, -1);

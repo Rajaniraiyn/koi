@@ -1,7 +1,4 @@
-// What this device is, once for the whole app: its idiom, its input, and what
-// its system offers. Every module asks here rather than reading `platform`
-// itself, so a platform's behaviour is decided in one place (and modules that
-// import each other's flags no longer import each other).
+// What this device is and offers; modules ask here rather than reading `platform`.
 import { platform } from "nsh";
 
 export const { os } = platform;

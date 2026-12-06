@@ -1,13 +1,7 @@
-// One SSH connection to a machine, shared by everything that runs there: a master connection (ssh's ControlMaster,
-// its socket in the app's data folder) that the commands, terminals and forwarded streams multiplex over. Only `ssh`
-// runs here (src/native/child.ts, src/native/pty.ts): the user's ~/.ssh/config and agent sign in; Koi never sees a
-// password. A sign-in ssh asks for happens in a terminal the user answers (`ReachOptions.signIn`); retries ask nothing
-// (BatchMode) and fail with `SignInRequired`.
-//
-// Everything a link starts (the master, each command, terminal and stream) is its own, not a view's (they start after
-// a microtask, outside the reactive owner that asked), and ends with it. Commands are tied to the link's life on the
-// far side too: one in a terminal gets a hangup when its channel closes, one that reads its input ends on its end, and
-// one that reads none is tied to its channel (`tiedToChannel`, src/ssh/sandbox.ts).
+// One shared ssh master connection (ControlMaster) per machine; commands, terminals and streams multiplex over it.
+// Only `ssh` runs, so ~/.ssh/config and the agent sign in and Koi never sees a password. Retries use BatchMode and
+// fail with `SignInRequired`. Everything started here is owned by the link, not a view (it starts after a microtask,
+// outside the reactive owner) and ends with the link.
 
 import { createHash } from "crypto";
 import { unlink } from "fs/promises";
@@ -65,7 +59,6 @@ export async function sshLink(target: string, options: LinkOptions = {}): Promis
   const socket = await controlPath(target, options.controlDir);
   const state = connectionState(() => target);
   const closeListeners = new Set<() => void>();
-  /** What it started that still runs: all of it ends with the link. */
   const running = new Set<{ kill(): void }>();
   let master: { kill(): void } | undefined;
   let opening: Promise<void> | undefined;
@@ -82,13 +75,12 @@ export async function sshLink(target: string, options: LinkOptions = {}): Promis
     await Promise.resolve();
     return own(await spawnPty(ssh.program, [...ssh.args, ...args], home, cols, rows));
   };
-  /** Over the master, asking nothing: a command's channel. */
   const channel = (command: string) => spawn(["-S", socket, "-o", "BatchMode=yes", "-T", target, "--", encode(command)]);
   const isUp = async () => (await finished(await spawn(["-S", socket, "-O", "check", target]))).code === 0;
 
-  /** Starts the master and resolves once it is up; in a terminal it shows (`signIn`) if ssh asks anything first. */
+  /** Resolves once the master is up; `signIn` gets a terminal if ssh asks anything first. */
   async function startMaster(signIn?: ReachOptions["signIn"]) {
-    // A master left by an earlier run (its socket still there, alive or not) would keep this one from listening.
+    // A master left by an earlier run would keep this one from listening.
     if (await isUp()) await finished(await spawn(["-S", socket, "-O", "exit", target]));
     await unlink(socket).catch(() => {});
 
@@ -130,7 +122,7 @@ export async function sshLink(target: string, options: LinkOptions = {}): Promis
     });
   }
 
-  /** The user's login PATH there, asked once (again after a try the link's loss cut short). */
+  /** The user's login PATH there, asked once (again if the link's loss cut a try short). */
   function path() {
     loginPath ??= (async () => {
       const probe = await channel(loginPathScript);
@@ -204,9 +196,9 @@ function failure(target: string, said: string): Error {
 
 /** Where the link's socket is: the app's data folder, or ~/.cache/koi where that path is too long for a socket. */
 async function controlPath(target: string, controlDir?: string) {
-  // A name per destination, as long as ssh's own `%C` (40 hex digits), known here so a stale socket can be removed.
+  // Named like ssh's `%C` so a stale socket can be found and removed.
   const name = createHash("sha1").update(target).digest("hex");
-  // Sockets' paths hold 104 bytes (macOS); ssh binds a temporary name 17 bytes longer first.
+  // Socket paths hold 104 bytes (macOS); ssh binds a temporary name 17 bytes longer first.
   const fits = (folder: string) => new TextEncoder().encode(`${folder}/${name}`).length + 17 < 104;
   const folders = controlDir ? [controlDir] : [...(process.dataDir ? [`${process.dataDir}/ssh`] : []), `${homedir()}/.cache/koi`];
   const folder = folders.find(fits) ?? folders[folders.length - 1];

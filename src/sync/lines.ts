@@ -1,7 +1,4 @@
-// A `Channel` over any byte stream, a message per line: how a device reaches a Koi that is not on its network but at
-// the end of a stream. Today that is `ssh -W` to the far machine's koi-lan (src/ssh's `SshLink.stream`); later a
-// headless `koi serve --stdio`, or Bluetooth. The stream opens with koi-lan's line-mode greeting (`KOI/1`), then
-// carries one message per line both ways: the messages are JSON, which never holds a raw newline.
+// A `Channel` over a byte stream, one JSON message per line (JSON never holds a raw newline), e.g. `ssh -W` to a far koi-lan.
 import type { ChildStream } from "../native/child";
 import type { Channel } from "./rpc";
 

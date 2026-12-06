@@ -1,7 +1,5 @@
-// Commands as an SSH machine runs them, whatever the user's login shell there (sh, bash, zsh, fish, nu): ssh hands the
-// command line to that shell, so only a POSIX `sh` invocation and base64 cross it, and the script itself is decoded and
-// run by `sh`. Each script starts with the user's login PATH (probed once per link: claude and codex are often only on
-// it, under ~/.local/bin, nvm or mise), then its environment and folder.
+// ssh hands the command line to the user's login shell (sh, bash, zsh, fish, nu), so only a POSIX `sh` invocation and
+// base64 cross it; `sh` decodes and runs the script.
 
 /** `text` as one word of a POSIX shell, as is. */
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;

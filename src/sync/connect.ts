@@ -8,7 +8,6 @@ import { actionNames, remoteNames, type Event, type Pairing, type Remote, type S
 import { connectionState } from "./connection";
 import { type Channel, caller, methods } from "./rpc";
 
-/** A host mirrored here: `connect`'s. */
 export type Mirror = Host & {
   token: string;
   connected: () => boolean;
@@ -18,43 +17,30 @@ export type Mirror = Host & {
   close(): void;
   /** Calls `listener` whenever its connection closes. */
   onClose(listener: () => void): void;
-  /**
-   * Takes up `channel` after a disconnect, with `secret` (the token its first hello gave, unless the way there has a
-   * secret of its own: a far Koi's rendezvous secret, new each launch): its lists are sent again, every chat it shows
-   * resumes, in place, and the calls that waited go.
-   */
+  /** Takes up `channel` after a disconnect; `secret` defaults to the first hello's token (a far Koi's rendezvous secret differs each launch). Chats resume in place and waiting calls go. */
   reconnect(channel: Channel, secret?: string): Promise<void>;
-  /** Whoever reconnects it says whether it still tries (calls wait) or gave up (calls fail at once); while connected it changes nothing. */
+  /** Whether the owner still retries (calls wait) or gave up (calls fail at once); no effect while connected. */
   setRetrying(retrying: boolean): void;
 };
 
-/**
- * A paired host on the other end of `channel`, mirrored here. Once the channel closes it is `reconnecting` and calls
- * wait for the next `reconnect`, until its owner gives up (`setRetrying(false)`: `offline`), when they fail; `retry`
- * is what its Reconnect does (its owner's).
- */
+/** Mirrors the paired host on `channel`. After a close, calls wait for `reconnect` until `setRetrying(false)` makes it offline; `retry` backs its Reconnect action. */
 export async function connect(channel: Channel, secret: string, options: { retry?: () => void } = {}): Promise<Mirror> {
   const workspaces = signal<string[]>([]);
   const sessions = signal<SessionInfo[]>([]);
   const pairing = signal<Pairing>();
   const chats = new Map<string, Chat>();
-  /** The turns being resumed, by request: their chat, stream and the number of the last chunk. */
   const requests = new Map<string, { session: string; stream: ReadableStreamDefaultController<UIMessageChunk>; sequence: number }>();
-  /** The terminals shown here: their listeners, the output kept for the next, and how far into the host's it is. */
   const terminals = new Map<string, { listeners: Set<(event: TerminalEvent) => void>; output: Scrollback; received: number }>();
   const closeListeners = new Set<() => void>();
-  /** The host's name, once its hello gives it. */
   let name = "The machine";
   let closed = false;
-  /** The connection in use: the latest `attach`'s. */
   let current: { channel: Channel } & ReturnType<typeof caller<Remote, Event>>;
 
   const { connection, settle, ready } = connectionState(() => name);
 
-  /** Takes up the host's chat: its messages, then its running turn (replayed from its start, then live). Disconnected, the reconnect does. */
+  // While disconnected, `reconnect` resumes instead.
   const resume = (session: string) => void untracked(() => connection() === "connected" && chats.get(session)?.resumeStream());
 
-  /** Follows the host's terminal from what it has: disconnected, the reconnect does. */
   const followTerminal = (id: string) => {
     const shown = terminals.get(id);
     if (!shown || untracked(connection) !== "connected") return;
@@ -99,7 +85,6 @@ export async function connect(channel: Channel, secret: string, options: { retry
     }
   };
 
-  /** Each chat's transport: its turns start on the host (`send`), and it resumes the host's. */
   const transport = (chat: () => Chat): ChatTransport<AgentMessage> => ({
     resumeStreamIsReplay: true,
     sendMessages: () => Promise.reject(new Error("A mirror's turns start on its host: use `send`")),
@@ -116,7 +101,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     },
   });
 
-  /** Pairs over `channel` (with a code, or the token) and mirrors the host through it: the same Koi (`id`) once it was. */
+  // With `id`, refuses a host that is not the same Koi.
   async function attach(channel: Channel, secret: string, id?: string) {
     const rpc = caller<Remote, Event>(channel, remoteNames, heard, () => `Lost the connection to ${name}`);
     channel.onClose(() => {

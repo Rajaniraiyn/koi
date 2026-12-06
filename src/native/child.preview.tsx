@@ -1,5 +1,4 @@
-// A test-only app: a real program of this machine on pipes (`koi-pty`'s Child), printing on both streams, reading a
-// line we write and exiting with a status; the lines say what arrived and how it ended. No agent runs.
+// Test app: a real program on pipes (`koi-pty`'s Child); lines say what arrived and how it ended.
 import { mount, signal, Text, View } from "nsh";
 import { homedir } from "os";
 import { spawnChild } from "./child";

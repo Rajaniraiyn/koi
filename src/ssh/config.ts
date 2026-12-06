@@ -1,5 +1,4 @@
-// The SSH destinations the user named: the `Host` aliases of ~/.ssh/config and the files it includes, which the Add
-// machine dialog offers. Patterns (`*`, `?`, negations) name no one machine and are left out.
+// The `Host` aliases of ~/.ssh/config and its includes, for the Add machine dialog. Patterns name no one machine and are left out.
 import { readdir, readFile } from "fs/promises";
 import { homedir } from "os";
 

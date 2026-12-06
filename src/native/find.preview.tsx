@@ -1,6 +1,4 @@
-// A test-only app: a small workspace written in the home folder (a folder,
-// one its `.ignore` leaves out, a hidden one), searched with `koi-find`,
-// closed and searched again; the lines say what was found. No agent runs.
+// Test app: a small workspace searched with `koi-find`, closed and searched again; lines say what was found.
 import { mount, signal, Text, View } from "nsh";
 import { mkdir, rmdir, unlink, writeFile } from "fs/promises";
 import { homedir } from "os";

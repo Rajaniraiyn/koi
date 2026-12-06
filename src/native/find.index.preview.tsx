@@ -1,5 +1,4 @@
-// A test-only app: an index of the files another machine lists (`fileIndex`), searched and listed; the lines say what
-// it answered. It reads no folder. No agent runs.
+// Test app: a `fileIndex` searched and listed; lines say what it answered.
 import { mount, signal, Text, View } from "nsh";
 import { fileIndex } from "./find";
 

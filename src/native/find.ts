@@ -1,8 +1,4 @@
-// The workspace's files as `@` suggests them and the files panel lists them
-// (`koi-find`: fff's index of the folder, as git sees it, kept current as
-// files change). The host searches for itself and for the machines it serves;
-// only desktops have workspaces (`canFind`). A workspace somewhere else is an
-// index of the files it lists (`fileIndex`).
+// Workspace files for `@` suggestions and the files panel (`koi-find`). Only desktops index workspaces (`canFind`); a remote workspace is a `fileIndex`.
 import { type Entry, type FileMatch as Match, Finder } from "koi-find";
 
 /** A file that matches: its `path` from the workspace, how well it matches (higher is better) and where (UTF-16 offsets into `path`). */
@@ -14,7 +10,6 @@ export type FileEntry = Omit<Entry, "status"> & { status?: string };
 /** Whether this machine searches workspaces: macOS, Windows and Linux. */
 export const canFind: boolean = Finder.available();
 
-/** `entries` as `FileEntry`s: a status only where there is one. */
 const entries = (all: Entry[]): FileEntry[] => all.map(({ name, folder, status }) => (status ? { name, folder, status } : { name, folder }));
 
 /**

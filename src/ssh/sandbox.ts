@@ -1,7 +1,5 @@
-// An AI SDK sandbox on an SSH machine, as src/harness/sandbox.ts is on this one: what the agents' CLIs, git and the
-// host's file views go through, unchanged. Processes run through the far machine's `sh` (a command is shell text
-// there, as the harnesses join it), files cross as base64 lines over ordinary commands (`base64`, `test`, `wc`), so
-// the machine needs nothing but a POSIX shell and its core utilities, GNU or BSD.
+// An AI SDK sandbox on an SSH machine, like src/harness/sandbox.ts here. Commands run through the far `sh`; files cross
+// as base64 lines, so the machine needs only a POSIX shell and core utilities (GNU or BSD).
 import type {
   Experimental_SandboxProcess as SandboxProcess,
   Experimental_SandboxSession as SandboxSession,
@@ -19,7 +17,6 @@ const encoder = new TextEncoder();
 /** The sandbox of the machine `link` reaches, relative paths and commands from `home`. */
 export function sshSandbox(link: SshLink, home: string) {
   const at = (path: string) => (path.startsWith("/") ? path : `${home}/${path}`);
-  /** Runs `command` with `sh` there, from `home`, given `input` (its input closed after) or none. */
   const sh = async (command: string, input = "") => {
     const child = await link.exec(["sh", "-c", command], { cwd: home });
     if (input) child.write(input);

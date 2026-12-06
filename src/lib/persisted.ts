@@ -1,13 +1,4 @@
-// State kept on this device between launches, in nsh's `Storage`, as JSON.
-//
-// `persisted` is a signal that starts at its default, takes the kept value as
-// soon as Storage answers (if it still fits its schema: an older or newer
-// Koi's leftovers are dropped), and writes every change back. Nothing waits
-// for it: the first frame shows the default, the kept value a moment later.
-//
-// `remembered` is stale-while-revalidate for what a launch asks of slow things
-// (an agent's models, its health): the last launch's answer at once, this
-// launch's when it comes, kept for the next.
+// JSON state kept in nsh's `Storage`: `persisted` signals, and `remembered` stale-while-revalidate answers.
 import { type Signal, signal, Storage } from "nsh";
 import type { z } from "zod";
 

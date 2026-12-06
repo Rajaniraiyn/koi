@@ -1,6 +1,4 @@
-// A test-only app: a real shell of this machine in a pseudo-terminal
-// (`koi-pty`), told to print a sum and exit; the lines say what it printed and
-// how it ended. No agent runs.
+// Test app: a real shell in a pseudo-terminal told to print a sum and exit; lines say what happened.
 import { mount, signal, Text, View } from "nsh";
 import { homedir } from "os";
 import { canSpawn, spawnPty, spawnShell } from "./pty";

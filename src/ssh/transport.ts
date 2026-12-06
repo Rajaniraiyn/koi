@@ -1,7 +1,5 @@
-// SSH machines as the registry reaches them (src/sync/machine.ts `Transport`): a link to the machine, shared with
-// whatever else goes there (the Koi-over-SSH route reads the far Koi's rendezvous and streams to it over the same
-// link), and a host here whose system is that machine (`sshSystem`). The harnesses are this machine's, untouched: they
-// only see a sandbox.
+// SSH machines as the registry reaches them (`Transport`): a link shared with the Koi-over-SSH route, and a host here
+// whose system is that machine. The harnesses run here and only see a sandbox.
 import { z } from "zod";
 import { createHost } from "../host";
 import { agents, type Harnesses } from "../host/agents";

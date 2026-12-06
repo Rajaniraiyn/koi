@@ -1,7 +1,4 @@
-// The user's shell on this machine, in a pseudo-terminal (`koi-pty`): its
-// output and exit as listeners, its input, size and end as calls. The host
-// runs one per terminal panel and carries it to clients, here or over the
-// network; only desktops run shells (`canSpawn`).
+// Pseudo-terminals (`koi-pty`): output and exit as listeners, input, size and end as calls. Only desktops run them (`canSpawn`).
 import { Pty as Shell } from "koi-pty";
 
 /** A running shell. */
@@ -21,11 +18,11 @@ export type Pty = {
 /** Whether this machine runs shells: macOS, Windows and Linux. */
 export const canSpawn: boolean = Shell.available();
 
-/** Adapts `terminal`, a running koi-pty program, to a `Pty`: its events fan out to the listeners, with what came before the first one kept for it. */
+/** Fans `terminal`'s events out to listeners, keeping output that precedes the first one. */
 function adapt(terminal: Shell): Pty {
   const dataListeners = new Set<(data: string) => void>();
   const exitListeners = new Set<(code: number | null) => void>();
-  // Output before anyone listens (the prompt, printed as the program starts) waits for the first listener.
+  // The prompt prints before anyone listens.
   let unread = "";
   let exit: { code: number | null } | undefined;
 
