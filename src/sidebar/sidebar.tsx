@@ -3,13 +3,13 @@
 // name and its actions, beside macOS's traffic lights; a search field narrows
 // the sessions by title once there are sessions to narrow (Escape clears it,
 // and again hands the focus back to the composer); Settings is at its foot.
-// On touch screens a pull reconnects the paired machines that are offline.
+// On touch screens a pull reconnects the kept machines that are offline.
 import { keymap, Scroll, signal, Text, View } from "nsh";
 import { Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Link, MonitorSmartphone, PanelLeft, Settings, SquarePen } from "nsh-icon-lucide";
+import { MonitorSmartphone, Plus, PanelLeft, Settings, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { local, machines, reconnect } from "../sync/machines";
+import { machineList, reconnectMachine } from "../sync/machines";
 import { keys } from "../app/keys";
 import { drawer, openSettings, pairingDialog, search, toggleSidebar } from "../app/nav";
 import { focusComposer } from "../app/focus";
@@ -21,9 +21,9 @@ import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
 import { keyboardDismissMode, touch } from "../lib/platform";
-import { forgetMachine } from "./actions";
+import { connected } from "./machine";
 import { matches, newSession } from "./model";
-import { listed, MachineSection, PendingMachine, SideEmpty } from "./rows";
+import { listed, MachineSection, SideEmpty } from "./rows";
 
 /** While a search finds nothing on any machine listed, it says so. */
 const NoMatch = () => (
@@ -32,15 +32,15 @@ const NoMatch = () => (
   </If>
 );
 
-/** A pull on a touch screen reconnects the paired machines that are offline (the sessions of those connected are live already). */
+/** A pull on a touch screen reconnects the kept machines that are offline (the sessions of those connected are live already). */
 const refreshing = signal(false);
 async function refresh() {
   refreshing.set(true);
-  await Promise.allSettled(machines().filter((machine) => !machine.host || machine.host.connected?.() === false).map((machine) => reconnect(machine.address)));
+  await Promise.allSettled(machineList().filter((machine) => machine.kind !== "this" && !connected(machine.state)).map(reconnectMachine));
   refreshing.set(false);
 }
 
-/** Every machine's section: this one's, then each paired one's, connected or on its way; the empty state without any. */
+/** Every machine's section, this one's first, then each kept one's, connected or on its way; the empty state without any. */
 export function Machines() {
   return (
     <Scroll
@@ -48,23 +48,18 @@ export function Machines() {
       contentClass={`${list.inset} ${list.sections} pt-1 pb-3`}
       keyboardDismissMode={keyboardDismissMode}
       refreshing={refreshing()}
-      onRefresh={touch && machines().length ? refresh : undefined}
+      onRefresh={touch && machineList().some((machine) => machine.kind !== "this") ? refresh : undefined}
     >
-      <If when={local}>{(host) => <MachineSection host={host()} />}</If>
-      <Each of={machines()}>
-        {(machine) => (
-          <If when={machine().host} else={<PendingMachine machine={machine()} onForget={() => void forgetMachine(machine().address)} />}>
-            {(host) => <MachineSection host={host()} onForget={() => void forgetMachine(machine().address, host().name)} />}
-          </If>
-        )}
+      <Each of={machineList()} key={(machine) => machine.id}>
+        {(machine) => <MachineSection machine={machine()} />}
       </Each>
       <NoMatch />
-      <If when={!local && machines().length === 0}>
+      <If when={machineList().length === 0}>
         <SideEmpty
           icon={MonitorSmartphone}
           title="No machines yet"
-          text="Pair with a desktop running Koi to drive its agents from here."
-          action={<Button variant="secondary" icon={Link} label="Connect to a machine" onPress={() => pairingDialog.set("connect")} />}
+          text="Add a machine running Koi to drive its agents from here."
+          action={<Button variant="secondary" icon={Plus} label="Add a machine" onPress={() => pairingDialog.set("connect")} />}
         />
       </If>
     </Scroll>

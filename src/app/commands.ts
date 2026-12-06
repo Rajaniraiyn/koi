@@ -26,7 +26,7 @@ import {
   FolderTree,
   Globe,
   Keyboard,
-  Link,
+  Plus,
   MessageSquare,
   MessageSquareDashed,
   PanelBottom,
@@ -44,12 +44,12 @@ import {
   X,
 } from "nsh-icon-lucide";
 import { agents, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
-import { hosts, pairing, servingMachine } from "../sync/machines";
+import { hosts, pairing } from "../sync/machines";
 import { conversationPlace, dockControls, moveConversation, newPanelId, openInShown, toggleDock } from "../panels";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
 import { appKey, composerKey } from "../ui/app-keys";
-import { mac } from "../lib/platform";
+import { mac, web } from "../lib/platform";
 import { chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
 import { keys } from "./keys";
 import { closeSession, openSession, openSettings, pairingDialog, shown, shownSession, toggleSidebar } from "./nav";
@@ -183,7 +183,7 @@ export const registry: Command[] = [
   onSession({ id: "close", title: "Close session", icon: X, run: (host, session) => closeSession(host, session.id) }),
   onSession({ id: "delete", title: "Delete session…", icon: Trash2, keywords: ["remove"], menu: { in: "Session", title: "Delete…", separated: true }, run: (host, session) => deleteSession(host, session) }),
   { id: "pair", title: "Pair a device…", detail: () => "Show this machine's pairing code", icon: QrCode, group: "Machines", keywords: ["qr", "phone", "code"], when: () => !!pairing(), run: () => pairingDialog.set("code") },
-  { id: "connect", title: "Connect to a machine…", icon: Link, group: "Machines", keywords: ["pair", "device", "remote"], when: () => !servingMachine, run: () => pairingDialog.set("connect") },
+  { id: "add-machine", title: "Add a machine…", icon: Plus, group: "Machines", keywords: ["connect", "pair", "device", "remote", "ssh", "koi"], when: () => !web, run: () => pairingDialog.set("connect") },
   { id: "shortcuts", title: "Keyboard shortcuts", icon: Keyboard, group: "Commands", keywords: ["keys", "help"], menu: { in: "Help", title: "Keyboard Shortcuts" }, run: () => openSettings("keyboard") },
 ];
 

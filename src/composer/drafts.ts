@@ -6,7 +6,7 @@ import { persisted } from "../lib/persisted";
 
 const drafts = persisted<Record<string, string>>("drafts", {}, z.record(z.string(), z.string()));
 
-const key = (host: Host, session: string) => `${host.name}\n${session}`;
+const key = (host: Host, session: string) => `${host.id}\n${session}`;
 
 export const draftOf = (host: Host, session: string) => drafts()[key(host, session)] ?? "";
 

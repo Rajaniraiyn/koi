@@ -15,7 +15,7 @@ import { PanelLeft, PanelRight, SquarePen } from "nsh-icon-lucide";
 import { isAvailable as hasWindows, Window } from "nsh/desktop";
 import type { Host } from "../host";
 import "./address";
-import { hostNamed, hosts } from "../sync/machines";
+import { hostById, hosts } from "../sync/machines";
 import { requestComposerFocus } from "./focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
@@ -32,6 +32,7 @@ import { dockControls, keysIn, panelsIn, toggleDock } from "../panels";
 import { waitingCount } from "./presence";
 import { settingsOpen } from "./nav";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
+import { SignInSheet } from "./sign-in";
 import { Dialog } from "../ui/dialog";
 import { Header } from "../ui/header";
 import { ResizeHandle } from "../ui/resize-handle";
@@ -207,7 +208,7 @@ function tabTitle() {
 
 export function App() {
   // Desktops reopen the session shown last (`nav.ts`).
-  reopenLastSession(hostNamed);
+  reopenLastSession(hostById);
   return (
     // The window's base: the system's sidebar material where the window has one (macOS, Windows 11's Mica Alt), else
     // the theme's sidebar color; the sidebar sits on it and the main pane floats over it.
@@ -231,6 +232,7 @@ export function App() {
       <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
       <PairingCodeDialog />
       <ConnectDialog />
+      <SignInSheet />
       <If when={!phone}>
         <CommandPalette />
         <SettingsWindow />

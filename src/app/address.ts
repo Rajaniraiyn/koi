@@ -1,5 +1,5 @@
 // The app's address on the web: what the main pane shows, as the page's URL
-// fragment (`#/settings`, `#/<machine>/<session>`), so the browser's back and
+// fragment (`#/settings`, `#/<machine id>/<session>`), so the browser's back and
 // forward step through what was opened and a reload or a shared link opens it
 // again. nsh keeps the address (`UrlScheme`): the app sets it as it changes
 // and hears the browser move it. Phones follow the same fragment for the
@@ -7,7 +7,7 @@
 // the browser's back already pops. A link to a session its machine no longer
 // lists (deleted, or a stale link) goes back to `#/`, and says so.
 import { effect, signal, UrlScheme, untracked } from "nsh";
-import { hosts } from "../sync/machines";
+import { hostById } from "../sync/machines";
 import { openSession, openSettings, shown } from "./nav";
 import { settingsOpen } from "./nav";
 import { notify } from "../ui/toast";
@@ -16,7 +16,7 @@ import { phone, web } from "../lib/platform";
 const fragment = () => {
   if (settingsOpen() && !phone) return "#/settings";
   const open = shown();
-  return open ? `#/${encodeURIComponent(open.host.name)}/${encodeURIComponent(open.id)}` : "#/";
+  return open ? `#/${encodeURIComponent(open.host.id)}/${encodeURIComponent(open.id)}` : "#/";
 };
 const base = () => (UrlScheme.url() ?? "").split("#")[0];
 
@@ -24,7 +24,7 @@ const base = () => (UrlScheme.url() ?? "").split("#")[0];
 const wanted = signal<{ machine: string; id: string }>();
 effect(() => {
   const want = wanted();
-  const host = want && hosts().find((each) => each.name === want.machine);
+  const host = want && hostById(want.machine);
   // A machine lists all its sessions once it is connected: one it does not list is gone.
   if (!want || !host || host.connected?.() === false) return;
   const listed = host.sessions().some((session) => session.id === want.id);
@@ -32,7 +32,7 @@ effect(() => {
     wanted.set(undefined);
     if (listed) return openSession(host, want.id);
     UrlScheme.setUrl(`${base()}#/`, { history: "replace" });
-    notify(`That session is no longer on ${want.machine}`, { tone: "error" });
+    notify(`That session is no longer on ${host.name}`, { tone: "error" });
   });
 });
 

@@ -6,7 +6,7 @@
 import { effect, lifecycle, Notifications } from "nsh";
 import { Haptics } from "nsh/mobile";
 import type { Host, SessionInfo } from "../host";
-import { hostNamed } from "../sync/machines";
+import { hostById } from "../sync/machines";
 import { isOpen, openSession } from "./nav";
 import { showMain } from "./presence";
 import { notifyOn } from "../settings/preferences";
@@ -22,8 +22,8 @@ let asked = false;
  * host window, an empty one, before the app hears the press (`nsh-platform-linux`'s `notifications::invoked`).
  */
 export function openNotified(id: string) {
-  const [hostName, session] = id.split("\n");
-  const host = hostNamed(hostName);
+  const [machine, session] = id.split("\n");
+  const host = hostById(machine);
   showMain();
   if (host && session) openSession(host, session);
 }
@@ -52,5 +52,5 @@ async function notify(host: Host, session: SessionInfo, what: string, show: bool
   if (!show) return;
   if (!asked) (asked = true), await Notifications.requestPermission();
   if ((await Notifications.permission()) !== "granted") return;
-  await Notifications.show({ id: `${host.name}\n${session.id}`, title: session.title, body: `${what} · ${host.name}` });
+  await Notifications.show({ id: `${host.id}\n${session.id}`, title: session.title, body: `${what} · ${host.name}` });
 }

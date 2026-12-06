@@ -27,7 +27,7 @@ import { focusRing } from "../ui/states";
 type TerminalData = { kind: "terminal"; id: string };
 
 /** A panel's place among every shell: its host, workspace and id. */
-const placeOf = (where: Where, panel: TerminalData) => `${where.host.name}\n${where.workspace}\n${panel.id}`;
+const placeOf = (where: Where, panel: TerminalData) => `${where.host.id}\n${where.workspace}\n${panel.id}`;
 /** The host's terminal each panel shows, by its place: what a panel shown again attaches to. */
 const opened = new Map<string, string>();
 /** Panels closed before their shell started: the shell ends as it starts. */

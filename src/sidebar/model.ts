@@ -4,7 +4,7 @@
 // these, so a new session starts the same way from each of them.
 import { computed, signal } from "nsh";
 import { type Host, scratchPath, type SessionInfo } from "../host";
-import { hosts, local, machines } from "../sync/machines";
+import { hosts, local, machineList } from "../sync/machines";
 import { browseLocal, canBrowseLocal } from "../app/folder-picker";
 import { closeDrawer, isUnread, picking, placeKey, search, shown, shownSession } from "../app/nav";
 import { settingsOpen } from "../app/nav";
@@ -102,10 +102,10 @@ export function startScratch() {
 }
 
 /**
- * Whether the sidebar names machines: only once there is more than one (this one and a paired one, or two paired). With
+ * Whether the sidebar names machines: only once there is more than one (this one and a kept one, or two kept). With
  * one machine its heading is noise: workspaces and their sessions start at the top.
  */
-export const severalMachines = () => (local ? 1 : 0) + machines().length > 1;
+export const severalMachines = () => machineList().length > 1;
 
 /** Whether `session`'s title has what the sidebar's search field holds. */
 export const matches = (session: SessionInfo) => !search().trim() || session.title.toLowerCase().includes(search().trim().toLowerCase());

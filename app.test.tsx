@@ -83,9 +83,9 @@ test("a session starts without a workspace, listed under No workspace", async ()
 
 test("a phone, which runs no agents, pairs from a dialog", async () => {
   const app = await open("./app.tsx", { platform: "ios", network: "live" });
-  await app.waitFor("text:Connect to a machine");
+  await app.waitFor("text:Add a machine");
   expect(app.shows("label:Pairing QR code")).toBe(false);
-  await app.press("role:button[Connect to a machine…]");
+  await app.press("role:button[Add a machine…]");
   expect(app.enabled("role:button[Connect]")).toBe(false);
   await app.type("text:Address (192.168.1.20:7650)", "127.0.0.1:1");
   await app.type("text:Pairing code", "123456");

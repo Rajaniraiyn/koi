@@ -143,7 +143,7 @@ export function Provider(props: { agent: Agent }) {
         <PerMachine empty={needsDesktop} each={(part) => <AgentHealth host={part.host} agent={props.agent} refreshes={refreshes} />} />
       </Section>
       <Section title="New sessions" detail="Where a workspace has no sessions with this agent yet.">
-        <PerMachine empty="Connect to a machine under Devices." each={(part) => <AgentDefaults host={part.host} agent={props.agent} />} />
+        <PerMachine empty="Add a machine under Devices." each={(part) => <AgentDefaults host={part.host} agent={props.agent} />} />
       </Section>
     </>
   );

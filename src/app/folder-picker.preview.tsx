@@ -12,7 +12,7 @@ const tree: Record<string, string[]> = {
   "/home/me/notes": [],
   "/srv": [],
 };
-const host = { ...createHost("preview", echoHarnesses), name: "studio", home: "/home/me", folders: async (path: string) => tree[path] ?? [] };
+const host = { ...createHost("preview", "preview", echoHarnesses), name: "studio", home: "/home/me", folders: async (path: string) => tree[path] ?? [] };
 const chosen = signal("");
 mount(() => (
   <View class="flex-1 bg-background">

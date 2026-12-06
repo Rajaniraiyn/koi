@@ -37,8 +37,8 @@ export function shownSession(): { host: Host; session: SessionInfo } | undefined
   return at && session ? { host: at.host, session } : undefined;
 }
 
-/** A session or a workspace by its machine, as one key. */
-export const placeKey = (host: Host, id: string) => `${host.name}\n${id}`;
+/** A session or a workspace by its machine (its id, which a rename or a second machine of the same name leaves alone), as one key. */
+export const placeKey = (host: Host, id: string) => `${host.id}\n${id}`;
 
 /** Sessions that finished while you looked elsewhere: a dot in the sidebar until opened. */
 const unread = signal<string[]>([]);
@@ -92,7 +92,7 @@ effect(() => {
   if (phone && !settingsOpen() && sidebar.routes().at(-1)?.name === "settings") sidebar.setRoutes([{ name: "home" }]);
 });
 
-/** The session shown last, by its machine's name: desktops (not the web, nor phones and tablets) reopen it, as T3 Code and noop do. */
+/** The session shown last, by its machine's id: desktops (not the web, nor phones and tablets) reopen it, as T3 Code and noop do. */
 const lastShown = persisted<{ host: string; id: string } | null>("shown", null, z.object({ host: z.string(), id: z.string() }).nullable());
 /** How long a launch waits for the machine of the session shown last to list it. */
 const reopenWait = 10_000;
@@ -102,7 +102,7 @@ const reopenWait = 10_000;
  * its machine does not come), the draft stays. Something opened meanwhile wins. Call once, as the app starts.
  */
 let reopening = false;
-export function reopenLastSession(hostNamed: (name: string) => Host | undefined) {
+export function reopenLastSession(hostById: (id: string) => Host | undefined) {
   if (!desktopApp || reopening) return;
   reopening = true;
   void lastShown.loaded.then(() => {
@@ -113,11 +113,11 @@ export function reopenLastSession(hostNamed: (name: string) => Host | undefined)
       const open = shown();
       if (waiting()) {
         if (open || !last) return waiting.set(false);
-        const host = hostNamed(last.host);
+        const host = hostById(last.host);
         if (host?.sessions().some((session) => session.id === last.id)) untracked(() => (waiting.set(false), openSession(host, last.id)));
         return;
       }
-      untracked(() => lastShown.set(open ? { host: open.host.name, id: open.id } : null));
+      untracked(() => lastShown.set(open ? { host: open.host.id, id: open.id } : null));
     });
   });
 }
@@ -183,5 +183,5 @@ export function dragSidebar() {
 
 /** The machine whose folders the picker shows, while it is open. */
 export const picking = signal<Host>();
-/** The pairing dialog open: this machine's code, or connecting to another. */
+/** The pairing dialog open: this machine's code, or adding a machine (a Koi by its code, an SSH machine). */
 export const pairingDialog = signal<"code" | "connect">();

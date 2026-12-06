@@ -10,13 +10,14 @@ import { computed, keymap, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
+import { Ellipsis, Folder, FolderOpen, FolderPlus, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Plus, SquarePen } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { hosts, local } from "../sync/machines";
+import { hosts } from "../sync/machines";
 import { Conversation } from "../conversation/conversation";
 import { PanelDock } from "../panels/dock";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
 import { addWorkspace, draftTarget, isScratch, newSession, startScratch, stateOf, type Target, targetName } from "../sidebar/model";
+import { kindOf, kinds } from "../sidebar/machine";
 import { StateMark } from "../sidebar/state-mark";
 import { Button, IconButton } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
@@ -48,7 +49,7 @@ function Breadcrumb(props: { target: Target }) {
       <Icon icon={props.target.scratch ? MessageSquareDashed : Folder} size={iconSize.small} class="text-faint" />
       <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{targetName(props.target)}</Text>
       <Text class="text-sm text-faint">·</Text>
-      <Icon icon={props.target.host === local ? Laptop : Server} size={iconSize.small} class="text-faint" />
+      <Icon icon={kinds[kindOf(props.target.host)].icon} size={iconSize.small} class="text-faint" />
       <Text class="line-clamp-1 shrink-2 text-sm text-faint">{props.target.host.name}</Text>
     </View>
   );
@@ -130,8 +131,8 @@ function Welcome() {
     <If
       when={hosts().length}
       else={
-        <Empty icon={MonitorSmartphone} title="Connect to a machine" detail="Claude Code and Codex run on a desktop with Koi. Connect this device to one to drive its agents.">
-          <Button variant="primary" icon={Link} label="Connect to a machine…" onPress={() => pairingDialog.set("connect")} />
+        <Empty icon={MonitorSmartphone} title="Add a machine" detail="Claude Code and Codex run on a desktop with Koi. Add one to drive its agents from this device.">
+          <Button variant="primary" icon={Plus} label="Add a machine…" onPress={() => pairingDialog.set("connect")} />
         </Empty>
       }
     >
@@ -188,10 +189,10 @@ function WorkspaceDock(props: { host: Host; workspace: string }) {
 }
 
 export function Workspace() {
-  /** The dock's workspace, by machine and path: another is another dock, its own panels in their places. */
+  /** The dock's workspace, by machine id and path: another is another dock, its own panels in their places. */
   const where = computed(() => {
     const at = place();
-    return at && `${at.host.name}\n${at.workspace}`;
+    return at && `${at.host.id}\n${at.workspace}`;
   });
   return (
     <View class="flex-1">

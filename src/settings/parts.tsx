@@ -4,11 +4,11 @@
 import { type Accessor, Text, View } from "nsh";
 import { Radio, RadioGroup, Switch } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Laptop, Server } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import { touch } from "../lib/platform";
-import { hosts, local } from "../sync/machines";
+import { hosts } from "../sync/machines";
+import { kindOf, kinds } from "../sidebar/machine";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import { controlHeight, iconSize } from "../ui/scale";
 import { focusRing } from "../ui/states";
@@ -143,7 +143,7 @@ export function PerMachine(props: { empty: string; each: (props: { host: Host })
           <>
             <If when={hosts().length > 1}>
               <View class="flex-row items-center gap-2 border-t border-line px-4 pt-3 pb-1 first:border-t-0">
-                <Icon icon={host() === local ? Laptop : Server} size={iconSize.small} class="text-faint" />
+                <Icon icon={kinds[kindOf(host())].icon} size={iconSize.small} class="text-faint" />
                 <Text class="text-xs font-medium text-faint">{host().name}</Text>
               </View>
             </If>

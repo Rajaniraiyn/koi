@@ -5,10 +5,11 @@ import { Workspace } from "../app/workspace";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { list } from "../ui/row";
+import { entryOf } from "./machine";
 import { MachineSection } from "./rows";
 import { Sidebar } from "./sidebar";
 
-const host = createHost("preview", echoHarnesses);
+const host = createHost("preview", "preview", echoHarnesses);
 const titles = { "/alpha": "Fix the alpha build on every platform", "/beta": "Beta notes", "/gamma": "Fix gamma" };
 for (const [path, title] of Object.entries(titles)) {
   await host.addWorkspace(path);
@@ -18,7 +19,7 @@ mount(() => (
   <View class="flex-1 flex-row bg-background">
     <View class="w-72">
       <Sidebar>
-        <View class={`flex-1 ${list.inset}`}><MachineSection host={host} /></View>
+        <View class={`flex-1 ${list.inset}`}><MachineSection machine={entryOf(host)} /></View>
       </Sidebar>
     </View>
     <View class="flex-1"><Workspace /></View>

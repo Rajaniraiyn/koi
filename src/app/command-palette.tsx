@@ -41,7 +41,7 @@ const used = (id: string) => recent.set([id, ...recent().filter((other) => other
 const otherMachines = (): Entry[] =>
   hosts()
     .slice(1)
-    .map((host) => ({ id: `workspace\n${host.name}`, title: `Add a workspace on ${host.name}…`, icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], run: () => addWorkspaceOn(host) }));
+    .map((host) => ({ id: `workspace\n${host.id}`, title: `Add a workspace on ${host.name}…`, icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], run: () => addWorkspaceOn(host) }));
 
 /** The root list: sessions, workspaces, then every command; with no query, commands used lately first and the latest sessions only. */
 function rootEntries(): Entry[] {
@@ -53,7 +53,7 @@ function rootEntries(): Entry[] {
     .map(({ host, session }): Entry => {
       const scratch = isScratch(host, session.workspace);
       return {
-        id: `open\n${host.name}\n${session.id}`,
+        id: `open\n${host.id}\n${session.id}`,
         title: session.title,
         detail: [scratch ? "No workspace" : folderName(session.workspace), several ? host.name : undefined].filter(Boolean).join(" · "),
         icon: scratch ? MessageSquareDashed : MessageSquare,
@@ -66,7 +66,7 @@ function rootEntries(): Entry[] {
     });
   const workspaces = hosts().flatMap((host) =>
     host.workspaces().map((path): Entry => ({
-      id: `new\n${host.name}\n${path}`,
+      id: `new\n${host.id}\n${path}`,
       title: `New session in ${folderName(path)}`,
       detail: [path.replace(host.home, "~"), several ? host.name : undefined].filter(Boolean).join(" · "),
       icon: Folder,

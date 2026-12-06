@@ -90,7 +90,7 @@ export function Conversation(props: { host: Host; id: string }) {
     await props.host.setModel(props.id, model);
   };
 
-  const position = conversationPosition({ key: `${props.host.name}\n${props.id}`, turns: () => turns().length });
+  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: () => turns().length });
   const seconds = turnClock(messages, busy);
   /** The composer floats over the conversation, which scrolls under it: once started, but in a terminal. */
   const floating = () => started() && floats;

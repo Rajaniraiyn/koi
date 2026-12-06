@@ -7,11 +7,11 @@
 // delete on touch screens.
 import { cleanup, signal, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
-import { Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, RotateCw, Server, SquarePen, Trash2, WifiOff } from "nsh-icon-lucide";
+import { Folder, FolderOpen, FolderPlus, MessageSquareDashed, SquarePen, Trash2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import { draftOf } from "../composer/drafts";
-import { local, type Machine as Paired, pairAgain, reconnect, servingMachine, webStatus } from "../sync/machines";
+import type { MachineEntry } from "../sync/machine";
 import { isCollapsed, isOpen, openSession, placeKey, search, toggleCollapsed } from "../app/nav";
 import { ago, fullTime } from "../ui/age";
 import { Button, IconButton, Tip } from "../ui/button";
@@ -21,8 +21,9 @@ import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { revealed } from "../ui/states";
 import { SwipeRow } from "../ui/swipe-row";
-import { deleteSession, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
+import { askForget, deleteSession, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
 import { addWorkspaceOn, drafting, folderName, severalMachines, sessionsIn, startIn, stateOf, urgency } from "./model";
+import { act, actionFor, connected, kinds } from "./machine";
 import { StateMark } from "./state-mark";
 
 /** Sessions a workspace lists before "Show more". */
@@ -45,17 +46,61 @@ export function SideEmpty(props: { icon: string; title: string; text: string; ac
   );
 }
 
-/** A machine's heading, shown only when there are several (or it is offline): its context menu forgets a paired one. */
-function MachineHeading(props: { title: string; icon: string; onForget?: () => void; action?: JSX.Element }) {
+/** A machine's heading, shown only when there are several (or it is not connected): its context menu forgets a kept one. */
+function MachineHeading(props: { machine: MachineEntry; action?: JSX.Element }) {
   return (
-    <ContextMenu items={props.onForget ? machineActions : []} onSelect={() => props.onForget?.()}>
-      <Row kind="section" label={props.title} mark={<Icon icon={props.icon} size={iconSize.small} class="text-faint" />} action={props.action} />
+    <ContextMenu items={props.machine.kind === "this" ? [] : machineActions} onSelect={() => void askForget(props.machine)}>
+      <Row kind="section" label={props.machine.name} mark={<Icon icon={kinds[props.machine.kind].icon} size={iconSize.small} class="text-faint" />} action={props.action} />
     </ContextMenu>
   );
 }
 
-/** A connected machine: its heading when there are several, its workspaces and its sessions without one. */
-export function MachineSection(props: { host: Host; onForget?: () => void }) {
+/** What a machine not connected says, in the status table's words, and its press (reconnect, pair again, sign in) when it has one. */
+function StatusRow(props: { machine: MachineEntry }) {
+  const status = () => actionFor(props.machine.state);
+  return (
+    <Row
+      label={status().text}
+      tone="faint"
+      mark={
+        <If when={status().action} else={<Spinner size={iconSize.small} class="text-faint" />}>
+          {(action) => <Icon icon={action().icon} size={iconSize.small} class="text-faint" />}
+        </If>
+      }
+      onPress={status().action ? () => act(props.machine) : undefined}
+      accessibilityLabel={status().action ? `${status().action?.label} (${props.machine.name})` : undefined}
+    />
+  );
+}
+
+/**
+ * A machine: its heading when there are several (or it is not connected), its status line when it is not connected,
+ * and, once its host is reached, its workspaces and their sessions.
+ */
+export function MachineSection(props: { machine: MachineEntry }) {
+  const reached = () => connected(props.machine.state);
+  return (
+    <View class={list.groups}>
+      <If when={severalMachines() || !reached()}>
+        <MachineHeading
+          machine={props.machine}
+          action={
+            <If when={props.machine.state.host}>
+              {(host) => <IconButton small icon={FolderPlus} label={`Add a workspace on ${host().name}`} onPress={() => addWorkspaceOn(host())} />}
+            </If>
+          }
+        />
+      </If>
+      <If when={!reached()}>
+        <StatusRow machine={props.machine} />
+      </If>
+      <If when={props.machine.state.host}>{(host) => <Workspaces host={host()} />}</If>
+    </View>
+  );
+}
+
+/** A reached machine's workspaces (and its no-workspace folder), or the empty state of a first run. */
+function Workspaces(props: { host: Host }) {
   const host = props.host;
   const scratch = scratchPath(host.home);
   const hasScratch = () => host.sessions().some((session) => session.workspace === scratch);
@@ -63,15 +108,7 @@ export function MachineSection(props: { host: Host; onForget?: () => void }) {
   listed.update((all) => [...all, host]);
   cleanup(() => listed.update((all) => all.filter((each) => each !== host)));
   return (
-    <View class={list.groups}>
-      <If when={severalMachines() || offline()}>
-        <MachineHeading
-          title={offline() ? `${host.name} · offline` : host.name}
-          icon={offline() ? WifiOff : host === local ? Laptop : Server}
-          onForget={props.onForget}
-          action={<IconButton small icon={FolderPlus} label={`Add a workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} />}
-        />
-      </If>
+    <>
       <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} />}</Each>
       <If when={hasScratch()}>
         <WorkspaceGroup host={host} path={scratch} scratch />
@@ -86,35 +123,7 @@ export function MachineSection(props: { host: Host; onForget?: () => void }) {
           action={severalMachines() ? <Button variant="secondary" icon={FolderPlus} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} /> : undefined}
         />
       </If>
-    </View>
-  );
-}
-
-/** What a paired machine not connected yet offers: connecting, a press to reconnect, or (it forgot this device) to pair again. */
-function PendingRow(props: { machine: Paired }) {
-  const address = props.machine.address;
-  return (
-    <If when={!props.machine.unpaired} else={<Row label="Not paired · Pair again" tone="faint" mark={<Icon icon={Link} size={iconSize.small} class="text-faint" />} onPress={() => pairAgain(address)} accessibilityLabel={`Pair again with ${address}`} />}>
-      <If when={props.machine.error || servingMachine} else={<Row label="Connecting…" tone="faint" mark={<Spinner size={iconSize.small} class="text-faint" />} />}>
-        <Row
-          label={servingMachine ? webStatus() : "Offline · Reconnect"}
-          tone="faint"
-          mark={<Icon icon={RotateCw} size={iconSize.small} class="text-faint" />}
-          onPress={() => reconnect(address).catch(() => {})}
-          accessibilityLabel={`Reconnect to ${address}`}
-        />
-      </If>
-    </If>
-  );
-}
-
-/** A paired machine not connected yet: its address over what it offers. */
-export function PendingMachine(props: { machine: Paired; onForget: () => void }) {
-  return (
-    <View class={list.groups}>
-      <MachineHeading title={props.machine.address} icon={props.machine.error ? WifiOff : Server} onForget={props.onForget} />
-      <PendingRow machine={props.machine} />
-    </View>
+    </>
   );
 }
 

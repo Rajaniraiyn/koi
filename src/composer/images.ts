@@ -17,7 +17,7 @@ const maxDimension = 1568;
 const quality = 0.85;
 
 const pending = signal<Record<string, ImageAttachment[]>>({});
-const key = (host: Host, session: string) => `${host.name}\n${session}`;
+const key = (host: Host, session: string) => `${host.id}\n${session}`;
 
 /** The images waiting to go with `session`'s next prompt. */
 export const attachmentsOf = (host: Host, session: string): ImageAttachment[] => pending()[key(host, session)] ?? [];

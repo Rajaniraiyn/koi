@@ -21,7 +21,7 @@ export const files: Record<string, FileContent> = {
   "/work/koi/dump.log": { kind: "too-large", size: 40_000_000, limit: 1024 * 1024 },
 };
 
-const local = createHost("studio", echoHarnesses);
+const local = createHost("studio", "studio", echoHarnesses);
 const host = {
   ...local,
   async readFile(path: string) {

@@ -7,7 +7,8 @@ import { Clipboard, type ViewRef } from "nsh";
 import { Copy, FolderMinus, Share, SquarePen, Trash2, Unlink } from "nsh-icon-lucide";
 import type { Host, SessionInfo } from "../host";
 import { messageOf } from "../lib/errors";
-import { forget } from "../sync/machines";
+import type { MachineEntry } from "../sync/machine";
+import { forgetMachine } from "../sync/machines";
 import { closeSession } from "../app/nav";
 import { shareSession } from "../app/share";
 import { confirm } from "../ui/dialog";
@@ -59,10 +60,13 @@ export async function runWorkspaceAction(host: Host, path: string, id: Workspace
   if (await confirm(`Remove ${name}?`, "Remove", "Its sessions stay on the machine; the folder is not touched.")) await host.removeWorkspace(path);
 }
 
-/** A paired machine's action, on its heading's context menu. */
+/** A kept machine's action, on its heading's context menu. */
 export const machineActions = [{ id: "forget", label: "Forget this machine…", icon: Unlink, destructive: true }] as const satisfies readonly MenuAction[];
 
-/** Forgets a paired machine, once confirmed: its sessions leave the sidebar until it is paired again. */
-export async function forgetMachine(address: string, name = address) {
-  if (await confirm(`Forget ${name}?`, "Forget", "Pair again with a new code from that desktop.")) forget(address);
+/** What forgetting a machine of each kind costs, and how to get it back. */
+const forgetNotes = { this: "", koi: "Pair again with a new code from that machine.", ssh: "Add it again to use it; its sessions kept on this device stay." };
+
+/** Forgets a kept machine, once confirmed: it leaves the sidebar until it is added again. */
+export async function askForget(machine: Pick<MachineEntry, "id" | "name" | "kind">) {
+  if (await confirm(`Forget ${machine.name}?`, "Forget", forgetNotes[machine.kind])) forgetMachine(machine.id);
 }
