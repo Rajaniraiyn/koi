@@ -1,11 +1,12 @@
 // The app's window content: on phones one stack (the session shown, Settings'
 // pages pushed over it) and the sidebar in a drawer; elsewhere the sidebar on
-// the window's base beside the main pane, which floats over it as an island
-// (noop's and macOS's inset panes; edge to edge in a narrow window, as
-// libadwaita's collapses), and Settings in a window of its own, owned by the
-// main one (macOS's Settings window; a centered owned window on Windows and
-// Linux), or a dialog where there are no windows (the web, a tablet, a
-// terminal). See app.tsx for the window and its menus.
+// the window's base beside the main pane, whose groups float over it as islands
+// (noop's and macOS's inset panes, VS Code's floating cards: `panels/dock.tsx`;
+// edge to edge in a narrow window, as libadwaita's collapses), and Settings
+// in a window of its own, owned by the main one (macOS's Settings window; a
+// centered owned window on Windows and Linux), or a dialog where there are no
+// windows (the web, a tablet, a terminal). See app.tsx for the window and its
+// menus.
 import { cleanup, PanResponder, platform, Text, View } from "nsh";
 import { NavPage, NavStack, Sheet } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
@@ -23,15 +24,15 @@ import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, pi
 import { watchSessions } from "../notify";
 import { draftTarget, folderName, newSession, runSessionAction, sessionActions, Sidebar } from "../pages/home";
 import { compactWidth, Settings, settingsTitle } from "../pages/settings";
-import { keysIn, panelsOf, toggleDock } from "../panels";
+import { dockControls, keysIn, panelsIn, toggleDock } from "../panels";
 import { waitingCount } from "../presence";
-import { look, settingsOpen } from "../settings";
+import { settingsOpen } from "../settings";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { Dialog } from "../ui/dialog";
 import { Header } from "../ui/header";
 import { IconButton } from "../ui/icon-button";
 import { ResizeHandle } from "../ui/resize-handle";
-import { hiddenTitleBar, material, paneTop } from "../ui/title-bar";
+import { hiddenTitleBar, material } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 
 export { material };
@@ -62,12 +63,11 @@ function subtitle() {
   return `${path === scratchPath(host.home) ? "No workspace" : folderName(path)} · ${host.name}`;
 }
 
-/** The dock a phone's Panels button presents: the right one's drawer, or the terminals' sheet when only they are open; none without panels. */
+/** The dock a phone's Panels button presents: the right one's drawer, or the bottom one's sheet when only it holds panels; the right one's launcher without any. */
 function panelSide() {
-  const here = shownSession();
-  const layout = here && panelsOf(here.host, here.session.id).layout;
-  if (keysIn(layout?.right?.layout).length) return "right";
-  return keysIn(layout?.bottom?.layout).length ? "bottom" : undefined;
+  const dock = dockControls();
+  const layout = dock && panelsIn(dock.host, dock.workspace).layout;
+  return !keysIn(layout?.right?.layout).length && keysIn(layout?.bottom?.layout).length ? "bottom" : "right";
 }
 
 /**
@@ -79,14 +79,11 @@ function PhoneHome() {
   const title = () => shownSession()?.session.title ?? "New session";
   const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
   const add = () => <IconButton icon={SquarePen} label="New session" onPress={newPrompt} />;
-  /** The session's panels (a file, the changes a link opened), once it has some: their drawer or sheet over the conversation. */
-  const showPanels = () => {
-    const side = panelSide();
-    if (side) toggleDock(side);
-  };
+  /** The workspace's panels (a file, the changes a link opened, its terminals) in their drawer or sheet over the conversation; the launcher without any. */
+  const showPanels = () => toggleDock(panelSide());
   const right = () => (
     <View class="flex-row items-center">
-      <If when={panelSide()}>
+      <If when={dockControls()}>
         <IconButton icon={PanelRight} label="Panels" onPress={showPanels} />
       </If>
       {add()}
@@ -102,7 +99,7 @@ function PhoneHome() {
     const here = shownSession();
     return [
       { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newPrompt },
-      ...(panelSide() ? [{ key: "panels", symbol: "sidebar.right", label: "Panels", onPress: showPanels }] : []),
+      ...(dockControls() ? [{ key: "panels", symbol: "sidebar.right", label: "Panels", onPress: showPanels }] : []),
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: actionMenu(here.host, here.session) }] : []),
     ];
   };
@@ -181,19 +178,10 @@ const SettingsWindow = () =>
 const Watch = (props: { host: Host }) => (watchSessions(props.host), watchUnread(props.host), null);
 
 /**
- * The desktop's main pane: an island inset on the window's base, its corners nested in the window's (on Windows it
- * meets the window's top right corner, where the caption buttons are: `title-bar.tsx`); in a narrow window edge to
- * edge, without inset, corners or border, as libadwaita's pane when its sidebar collapses, and so when Appearance
- * sets it flush (its color against the sidebar's sets them apart, no line); the plain pane in a terminal.
+ * The sidebar beside the main pane, its edge dragged to resize it, snapping shut and open again as VS Code's does.
+ * The main pane places its islands itself (`workspace.tsx`, `panels/dock.tsx`): inset on the window's base, nested in
+ * its corners; edge to edge in a narrow window and when Appearance sets them flush; the plain pane in a terminal.
  */
-const cornered = platform.os === "windows";
-const inset = () => island && !narrow() && look().pane === "inset";
-const pane = () =>
-  inset()
-    ? `mb-(--pane-inset) ${cornered ? "" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) ${cornered ? "rounded-tr-none" : ""} border border-line bg-background shadow-xs`
-    : "bg-background";
-
-/** The sidebar beside the main pane, its edge dragged to resize it, snapping shut and open again as VS Code's does. */
 function Split() {
   let drag: ReturnType<typeof dragSidebar> | undefined;
   return (
@@ -207,7 +195,7 @@ function Split() {
       <If when={!narrow()}>
         <ResizeHandle label="Resize the sidebar" gap={!sidebarDocked()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} />
       </If>
-      <View class={`min-w-0 flex-1 ${pane()}`} style={{ marginTop: inset() ? paneTop() : 0 }}>
+      <View class="min-w-0 flex-1">
         <Workspace />
       </View>
     </View>

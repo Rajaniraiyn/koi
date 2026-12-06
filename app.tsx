@@ -7,14 +7,15 @@
 // The global commands (the command palette's, `commands`) have one owner each,
 // so none runs twice: on macOS the menu bar's items, whose shortcuts choose
 // them; elsewhere the keymap. The Session menu lists the palette's entries for
-// the session shown, dimmed while there is none. Shortcuts that components bind
-// themselves (the palette's Mod+K, the model picker's Mod+Shift+M) are shown on
-// their items too: a keystroke goes to a binding first and to the menu only
-// when nothing bound it, so it runs once either way.
+// the session shown, dimmed while there is none; the View menu those for the
+// panels of the dock shown (a session's or the draft's). Shortcuts that
+// components bind themselves (the palette's Mod+K, the model picker's
+// Mod+Shift+M) are shown on their items too: a keystroke goes to a binding
+// first and to the menu only when nothing bound it, so it runs once either way.
 // Its presence outside the window (badge, tray, taskbar, hide on close): src/presence.ts.
 import { effect, mount, platform } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
-import { commands, type Entry, keys, sessionCommands, showCommands, togglePalette } from "./src/components/command-palette";
+import { commands, type Entry, keys, panelCommands, sessionCommands, showCommands, togglePalette } from "./src/components/command-palette";
 import { App, material } from "./src/components/shell";
 import { hosts } from "./src/machines";
 import { openSettings } from "./src/nav";
@@ -37,6 +38,8 @@ function menuBar(): MenuItem[] {
   const command = (id: string) => commands.find((each) => each.id === id);
   const session = sessionCommands();
   const ofSession = (id: string, label: string, shortcut?: string) => item(session.find((each) => each.id === id), label, shortcut);
+  const panels = panelCommands();
+  const ofPanels = (id: string, label: string) => item(panels.find((each) => each.id === id), label);
   return [
     { label: "Koi", submenu: [{ role: "about" }, { type: "separator" }, item(command("settings"), "Settings…"), { type: "separator" }, { role: "hide" }, { role: "hideOthers" }, { role: "showAll" }, { type: "separator" }, { role: "quit" }] },
     {
@@ -61,9 +64,10 @@ function menuBar(): MenuItem[] {
         item(command("previous"), "Previous Session"),
         item(command("next"), "Next Session"),
         { type: "separator" },
-        ofSession("panel", "Toggle Panel"),
-        ofSession("terminal", "Toggle Terminal"),
-        ofSession("changes", "Show Changes"),
+        ofPanels("panel", "Toggle Side Panel"),
+        ofPanels("terminal", "Toggle Bottom Panel"),
+        ofPanels("changes", "Show Changes"),
+        ofPanels("files", "Show Files"),
         { type: "separator" },
         { role: "toggleFullScreen" },
       ],

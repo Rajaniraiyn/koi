@@ -22,7 +22,7 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { iconSize, small } from "../ui/scale";
-import { keyOf, type Panel, panelsOf, setPanelTitle } from ".";
+import { keyOf, type Panel, panelsIn, setPanelTitle } from ".";
 import { State } from "./parts";
 
 /** Where each browser panel is (by its id), so a panel shown again opens the page it left. */
@@ -52,7 +52,7 @@ function failureOf(error: { message: string; code?: string }) {
   }
 }
 
-export function BrowserPanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "browser" }> }) {
+export function BrowserPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "browser" }> }) {
   const key = keyOf(props.panel);
   const id = props.panel.id;
   let view: WebViewRef | undefined;
@@ -92,15 +92,15 @@ export function BrowserPanel(props: { host: Host; session: string; panel: Extrac
     nav.set(event);
     if (event.url) pages.set(id, event.url);
     if (!typing()) address.set(event.url || src());
-    setPanelTitle(props.host, props.session, key, event.title.trim() || undefined);
+    setPanelTitle(props.host, props.workspace, key, event.title.trim() || undefined);
   };
 
   cleanup(() => {
     // A panel closed forgets its page; one moved or hidden keeps it. The dock's change lands first.
     setTimeout(() => {
-      if (panelsOf(props.host, props.session).panels[key]) return;
+      if (panelsIn(props.host, props.workspace).panels[key]) return;
       pages.delete(id);
-      setPanelTitle(props.host, props.session, key, undefined);
+      setPanelTitle(props.host, props.workspace, key, undefined);
     }, 0);
   });
 

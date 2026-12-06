@@ -25,7 +25,7 @@ import { focusRing } from "../ui/focus-ring";
 import { IconButton } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { openPanel, type Panel } from ".";
+import { openPanelIn, type Panel } from ".";
 import { gripClass, messageOf, PanelBar, Segmented, State } from "./parts";
 
 /** How wide the panel is before the diff shows side by side, and before the file list sits beside it. */
@@ -110,10 +110,10 @@ export function turnPatch(parts: AgentPart[], workspace: string) {
   }).join("");
 }
 
-export function ChangesPanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "changes" }> }) {
+export function ChangesPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "changes" }> }) {
   const info = () => props.host.sessions().find((session) => session.id === props.session);
   // Each a value of its own: the list changes far more often than these do.
-  const workspace = computed(() => info()?.workspace ?? props.host.home);
+  const workspace = computed(() => props.workspace);
   const busy = computed(() => info()?.status === "streaming" || info()?.status === "submitted");
   const changes = resource(
     () => !props.panel.turn && workspace(),
@@ -130,7 +130,8 @@ export function ChangesPanel(props: { host: Host; session: string; panel: Extrac
   const turnChanges = computed((): Changes | undefined => {
     const turn = props.panel.turn;
     if (!turn) return undefined;
-    const reply = props.host.chat(props.session).messages.find((message) => message.id === turn);
+    // A turn is its session's: without one (the draft) it has no edits to show.
+    const reply = props.session ? props.host.chat(props.session).messages.find((message) => message.id === turn) : undefined;
     const patch = turnPatch(reply?.parts ?? [], workspace());
     return { repo: true, patch, files: patchFiles(patch) };
   });
@@ -195,7 +196,7 @@ export function ChangesPanel(props: { host: Host; session: string; panel: Extrac
               when={found().files.length}
               else={<State icon={GitBranch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
             >
-              <Review host={props.host} session={props.session} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} />
+              <Review host={props.host} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} />
             </If>
           )}
         </If>
@@ -205,7 +206,7 @@ export function ChangesPanel(props: { host: Host; session: string; panel: Extrac
 }
 
 /** The files and their diff. */
-function Review(props: { host: Host; session: string; workspace: string; changes: Extract<Changes, { repo: true }>; layout: "unified" | "split"; wide: boolean; path?: string }) {
+function Review(props: { host: Host; workspace: string; changes: Extract<Changes, { repo: true }>; layout: "unified" | "split"; wide: boolean; path?: string }) {
   const diff = signal<DiffViewRef>();
   const selected = signal<string>();
   const show = (path: string) => {
@@ -218,7 +219,7 @@ function Review(props: { host: Host; session: string; workspace: string; changes
     const path = props.path && shortPath(normalize(props.path), props.workspace);
     if (ref && path && props.changes.files.some((file) => file.path === path)) setTimeout(() => show(path), 0);
   });
-  const open = (path: string) => openPanel(props.host, props.session, { kind: "file", path: `${props.workspace}/${path}` });
+  const open = (path: string) => openPanelIn(props.host, props.workspace, { kind: "file", path: `${props.workspace}/${path}` });
   const header = (file: DiffFile) => (
     <Pressable onPress={() => diff()?.toggleFile(file.path)} accessibilityLabel={`${file.collapsed ? "Expand" : "Collapse"} ${file.path}`} class={`flex-1 flex-row items-center gap-2 border-b border-border bg-secondary pl-2 pr-1 ${focusRing}`}>
       <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.tiny} class="text-muted-foreground" />

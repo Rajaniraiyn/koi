@@ -1,9 +1,9 @@
-// A shell in the session's workspace, on the session's machine, as T3 Code's
+// A shell in the workspace, on its machine, as T3 Code's
 // terminal drawer: nsh's `Terminal` (its own emulator, drawn with the
 // platform's text) fed by the host's terminal (`host.openTerminal`: a
 // pseudo-terminal there, `terminal/pty.ts`), so a phone or another machine
 // types into a desktop's shell as that desktop does. The shell outlives its
-// view: the dock moving the panel, another session shown, a phone's page
+// view: the dock moving the panel, another workspace shown, a phone's page
 // closed; the host keeps the tail of its output and draws it again when the
 // panel shows. Closing the panel ends it.
 //
@@ -20,9 +20,9 @@ import { touch } from "../nav";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
-import { keyOf, type Panel, panelsOf, setPanelTitle } from ".";
+import { keyOf, type Panel, panelsIn, setPanelTitle } from ".";
 
-/** The host's terminal each panel shows, by host, session and panel: what a panel shown again attaches to. */
+/** The host's terminal each panel shows, by host, workspace and panel: what a panel shown again attaches to. */
 const opened = new Map<string, string>();
 
 /** What Ctrl and a key send: the key's control character (Ctrl+C is ETX), or the key as it is when it has none. */
@@ -46,8 +46,8 @@ const keys = [
 /** How the shell ended, as the bar says it. */
 const exitMessage = (code: number | null) => (code === null ? "The shell was ended" : code === 0 ? "The shell exited" : `The shell exited with code ${code}`);
 
-export function TerminalPanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "terminal" }> }) {
-  const at = `${props.host.name}\n${props.session}\n${props.panel.id}`;
+export function TerminalPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "terminal" }> }) {
+  const at = `${props.host.name}\n${props.workspace}\n${props.panel.id}`;
   const key = keyOf(props.panel);
   let view: TerminalRef | undefined;
   /** The host's terminal, once started. */
@@ -61,7 +61,6 @@ export function TerminalPanel(props: { host: Host; session: string; panel: Extra
   let live = true;
   let unsubscribe = () => {};
 
-  const workspace = () => props.host.sessions().find((info) => info.id === props.session)?.workspace ?? props.host.home;
 
   /** Draws the terminal's output (the tail the host kept, then what it writes) until its exit. */
   function attach(terminal: string) {
@@ -80,9 +79,9 @@ export function TerminalPanel(props: { host: Host; session: string; panel: Extra
     exit.set(undefined);
     try {
       const asked = size;
-      const terminal = await props.host.openTerminal(workspace(), asked.cols, asked.rows);
+      const terminal = await props.host.openTerminal(props.workspace, asked.cols, asked.rows);
       // The panel closed while it started: nothing shows it.
-      if (!live && !panelsOf(props.host, props.session).panels[key]) return void props.host.closeTerminal(terminal).catch(() => {});
+      if (!live && !panelsIn(props.host, props.workspace).panels[key]) return void props.host.closeTerminal(terminal).catch(() => {});
       opened.set(at, terminal);
       id.set(terminal);
       // Resized while it started.
@@ -141,10 +140,10 @@ export function TerminalPanel(props: { host: Host; session: string; panel: Extra
     unsubscribe();
     // A panel closed ends its shell; one moved, hidden or shown elsewhere keeps it. The dock's change lands first.
     setTimeout(() => {
-      if (panelsOf(props.host, props.session).panels[key]) return;
+      if (panelsIn(props.host, props.workspace).panels[key]) return;
       const terminal = opened.get(at);
       opened.delete(at);
-      setPanelTitle(props.host, props.session, key, undefined);
+      setPanelTitle(props.host, props.workspace, key, undefined);
       if (terminal) void props.host.closeTerminal(terminal).catch(() => {});
     }, 0);
   });
@@ -169,7 +168,7 @@ export function TerminalPanel(props: { host: Host; session: string; panel: Extra
         cursorClass={exit() ? "bg-transparent" : "bg-foreground/60"}
         onData={({ data }) => send(data)}
         onResize={({ cols, rows }) => resized(cols, rows)}
-        onTitleChange={({ title }) => setPanelTitle(props.host, props.session, key, title.trim() || undefined)}
+        onTitleChange={({ title }) => setPanelTitle(props.host, props.workspace, key, title.trim() || undefined)}
         class="flex-1 bg-background pl-2 pt-1"
       />
       <If when={ended()}>

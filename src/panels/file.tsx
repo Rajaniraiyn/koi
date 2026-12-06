@@ -45,10 +45,9 @@ export function crumbsOf(path: string, workspace: string, home: string) {
   return root ? [label, ...rest] : rest;
 }
 
-export function FilePanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "file" }> }) {
+export function FilePanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "file" }> }) {
   // A value of its own: the panel opened again at another line reads the file once.
   const path = computed(() => normalize(props.panel.path));
-  const workspace = () => props.host.sessions().find((info) => info.id === props.session)?.workspace ?? props.host.home;
   const file = resource(path, (at) => props.host.readFile(at));
   const isMarkdown = () => markdown.test(path());
   /** Markdown shows rendered, or (`source`) as text: its source when a link names a line of it. */
@@ -57,7 +56,7 @@ export function FilePanel(props: { host: Host; session: string; panel: Extract<P
     if (props.panel.line) source.set(true);
   });
 
-  const crumbs = () => crumbsOf(path(), workspace(), props.host.home);
+  const crumbs = () => crumbsOf(path(), props.workspace, props.host.home);
   const copyPath = async () => {
     await Clipboard.writeText(path());
     notify("Path copied");
@@ -101,14 +100,14 @@ export function FilePanel(props: { host: Host; session: string; panel: Extract<P
           </If>
         }
       >
-        {(content) => <Content content={content()} host={props.host} session={props.session} path={path()} source={source()} line={props.panel.line} />}
+        {(content) => <Content content={content()} host={props.host} workspace={props.workspace} path={path()} source={source()} line={props.panel.line} />}
       </If>
     </View>
   );
 }
 
 /** The file as it reads: text, Markdown, an image, or why it shows none. */
-function Content(props: { content: FileContent; host: Host; session: string; path: string; source: boolean; line?: number }) {
+function Content(props: { content: FileContent; host: Host; workspace: string; path: string; source: boolean; line?: number }) {
   const text = () => (props.content.kind === "text" ? props.content : undefined);
   const image = () => (props.content.kind === "image" ? props.content : undefined);
   const binary = () => (props.content.kind === "binary" ? props.content : undefined);
@@ -119,7 +118,7 @@ function Content(props: { content: FileContent; host: Host; session: string; pat
         {(text) => (
           <If when={!props.source && markdown.test(props.path)} else={<Code text={text().text} path={props.path} line={props.line} />}>
             <Scroll class="flex-1" contentClass="px-5 py-4">
-              <TextView selectable markdown={text().text} classes={prose()} onLinkPress={({ url }) => void followLink(props.host, props.session, url, folderOf(props.path))} />
+              <TextView selectable markdown={text().text} classes={prose()} onLinkPress={({ url }) => void followLink(props.host, props.workspace, url, folderOf(props.path))} />
             </Scroll>
           </If>
         )}

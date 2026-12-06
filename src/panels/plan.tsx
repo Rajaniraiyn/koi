@@ -5,14 +5,16 @@ import { Scroll, Text, View } from "nsh";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../components/todos";
 import type { Host } from "../host";
+import type { Panel } from ".";
 import { State } from "./parts";
 
-export function PlanPanel(props: { host: Host; session: string }) {
-  const plan = () => latestPlan(props.host.chat(props.session).messages);
+/** The plan of the session shown: another session shown, it shows that one's. */
+export function PlanPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "plan" }> }) {
+  const plan = () => (props.session ? latestPlan(props.host.chat(props.session).messages) : undefined);
   return (
     <If
       when={plan()}
-      else={<State icon={ListTodo} title="No plan yet" detail="The agent has made no plan in this session yet." />}
+      else={<State icon={ListTodo} title="No plan yet" detail={props.session ? "The agent has made no plan in this session yet." : "A session's plan shows here once its agent makes one."} />}
     >
       {(shown) => (
         <View accessibilityLabel="Plan panel" class="flex-1">

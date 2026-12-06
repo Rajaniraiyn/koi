@@ -17,7 +17,8 @@ import { platform, token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
 import { currentWindow, isAvailable as hasWindow, type WindowRef } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
-import { narrow, touch } from "../nav";
+import { island, narrow, touch } from "../nav";
+import { look } from "../settings";
 
 /** The window has a system material behind it: macOS's sidebar material, Windows 11's Mica Alt (GTK draws none). */
 export const material = platform.os === "macos" || platform.os === "windows";
@@ -48,11 +49,28 @@ export const hiddenTitleBar = () => ({ style: "hidden" as const, height: appBarH
 const barHeight = (window: WindowRef | undefined) => window?.titleBar().height || appBarHeight();
 
 /**
+ * Whether the main pane and the panels beside it float as islands on the window's base (`shell.tsx`): inset from its
+ * edges and each other, their corners rounded; not in a narrow window (edge to edge, as libadwaita's pane when its
+ * sidebar collapses), nor when Appearance sets them flush (their color against the sidebar's sets them apart).
+ */
+export const insetPanes = () => island && !narrow() && look().pane === "inset";
+
+/**
+ * The main pane as one island (a pane with no panels docked beside it: the welcome, a narrow dock): its corners nested
+ * in the window's; on Windows it meets the window's top right corner, where the caption buttons are, square there.
+ */
+export const paneClass = () =>
+  insetPanes()
+    ? `mb-(--pane-inset) ${platform.os === "windows" ? "rounded-tr-none" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) border border-line bg-background shadow-xs`
+    : "bg-background";
+
+/**
  * `inset`: the row at the top of the main pane (the island, `shell.tsx`), level with the window's controls and the
  * sidebar's row, its controls the corner's gap from the pane's edges; edge to edge in a narrow window, the window's
  * bar. `floating`: the row of a panel floating inset over the window (the narrow window's drawer), always inset.
+ * `fit`: as wide as what it holds (the start of a tab bar), not the rest of its row.
  */
-export function TitleBar(props: { class?: string; inset?: boolean; floating?: boolean; children: JSX.Element }) {
+export function TitleBar(props: { class?: string; inset?: boolean; floating?: boolean; fit?: boolean; children: JSX.Element }) {
   const window = hasWindow ? currentWindow() : undefined;
   const inset = () => props.floating || (props.inset && !narrow());
   const height = () => (inset() ? Math.max(barHeight(window) - 2 * paneTop(), paneRow()) - 2 * hairline : barHeight(window));
@@ -61,7 +79,7 @@ export function TitleBar(props: { class?: string; inset?: boolean; floating?: bo
       {/* Its own padding past the controls' room: TitleBar's is the controls' only. */}
       <View
         desktop={{ windowDrag: true }}
-        class={`min-w-0 flex-1 flex-row items-center gap-1 ${inset() ? "" : "px-2"}`}
+        class={`min-w-0 flex-row items-center gap-1 ${props.fit ? "" : "flex-1"} ${inset() ? "" : "px-2"}`}
         style={{ minHeight: height(), paddingHorizontal: inset() ? cornerGap() - hairline : undefined }}
       >
         {props.children}

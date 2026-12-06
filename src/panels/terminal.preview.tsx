@@ -8,7 +8,7 @@ import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import type { Pty } from "../terminal/pty";
-import { keyOf, openPanel, type Panel, panelsOf, panelTitle, setPanels } from "./index";
+import { keyOf, openPanelIn, type Panel, panelsIn, panelTitle, setPanelsIn } from "./index";
 import { TerminalPanel } from "./terminal";
 
 const started = signal<string[]>([]);
@@ -55,27 +55,24 @@ const panel: Panel = { kind: "terminal", id: "t1" };
 const session = signal<string>();
 const hidden = signal(false);
 host.createSession("/work").then((id) => {
-  openPanel(host, id, panel);
+  openPanelIn(host, "/work", panel);
   session.set(id);
 });
 
 const shown = () => {
   const id = session();
-  const open = id && panelsOf(host, id).panels[keyOf(panel)];
+  const open = id && panelsIn(host, "/work").panels[keyOf(panel)];
   return id && open && open.kind === "terminal" && !hidden() ? { id, open } : undefined;
 };
 
 /** The title the shell gave its tab. */
 const title = () => {
-  const id = session();
-  return (id && panelTitle(host, id, keyOf(panel))) || "none";
+  return panelTitle(host, "/work", keyOf(panel)) ?? "none";
 };
 
 function close() {
-  const id = session();
-  if (!id) return;
-  const { [keyOf(panel)]: _, ...rest } = panelsOf(host, id).panels;
-  setPanels(host, id, { ...panelsOf(host, id), panels: rest });
+  const { [keyOf(panel)]: _, ...rest } = panelsIn(host, "/work").panels;
+  setPanelsIn(host, "/work", { ...panelsIn(host, "/work"), panels: rest });
 }
 
 const Action = (props: { label: string; onPress: () => void }) => (
@@ -96,7 +93,7 @@ mount(() => (
     <Text>{`Title ${title()}`}</Text>
     <Text>{`Typed [${JSON.stringify(typed())}]`}</Text>
     <View class="flex-1">
-      <If when={shown()}>{(it) => <TerminalPanel host={host} session={it().id} panel={{ kind: "terminal", id: "t1" }} />}</If>
+      <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} />}</If>
     </View>
   </View>
 ));

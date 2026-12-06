@@ -19,6 +19,7 @@ import {
   FileDiff,
   Folder,
   FolderPlus,
+  FolderTree,
   Globe,
   Link,
   MessageSquare,
@@ -43,7 +44,7 @@ import { Dialog } from "../ui/dialog";
 import { controlHeight, iconSize } from "../ui/scale";
 import { addWorkspace, copyPath, deleteSession, folderName, newSession, startIn, startScratch, StateMark, stateOf, type SessionState } from "../pages/home";
 import { hosts, pairing, servingMachine } from "../machines";
-import { newPanelId, openInShown, toggleDock } from "../panels";
+import { conversationPlace, dockControls, moveConversation, newPanelId, openInShown, toggleDock } from "../panels";
 import { closeSession, openSession, openSettings, pairingDialog, picking, shown, shownSession, toggleSidebar, touch } from "../nav";
 import { ago, fullTime } from "../ui/age";
 import { appKey } from "../ui/app-keys";
@@ -172,7 +173,7 @@ export const commands: Entry[] = [
   { id: "settings", title: "Settings", icon: Settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: keys.settings, run: openSettings },
 ];
 export const togglePalette = () => (open() ? close() : show());
-const commandsPage: Page = { title: "Commands", placeholder: "Run a command", entries: () => [...commands, ...sessionCommands(), ...machineCommands()] };
+const commandsPage: Page = { title: "Commands", placeholder: "Run a command", entries: () => [...commands, ...sessionCommands(), ...panelCommands(), ...machineCommands()] };
 export const showCommands = () => show(commandsPage);
 
 /** The current session's commands, while one is shown (the palette's, and the macOS menu bar's Session menu). */
@@ -191,13 +192,26 @@ export function sessionCommands(): Entry[] {
     ...(busy ? [{ id: "stop", title: "Stop the agent", icon: Square, group, keywords: ["cancel", "interrupt"], run: () => host.stop(session.id) }] : []),
     ...(scratch ? [] : [{ id: "copy-path", title: "Copy workspace path", detail: session.workspace, icon: Copy, group, keywords: ["clipboard", "folder"], run: () => copyPath(session.workspace) }]),
     { id: "share", title: "Share transcript", icon: Share, group, keywords: ["export", "markdown", "send"], run: () => shareSession(host, session).catch((error) => notify(error instanceof Error ? error.message : String(error), { tone: "error" })) },
-    { id: "panel", title: "Toggle panel", icon: PanelRight, group, keywords: ["dock", "side", "right", "hide", "show"], shortcut: keys.panel, run: () => toggleDock("right") },
-    { id: "terminal", title: "Toggle terminal", icon: PanelBottom, group, keywords: ["dock", "bottom", "shell", "hide", "show"], shortcut: keys.terminal, run: () => toggleDock("bottom") },
-    { id: "changes", title: "Show changes", icon: FileDiff, group, keywords: ["diff", "git", "review"], shortcut: keys.changes, run: () => openInShown({ kind: "changes" }) },
-    { id: "new-terminal", title: "New terminal", icon: SquareTerminal, group, keywords: ["shell", "console"], run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
-    { id: "browser", title: "Open browser", icon: Globe, group, keywords: ["web", "preview", "page", "localhost"], run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
     { id: "close", title: "Close session", icon: X, group, run: () => closeSession(host, session.id) },
     { id: "delete", title: "Delete session…", icon: Trash2, group, keywords: ["remove"], run: () => deleteSession(host, session) },
+  ];
+}
+
+/** The panels of the dock on screen (the workspace's, a session's or the draft's), while there is one. */
+export function panelCommands(): Entry[] {
+  if (!dockControls()) return [];
+  const group = "Panels";
+  const centered = conversationPlace() === "center";
+  return [
+    { id: "panel", title: "Toggle side panel", icon: PanelRight, group, keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, run: () => toggleDock("right") },
+    { id: "terminal", title: "Toggle bottom panel", icon: PanelBottom, group, keywords: ["dock", "terminal", "shell", "hide", "show"], shortcut: keys.terminal, run: () => toggleDock("bottom") },
+    { id: "changes", title: "Show changes", icon: FileDiff, group, keywords: ["diff", "git", "review"], shortcut: keys.changes, run: () => openInShown({ kind: "changes" }) },
+    { id: "files", title: "Show files", icon: FolderTree, group, keywords: ["tree", "explorer", "browse"], run: () => openInShown({ kind: "files" }) },
+    { id: "new-terminal", title: "New terminal", icon: SquareTerminal, group, keywords: ["shell", "console"], run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
+    { id: "browser", title: "Open browser", icon: Globe, group, keywords: ["web", "preview", "page", "localhost"], run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
+    centered
+      ? { id: "move-conversation", title: "Move conversation to the side panel", icon: PanelRight, group, keywords: ["chat", "dock", "right"], run: () => moveConversation("right") }
+      : { id: "move-conversation", title: "Move conversation to the center", icon: MessageSquare, group, keywords: ["chat", "dock", "editor"], run: () => moveConversation("center") },
   ];
 }
 
@@ -244,7 +258,7 @@ function rootEntries(): Entry[] {
       run: () => startIn({ host, path }),
     })),
   );
-  const rest = [...commands, ...sessionCommands(), ...machineCommands()];
+  const rest = [...commands, ...sessionCommands(), ...panelCommands(), ...machineCommands()];
   const lately = typed ? [] : recent().flatMap((id) => rest.filter((entry) => entry.id === id).map((entry) => ({ ...entry, group: "Recently used" })));
   return [...lately, ...sessions, ...workspaces, ...rest.filter((entry) => !lately.some((each) => each.id === entry.id))];
 }
@@ -308,7 +322,7 @@ export function CommandPalette() {
 // The app's chords (`appKey`): they work while the composer has the focus too.
 appKey(keys.palette, togglePalette);
 appKey(keys.commands, showCommands);
-// The panels' shortcuts act on the session shown (`panels/index.ts`), as its commands above; none is in `commands`, so
+// The panels' shortcuts act on the dock on screen (`panels/index.ts`), as their commands above; none is in `commands`, so
 // app.tsx's menu bar and keymap do not bind them again.
 appKey(keys.panel, () => toggleDock("right"));
 appKey(keys.terminal, () => toggleDock("bottom"));

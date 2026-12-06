@@ -4,7 +4,7 @@ import { mount, signal, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { Conversation } from "../pages/session";
-import { panelsOf, requested } from "../panels";
+import { panelsIn, requested } from "../panels";
 import { SubagentPanel } from "../panels/subagent";
 
 const host = createHost("preview", echoHarnesses);
@@ -12,8 +12,8 @@ const session = signal<string>();
 host.createSession("/work").then(session.set);
 const subagent = () => {
   const shown = requested();
-  const panel = shown && panelsOf(shown.host, shown.session).panels[shown.key];
-  return shown && panel?.kind === "subagent" ? { session: shown.session, panel } : undefined;
+  const panel = shown && panelsIn(shown.host, shown.workspace).panels[shown.key];
+  return shown && panel?.kind === "subagent" ? { workspace: shown.workspace, panel } : undefined;
 };
 mount(() => (
   <View class="flex-1 flex-row bg-background">
@@ -21,7 +21,7 @@ mount(() => (
     <If when={subagent()}>
       {(shown) => (
         <View accessibilityLabel="Subagent panel" class="w-96 border-l border-border">
-          <SubagentPanel host={host} session={shown().session} panel={shown().panel} />
+          <SubagentPanel host={host} workspace={shown().workspace} session={session()} panel={shown().panel} />
         </View>
       )}
     </If>

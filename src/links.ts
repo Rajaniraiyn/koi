@@ -17,7 +17,7 @@
 import { Clipboard, openUrl, platform } from "nsh";
 import { run } from "process";
 import type { Host } from "./host";
-import { newPanelId, openPanel, panelsOf } from "./panels";
+import { newPanelId, openPanelIn, panelsIn } from "./panels";
 import { notify } from "./ui/toast";
 
 /** What a link points at: a page or app outside Koi, a file of the workspace's machine, or a place in the reply. */
@@ -134,6 +134,21 @@ async function openFile(path: string, home: string) {
   }
 }
 
+/** Shows `path`, a file or folder of `host`'s machine, in the system's file manager there (Finder, Explorer, the desktop's); a mirror's path is copied, as `openExternally` does. */
+export async function revealExternally(host: Host, path: string) {
+  if (host.connection) {
+    await Clipboard.writeText(path);
+    return notify(`${nameOf(path)} is on ${host.name} · Path copied`);
+  }
+  const [command, args] = opener(path, true);
+  try {
+    const { code, stderr } = await run(command, args, { cwd: host.home, timeoutMs: 10_000 });
+    if (code !== 0 && platform.os !== "windows") throw new Error(stderr);
+  } catch {
+    notify(`Couldn't show ${nameOf(path)}`, { tone: "error" });
+  }
+}
+
 /** Opens `url` in the system's browser (or mail app), or says why it could not. */
 export async function openInBrowser(url: string) {
   if (!opensOutside(url)) return notify(`Koi doesn't open ${url.split(":")[0]} links`, { tone: "error" });
@@ -151,20 +166,19 @@ export async function openExternally(host: Host, path: string) {
 }
 
 /**
- * Follows `url`, a link pressed in a reply of `session` on `host` (or in a file of it in `folder`, which a relative
+ * Follows `url`, a link pressed in a reply in `workspace` on `host` (or in a file of it in `folder`, which a relative
  * link starts from instead of the workspace): a file of the workspace's machine or a dev server's page in a panel
  * beside the conversation, another page or a mail link in its app.
  */
-export async function followLink(host: Host, session: string, url: string, folder?: string) {
-  const workspace = host.sessions().find((info) => info.id === session)?.workspace ?? host.home;
+export async function followLink(host: Host, workspace: string, url: string, folder?: string) {
   const target = linkTarget(url, folder ?? workspace, host.home);
   if (target.kind === "anchor") return;
-  if (target.kind === "file") return openPanel(host, session, { kind: "file", path: target.path, line: target.line });
+  if (target.kind === "file") return openPanelIn(host, workspace, { kind: "file", path: target.path, line: target.line });
   if (isLocalPage(url)) {
     const page = pageUrl(host, url);
     // The page again shows its panel, rather than another.
-    const open = Object.values(panelsOf(host, session).panels).find((panel) => panel.kind === "browser" && panel.url === page);
-    return openPanel(host, session, open ?? { kind: "browser", url: page, id: newPanelId() });
+    const open = Object.values(panelsIn(host, workspace).panels).find((panel) => panel.kind === "browser" && panel.url === page);
+    return openPanelIn(host, workspace, open ?? { kind: "browser", url: page, id: newPanelId() });
   }
   await openInBrowser(url);
 }

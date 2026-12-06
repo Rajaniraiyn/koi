@@ -3,7 +3,7 @@
 // dock, for the links in its replies (`links.ts`), the panels they open and the
 // toasts that say what one did. The host reads a few made-up files instead of
 // the disk.
-import { mount, signal, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import { echoHarnesses } from "./harness/echo";
 import { createHost, type FileContent, type Host } from "./host";
 import { Conversation } from "./pages/session";
@@ -41,10 +41,12 @@ host.createSession("/work/koi").then(async (id) => {
 mount(() => (
   <View class="flex-1 flex-row bg-background">
     <View testID="desk" class="flex-1">
-      <If when={desk()}>{(id) => <PanelDock host={host} session={id()} conversation={() => <Conversation host={host} id={id()} />} />}</If>
+      <If when={desk()}>{(id) => <PanelDock host={host} workspace="/work/koi" session={id()} title="Links" header={() => <Text>Links</Text>} conversation={() => <Conversation host={host} id={id()} />} />}</If>
     </View>
     <View testID="phone" class="flex-1">
-      <If when={phone()}>{(shown) => <PanelDock host={shown().mirror} session={shown().id} conversation={() => <Conversation host={shown().mirror} id={shown().id} />} />}</If>
+      <If when={phone()}>
+        {(shown) => <PanelDock host={shown().mirror} workspace="/work/koi" session={shown().id} title="Links" header={() => <Text>Links</Text>} conversation={() => <Conversation host={shown().mirror} id={shown().id} />} />}
+      </If>
     </View>
     <Toasts />
   </View>

@@ -5,7 +5,7 @@ import { mount, signal, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { Conversation } from "../pages/session";
-import { panelsOf, requested } from "../panels";
+import { panelsIn, requested } from "../panels";
 import { PlanPanel } from "../panels/plan";
 import { setFollowUp } from "../settings";
 
@@ -15,15 +15,15 @@ const session = signal<string>();
 host.createSession("/work").then(session.set);
 const plan = () => {
   const shown = requested();
-  return shown && panelsOf(shown.host, shown.session).panels[shown.key]?.kind === "plan" ? shown.session : undefined;
+  return shown && panelsIn(shown.host, shown.workspace).panels[shown.key]?.kind === "plan" ? shown.workspace : undefined;
 };
 mount(() => (
   <View class="flex-1 flex-row bg-background">
     <View class="flex-1"><If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If></View>
     <If when={plan()}>
-      {(session) => (
+      {(workspace) => (
         <View class="w-96 border-l border-border">
-          <PlanPanel host={host} session={session()} />
+          <PlanPanel host={host} workspace={workspace()} session={session()} panel={{ kind: "plan" }} />
         </View>
       )}
     </If>

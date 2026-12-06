@@ -52,7 +52,15 @@ function Report(props: { result?: string; error?: string }) {
   );
 }
 
-export function SubagentPanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "subagent" }> }) {
+export function SubagentPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "subagent" }> }) {
+  return (
+    <If when={props.session} else={<State icon={Bot} title="No session" detail="A subagent's work is in its session's conversation." />}>
+      {(session) => <Run host={props.host} workspace={props.workspace} session={session()} panel={props.panel} />}
+    </If>
+  );
+}
+
+function Run(props: { host: Host; workspace: string; session: string; panel: Extract<Panel, { kind: "subagent" }> }) {
   const scope = { host: props.host, session: props.session };
   const run = () => subagentRun(props.host.chat(props.session).messages, props.panel.toolCallId);
   const live = () => {
@@ -60,7 +68,6 @@ export function SubagentPanel(props: { host: Host; session: string; panel: Extra
     return !!shown && runLive(scope, shown);
   };
   const now = ticking(() => live() && run()?.info?.status === "running");
-  const workspace = () => props.host.sessions().find((session) => session.id === props.session)?.workspace;
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
   return (
     <If
@@ -68,7 +75,7 @@ export function SubagentPanel(props: { host: Host; session: string; panel: Extra
       else={<State icon={Bot} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}
     >
       {(run) => {
-        const facts = () => runFacts(run(), live(), now(), workspace());
+        const facts = () => runFacts(run(), live(), now(), props.workspace);
         const info = () => run().info;
         const meta = () =>
           [
