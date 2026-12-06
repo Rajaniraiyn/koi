@@ -112,6 +112,22 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "nsh": {
+      "commit": "98b97b1cca7ee1a316e22747458d11c112b44c47",
+      "computedHash": "3697be3b7ef311481cbadc984bbb0247426274f843bfee46dddc05024558da0e",
+      "ref": "v0.8.1",
+      "skillPath": "skills/nsh/SKILL.md",
+      "source": "longbridge/nsh",
+      "sourceType": "github"
+    },
+    "nsh-design-guides": {
+      "commit": "98b97b1cca7ee1a316e22747458d11c112b44c47",
+      "computedHash": "1d5549c996bb28400b697c9b1c1e374eb27be0b3d4e3bb44a8bde99bf018fb85",
+      "ref": "v0.8.1",
+      "skillPath": "skills/nsh-design-guides/SKILL.md",
+      "source": "longbridge/nsh",
+      "sourceType": "github"
+    },
     "pick-ui-library": {
       "commit": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
       "computedHash": "088bfc6aea9057892a308b2a1d28daa91086afafbf59e60c73932c4bc6852d61",
