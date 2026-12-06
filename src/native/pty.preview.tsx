@@ -3,7 +3,7 @@
 // how it ended. No agent runs.
 import { mount, signal, Text, View } from "nsh";
 import { homedir } from "os";
-import { canSpawn, spawnShell } from "./pty";
+import { canSpawn, spawnPty, spawnShell } from "./pty";
 
 const output = signal("");
 const exit = signal("running");
@@ -17,10 +17,22 @@ spawnShell(homedir(), 100, 30).then(
   (error) => exit.set(`failed ${error.code ?? ""} ${error.message}`),
 );
 
+// A program of the app's choosing, sized, as `ssh`'s sign-in runs.
+const program = signal("");
+spawnPty("sh", ["-c", "stty size; exit 4"], homedir(), 100, 30).then(
+  (pty) => {
+    let printed = "";
+    pty.onData((data) => (printed += data));
+    pty.onExit((code) => program.set(`program ${code} ${printed.includes("30 100") ? "sized" : "unsized"}`));
+  },
+  (error) => program.set(`program failed ${error.code ?? ""} ${error.message}`),
+);
+
 mount(() => (
   <View>
     <Text>{`Can spawn ${canSpawn}`}</Text>
     <Text>{exit()}</Text>
+    <Text>{program()}</Text>
     <Text>{output().includes("koi-42 100") ? "Printed the sum" : "Nothing yet"}</Text>
   </View>
 ));

@@ -12,6 +12,13 @@
 //! the web have no workspaces: `Finder.available()` is false there, and
 //! `new Finder` throws.
 //!
+//! A `Finder` can also be given its files (`Finder.over`): another machine's
+//! workspace, as `git ls-files` and `git status` list it there. It then walks
+//! and watches nothing, so it needs no capability and works wherever the app
+//! runs; it matches with fff's own matcher (typos forgiven, the match's
+//! quality ranking, the changed files first among equals) and lists folders as
+//! the walked index does. `update` replaces its files.
+//!
 //! Lifetime: a `Finder` is one user of a workspace's index. The first
 //! `new Finder(workspace)` starts the index (its walk, then its watcher and
 //! git statuses); later ones share it; when the last is disposed (or
@@ -25,12 +32,17 @@
 //! scans the index; the engine thread only awaits the answer. The watcher is
 //! what keeps later answers current, so TSX never polls.
 
+mod listed;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
 #[cfg(desktop)]
 use desktop::Index;
+use listed::Listing;
 
 /// What `koi-find` exports to TSX.
 #[native_module("koi-find")]
@@ -63,10 +75,44 @@ pub struct Entry {
     pub status: Option<String>,
 }
 
-/// One user of a workspace's index: the index lives while it has one.
+/// A file `Finder.over` is given: where it is, and its change.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IndexedFile {
+    /// Its path from the workspace, with `/` between folders.
+    pub path: String,
+    /// Its change as git sees it, as one letter (see `Entry.status`); none or empty: unchanged.
+    pub status: Option<String>,
+}
+
+/// Where a finder's files come from.
+#[derive(Clone)]
+enum Source {
+    /// A folder walked, watched and read from git.
+    Walked(Arc<Index>),
+    /// A list it was given.
+    Listed(Arc<Listing>),
+}
+
+impl Source {
+    fn find(&self, query: &str, limit: usize) -> Result<Vec<FileMatch>, JsError> {
+        match self {
+            Self::Walked(index) => index.find(query, limit),
+            Self::Listed(listing) => Ok(listing.find(query, limit)),
+        }
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<Entry>, JsError> {
+        match self {
+            Self::Walked(index) => index.list(dir),
+            Self::Listed(listing) => Ok(listing.list(dir)),
+        }
+    }
+}
+
+/// One user of a workspace's index (the index lives while it has one), or an index of files it was given.
 #[class]
 pub struct Finder {
-    index: Arc<Index>,
+    source: Source,
 }
 
 #[class]
@@ -83,10 +129,29 @@ impl Finder {
             .access
             .authorize_file_with_paths(std::path::Path::new(&workspace), &sys.data_dir.clone().unwrap_or_default(), &sys.paths, false)
             .map_err(|_| JsError::access_denied(format!("`{workspace}` is not granted by capabilities.fs.read"), "fs", workspace.clone()))?;
-        Ok(Self { index: Index::open(&root, sys.data_dir.as_deref())? })
+        Ok(Self { source: Source::Walked(Index::open(&root, sys.data_dir.as_deref())?) })
     }
 
-    /// Whether workspaces are indexed here: the desktops (macOS, Windows, Linux).
+    /// An index of `files` instead of a folder: another machine's workspace, as `git ls-files` and `git status` list it
+    /// there. Nothing is read from this machine, so no capability is needed and it works on every platform. Searched and
+    /// listed as a folder's index is; `update` replaces the files.
+    pub fn over(files: Vec<IndexedFile>) -> Self {
+        Self { source: Source::Listed(Arc::new(Listing::new(files))) }
+    }
+
+    /// Replaces the files of a finder made by `over` (a search in flight finishes with the ones it began with). Throws
+    /// on a finder of a folder, whose files are what is on disk.
+    pub fn update(&self, files: Vec<IndexedFile>) -> Result<(), JsError> {
+        match &self.source {
+            Source::Listed(listing) => {
+                listing.replace(files);
+                Ok(())
+            }
+            Source::Walked(_) => Err(JsError::Error("a finder of a folder takes no files: only one made by `Finder.over` does".into())),
+        }
+    }
+
+    /// Whether folders are walked here: the desktops (macOS, Windows, Linux). `over` works everywhere.
     pub fn available(sys: System) -> bool {
         cfg!(desktop) && sys.os.is_desktop()
     }
@@ -94,15 +159,15 @@ impl Finder {
     /// The `limit` files that match `query` best, best first; with an empty
     /// query, the files changed most recently.
     pub fn find(&self, query: String, limit: u32) -> Later<Vec<FileMatch>> {
-        let index = self.index.clone();
-        Later::new(off_thread(move || index.find(&query, limit as usize)))
+        let source = self.source.clone();
+        Later::new(off_thread(move || source.find(&query, limit as usize)))
     }
 
     /// What is in the folder `dir` (its path from the workspace, `""` for the workspace itself) as the index has
     /// it, git's ignored files left out, hidden ones in: folders first, then files, each by name.
     pub fn list(&self, dir: String) -> Later<Vec<Entry>> {
-        let index = self.index.clone();
-        Later::new(off_thread(move || index.list(&dir)))
+        let source = self.source.clone();
+        Later::new(off_thread(move || source.list(&dir)))
     }
 }
 
@@ -139,6 +204,37 @@ impl Index {
     }
 }
 
+/// What is in the folder `dir` (its path from the workspace, `""` for the workspace itself) of the files given as
+/// `(path, change)`: folders first, then files, each by name; a folder's change is its files' one kind, or `M` when mixed.
+pub fn entries<'a>(files: impl Iterator<Item = (Cow<'a, str>, Option<&'a str>)>, dir: &str) -> Vec<Entry> {
+    let prefix = match dir.trim_matches('/') {
+        "" => String::new(),
+        dir => format!("{dir}/"),
+    };
+    // By name: a folder's entry, and whether anything in it changed.
+    let mut entries: HashMap<String, Entry> = HashMap::new();
+    for (path, status) in files {
+        let Some(rest) = path.strip_prefix(&prefix) else { continue };
+        match rest.split_once('/') {
+            Some((folder, _)) => {
+                let entry = entries.entry(folder.to_owned()).or_insert_with(|| Entry { name: folder.to_owned(), folder: true, status: None });
+                // One kind of change throughout (a new folder's files all untracked) is the folder's; mixed, it changed.
+                entry.status = match (entry.status.take(), status) {
+                    (None, status) => status.map(Into::into),
+                    (Some(was), Some(now)) if was != now => Some("M".into()),
+                    (was, _) => was,
+                };
+            }
+            None => {
+                entries.insert(rest.to_owned(), Entry { name: rest.to_owned(), folder: false, status: status.map(Into::into) });
+            }
+        }
+    }
+    let mut entries: Vec<Entry> = entries.into_values().collect();
+    entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
+    entries
+}
+
 /// Whether `query` asks for hidden files: a `.` starting it or one of its folders.
 pub fn wants_hidden(query: &str) -> bool {
     query.starts_with('.') || query.contains("/.")
@@ -165,6 +261,7 @@ pub fn utf16_indices(text: &str, ranges: &[(u32, u32)]) -> Vec<u32> {
 
 #[cfg(desktop)]
 mod desktop {
+    use std::borrow::Cow;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, OnceLock, Weak};
@@ -175,7 +272,7 @@ mod desktop {
     use fff_search::{FFFMode, FileItem, FilePickerOptions, FuzzySearchOptions, PaginationArgs, QueryParser, SharedFilePicker, SharedFrecency};
     use nsh_core::prelude::*;
 
-    use crate::{Entry, FileMatch, is_hidden, utf16_indices, wants_hidden};
+    use crate::{Entry, FileMatch, entries, is_hidden, utf16_indices, wants_hidden};
 
     /// How long a workspace's first query waits for its walk; after it, what
     /// was walked so far is searched.
@@ -260,34 +357,8 @@ mod desktop {
             });
             let guard = self.files.read().map_err(failed)?;
             let Some(picker) = guard.as_ref() else { return Ok(Vec::new()) };
-            let prefix = match dir.trim_matches('/') {
-                "" => String::new(),
-                dir => format!("{dir}/"),
-            };
-            // By name: a folder's entry, and whether anything in it changed.
-            let mut entries: HashMap<String, Entry> = HashMap::new();
-            for item in picker.get_files().iter().chain(picker.get_overflow_files()).filter(|item| !item.is_deleted()) {
-                let path = item.relative_path(picker);
-                let Some(rest) = path.strip_prefix(&prefix) else { continue };
-                let status = letter(item);
-                match rest.split_once('/') {
-                    Some((folder, _)) => {
-                        let entry = entries.entry(folder.to_owned()).or_insert_with(|| Entry { name: folder.to_owned(), folder: true, status: None });
-                        // One kind of change throughout (a new folder's files all untracked) is the folder's; mixed, it changed.
-                        entry.status = match (entry.status.take(), status) {
-                            (None, status) => status.map(Into::into),
-                            (Some(was), Some(now)) if was != now => Some("M".into()),
-                            (was, _) => was,
-                        };
-                    }
-                    None => {
-                        entries.insert(rest.to_owned(), Entry { name: rest.to_owned(), folder: false, status: status.map(Into::into) });
-                    }
-                }
-            }
-            let mut entries: Vec<Entry> = entries.into_values().collect();
-            entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
-            Ok(entries)
+            let files = picker.get_files().iter().chain(picker.get_overflow_files()).filter(|item| !item.is_deleted());
+            Ok(entries(files.map(|item| (Cow::Owned(item.relative_path(picker)), letter(item))), dir))
         }
     }
 

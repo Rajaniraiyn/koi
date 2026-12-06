@@ -679,6 +679,7 @@ name = "koi-pty"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "libc",
  "nsh-core",
  "portable-pty",
 ]

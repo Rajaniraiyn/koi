@@ -13,3 +13,7 @@ async-channel = "2"
 # The desktops' pseudo-terminals (openpty, ConPTY); elsewhere nothing spawns.
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 portable-pty = "0.9"
+
+# SIGTERM and SIGKILL to a child's process group.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

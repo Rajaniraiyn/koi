@@ -21,17 +21,16 @@ export type Pty = {
 /** Whether this machine runs shells: macOS, Windows and Linux. */
 export const canSpawn: boolean = Shell.available();
 
-/** Starts the user's login shell in `cwd`, `cols` × `rows` cells. Rejects where shells do not run (`canSpawn`), when the app's capabilities grant neither the shell nor `cwd` (`ERR_ACCESS_DENIED`), or when it does not start. */
-export async function spawnShell(cwd: string, cols: number, rows: number): Promise<Pty> {
-  const shell = new Shell(cwd, cols, rows);
+/** Adapts `terminal`, a running koi-pty program, to a `Pty`: its events fan out to the listeners, with what came before the first one kept for it. */
+function adapt(terminal: Shell): Pty {
   const dataListeners = new Set<(data: string) => void>();
   const exitListeners = new Set<(code: number | null) => void>();
-  // Output before anyone listens (the prompt, printed as the shell starts) waits for the first listener.
+  // Output before anyone listens (the prompt, printed as the program starts) waits for the first listener.
   let unread = "";
   let exit: { code: number | null } | undefined;
 
   void (async () => {
-    for (let event = await shell.next(); event; event = await shell.next()) {
+    for (let event = await terminal.next(); event; event = await terminal.next()) {
       if (event.data) {
         if (dataListeners.size) for (const listener of dataListeners) listener(event.data);
         else unread += event.data;
@@ -40,7 +39,7 @@ export async function spawnShell(cwd: string, cols: number, rows: number): Promi
         exit = { code: event.code ?? null };
         for (const listener of exitListeners) listener(exit.code);
         exitListeners.clear();
-        shell.dispose();
+        terminal.dispose();
         return;
       }
     }
@@ -48,13 +47,13 @@ export async function spawnShell(cwd: string, cols: number, rows: number): Promi
 
   return {
     write(data) {
-      if (!exit) shell.write(data);
+      if (!exit) terminal.write(data);
     },
     resize(cols, rows) {
-      if (!exit) shell.resize(cols, rows);
+      if (!exit) terminal.resize(cols, rows);
     },
     kill() {
-      if (!exit) shell.kill();
+      if (!exit) terminal.kill();
     },
     onData(listener) {
       dataListeners.add(listener);
@@ -74,4 +73,18 @@ export async function spawnShell(cwd: string, cols: number, rows: number): Promi
       return () => exitListeners.delete(listener);
     },
   };
+}
+
+/** Starts the user's login shell in `cwd`, `cols` × `rows` cells. Rejects where shells do not run (`canSpawn`), when the app's capabilities grant neither the shell nor `cwd` (`ERR_ACCESS_DENIED`), or when it does not start. */
+export async function spawnShell(cwd: string, cols: number, rows: number): Promise<Pty> {
+  return adapt(new Shell(cwd, cols, rows));
+}
+
+/**
+ * Starts `program` (granted by capabilities.process.execute, by its name or path) with `args` in a pseudo-terminal in
+ * `cwd`, `cols` × `rows` cells: `ssh`'s sign-in prompt, a shell on an SSH machine. It gets what a child gets, and the
+ * user's session (their SSH agent) only if it is `ssh`. Rejects as `spawnShell` does.
+ */
+export async function spawnPty(program: string, args: string[], cwd: string, cols: number, rows: number): Promise<Pty> {
+  return adapt(Shell.spawn(program, args, cwd, cols, rows));
 }
