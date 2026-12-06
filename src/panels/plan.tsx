@@ -1,16 +1,21 @@
 // The agent's to-do list beside the conversation: its latest (of any turn), how
 // far it got, why it last changed (Codex says), and every step, following the
-// agent live as the card over the composer does (src/components/todos.tsx).
+// agent live as the card over the composer does (conversation/todos.tsx).
 import { Scroll, Text, View } from "nsh";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../conversation/todos";
-import type { Host } from "../host";
-import type { Panel } from ".";
+import { definePanel, messagesIn, type Where } from "./kind";
 import { State } from "./parts";
 
+/** The agent's plan, a workspace's one. */
+export type PlanData = { kind: "plan" };
+
+/** The latest plan of the session shown. */
+const planIn = (where: Where) => latestPlan(messagesIn(where));
+
 /** The plan of the session shown: another session shown, it shows that one's. */
-export function PlanPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "plan" }> }) {
-  const plan = () => (props.session ? latestPlan(props.host.chat(props.session).messages) : undefined);
+export function PlanPanel(props: Where & { panel: PlanData }) {
+  const plan = () => planIn(props);
   return (
     <If
       when={plan()}
@@ -33,3 +38,18 @@ export function PlanPanel(props: { host: Host; workspace: string; session?: stri
     </If>
   );
 }
+
+export const planPanel = definePanel<PlanData>({
+  kind: "plan",
+  name: "Plan",
+  icon: ListTodo,
+  Content: PlanPanel,
+  tile: {
+    hint: (where) => {
+      const plan = planIn(where);
+      return plan ? `${progressOf(plan.todos).done} of ${plan.todos.length} steps done` : "";
+    },
+    offered: (where) => !!planIn(where),
+    panel: () => ({ kind: "plan" }),
+  },
+});

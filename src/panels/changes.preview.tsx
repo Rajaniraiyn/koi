@@ -11,7 +11,7 @@ import { patchFiles } from "../host/files";
 import { connect, loopback, serve } from "../sync";
 import { Toasts } from "../ui/toast";
 import { ChangesPanel } from "./changes";
-import { workspaceOf } from "./index";
+import { panelActions, workspaceOf } from "./index";
 
 const patch = `diff --git a/gone.txt b/gone.txt
 deleted file mode 100644
@@ -67,7 +67,15 @@ Promise.all(Object.keys(answers).map((workspace) => host.createSession(workspace
 const Pane = (props: { id: string; host: Host; session?: string; class: string }) => (
   <View testID={props.id} class={`border border-border ${props.class}`}>
     <If when={props.session}>
-      {(session) => <ChangesPanel host={props.host} workspace={workspaceOf(props.host, session())} session={session()} panel={{ kind: "changes", path: "src/a.ts" }} />}
+      {(session) => (
+        <ChangesPanel
+          host={props.host}
+          workspace={workspaceOf(props.host, session())}
+          session={session()}
+          panel={{ kind: "changes", path: "src/a.ts" }}
+          {...panelActions(props.host, workspaceOf(props.host, session()), "changes")}
+        />
+      )}
     </If>
   </View>
 );

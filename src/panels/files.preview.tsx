@@ -10,7 +10,7 @@ import { createHost, type FileEntry, type Host } from "../host";
 import { connect, loopback, serve } from "../sync";
 import { Toasts } from "../ui/toast";
 import { FilesPanel } from "./files";
-import { panelsIn } from "./index";
+import { panelActions, panelsIn } from "./index";
 
 const workspace = "/work/koi";
 const tree: Record<string, FileEntry[]> = {
@@ -60,10 +60,10 @@ mount(() => (
     <Text class="p-1 text-sm text-foreground">{`Opened: ${opened()}`}</Text>
     <View class="flex-1 flex-row">
       <View testID="desk" class="flex-1 border border-border">
-        <If when={session()}>{(id) => <FilesPanel host={host} workspace={workspace} session={id()} panel={{ kind: "files" }} />}</If>
+        <If when={session()}>{(id) => <FilesPanel host={host} workspace={workspace} session={id()} panel={{ kind: "files" }} {...panelActions(host, workspace, "files")} />}</If>
       </View>
       <View testID="phone" class="w-72 border border-border">
-        <If when={mirror()}>{(remote) => <FilesPanel host={remote()} workspace={workspace} session={session()} panel={{ kind: "files" }} />}</If>
+        <If when={mirror()}>{(remote) => <FilesPanel host={remote()} workspace={workspace} session={session()} panel={{ kind: "files" }} {...panelActions(remote(), workspace, "files")} />}</If>
       </View>
     </View>
     <Toasts />

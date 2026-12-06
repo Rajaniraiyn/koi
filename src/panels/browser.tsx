@@ -4,7 +4,7 @@
 // a browser's bar: back, forward, reload (stop while it loads), the address,
 // which takes what is typed (`https://` assumed, `http://` for this machine's
 // and the network's own servers), and opening the page in the system's
-// browser. The page's title names the tab (`setPanelTitle`). A page that does
+// browser. The page's title names the tab. A page that does
 // not load says why, and where no web view shows pages (a terminal, a system
 // without a web engine) the panel offers the system's browser instead.
 //
@@ -12,21 +12,32 @@
 // a phone driving a desktop over the network, the desktop's `localhost` is at
 // its address there (`pageUrl`); where the mirror has none, `localhost` is the
 // phone, which the bar says.
-import { cleanup, effect, openUrl, platform, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
+import { effect, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, TriangleAlert, X } from "nsh-icon-lucide";
-import type { Host } from "../host";
 import { isLocalPage, pageUrl, unreachable } from "../app/links";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { iconSize, small } from "../ui/scale";
-import { keyOf, type Panel, panelsIn, setPanelTitle } from ".";
+import { terminal, touch } from "../lib/platform";
+import { definePanel, newPanelId, type PanelProps } from "./kind";
 import { State } from "./parts";
-import { touch } from "../lib/platform";
 
-/** Where each browser panel is (by its id), so a panel shown again opens the page it left. */
+/** A web page (a dev server's preview, a link from a reply). */
+export type BrowserData = { kind: "browser"; url: string; id: string };
+
+/** Where each browser panel is (by its id), so a panel shown again opens the page it left; a closed one's goes. */
 const pages = new Map<string, string>();
+
+/** A page's host (`localhost:3000`), or the address as given when it is not a URL. */
+const pageName = (url: string) => {
+  try {
+    return new URL(url).host || url || "New page";
+  } catch {
+    return url || "New page";
+  }
+};
 
 /** What was typed as an address: a URL as written, else a host with `https://` (`http://` for a local server). */
 export function addressOf(typed: string): string {
@@ -52,8 +63,7 @@ function failureOf(error: { message: string; code?: string }) {
   }
 }
 
-export function BrowserPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "browser" }> }) {
-  const key = keyOf(props.panel);
+export function BrowserPanel(props: PanelProps<BrowserData>) {
   const id = props.panel.id;
   let view: WebViewRef | undefined;
   /** What the web view loads; navigating within the page leaves it, so it is the last address asked for. */
@@ -64,7 +74,7 @@ export function BrowserPanel(props: { host: Host; workspace: string; session?: s
   const address = signal(src());
   const typing = signal(false);
   /** Whether web views show pages here; a terminal has none to show. */
-  const available = signal(platform.idiom !== "terminal");
+  const available = signal(!terminal);
   if (available()) void WebView.available().then(available.set);
 
   const url = () => nav()?.url || src();
@@ -92,17 +102,8 @@ export function BrowserPanel(props: { host: Host; workspace: string; session?: s
     nav.set(event);
     if (event.url) pages.set(id, event.url);
     if (!typing()) address.set(event.url || src());
-    setPanelTitle(props.host, props.workspace, key, event.title.trim() || undefined);
+    props.retitle(event.title.trim() || undefined);
   };
-
-  cleanup(() => {
-    // A panel closed forgets its page; one moved or hidden keeps it. The dock's change lands first.
-    setTimeout(() => {
-      if (panelsIn(props.host, props.workspace).panels[key]) return;
-      pages.delete(id);
-      setPanelTitle(props.host, props.workspace, key, undefined);
-    }, 0);
-  });
 
   const openOutside = () => void openUrl(url()).catch(() => {});
   /** The page is the session's machine's own, which this device cannot reach. */
@@ -179,3 +180,20 @@ export function BrowserPanel(props: { host: Host; workspace: string; session?: s
     </View>
   );
 }
+
+export const browserPanel = definePanel<BrowserData>({
+  kind: "browser",
+  name: "Browser",
+  icon: Globe,
+  id: (panel) => panel.id,
+  title: (panel) => pageName(panel.url),
+  Content: BrowserPanel,
+  closed: (panel) => void pages.delete(panel.id),
+  // A terminal shows no web pages.
+  tile: {
+    hint: () => "A dev server's page, or any address",
+    offered: () => !terminal,
+    ask: { label: "Address", placeholder: "localhost:3000, or any address", keyboard: "url" },
+    panel: (_, url) => ({ kind: "browser", url, id: newPanelId() }),
+  },
+});

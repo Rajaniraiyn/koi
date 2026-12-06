@@ -8,6 +8,7 @@ import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import type { Panel } from "./index";
+import { offers } from "./kinds";
 import { Launcher } from "./launcher";
 
 const host = createHost("studio", echoHarnesses);
@@ -33,10 +34,10 @@ mount(() => (
     </View>
     <View class="flex-1 flex-row">
       <View testID="wide" class="flex-1 border border-border">
-        <If when={session()}>{(id) => <Launcher host={host} workspace="/work" session={id()} onOpen={opened.set} />}</If>
+        <If when={session()}>{(id) => <Launcher host={host} workspace="/work" session={id()} offers={offers()} onOpen={opened.set} />}</If>
       </View>
       <View testID="narrow" class="w-80 border border-border">
-        <Launcher host={host} workspace="/work" onOpen={opened.set} />
+        <Launcher host={host} workspace="/work" offers={offers()} onOpen={opened.set} />
       </View>
     </View>
   </View>

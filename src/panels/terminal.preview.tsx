@@ -8,7 +8,7 @@ import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import type { Pty } from "../native/pty";
-import { keyOf, openPanelIn, type Panel, panelsIn, panelTitle, setPanelsIn } from "./index";
+import { keyOf, openPanelIn, type Panel, panelActions, panelsIn, panelTitle, setPanelsIn } from "./index";
 import { TerminalPanel } from "./terminal";
 
 const started = signal<string[]>([]);
@@ -93,7 +93,7 @@ mount(() => (
     <Text>{`Title ${title()}`}</Text>
     <Text>{`Typed [${JSON.stringify(typed())}]`}</Text>
     <View class="flex-1">
-      <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} />}</If>
+      <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} {...panelActions(host, "/work", keyOf(panel))} />}</If>
     </View>
   </View>
 ));

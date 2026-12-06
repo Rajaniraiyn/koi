@@ -12,7 +12,7 @@
 import { computed, effect, resource, Scroll, signal, Text, token, View } from "nsh";
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { ChevronDown, ChevronRight, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
+import { ChevronDown, ChevronRight, FileDiff, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import { Counts, shortPath } from "../conversation/tool";
 import type { ChangedFile, Changes, Host } from "../host";
 import { patchFiles } from "../host/files";
@@ -24,8 +24,12 @@ import { focusRing } from "../ui/focus-ring";
 import { IconButton } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { openPanelIn, type Panel } from ".";
-import { gripClass, messageOf, PanelBar, Segmented, State } from "./parts";
+import { messageOf } from "../lib/errors";
+import { definePanel, type PanelProps } from "./kind";
+import { gripClass, PanelBar, Segmented, State } from "./parts";
+
+/** The workspace's uncommitted changes (`git diff`), at `path` when given; with `turn`, only what that turn's tool calls changed. */
+export type ChangesData = { kind: "changes"; path?: string; turn?: string };
 import { touch } from "../lib/platform";
 
 /** How wide the panel is before the diff shows side by side, and before the file list sits beside it. */
@@ -110,7 +114,7 @@ export function turnPatch(parts: AgentPart[], workspace: string) {
   }).join("");
 }
 
-export function ChangesPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "changes" }> }) {
+export function ChangesPanel(props: PanelProps<ChangesData>) {
   const info = () => props.host.sessions().find((session) => session.id === props.session);
   // Each a value of its own: the list changes far more often than these do.
   const workspace = computed(() => props.workspace);
@@ -196,7 +200,7 @@ export function ChangesPanel(props: { host: Host; workspace: string; session?: s
               when={found().files.length}
               else={<State icon={GitBranch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
             >
-              <Review host={props.host} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} />
+              <Review host={props.host} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} open={props.open} />
             </If>
           )}
         </If>
@@ -206,7 +210,15 @@ export function ChangesPanel(props: { host: Host; workspace: string; session?: s
 }
 
 /** The files and their diff. */
-function Review(props: { host: Host; workspace: string; changes: Extract<Changes, { repo: true }>; layout: "unified" | "split"; wide: boolean; path?: string }) {
+function Review(props: {
+  host: Host;
+  workspace: string;
+  changes: Extract<Changes, { repo: true }>;
+  layout: "unified" | "split";
+  wide: boolean;
+  path?: string;
+  open: PanelProps<ChangesData>["open"];
+}) {
   const diff = signal<DiffViewRef>();
   const selected = signal<string>();
   const show = (path: string) => {
@@ -219,7 +231,7 @@ function Review(props: { host: Host; workspace: string; changes: Extract<Changes
     const path = props.path && shortPath(normalize(props.path), props.workspace);
     if (ref && path && props.changes.files.some((file) => file.path === path)) setTimeout(() => show(path), 0);
   });
-  const open = (path: string) => openPanelIn(props.host, props.workspace, { kind: "file", path: `${props.workspace}/${path}` });
+  const open = (path: string) => props.open({ kind: "file", path: `${props.workspace}/${path}` });
   const header = (file: DiffFile) => (
     <Pressable onPress={() => diff()?.toggleFile(file.path)} accessibilityLabel={`${file.collapsed ? "Expand" : "Collapse"} ${file.path}`} class={`flex-1 flex-row items-center gap-2 border-b border-border bg-secondary pl-2 pr-1 ${focusRing}`}>
       <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.tiny} class="text-muted-foreground" />
@@ -279,3 +291,14 @@ function Review(props: { host: Host; workspace: string; changes: Extract<Changes
     </ResizablePanelGroup>
   );
 }
+
+export const changesPanel = definePanel<ChangesData>({
+  kind: "changes",
+  name: "Changes",
+  icon: FileDiff,
+  id: (panel) => panel.turn,
+  title: (panel) => (panel.turn ? "Turn changes" : "Changes"),
+  sessionBound: (panel) => !!panel.turn,
+  Content: ChangesPanel,
+  tile: { hint: () => "What git sees uncommitted, as a diff", shortcut: "changes", panel: () => ({ kind: "changes" }) },
+});

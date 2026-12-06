@@ -48,9 +48,6 @@ export function Segmented<T>(props: { options: readonly { label: string; value: 
 export const gripClass =
   "h-11 w-[3px] scale-y-0 rounded-full bg-muted-foreground opacity-0 transition duration-150 ease-out group-hover:scale-y-[0.45] group-hover:opacity-40 group-active:scale-y-100 group-active:opacity-80";
 
-/** A failure's message, as a state's detail says it. */
-export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 /** Markdown as replies show it: Appearance's reply size, code in quiet bordered boxes. */
 export const prose = () => ({
   root: `${proseText()} text-foreground`,

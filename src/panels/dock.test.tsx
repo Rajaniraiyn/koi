@@ -157,6 +157,12 @@ test("the palette moves the conversation into the side panel and back; the cente
   await app.press("role:option[Move conversation to the center]");
   await app.waitFor("role:button[Terminal]", { state: "gone" });
   expect(app.layout("label:Prompt")?.x ?? 999).toBeLessThan(600);
+  // Back, it still takes presses too.
+  await app.press("role:button[Allow]");
+  await app.waitFor("role:button[Allow]", { state: "gone" });
+  await app.type("label:Prompt", "back");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:echo: back");
 });
 
 test("without a session (the draft) the dock opens terminals, files and changes; a session's panels say they need one", async () => {
@@ -216,4 +222,19 @@ test("with a panel open the conversation still takes presses", async () => {
   await app.waitFor("text:Needs approval");
   await app.press("role:button[Allow]");
   await app.waitFor("role:button[Allow]", { state: "gone" });
+});
+
+test("the conversation moved into a dock of its own still takes presses once another panel opens beside it", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Search commands", "Move conversation");
+  await app.press("role:option[Move conversation to the side panel]");
+  await app.waitFor("role:button[Terminal]");
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:tab[Changes]");
+  await app.press("role:tab[New session]");
+  await app.type("label:Prompt", "hi");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:echo: hi");
 });

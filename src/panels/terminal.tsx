@@ -5,7 +5,7 @@
 // types into a desktop's shell as that desktop does. The shell outlives its
 // view: the dock moving the panel, another workspace shown, a phone's page
 // closed; the host keeps the tail of its output and draws it again when the
-// panel shows. Closing the panel ends it.
+// panel shows. Closing the panel ends it (`closed`).
 //
 // The shell's title names the tab. Once it exits, a bar says how and Restart
 // (or Return) starts another. On touch screens a key bar gives the keys a
@@ -14,16 +14,24 @@
 import { cleanup, signal, Text, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, TriangleAlert } from "nsh-icon-lucide";
-import type { Host } from "../host";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, SquareTerminal, TriangleAlert } from "nsh-icon-lucide";
+import { nameOf } from "../app/links";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
-import { keyOf, type Panel, panelsIn, setPanelTitle } from ".";
+import { messageOf } from "../lib/errors";
 import { touch } from "../lib/platform";
+import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
 
-/** The host's terminal each panel shows, by host, workspace and panel: what a panel shown again attaches to. */
+/** A shell in the workspace, on its machine. */
+export type TerminalData = { kind: "terminal"; id: string };
+
+/** A panel's place among every shell: its host, workspace and id. */
+const placeOf = (where: Where, panel: TerminalData) => `${where.host.name}\n${where.workspace}\n${panel.id}`;
+/** The host's terminal each panel shows, by its place: what a panel shown again attaches to. */
 const opened = new Map<string, string>();
+/** Panels closed before their shell started: the shell ends as it starts. */
+const closedEarly = new Set<string>();
 
 /** What Ctrl and a key send: the key's control character (Ctrl+C is ETX), or the key as it is when it has none. */
 export function withControl(data: string): string {
@@ -46,9 +54,8 @@ const keys = [
 /** How the shell ended, as the bar says it. */
 const exitMessage = (code: number | null) => (code === null ? "The shell was ended" : code === 0 ? "The shell exited" : `The shell exited with code ${code}`);
 
-export function TerminalPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "terminal" }> }) {
-  const at = `${props.host.name}\n${props.workspace}\n${props.panel.id}`;
-  const key = keyOf(props.panel);
+export function TerminalPanel(props: PanelProps<TerminalData>) {
+  const at = placeOf(props, props.panel);
   let view: TerminalRef | undefined;
   /** The host's terminal, once started. */
   const id = signal(opened.get(at));
@@ -81,14 +88,14 @@ export function TerminalPanel(props: { host: Host; workspace: string; session?: 
       const asked = size;
       const terminal = await props.host.openTerminal(props.workspace, asked.cols, asked.rows);
       // The panel closed while it started: nothing shows it.
-      if (!live && !panelsIn(props.host, props.workspace).panels[key]) return void props.host.closeTerminal(terminal).catch(() => {});
+      if (closedEarly.delete(at)) return void props.host.closeTerminal(terminal).catch(() => {});
       opened.set(at, terminal);
       id.set(terminal);
       // Resized while it started.
       if (size !== asked) void props.host.resizeTerminal(terminal, size.cols, size.rows).catch(() => {});
       if (live) attach(terminal);
     } catch (error) {
-      failure.set(error instanceof Error ? error.message : String(error));
+      failure.set(messageOf(error));
     } finally {
       starting = false;
     }
@@ -135,17 +142,10 @@ export function TerminalPanel(props: { host: Host; workspace: string; session?: 
     view?.focus();
   };
 
+  // Hidden, moved or shown elsewhere, the shell goes on (a closed panel's ends in `closed`).
   cleanup(() => {
     live = false;
     unsubscribe();
-    // A panel closed ends its shell; one moved, hidden or shown elsewhere keeps it. The dock's change lands first.
-    setTimeout(() => {
-      if (panelsIn(props.host, props.workspace).panels[key]) return;
-      const terminal = opened.get(at);
-      opened.delete(at);
-      setPanelTitle(props.host, props.workspace, key, undefined);
-      if (terminal) void props.host.closeTerminal(terminal).catch(() => {});
-    }, 0);
   });
 
   const ended = () => {
@@ -168,7 +168,7 @@ export function TerminalPanel(props: { host: Host; workspace: string; session?: 
         cursorClass={exit() ? "bg-transparent" : "bg-foreground/60"}
         onData={({ data }) => send(data)}
         onResize={({ cols, rows }) => resized(cols, rows)}
-        onTitleChange={({ title }) => setPanelTitle(props.host, props.workspace, key, title.trim() || undefined)}
+        onTitleChange={({ title }) => props.retitle(title.trim() || undefined)}
         class="flex-1 bg-background pl-2 pt-1"
       />
       <If when={ended()}>
@@ -222,3 +222,25 @@ function Key(props: { label: string; icon?: string; onPress: () => void }) {
     </Base>
   );
 }
+
+export const terminalPanel = definePanel<TerminalData>({
+  kind: "terminal",
+  name: "Terminal",
+  icon: SquareTerminal,
+  id: (panel) => panel.id,
+  side: "bottom",
+  Content: TerminalPanel,
+  closed: (panel, where) => {
+    const at = placeOf(where, panel);
+    const terminal = opened.get(at);
+    opened.delete(at);
+    if (terminal) void where.host.closeTerminal(terminal).catch(() => {});
+    else closedEarly.add(at);
+  },
+  // A shell runs on the workspace's machine, so a phone has one too.
+  tile: {
+    hint: (where) => (where.host.connection ? `A shell on ${where.host.name}` : `A shell in ${nameOf(where.workspace)}`),
+    shortcut: "terminal",
+    panel: () => ({ kind: "terminal", id: newPanelId() }),
+  },
+});

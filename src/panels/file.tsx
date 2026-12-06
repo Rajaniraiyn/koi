@@ -9,7 +9,8 @@
 // each say so.
 import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, token, View } from "nsh";
 import { Editor, type EditorRef, TextView } from "nsh/base";
-import { Copy, ExternalLink, FileQuestion, RotateCw, TriangleAlert } from "nsh-icon-lucide";
+import { isToolUIPart } from "ai";
+import { Copy, ExternalLink, FilePen, FileQuestion, FileText, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { FileContent, Host } from "../host";
 import { followLink, folderOf, nameOf, normalize, openExternally } from "../app/links";
 import { display } from "../settings/preferences";
@@ -17,8 +18,14 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
-import type { Panel } from ".";
-import { messageOf, PanelBar, prose, Segmented, State } from "./parts";
+import { changesOf, resolvePath, shortPath } from "../conversation/tool";
+import type { AgentMessage } from "../host/messages";
+import { messageOf } from "../lib/errors";
+import { definePanel, messagesIn, type Where } from "./kind";
+import { PanelBar, prose, Segmented, State } from "./parts";
+
+/** A file of the workspace's machine, at `line` when given: text, Markdown, an image. */
+export type FileData = { kind: "file"; path: string; line?: number };
 
 const views = [
   { label: "Preview", value: false },
@@ -45,7 +52,7 @@ export function crumbsOf(path: string, workspace: string, home: string) {
   return root ? [label, ...rest] : rest;
 }
 
-export function FilePanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "file" }> }) {
+export function FilePanel(props: Where & { panel: FileData }) {
   // A value of its own: the panel opened again at another line reads the file once.
   const path = computed(() => normalize(props.panel.path));
   const file = resource(path, (at) => props.host.readFile(at));
@@ -180,3 +187,50 @@ function Code(props: { text: string; path: string; line?: number }) {
     />
   );
 }
+
+/** How many recently touched files the launcher lists. */
+const recentLimit = 6;
+
+/** The files the session's tools touched, newest first: what they read and what they changed (`changed`). */
+export function recentFiles(messages: AgentMessage[], workspace: string, limit = recentLimit) {
+  const files = new Map<string, boolean>();
+  for (const message of [...messages].reverse()) {
+    for (const part of [...message.parts].reverse()) {
+      const changed = isToolUIPart(part) ? changesOf(part).map((change) => change.path) : [];
+      const read = part.type === "tool-read" && part.input?.file_path ? [part.input.file_path] : [];
+      for (const [path, edited] of [...changed.map((each) => [each, true] as const), ...read.map((each) => [each, false] as const)]) {
+        if (!path) continue;
+        const full = resolvePath(path, workspace);
+        files.set(full, (files.get(full) ?? false) || edited);
+        if (files.size >= limit) return [...files].map(([path, edited]) => ({ path, changed: edited }));
+      }
+    }
+  }
+  return [...files].map(([path, edited]) => ({ path, changed: edited }));
+}
+
+export const filePanel = definePanel<FileData>({
+  kind: "file",
+  name: "File",
+  icon: FileText,
+  id: (panel) => panel.path,
+  title: (panel) => nameOf(normalize(panel.path)),
+  Content: FilePanel,
+  suggest: (where) => {
+    const root = where.workspace.replace(/\/$/, "");
+    return {
+      title: "Recent files",
+      rows: recentFiles(messagesIn(where), where.workspace).map((file) => {
+        // Its folder as the row says it: from the workspace, none for the workspace's own.
+        const folder = folderOf(file.path);
+        return {
+          id: file.path,
+          icon: file.changed ? FilePen : FileText,
+          title: nameOf(file.path),
+          detail: folder === root ? undefined : shortPath(folder, where.workspace),
+          panel: { kind: "file", path: file.path },
+        };
+      }),
+    };
+  },
+});

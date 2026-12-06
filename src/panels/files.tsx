@@ -13,7 +13,7 @@
 import { Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { FileText, Folder, FolderOpen, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
+import { FileText, Folder, FolderOpen, FolderTree, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
 import type { FileEntry, FileMatch, Host } from "../host";
 import { revealExternally } from "../app/links";
 import { Button } from "../ui/button";
@@ -23,8 +23,9 @@ import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
-import { openPanelIn, type Panel } from ".";
-import { messageOf, PanelBar, State } from "./parts";
+import { messageOf } from "../lib/errors";
+import { definePanel, type PanelProps } from "./kind";
+import { PanelBar, State } from "./parts";
 import { terminal, touch } from "../lib/platform";
 
 /** A change's letter's color, as the changes panel's. */
@@ -42,7 +43,10 @@ type Listing = { entries: FileEntry[] } | { failure: string };
 /** What a row is: a file or folder at `path` from the workspace, a match of the filter, or a folder's note (listing, failed). */
 type Row = { path: string; folder: boolean; status?: string; note?: string };
 
-export function FilesPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "files" }> }) {
+/** The workspace's files, as a tree. */
+export type FilesData = { kind: "files" };
+
+export function FilesPanel(props: PanelProps<FilesData>) {
   /** Each folder's listing, by its path from the workspace (`""` the workspace's own). */
   const listings = signal<Record<string, Listing>>({});
   const expanded = signal<string[]>([]);
@@ -126,7 +130,7 @@ export function FilesPanel(props: { host: Host; workspace: string; session?: str
   };
 
   const absolute = (path: string) => `${props.workspace.replace(/\/$/, "")}/${path}`;
-  const open = (path: string) => openPanelIn(props.host, props.workspace, { kind: "file", path: absolute(path) });
+  const open = (path: string) => props.open({ kind: "file", path: absolute(path) });
 
   function act(id: "open" | "copy" | "reveal", row: Row) {
     if (id === "open") return open(row.path);
@@ -245,3 +249,11 @@ export function FilesPanel(props: { host: Host; workspace: string; session?: str
     </View>
   );
 }
+
+export const filesPanel = definePanel<FilesData>({
+  kind: "files",
+  name: "Files",
+  icon: FolderTree,
+  Content: FilesPanel,
+  tile: { hint: () => "The workspace's files, as a tree", panel: () => ({ kind: "files" }) },
+});

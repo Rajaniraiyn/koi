@@ -1,7 +1,7 @@
 // The launcher: what an empty dock offers to open, truthfully, as a grid or a list.
 import { expect, open, test } from "nsh/test";
 import type { AgentMessage } from "../host/messages";
-import { recentFiles } from "./launcher";
+import { recentFiles } from "./file";
 
 const app = () => open("./launcher.preview.tsx", { platform: "linux", width: 1200, height: 800 });
 

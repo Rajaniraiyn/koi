@@ -7,15 +7,18 @@ import { Scroll, signal, Text, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { subagentRun } from "../host/messages";
+import { subagentRun, subagentsIn } from "../host/messages";
 import { StatusMark } from "../conversation/subagents";
 import { runFacts, runLive, stepsSaid, subagentStates, ticking, ToolScope } from "../conversation/tool";
 import { compact, type Segment, segments, Work } from "../conversation/work";
 import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
 import { iconSize } from "../ui/scale";
-import type { Panel } from ".";
+import { definePanel, messagesIn, type Where } from "./kind";
 import { prose, State } from "./parts";
+
+/** A subagent's work: the tool call that started it (Claude's Task/Agent, Codex's collab agents). */
+export type SubagentData = { kind: "subagent"; toolCallId: string };
 
 /** The task it was given: a few lines, opening to all of it when it is long. */
 function Task(props: { prompt: string }) {
@@ -52,7 +55,7 @@ function Report(props: { result?: string; error?: string }) {
   );
 }
 
-export function SubagentPanel(props: { host: Host; workspace: string; session?: string; panel: Extract<Panel, { kind: "subagent" }> }) {
+export function SubagentPanel(props: Where & { panel: SubagentData }) {
   return (
     <If when={props.session} else={<State icon={Bot} title="No session" detail="A subagent's work is in its session's conversation." />}>
       {(session) => <Run host={props.host} workspace={props.workspace} session={session()} panel={props.panel} />}
@@ -60,7 +63,7 @@ export function SubagentPanel(props: { host: Host; workspace: string; session?: 
   );
 }
 
-function Run(props: { host: Host; workspace: string; session: string; panel: Extract<Panel, { kind: "subagent" }> }) {
+function Run(props: { host: Host; workspace: string; session: string; panel: SubagentData }) {
   const scope = { host: props.host, session: props.session };
   const run = () => subagentRun(props.host.chat(props.session).messages, props.panel.toolCallId);
   const live = () => {
@@ -126,3 +129,25 @@ const wordsOf = (segment: Segment) => (segment.kind === "text" ? segment : null)
 
 /** Its words, as Markdown, streaming while it writes. */
 const Words = (props: { text: string; streaming: boolean }) => <TextView selectable markdown={props.text} options={{ streaming: props.streaming }} classes={prose()} />;
+
+export const subagentPanel = definePanel<SubagentData>({
+  kind: "subagent",
+  name: "Subagent",
+  icon: Bot,
+  id: (panel) => panel.toolCallId,
+  sessionBound: () => true,
+  Content: SubagentPanel,
+  // The session's subagents, the latest first.
+  suggest: (where) => {
+    const session = where.session;
+    if (!session) return undefined;
+    const runs = messagesIn(where).flatMap((message) => (message.role === "assistant" ? subagentsIn(message) : [])).reverse();
+    return {
+      title: "Subagents",
+      rows: runs.map((run) => {
+        const facts = runFacts(run, runLive({ host: where.host, session }, run), Date.now(), where.workspace);
+        return { id: run.toolCallId, icon: Bot, title: facts.name, detail: subagentStates[facts.status], panel: { kind: "subagent", toolCallId: run.toolCallId } };
+      }),
+    };
+  },
+});
