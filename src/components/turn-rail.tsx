@@ -9,8 +9,9 @@
 // height holds share ticks, each standing for a run of turns (the run's
 // current one, else its first, is what it shows and jumps to). The rail is for a
 // pointer: desktops and the web mount it, touch screens do not.
-import { keymap, reduceMotion, signal, Text, View, type WheelEvent } from "nsh";
+import { reduceMotion, signal, Text, View, type WheelEvent } from "nsh";
 import { Tooltip } from "nsh/base";
+import { appKey } from "../ui/app-keys";
 
 /** Steps the previous and next turn: Mod+Alt+Up and Mod+Alt+Down. */
 export const turnKeys = { previous: "mod+alt+up", next: "mod+alt+down" };
@@ -70,8 +71,8 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
     // Before the first turn (nothing read yet) Down goes to the first.
     jump(from < 0 ? (by > 0 ? 0 : last()) : from + by);
   };
-  keymap.bind(turnKeys.previous, () => step(-1), { when: "always" });
-  keymap.bind(turnKeys.next, () => step(1), { when: "always" });
+  appKey(turnKeys.previous, () => step(-1), { when: "always" });
+  appKey(turnKeys.next, () => step(1), { when: "always" });
 
   let carried = 0;
   const ticks = () => ticksOf(props.turns.length, height());

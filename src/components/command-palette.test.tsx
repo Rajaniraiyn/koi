@@ -52,10 +52,10 @@ test("every New session opens the draft: the palette's workspace row and Mod+N m
   await app.type("label:Search commands", "new session in tmp");
   await app.keyboard.press("enter");
   await until(() => !app.shows(palette));
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   expect(app.shows("text:now")).toBe(false);
   await app.keyboard.press("mod+n");
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   expect(app.shows("text:now")).toBe(false);
   await app.keyboard.press("mod+k");
   await app.waitFor(`${palette} >> text:Workspaces`);
@@ -68,14 +68,14 @@ const preview = "./command-palette.preview.tsx";
 test("the current session's commands, its permission modes as a list of their own, and commands used lately first", async () => {
   const app = await open(preview, desktop);
   await app.press("role:button[New session in work]");
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("text:echo: Hello");
   // The command asking to run shows in full before it is allowed.
   expect(app.shows("label:Command")).toBe(true);
   // Mod+N opens a draft beside it, in its workspace, and makes no session.
   await app.keyboard.press("mod+n");
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   expect(app.shows("text:echo: Hello")).toBe(false);
   await app.press("text:Hello >> nth=0");
   await app.waitFor("text:echo: Hello");
@@ -111,7 +111,7 @@ test("in a browser the commands Alt's keystrokes, the browser keeping Mod+N and 
 test("on Windows an approval's primary action comes first", async () => {
   const app = await open(preview, { platform: "windows", width: 1100, height: 720 });
   await app.press("role:button[New session in work]");
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
   expect(app.layout("role:button[Allow]")?.x ?? Infinity).toBeLessThan(app.layout("role:button[Deny]")?.x ?? 0);

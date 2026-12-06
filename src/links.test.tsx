@@ -34,8 +34,8 @@ async function withLinks(links: string) {
     ...desktop,
     modules: { process: { run: (command: string, args: string[]) => (opened.push({ command, args }), { code: 0, stdout: "", stderr: "" }) } },
   });
-  await app.waitFor("id:phone >> text:Ask anything");
-  await app.type("id:desk >> text:Ask anything", links);
+  await app.waitFor("id:phone >> label:Prompt");
+  await app.type("id:desk >> label:Prompt", links);
   await app.press("id:desk >> role:button[Send]");
   await app.waitFor("id:phone >> text:Needs approval");
   return { app, opened };

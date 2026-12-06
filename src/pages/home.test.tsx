@@ -8,11 +8,11 @@ const inSidebar = (app: { count(selector: string): number }) => app.count("text:
 test("a workspace's New session opens the draft, which its first prompt makes a session; its context menu deletes it", async () => {
   const app = await open("./home.preview.tsx", desktop);
   await app.press("role:button[New session in work]");
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   expect(app.enabled("role:button[Send]")).toBe(false);
   // No session yet: the draft makes none until it is sent.
   expect(app.shows("text:now")).toBe(false);
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   expect(app.enabled("role:button[Send]")).toBe(true);
   await app.press("role:button[Send]");
   // The echo agent asks for an approval: the row says so, and the bar shows the session.
@@ -32,7 +32,7 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
 test("a workspace folds its sessions away, and the search field narrows them by title", async () => {
   const app = await open("./home.preview.tsx", desktop);
   await app.press("role:button[New session in work]");
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitUntil(() => inSidebar(app));
   await app.press("label:Collapse work");

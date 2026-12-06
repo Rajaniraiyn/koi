@@ -5,7 +5,7 @@ const desktop = { platform: "macos", width: 1000, height: 700 } as const;
 test("Escape in the sidebar's search clears it first, then leaves it", async () => {
   const app = await open("./home.preview.tsx", desktop);
   await app.press("role:button[New session in work]");
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("label:Search sessions");
   await app.type("label:Search sessions", "nothing like it");

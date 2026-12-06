@@ -5,7 +5,7 @@ import { expect, open, test } from "nsh/test";
 
 test("on iOS the model and permission pickers are the system's menus, not drawn popups", async () => {
   const app = await open("../pages/session.preview.tsx", { platform: "ios" });
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   expect(app.shows("role:button[Model]")).toBe(true);
   expect(app.shows("label:Permission mode: Default")).toBe(true);
   expect(app.shows("label:Search models")).toBe(false);
@@ -13,7 +13,7 @@ test("on iOS the model and permission pickers are the system's menus, not drawn 
 
 test("on Android the model picker is a sheet of every agent's models, and choosing one closes it", async () => {
   const app = await open("../pages/session.preview.tsx", { platform: "android" });
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   await app.press("role:button[Model]");
   await app.waitFor("label:Models >> text:Claude Code");
   await app.waitFor("label:Models >> text:Codex");

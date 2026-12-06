@@ -2,6 +2,12 @@
   "version": 2,
   "packages": [
     {
+      "name": "koi-find",
+      "version": "0.1.0",
+      "path": "ext/koi-find",
+      "module": "koi-find"
+    },
+    {
       "name": "koi-folder-picker",
       "version": "0.1.0",
       "path": "ext/koi-folder-picker",

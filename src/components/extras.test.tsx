@@ -16,7 +16,7 @@ test("picked images wait above the prompt, go with it to the agent and show in i
   await app.press("role:button[Remove cat.png]");
   await app.waitFor("role:button[Remove cat.png]", { state: "gone" });
   await app.press("role:button[Attach images]");
-  await app.type("text:Ask anything", "what is this");
+  await app.type("label:Prompt", "what is this");
   await app.press("role:button[Send]");
   // The echo agent got the text and the image, as Claude Code's and Codex's adapters take them.
   await app.waitFor(`text:echo: [{"type":"text","text":"what is this"},{"type":"image","data":"${pngBase64}","mediaType":"image/png"}]`);
@@ -27,7 +27,7 @@ test("picked images wait above the prompt, go with it to the agent and show in i
 test("dictation writes what is said after what was typed, until stopped", async () => {
   const app = await open("../pages/session.preview.tsx", { platform: "macos" });
   await app.waitFor("text:What should we work on?");
-  await app.type("text:Ask anything", "Please");
+  await app.type("label:Prompt", "Please");
   await app.press("role:button[Dictate]");
   await app.fake("nsh-extra/speech", "hear", ["fix the build"]);
   await app.waitFor("text:Please fix the build");
@@ -39,7 +39,7 @@ test("dictation writes what is said after what was typed, until stopped", async 
 test("a session's transcript goes to the share sheet", async () => {
   const app = await open("../pages/home.preview.tsx", { platform: "macos", width: 1000, height: 700 });
   await app.press("role:button[New session in work]");
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("text:Needs approval >> nth=0");
   await app.fake("nsh-extra/share", "answer", [{ action: "shared" }]);

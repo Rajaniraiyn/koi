@@ -84,7 +84,7 @@ test("a narrow pane presents the right dock as a drawer over the conversation", 
 
 test("on a phone a panel opens in a drawer with a header, and the page's Panels button brings it back", async () => {
   const app = await open("./dock.preview.tsx", { platform: "android" });
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   await app.press("role:button[Open file]");
   await app.waitFor("text:Panels");
   expect(app.shows("role:tab[README.md]")).toBe(true);

@@ -3,10 +3,22 @@
 // the send (or, while the agent works and nothing is typed, stop) button. On a
 // keyboard Return sends and Shift+Return breaks the line, or the other way
 // round as Settings says; Mod+Return always sends. Touch keyboards' Return
-// breaks the line. While the agent works a prompt steers its turn. Docked over
-// the conversation, the card is a translucent material that blurs what scrolls
-// under it, where the platform blurs a backdrop (not Linux; not a terminal,
-// where nothing floats); elsewhere it is solid.
+// breaks the line. While the agent works a prompt follows up on its turn as
+// Settings says (`followUp`: steering it, or queued for when it ends), and
+// Alt+Return (Option+Return) does the other; the placeholder and Send's
+// tooltip say which. Docked over the conversation, the card is a translucent
+// material that blurs what scrolls under it, where the platform blurs a
+// backdrop (not Linux; not a terminal, where nothing floats); elsewhere it is
+// solid.
+//
+// The text area is nsh's RichEditor: `/` starting the prompt opens the
+// agent's commands, skills and built-ins, `@` the workspace's files (and
+// Claude's subagents), each filtered as one types (`suggestions.tsx`); a file
+// or subagent taken is a chip in the text, deleted as one character, and is
+// sent as the agent reads it (`mentions.ts`); `code` between backticks takes
+// the code font. The draft stays plain text (`@path`), so drafts, history and
+// dictation keep working on it. A terminal keeps a plain text field: what is
+// typed there is sent as it is, `@path` included.
 //
 // It owns its keys, the same in a session and in a new session's draft: Mod+L
 // (Alt+L on the web) focuses it; Escape stops the agent's turn while it works
@@ -22,23 +34,51 @@
 // that takes its place. The keyboard's focus in
 // the text area draws the card's border in the theme's ring color.
 import { cleanup, effect, type InputRef, keymap, platform, signal, Text, token, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import {
+  Button,
+  Code,
+  chain,
+  command,
+  createRichEditor,
+  defineExtension,
+  deleteRange,
+  Document,
+  History,
+  Input,
+  insertContent,
+  keymap as editorKeys,
+  Paragraph,
+  RichEditor,
+  RichEditorPlugin,
+  type RichNodeViewProps,
+  type RichRange,
+  replaceSuggestion,
+  richExtension,
+  setSuggestionOpen,
+  setTextSelection,
+  suggestion,
+} from "nsh/base";
+import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "nsh-icon";
-import { ArrowUp } from "nsh-icon-lucide";
+import { ArrowUp, Bot, FileText } from "nsh-icon-lucide";
 import { composerFocused, registerComposer, takeFocusOnShow } from "../focus";
 import { touch } from "../nav";
-import { sendKey } from "../settings";
+import { followUp, sendKey } from "../settings";
 import { focusRing } from "../ui/focus-ring";
+import { terminal } from "../ui/glyph";
+import { overComposer } from "../ui/app-keys";
 import { Tip } from "../ui/icon-button";
 import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
 import { acceptImages, type ImageAttachment } from "../attachments";
-import { type Host, imageLimits } from "../host";
+import { type FileMatch, type Host, imageLimits, type SlashCommand } from "../host";
 import { Spinner } from "../ui/spinner";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { DictationButton } from "./dictation";
+import { contentSize, docOf, fuzzyMatch, type Mention, textOf } from "./mentions";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
+import { type Suggestion, SuggestionList } from "./suggestions";
 import { approvalKeys, approvalPending, denyPending } from "./tool";
 
 /** The text area: two lines at first, growing to this, then scrolling. */
@@ -47,16 +87,30 @@ const lines = { min: 48, max: 208 };
 const compactWidth = 480;
 /** How long a pressed Stop holds while the turn goes on, before it can be pressed again (T3 Code's pending stop). */
 const stopGrace = 5000;
+/** How many files `@` lists. */
+const fileLimit = 30;
 /** Focuses the composer: Mod+L, or on the web (whose browser keeps Mod+L for its address bar) Alt+L, as `keys` does. */
 export const focusKey = platform.os === "web" ? "alt+l" : "mod+l";
+/** Sends what is typed as the other follow-up while the agent works (queued instead of steering, or the other way). */
+export const otherIntentKey = "alt+enter";
+
+/** What a send asks for: a prompt now, or while the agent works, to steer its turn or to wait for the next. */
+export type SendIntent = "send" | "steer" | "queue";
+
+/** What `/` and `@` offer: the session agent's commands, skills and subagents, and the files of its workspace. */
+export type ComposerSuggestions = {
+  commands: () => Promise<SlashCommand[]>;
+  files: (query: string) => Promise<FileMatch[]>;
+};
 
 export function Composer(props: {
   draft: string;
   onDraft: (text: string) => void;
-  onSend: () => void;
+  /** Sends the draft: `send` from Return (while the agent works, as `followUp` says), the other follow-up from Alt+Return. */
+  onSend: (intent: SendIntent) => void;
   /** Stops the running turn (Stop, Escape); none: nothing to stop (a draft). */
   onStop?: () => void;
-  /** The agent works: a prompt steers its turn. */
+  /** The agent works: a prompt follows up on its turn. */
   busy: boolean;
   /** Sending is not possible now (a draft being made into a session). */
   disabled?: boolean;
@@ -70,8 +124,9 @@ export function Composer(props: {
   docked: boolean;
   /** The images going with the next prompt (none: the composer takes no images). */
   attachments?: { images: ImageAttachment[]; onChange: (images: ImageAttachment[]) => void };
+  /** What `/` and `@` list; none: they are typed as they are. */
+  suggestions?: ComposerSuggestions;
 }) {
-  const height = signal(lines.min);
   /** The card's width; 0 until it is laid out, when a touch screen starts compact. */
   const width = signal(0);
   const compact = () => (width() ? width() < compactWidth : touch);
@@ -90,28 +145,26 @@ export function Composer(props: {
   };
   const images = () => props.attachments?.images ?? [];
   const empty = () => !props.draft.trim() && !images().length;
-  const send = () => !empty() && !props.disabled && props.onSend();
+  const send = (intent: SendIntent = "send") => !empty() && !props.disabled && props.onSend(intent);
+  /** Alt+Return: while the agent works, the follow-up Settings does not choose; idle, a send as any. */
+  const sendOther = () => send(props.busy ? (followUp() === "steer" ? "queue" : "steer") : "send");
   const attach = (added: ImageAttachment[]) => {
     if (added.length) props.attachments?.onChange([...images(), ...added]);
   };
+  /** Pasted images attach (as `imageLimits` allows); text pastes as usual. A terminal pastes text alone. */
+  const takesImages = () => Boolean(props.attachments) && !terminal;
 
-  let input: InputRef | undefined;
+  const field = terminal ? plainField(props) : richField(props, { send, sendOther, takesImages, attach });
   const focused = signal(false);
-  /** The caret (or selection), as the text area last reported it; at the end at first. */
-  const caret = signal({ start: props.draft.length, end: props.draft.length });
-  const placeCaret = (at: number) => {
-    input?.setSelection(at);
-    caret.set({ start: at, end: at });
-  };
+  const onFocus = () => (focused.set(true), composerFocused(true));
+  const onBlur = () => (focused.set(false), composerFocused(false));
   /** Focuses the text area with the caret after what is typed (T3 Code's `focusAtEnd`). */
   const focusAtEnd = () => {
-    input?.focus();
-    placeCaret(props.draft.length);
+    field.focus();
+    field.placeCaret("end");
   };
   cleanup(registerComposer({ focus: focusAtEnd }));
   keymap.bind(focusKey, focusAtEnd, { when: "always" });
-  /** On desktops it takes the focus as it shows; on touch screens only when asked (a phone's New session). */
-  const autoFocus = takeFocusOnShow();
 
   // The history: the prompt recalled (its index), while the composer shows it as it was (T3 Code's position), and what
   // was typed before the first Up, which Down past the newest brings back.
@@ -129,36 +182,42 @@ export function Composer(props: {
     if (at < 0) return;
     const text = at >= history.length ? typed : history[at];
     recalled.set(at >= history.length ? null : at);
+    field.setText(text);
     props.onDraft(text);
     // Up leaves the caret at the start, so Up again goes further back; Down at the end.
-    placeCaret(step < 0 ? 0 : text.length);
+    field.placeCaret(step < 0 ? "start" : "end");
   };
-  const caretIn = () => ({ start: Math.min(caret().start, props.draft.length), end: Math.min(caret().end, props.draft.length) });
-  const atStart = () => caretIn().start === 0 && caretIn().end === 0;
-  const atEnd = () => caretIn().start === props.draft.length && caretIn().end === props.draft.length;
+
+  // The app's chords, over the rich editor while it has the focus (a terminal's field lets them by).
+  effect(() => {
+    if (focused() && !terminal) return overComposer();
+  });
 
   // Its keys, while the text area has the focus. Mod+Return comes before the text area's own line break. While a
   // tool call waits for approval its keys (Mod+Return allows, Escape denies) are the ones bound: these stand aside.
+  // While `/` or `@` lists, Escape closes the list and Up and Down move in it.
   effect(() => {
     if (!focused()) return;
     const unbind: (() => void)[] = [];
+    const listing = field.listing();
     if (!approvalPending()) {
-      unbind.push(keymap.bind("mod+enter", send, { when: "always", overFocused: true }));
+      unbind.push(keymap.bind("mod+enter", () => send(), { when: "always", overFocused: true }));
       // Escape stops a running turn; idle, it does nothing (what is typed stays).
-      if (props.busy && props.onStop) unbind.push(keymap.bind("escape", stop, { when: "always" }));
+      if (props.busy && props.onStop && !listing) unbind.push(keymap.bind("escape", stop, { when: "always", overFocused: true }));
     } else {
       // The text area would keep Escape from the approval's binding: deny from here.
       unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));
     }
-    if (!images().length && props.history?.length) {
-      if (atStart()) unbind.push(keymap.bind("up", () => recall(-1), { when: "always" }));
-      if (atEnd() && walking() !== null) unbind.push(keymap.bind("down", () => recall(1), { when: "always" }));
+    if (!images().length && props.history?.length && !listing) {
+      if (field.atStart()) unbind.push(field.bindKey("up", () => recall(-1)));
+      if (field.atEnd() && walking() !== null) unbind.push(field.bindKey("down", () => recall(1)));
     }
     return () => unbind.forEach((off) => off());
   });
 
-  /** Pasted images attach (as `imageLimits` allows); text pastes as usual. A terminal pastes text alone. */
-  const takesImages = () => Boolean(props.attachments) && platform.idiom !== "terminal";
+  const intentLabel = () => (followUp() === "queue" ? "Queue for when the turn ends" : "Steer the running turn");
+  const otherLabel = () => (followUp() === "queue" ? "steers the running turn instead" : "queues it for when the turn ends");
+  const placeholder = () => (!props.busy ? "Ask anything" : followUp() === "queue" ? "Queue a follow-up" : "Steer the agent while it works");
   return (
     <View
       onLayout={({ bounds }) => width.set(bounds.size.width)}
@@ -167,35 +226,10 @@ export function Composer(props: {
       // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur.
       style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
     >
+      {/* On touch screens the list sits in the card, over the text and so over the keyboard. */}
+      {field.list()}
       <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
-      <View class="px-4 pt-3.5 pb-2">
-        <Input
-          ref={(node) => (input = node)}
-          value={props.draft}
-          onChange={({ value }) => props.onDraft(value)}
-          onSelectionChange={caret.set}
-          onSubmit={send}
-          onFocus={() => (focused.set(true), composerFocused(true))}
-          onBlur={() => (focused.set(false), composerFocused(false))}
-          autoFocus={autoFocus}
-          // AppKit's corrections and smart quotes mangle code; touch keyboards keep theirs.
-          autoCorrect={!platform.desktop}
-          pasteBehavior={takesImages() ? "report" : "insert"}
-          pasteMaxSize={imageLimits.bytes}
-          onPaste={({ text, files, tooLarge }) => {
-            if (!takesImages()) return;
-            if (files.length || tooLarge.length) return void acceptImages(images().length, files, tooLarge).then(attach);
-            if (text) input?.insertText(text);
-          }}
-          multiline
-          submitBehavior={touch || sendKey() === "mod+enter" ? "newline" : "submit"}
-          onContentSizeChange={({ size }) => height.set(Math.min(lines.max, Math.max(lines.min, size.height)))}
-          placeholder={props.busy ? "Steer the agent while it works" : "Ask anything"}
-          accessibilityLabel="Prompt"
-          class="bg-transparent text-base text-foreground placeholder:text-muted-foreground"
-          style={{ height: height() }}
-        />
-      </View>
+      <View class="px-4 pt-3.5 pb-2">{field.view({ placeholder: placeholder(), onFocus, onBlur, floatingList: props.docked ? "top" : "bottom" })}</View>
       <View class="flex-row items-center gap-1 px-2 pb-2">
         <ModelPicker
           catalog={props.model.catalog}
@@ -215,7 +249,7 @@ export function Composer(props: {
           <AttachButton count={images().length} onAttach={attach} />
         </If>
         <DictationButton text={props.draft} onText={props.onDraft} />
-        {/* While the agent works, Stop stays; a typed prompt can still be sent, and steers the running turn. */}
+        {/* While the agent works, Stop stays; a typed prompt can still be sent, and follows up on the running turn. */}
         <View class="flex-row items-center gap-1.5">
           <If when={props.busy && props.onStop}>
             <Button
@@ -231,10 +265,10 @@ export function Composer(props: {
           </If>
           <If when={!props.busy || !empty()}>
             <Button
-              accessibilityLabel="Send"
+              accessibilityLabel={props.busy ? intentLabel() : "Send"}
               disabled={empty() || props.disabled}
-              onPress={send}
-              tooltip={<Tip label={props.busy ? "Steer the running turn" : "Send"} shortcut={sendKey()} />}
+              onPress={() => send()}
+              tooltip={<Tip label={props.busy ? intentLabel() : "Send"} shortcut={sendKey()} detail={props.busy && !touch ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />}
               class={`size-8 items-center justify-center rounded-full bg-primary hover:opacity-90 active:opacity-75 disabled:bg-selected ${focusRing}`}
             >
               <Icon icon={ArrowUp} size={iconSize.base} class={empty() || props.disabled ? "text-muted-foreground" : "text-primary-foreground"} />
@@ -246,6 +280,311 @@ export function Composer(props: {
   );
 }
 
+type ComposerProps = Parameters<typeof Composer>[0];
+type Caret = "start" | "end";
+
+/** The text area, as the composer drives it: the rich editor, or a terminal's plain field. */
+type Field = {
+  view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void; floatingList: "top" | "bottom" }) => JSX.Element;
+  /** The list of `/` or `@` where it sits in the card, over the text: touch screens' (desktops' floats at the caret). */
+  list: () => JSX.Element;
+  /** A list is open: its keys are the list's. */
+  listing: () => boolean;
+  focus: () => void;
+  setText: (text: string) => void;
+  placeCaret: (at: Caret) => void;
+  atStart: () => boolean;
+  atEnd: () => boolean;
+  /** Binds Up or Down while the caret is at the edge of the text; returns the unbinding. */
+  bindKey: (key: "up" | "down", run: () => void) => () => void;
+};
+
+/** A terminal's text field: plain text, `@path` and `/command` typed as they are. */
+function plainField(props: ComposerProps): Field {
+  let input: InputRef | undefined;
+  const height = signal(lines.min);
+  /** The caret (or selection), as the text area last reported it; at the end at first. */
+  const caret = signal({ start: props.draft.length, end: props.draft.length });
+  const placeCaret = (at: number) => {
+    input?.setSelection(at);
+    caret.set({ start: at, end: at });
+  };
+  const caretIn = () => ({ start: Math.min(caret().start, props.draft.length), end: Math.min(caret().end, props.draft.length) });
+  const autoFocus = takeFocusOnShow();
+  return {
+    view: (view) => (
+      <Input
+        ref={(node) => (input = node)}
+        value={props.draft}
+        onChange={({ value }) => props.onDraft(value)}
+        onSelectionChange={caret.set}
+        onSubmit={() => !props.disabled && props.draft.trim() && props.onSend("send")}
+        onFocus={view.onFocus}
+        onBlur={view.onBlur}
+        autoFocus={autoFocus}
+        multiline
+        submitBehavior={sendKey() === "mod+enter" ? "newline" : "submit"}
+        onContentSizeChange={({ size }) => height.set(Math.min(lines.max, Math.max(lines.min, size.height)))}
+        placeholder={view.placeholder}
+        accessibilityLabel="Prompt"
+        class="bg-transparent text-base text-foreground placeholder:text-muted-foreground"
+        style={{ height: height() }}
+      />
+    ),
+    list: () => undefined,
+    listing: () => false,
+    focus: () => input?.focus(),
+    setText: () => {},
+    placeCaret: (at) => placeCaret(at === "start" ? 0 : props.draft.length),
+    atStart: () => caretIn().start === 0 && caretIn().end === 0,
+    atEnd: () => caretIn().start === props.draft.length && caretIn().end === props.draft.length,
+    bindKey: (key, run) => keymap.bind(key, run, { when: "always" }),
+  };
+}
+
+/** What `/` or `@` is listing: which, where its trigger and query are, and the query. */
+type Listing = { kind: "slash" | "mention"; range: RichRange; query: string };
+
+/** The rich editor: chips for mentions, code in the code font, the lists of `/` and `@`. */
+function richField(
+  props: ComposerProps,
+  actions: { send: (intent?: SendIntent) => void; sendOther: () => void; takesImages: () => boolean; attach: (added: ImageAttachment[]) => void },
+): Field {
+  // Its own keys, in the editor (so they wait for no JS, and an input method's Return stays its own): Return or Alt+Return
+  // sends, Up and Down at the text's edges walk the history. Each takes its key only while `capturing`.
+  const enterKey = new RichEditorPlugin("send").captureKeys(["Enter"], () => actions.send());
+  const otherKey = new RichEditorPlugin("send-other").captureKeys(["Alt-Enter"], actions.sendOther);
+  const historyKeys = { up: new RichEditorPlugin("history-up"), down: new RichEditorPlugin("history-down") };
+  const historyRuns: { up?: () => void; down?: () => void } = {};
+  historyKeys.up.captureKeys(["ArrowUp"], () => historyRuns.up?.());
+  historyKeys.down.captureKeys(["ArrowDown"], () => historyRuns.down?.());
+  // Before the keymap, so a list's Return takes its row before Return sends or breaks the line.
+  const keys = defineExtension({
+    name: "composerKeys",
+    priority: 1000,
+    addProseMirrorPlugins: () => [
+      suggestion({ key: "slash", char: "/", startOfLine: true, captureKeys: listKeys, decorationClass: "text-primary" }),
+      suggestion({ key: "mention", char: "@", captureKeys: listKeys, decorationClass: "text-primary" }),
+      enterKey,
+      otherKey,
+      historyKeys.up,
+      historyKeys.down,
+      editorKeys({ "Shift-Enter": command("splitBlock") }),
+    ],
+  });
+  const editor = createRichEditor({ extensions: [Document, Paragraph, richExtension("text"), Code, History, MentionChip, keys], doc: docOf(props.draft) });
+  effect(() => {
+    enterKey.capturing = !touch && sendKey() === "enter";
+    otherKey.capturing = !touch;
+  });
+
+  /** The draft as the editor last wrote it or was given it. */
+  let shown = props.draft;
+  const size = signal(contentSize(editor.getJSON()));
+  const caret = signal({ from: 1, to: 1 });
+  const setText = (text: string) => {
+    shown = text;
+    editor.setContent(docOf(text));
+  };
+  const placeCaret = (at: Caret) => {
+    // The size as it is now: a text just set has not been followed yet.
+    const pos = at === "start" ? 1 : contentSize(editor.getJSON()) - 1;
+    editor.run(setTextSelection(pos));
+    caret.set({ from: pos, to: pos });
+  };
+  // A draft set from outside (another session's, a dictation, a sent prompt cleared): the editor shows it, the caret after it.
+  effect(() => {
+    const draft = props.draft;
+    if (draft === shown) return;
+    setText(draft);
+    placeCaret("end");
+  });
+
+  // The lists.
+  const listing = signal<Listing>();
+  const items = signal<Suggestion[]>([]);
+  const highlighted = signal(0);
+  /** What a row inserts, by the row's id. */
+  let picks = new Map<string, () => void>();
+  let commands: Promise<SlashCommand[]> | undefined;
+  const commandList = () => (commands ??= props.suggestions?.commands().catch(() => []) ?? Promise.resolve([]));
+  /** The query the rows are for, so an answer for an older one is dropped. */
+  let asked = "";
+  const show = (query: string, rows: { item: Suggestion; pick: () => void }[], done: boolean) => {
+    if (asked !== query) return;
+    picks = new Map(rows.map(({ item, pick }) => [item.id, pick]));
+    items.set(rows.map(({ item }) => item));
+    highlighted.set(0);
+    // Nothing to take: Return goes on to send or break the line. While rows may still come it waits.
+    if (done || rows.length) editor.run(setSuggestionOpen(rows.length > 0, listing()?.kind));
+  };
+  const list = (now: Listing) => {
+    const query = `${now.kind}:${now.query}`;
+    if (asked === query) return;
+    asked = query;
+    const replace = (content: Parameters<typeof insertContent>[0]) => editor.run(chain([deleteRange({ from: now.range.from, to: now.range.to }), insertContent(content)]));
+    const mention = (chip: Mention) => () => replace([{ type: "mention", attrs: chip }, { type: "text", text: " " }]);
+    if (now.kind === "slash") {
+      void commandList().then((all) => {
+        const rows = ranked(all.filter((each) => each.kind !== "agent"), now.query, (each) => each.name).map(({ value, indices }) => ({
+          item: { id: `${value.kind}:${value.name}`, kind: value.kind, label: `/${value.name}`, labelIndices: indices.map((at) => at + 1), detail: value.description, hint: value.argumentHint },
+          pick: () => editor.run(replaceSuggestion(`/${value.name} `, "slash")),
+        }));
+        show(query, rows, true);
+      });
+      return;
+    }
+    // Claude's subagents first, as `@agent-name`; then the files, as the host's index ranks them.
+    const agents = commandList().then((all) =>
+      ranked(all.filter((each) => each.kind === "agent"), now.query, (each) => each.name).map(({ value, indices }) => ({
+        item: { id: `agent:${value.name}`, kind: "agent" as const, label: value.name, labelIndices: indices, detail: value.description },
+        pick: mention({ kind: "agent", path: value.name }),
+      })),
+    );
+    const files = (props.suggestions?.files(now.query) ?? Promise.resolve([])).catch((): FileMatch[] => []).then((found) => found.slice(0, fileLimit).map((match) => fileRow(match, mention)));
+    void agents.then((rows) => show(query, rows, false));
+    void Promise.all([agents, files]).then(([first, rest]) => show(query, [...first, ...rest], true));
+  };
+  const choose = (index: number) => {
+    const item = items()[index];
+    if (item) picks.get(item.id)?.();
+    editor.focus();
+  };
+  const listed = () => Boolean(listing() && items().length);
+
+  // What the editor did: the draft, its size, and the lists of `/` and `@` with the keys they took.
+  const seenKeys = { slash: 0, mention: 0 };
+  const follow = () => {
+    const doc = editor.getJSON();
+    size.set(contentSize(doc));
+    const text = textOf(doc);
+    if (text !== shown) {
+      shown = text;
+      props.onDraft(text);
+    }
+    let now: Listing | undefined;
+    for (const kind of ["slash", "mention"] as const) {
+      const state = editor.suggestion(kind);
+      const pressed = (state?.keyCount ?? 0) - seenKeys[kind];
+      seenKeys[kind] = state?.keyCount ?? 0;
+      // Commands start the prompt; a `/` starting a later line is text.
+      if (!state?.active || !props.suggestions || (kind === "slash" && state.range.from !== 1)) continue;
+      now = { kind, range: state.range, query: state.query ?? "" };
+      if (pressed > 0 && listed()) press(state.lastKey);
+    }
+    listing.set(now);
+    if (now) list(now);
+    else asked = "";
+  };
+  const press = (key: string | null | undefined) => {
+    const count = items().length;
+    if (key === "ArrowDown") highlighted.set((highlighted() + 1) % count);
+    else if (key === "ArrowUp") highlighted.set((highlighted() - 1 + count) % count);
+    else if (key === "Enter" || key === "Tab") choose(highlighted());
+  };
+  editor.on("transaction", follow);
+
+  const autoFocus = takeFocusOnShow();
+  const floating = () => (listed() && !touch ? <SuggestionList items={items()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating /> : undefined);
+  const listLabel = () => (listing()?.kind === "slash" ? "Commands" : "Files and subagents");
+  return {
+    view: (view) => (
+      <RichEditor
+        editor={editor}
+        autoFocus={autoFocus}
+        placeholder={view.placeholder}
+        accessibilityLabel="Prompt"
+        onFocus={view.onFocus}
+        onBlur={view.onBlur}
+        onSelectionChange={({ selection }) => caret.set({ from: selection.from, to: selection.to })}
+        pasteMaxSize={imageLimits.bytes}
+        onPasteFiles={({ paste }) => {
+          if (!actions.takesImages()) return;
+          const files = paste.files.map((file) => new File([file.data], file.name, { type: file.mime }));
+          const tooLarge = paste.tooLarge.map((file) => ({ name: file.name, type: file.mime, size: file.size }));
+          if (files.length || tooLarge.length) void acceptImages(props.attachments?.images.length ?? 0, files, tooLarge).then(actions.attach);
+        }}
+        bubbleMenu={floating()}
+        bubbleMenuPlacement={view.floatingList}
+        classes={{ placeholder: "text-muted-foreground", marks: { code: "font-mono text-sm bg-muted rounded-xs" } }}
+        class="min-h-12 max-h-52 text-base text-foreground"
+      />
+    ),
+    list: () => (listed() && touch ? <SuggestionList items={items()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating={false} /> : undefined),
+    listing: listed,
+    focus: () => editor.focus(),
+    setText,
+    placeCaret,
+    atStart: () => caret().from === 1 && caret().to === 1,
+    atEnd: () => caret().from === size() - 1 && caret().to === size() - 1,
+    bindKey: (key, run) => {
+      const plugin = historyKeys[key];
+      historyRuns[key] = run;
+      plugin.capturing = true;
+      return () => {
+        plugin.capturing = false;
+        historyRuns[key] = undefined;
+      };
+    },
+  };
+}
+
+/** The keys a list takes from the text while it shows a row. */
+const listKeys = ["ArrowUp", "ArrowDown", "Enter", "Tab"];
+
+/** `values` whose `name` matches `query`, best first, with where. */
+function ranked<T>(values: T[], query: string, name: (value: T) => string) {
+  return values
+    .flatMap((value) => {
+      const match = fuzzyMatch(query, name(value));
+      return match ? [{ value, ...match }] : [];
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+/** A file's row: its name, then its folder, each with the characters matched. */
+function fileRow(match: FileMatch, mention: (chip: Mention) => () => void) {
+  const slash = match.path.lastIndexOf("/") + 1;
+  const indices = match.indices ?? [];
+  const item: Suggestion = {
+    id: `file:${match.path}`,
+    kind: "file",
+    label: match.path.slice(slash),
+    labelIndices: indices.filter((at) => at >= slash).map((at) => at - slash),
+    detail: slash ? match.path.slice(0, slash - 1) : undefined,
+    detailIndices: indices.filter((at) => at < slash - 1),
+  };
+  return { item, pick: mention({ kind: "file", path: match.path }) };
+}
+
+/** A mention in the text: a file's name (its path in the tooltip) or a subagent's, as one chip. */
+const MentionChip = defineExtension({
+  name: "mention",
+  node: {
+    group: "inline",
+    inline: true,
+    atom: true,
+    selectable: false,
+    attrs: { kind: { default: "file" }, path: { default: "" } },
+    renderText: "@{path}",
+    toDOM: ["span", { "data-mention": { attr: "path" }, "data-kind": { attr: "kind" } }],
+    parseDOM: [{ tag: "span[data-mention]", getAttrs: { path: "data-mention", kind: "data-kind" } }],
+  },
+  addNodeView: () => (chip: RichNodeViewProps) => {
+    const agent = () => chip.node.attrs.kind === "agent";
+    const path = () => String(chip.node.attrs.path);
+    return (
+      <View
+        accessibilityLabel={`${agent() ? "Subagent" : "File"} ${path()}`}
+        tooltip={<Tip label={path()} detail={agent() ? "Subagent" : undefined} />}
+        class={`flex-row items-center gap-1 rounded-xs px-1 ${chip.selected ? "bg-selected" : "bg-muted"}`}
+      >
+        <Icon icon={agent() ? Bot : FileText} size={iconSize.tiny} class="text-muted-foreground" />
+        <Text class="text-sm text-foreground">{agent() ? path() : path().slice(path().lastIndexOf("/") + 1)}</Text>
+      </View>
+    );
+  },
+});
 /** What a composer notice offers to do: "Reconnect", "Check again", "Open Settings". */
 export type NoticeAction = { label: string; onPress: () => void };
 /** A line over the composer: what keeps a prompt from going as it should, and what to do about it. `waiting`: it will go once it can. */

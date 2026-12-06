@@ -12,7 +12,7 @@
 // their items too: a keystroke goes to a binding first and to the menu only
 // when nothing bound it, so it runs once either way.
 // Its presence outside the window (badge, tray, taskbar, hide on close): src/presence.ts.
-import { effect, keymap, mount, platform } from "nsh";
+import { effect, mount, platform } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
 import { commands, type Entry, keys, sessionCommands, showCommands, togglePalette } from "./src/components/command-palette";
 import { App, material } from "./src/components/shell";
@@ -21,6 +21,7 @@ import { openSettings } from "./src/nav";
 import { addWorkspace } from "./src/pages/home";
 import { hideMain, hidesOnClose, showPresence } from "./src/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
+import { appKey, composerKey } from "./src/ui/app-keys";
 
 const mac = platform.os === "macos";
 
@@ -87,8 +88,11 @@ function menuBar(): MenuItem[] {
   ];
 }
 
-if (mac) effect(() => Menu.setApplicationMenu(menuBar()));
-else for (const command of commands) if (command.shortcut) keymap.bind(command.shortcut, () => void command.run());
+if (mac) {
+  effect(() => Menu.setApplicationMenu(menuBar()));
+  // The composer's rich editor keeps keys from the menu bar: there they are bound over it.
+  for (const command of commands) if (command.shortcut) composerKey(command.shortcut, () => void command.run());
+} else for (const command of commands) if (command.shortcut) appKey(command.shortcut,() => void command.run());
 
 mount(() => (
   <Window

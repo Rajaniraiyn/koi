@@ -5,7 +5,7 @@
 // started it keeps its agent: the other agent's tab and models are disabled.
 // Mod+Shift+M opens it. On iOS it is the system's menu (UIMenu) instead, a
 // section per agent; on Android a bottom sheet of the same list, grouped by agent.
-import { type Accessor, keymap, platform, resource, signal, Storage, Text, View } from "nsh";
+import { type Accessor, platform, resource, signal, Storage, Text, View } from "nsh";
 import { Button, Command, type CommandRef, MenuButton, type MenuButtonItem, Popover, Sheet, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
@@ -14,6 +14,7 @@ import { focusComposer } from "../focus";
 import { openSettings } from "../nav";
 import { agentIcons } from "../ui/brand-icons";
 import { Glyph, terminal } from "../ui/glyph";
+import { appKey } from "../ui/app-keys";
 import { Tip } from "../ui/icon-button";
 import { MenuTrigger, menuKind } from "../ui/menu";
 import { controlHeight } from "../ui/scale";
@@ -153,7 +154,7 @@ export function ModelPicker(props: ModelPickerProps) {
     const found = byKeyOf(catalog).get(keyOfRow(id));
     if (found && !locked(found.agent)) (open.set(false), props.onChange(found.agent, found.model.id));
   };
-  if (presentation === "popover") keymap.bind("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
+  if (presentation === "popover") appKey("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
   const trigger = () => (
     <MenuTrigger
       icon={agentIcons[props.agent]}

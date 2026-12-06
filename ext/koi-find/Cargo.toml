@@ -1,0 +1,17 @@
+[package]
+name = "koi-find"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.8.1"
+async-channel = "2"
+
+# fff's index, matcher and watcher, on the desktops; elsewhere nothing is indexed.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+fff-search = "0.11.0"
+# fff's debouncer is built against notify's release candidates; rc.9 and 9.0.0 broke it.
+notify = "=9.0.0-rc.8"

@@ -23,7 +23,7 @@ test("a session waiting on an approval counts on the badge and beside the tray i
   expect(tray()?.title).toBeUndefined();
   expect(tray()?.tooltip).toBe("Koi");
   await app.press("role:button[New session in work]");
-  await app.type("text:Ask anything", "Hello");
+  await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("text:Needs approval");
   await app.waitUntil(() => badge() === 1);

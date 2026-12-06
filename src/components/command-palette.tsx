@@ -7,7 +7,7 @@
 // menu bar). In a browser, which keeps Mod+N, Mod+B, Mod+Shift+P and the like
 // for itself, they are Alt's instead (`keys`). Every "New session" opens the
 // draft (`startIn`), which makes the session when its first prompt is sent.
-import { computed, keymap, platform, signal, Storage, Text, View } from "nsh";
+import { computed, platform, signal, Storage, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
@@ -46,6 +46,7 @@ import { hosts, pairing, servingMachine } from "../machines";
 import { newPanelId, openInShown, toggleDock } from "../panels";
 import { closeSession, openSession, openSettings, pairingDialog, picking, shown, toggleSidebar, touch } from "../nav";
 import { ago, fullTime } from "../ui/age";
+import { appKey } from "../ui/app-keys";
 import { Tip } from "../ui/icon-button";
 import { terminal } from "../ui/glyph";
 import { shareSession } from "../share";
@@ -300,7 +301,7 @@ export function CommandPalette() {
                 <If when={row()?.detail}>{(detail) => <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground" style={{ textOverflow: "ellipsis-middle" }}>{detail()}</Text>}</If>
               </View>
               <If when={row()?.state}>{(state) => <StateMark state={state()} />}</If>
-              <If when={row()?.age}>{(age) => <Text tooltip={<Tip label={fullTime(age())} />} class="min-w-8 text-right text-xs text-muted-foreground tabular-nums">{ago(age())}</Text>}</If>
+              <If when={row()?.age}>{(age) => <If when={ago(age())}>{(text) => <Text tooltip={<Tip label={fullTime(age())} />} class="min-w-8 text-right text-xs text-muted-foreground tabular-nums">{text()}</Text>}</If>}</If>
               <If when={entry.shortcutLabel}>{(label) => <Text class="text-xs text-muted-foreground">{label()}</Text>}</If>
             </View>
           );
@@ -311,10 +312,11 @@ export function CommandPalette() {
   );
 }
 
-keymap.bind(keys.palette, togglePalette);
-keymap.bind(keys.commands, showCommands);
+// The app's chords (`appKey`): they work while the composer has the focus too.
+appKey(keys.palette, togglePalette);
+appKey(keys.commands, showCommands);
 // The panels' shortcuts act on the session shown (`panels/index.ts`), as its commands above; none is in `commands`, so
 // app.tsx's menu bar and keymap do not bind them again.
-keymap.bind(keys.panel, () => toggleDock("right"));
-keymap.bind(keys.terminal, () => toggleDock("bottom"));
-keymap.bind(keys.changes, () => openInShown({ kind: "changes" }));
+appKey(keys.panel, () => toggleDock("right"));
+appKey(keys.terminal, () => toggleDock("bottom"));
+appKey(keys.changes, () => openInShown({ kind: "changes" }));
