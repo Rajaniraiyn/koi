@@ -147,7 +147,7 @@ export type Connection = "connected" | "reconnecting" | "offline";
  */
 export function createHost(id: string, name: string, harnesses: Harnesses = agents, system: System = localSystem()) {
   const { home, sandbox } = system;
-  const storage = hostStorage(id, name);
+  const storage = hostStorage(id);
   const events = createEvents();
   const defaults = createDefaults(storage, (agent) => harnesses[agent].harness.permissionModes);
   const catalog = createCatalog(storage, harnesses, sandbox);

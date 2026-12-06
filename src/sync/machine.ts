@@ -93,10 +93,6 @@ export type Transports = { [K in Machine["kind"]]: Transport<Extract<Machine, { 
 /** Where the machines are kept: a `persisted` signal fits. `loaded` resolves once the kept ones are in. */
 export type MachineStore = Accessor<Machine[]> & { set(next: Machine[]): void; loaded: Promise<void> };
 
-/** What older Kois kept ("pairings": a list of addresses and tokens) as machines, each a Koi known by its address until its hello names it. */
-export const pairingsSchema = z.array(z.object({ address: z.string(), token: z.string() }));
-export const fromPairings = (pairings: z.infer<typeof pairingsSchema>): Machine[] =>
-  pairings.map(({ address, token }) => ({ id: `lan:${address}`, kind: "koi", name: address, routes: [{ via: "lan", address }], token }));
 
 /**
  * A machine as the app lists it (`machines()`): this one (`this`: its own host, here), a Koi, or an SSH machine; its

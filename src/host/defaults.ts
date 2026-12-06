@@ -25,8 +25,8 @@ const choiceSchema = z.object({
 type Choice = z.infer<typeof choiceSchema>;
 
 export function createDefaults(storage: HostStorage, modesOf: (agent: Agent) => readonly PermissionMode[]) {
-  /** The agent the last session anywhere used: a new workspace's first. (Once kept as bare text, not JSON.) */
-  const lastAgent = storage.persisted<Agent>("agent", "claude-code", agentSchema, (saved) => saved);
+  /** The agent the last session anywhere used: a new workspace's first. */
+  const lastAgent = storage.persisted<Agent>("agent", "claude-code", agentSchema);
   const used = storage.persisted<Record<string, Choice>>("workspace-defaults", {}, z.record(z.string(), choiceSchema));
   const chosen = storage.persisted<Choice>("defaults", {}, choiceSchema);
 

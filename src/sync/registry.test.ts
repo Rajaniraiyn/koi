@@ -4,7 +4,7 @@ import { createHost, type Host } from "../host";
 import { messageOf } from "../lib/errors";
 import type { Pty } from "../native/pty";
 import { type Admit, type Channel, loopback, OfflineError, serve } from ".";
-import { fromPairings, type Machine, type Reached, SignInRequired, type SshMachine, sshId, type Transport } from "./machine";
+import { type Machine, type Reached, SignInRequired, type SshMachine, sshId, type Transport } from "./machine";
 import { createRegistry, machineStore, routeName, webMachineStore } from "./registry";
 import { koiTransport } from "./transports";
 import { echoHarnesses, memoryMachines, until } from "./testing";
@@ -94,6 +94,9 @@ function registry(net: ReturnType<typeof network>, store = memoryMachines().stor
   const ssh = options.ssh ?? sshMachines().transport;
   return createRegistry({ store, transports: { koi: koiTransport({ lan: net.open, ssh: () => Promise.reject(new Error("No SSH here")), here: () => Promise.reject(new Error("No other Koi here")) }), ssh }, ...options });
 }
+
+/** A Koi known by its LAN address until its hello names it. */
+const lanKoi = (address: string, token: string): Machine => ({ id: `lan:${address}`, kind: "koi", name: address, routes: [{ via: "lan", address }], token });
 
 test("a pairing made before the kept machines load (a link that launched the app) keeps them", async () => {
   const net = network();
@@ -199,7 +202,7 @@ test("a pairing an older Koi kept takes the id its hello gives, merging with the
   const net = network();
   net.add("desk", "a:1", "b:1"); // one Koi, at two addresses
   net.add("laptop", "c:1");
-  const kept = [desk("token", "b:1"), ...fromPairings([{ address: "a:1", token: "token" }, { address: "c:1", token: "token" }])];
+  const kept = [desk("token", "b:1"), lanKoi("a:1", "token"), lanKoi("c:1", "token")];
   const { store } = memoryMachines(kept);
   const machines = registry(net, store);
   await until(() => machines.machines().length === 2 && machines.states()["laptop"]?.host?.connection?.() === "connected");
@@ -213,7 +216,7 @@ test("a pairing an older Koi kept takes the id its hello gives, merging with the
 test("an older pairing a Koi refuses is paired again with a code, and kept once, under the Koi's own id", async () => {
   const net = network();
   net.add("desk", "a:1");
-  const { store } = memoryMachines(fromPairings([{ address: "a:1", token: "stale" }]));
+  const { store } = memoryMachines([lanKoi("a:1", "stale")]);
   const machines = registry(net, store);
   await until(() => machines.states()["lan:a:1"]?.unpaired === true);
   await machines.pair({ via: "lan", address: "a:1" }, "424242");
@@ -295,27 +298,6 @@ async function stored(key: string, check: (value: string | null) => boolean) {
   return value;
 }
 
-test("the pairings an older Koi kept become machines known by their addresses; once machines are kept, pairings are left alone", async () => {
-  try {
-    await Storage.setItem("pairings", JSON.stringify([{ address: "a:1", token: "t1" }]));
-    const first = machineStore();
-    await first.loaded;
-    const migrated = [{ id: "lan:a:1", kind: "koi", name: "a:1", routes: [{ via: "lan", address: "a:1" }], token: "t1" }];
-    expect(first()).toEqual(migrated);
-    expect(JSON.parse((await stored("machines", (value) => value !== null)) ?? "null")).toEqual(migrated);
-    expect(await Storage.getItem("pairings")).toBe(JSON.stringify([{ address: "a:1", token: "t1" }])); // an older Koi still runs
-
-    // Every machine forgotten: the pairings do not come back.
-    first.set([]);
-    await stored("machines", (value) => value === "[]");
-    const second = machineStore();
-    await second.loaded;
-    expect(second()).toEqual([]);
-  } finally {
-    await Storage.removeItem("pairings");
-    await Storage.removeItem("machines");
-  }
-});
 
 test("a Koi kept without a token (the web page's, never paired) waits for a code, not tried", async () => {
   const net = network();

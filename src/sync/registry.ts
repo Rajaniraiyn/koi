@@ -17,13 +17,11 @@ import { messageOf } from "../lib/errors";
 import { persisted } from "../lib/persisted";
 import { refusal, refused } from ".";
 import {
-  fromPairings,
   type KoiMachine,
   type Machine,
   type MachineState,
   type MachineStore,
   machineSchema,
-  pairingsSchema,
   type Reached,
   type ReachOptions,
   type Route,
@@ -306,17 +304,10 @@ export function createRegistry(options: {
 }
 export type Registry = ReturnType<typeof createRegistry>;
 
-/**
- * The machines kept on this device ("machines"). The first launch that keeps them starts from the pairings an older Koi
- * kept ("pairings", each a Koi known by its address until its hello names it), which stay as they were for that Koi.
- */
+/** The machines kept on this device ("machines"). */
 export function machineStore(): MachineStore {
   const machines = persisted("machines", [], z.array(machineSchema));
-  const legacy = persisted("pairings", [], pairingsSchema);
-  const loaded = Promise.all([machines.loaded, legacy.loaded, Storage.getItem("machines").catch(() => null)]).then(([, , saved]) => {
-    if (saved === null && !machines().length && legacy().length) machines.set(fromPairings(legacy()));
-  });
-  return Object.assign(() => machines(), { set: machines.set, loaded });
+  return Object.assign(() => machines(), { set: machines.set, loaded: machines.loaded });
 }
 
 /**
