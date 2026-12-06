@@ -16,6 +16,7 @@ import type { ToolSet } from "ai";
 import type { JSONObject, JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import type { z } from "zod";
+import { nested, type Subagent } from "../host/messages";
 
 export type Emit = (part: HarnessV1StreamPart) => void;
 
@@ -212,4 +213,34 @@ export function promptContent(prompt: HarnessV1Prompt): PromptContent {
       throw new HarnessCapabilityUnsupportedError({ message: `Prompts take text and inline images (base64 or data: URLs) with a media type, not this ${part.type} part.` });
     return { type: "image", data: dataUrl?.[2] ?? data, mediaType };
   });
+}
+
+/**
+ * A change to a subagent's run, keyed by the tool call that started it: what the adapter learned (its task, its
+ * status, its report, its usage). HarnessV1 has no part for it, so it travels as a `raw` part (`subagentPart`); the
+ * transport keeps each run whole as a `data-subagent` part and stamps its times.
+ */
+export type SubagentEvent = { type: "koi-subagent"; toolCallId: string } & Partial<Omit<Subagent, "startedAt" | "endedAt">>;
+
+export const subagentPart = (toolCallId: string, change: Omit<SubagentEvent, "type" | "toolCallId">): HarnessV1StreamPart => ({
+  type: "raw",
+  rawValue: { type: "koi-subagent", toolCallId, ...change } satisfies SubagentEvent,
+});
+
+export const isSubagentEvent = (value: unknown): value is SubagentEvent =>
+  typeof value === "object" && value !== null && "type" in value && value.type === "koi-subagent" && "toolCallId" in value && typeof value.toolCallId === "string";
+
+/**
+ * `part` as a step of the subagent `parent` started: marked with its parent (`nested`), in a tool call's
+ * `providerMetadata` or a text's `harnessMetadata`, which the transport carries into the UI part. Other parts go as they are.
+ */
+export function nestUnder(part: HarnessV1StreamPart, parent: string): HarnessV1StreamPart {
+  switch (part.type) {
+    case "text-start": case "text-delta": case "text-end": case "reasoning-start": case "reasoning-delta": case "reasoning-end":
+      return { ...part, harnessMetadata: { ...part.harnessMetadata, ...nested(parent) } };
+    case "tool-input-start": case "tool-call": case "tool-result":
+      return { ...part, providerMetadata: { ...part.providerMetadata, ...nested(parent) } };
+    default:
+      return part;
+  }
 }

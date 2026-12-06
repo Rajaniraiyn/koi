@@ -158,3 +158,47 @@ test("Codex's plan updates are update_plan calls, and a proposed plan is its wor
   expect(parts.find((part) => part.type === "tool-result" && part.toolName === "bash")).toMatchObject({ result: { output: "boom\n", exitCode: 2, status: "failed" }, isError: false });
   await session.doDestroy();
 });
+
+test("an agent Codex spawns is a spawnAgent call, its thread's items steps under it, its turn's end its run's", async () => {
+  const at = { threadId: "th1", turnId: "tu1" };
+  const child = { threadId: "th2", turnId: "tu2" };
+  const spawn = { type: "collabAgentToolCall", id: "sp1", tool: "spawnAgent", senderThreadId: "th1", prompt: "Check the tests", model: "gpt-x", reasoningEffort: null, agentsStates: {} };
+  const { sandbox } = fakeAppServer((message, send) => {
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1", name: null }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "item/started", params: { ...at, item: { ...spawn, status: "inProgress", receiverThreadIds: [] } } });
+      // Its thread starts before the spawn says which it is.
+      send({ method: "thread/started", params: { thread: { id: "th2", parentThreadId: "th1", agentNickname: "tester", agentRole: null } } });
+      send({ method: "item/agentMessage/delta", params: { ...child, itemId: "m2", delta: "All pass." } });
+      send({ method: "item/completed", params: { ...child, item: { type: "agentMessage", id: "m2", text: "All pass." } } });
+      send({ method: "item/started", params: { ...child, item: command("completed", null, null) } });
+      send({ method: "item/commandExecution/requestApproval", id: 200, params: { ...child, itemId: "c" } });
+    }
+    if (message.id === 200) {
+      send({ method: "item/completed", params: { ...child, item: command("completed", "ok\n", 0) } });
+      send({ method: "item/completed", params: { ...at, item: { ...spawn, status: "completed", receiverThreadIds: ["th2"] } } });
+      send({ method: "turn/completed", params: { threadId: "th2", turn: { id: "tu2", status: "completed", error: null } } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed", error: null } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn({ prompt: "spawn", tools: [], skills: [], emit: (part) => parts.push(part) });
+  while (!parts.some((part) => part.type === "tool-approval-request")) await new Promise((resolve) => setTimeout(resolve, 1));
+  await control.submitToolApproval({ approvalId: "200", approved: true });
+  await control.done;
+  const parent = (part: HarnessV1StreamPart) => ("providerMetadata" in part ? part.providerMetadata : "harnessMetadata" in part ? part.harnessMetadata : undefined)?.koi?.parentToolCallId;
+  expect(parts.filter((part) => part.type !== "raw").map((part) => `${part.type}${parent(part) ? ` < ${parent(part)}` : ""}`)).toEqual([
+    "stream-start", "tool-call", "text-start < sp1", "text-delta < sp1", "text-end < sp1", "tool-call < sp1", "tool-approval-request", "tool-result < sp1", "tool-result", "finish-step", "finish",
+  ]);
+  expect(parts.find((part) => part.type === "tool-call")).toMatchObject({ toolCallId: "sp1", toolName: "spawnAgent" });
+  const runs = parts.flatMap((part) => (part.type === "raw" ? [part.rawValue] : []));
+  expect(runs).toEqual([
+    { type: "koi-subagent", toolCallId: "sp1", status: "running", prompt: "Check the tests", model: "gpt-x" },
+    { type: "koi-subagent", toolCallId: "sp1", description: "tester" },
+    { type: "koi-subagent", toolCallId: "sp1", status: "done", result: "All pass.", error: undefined },
+  ]);
+  await session.doDestroy();
+});

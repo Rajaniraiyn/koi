@@ -6,7 +6,7 @@ import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import { Clipboard, type ViewRef } from "nsh";
 import { Share } from "nsh-extra";
 import type { Host, SessionInfo } from "./host";
-import type { AgentMessage, AgentTools } from "./host/messages";
+import { type AgentMessage, type AgentTools, parentOf } from "./host/messages";
 import { notify } from "./ui/toast";
 
 /** Shows the share sheet for `text` (pointing at `anchor` where it is a popover), or copies it where there is none. */
@@ -31,7 +31,8 @@ export function transcript(title: string, messages: AgentMessage[]) {
   const blocks = [`# ${title}`];
   for (const message of messages) {
     const lines: string[] = [];
-    for (const part of message.parts) {
+    // A subagent's steps are its own; its call's line stands for them.
+    for (const part of message.parts.filter((each) => !parentOf(each))) {
       if (part.type === "text" && part.text.trim()) lines.push(part.text.trim());
       else if (part.type === "file") lines.push(`*[${part.filename ?? "image"}]*`);
       else if (part.type === "data-file-change") lines.push(`- ${part.data.event === "delete" ? "deleted" : part.data.event === "create" ? "created" : "changed"} \`${part.data.path}\``);

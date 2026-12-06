@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { lineCounts, resolvePath, shortPath } from "./tool";
 
 // The echo agent's `/exit` and `/tools` run each kind of call once, their results mapped by the real adapters.
 const run = async (prompt: string) => {
@@ -51,4 +52,15 @@ test("every other kind of call shows its result in its own view, and an error on
   await app.press("role:button[docs: lookup]");
   await app.waitFor("text:Terminal shows a command's output.");
   noData(app.texts());
+});
+
+test("a change counts the lines it adds and removes", () => {
+  expect(lineCounts({ path: "a", oldValue: "a\nb\nc", newValue: "a\nB\nc\nd" })).toEqual({ added: 2, removed: 1 });
+  expect(lineCounts({ path: "a", oldValue: "", newValue: "x\ny\n" })).toEqual({ added: 2, removed: 0 });
+  expect(lineCounts({ path: "a", patch: "--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n+more" })).toEqual({ added: 2, removed: 1 });
+  // Paths: relative ones are in the workspace; a row says them from it.
+  expect(resolvePath("src/a.ts", "/work")).toBe("/work/src/a.ts");
+  expect(resolvePath("/etc/hosts", "/work")).toBe("/etc/hosts");
+  expect(shortPath("/work/src/a.ts", "/work/")).toBe("src/a.ts");
+  expect(shortPath("/workshop/a.ts", "/work")).toBe("/workshop/a.ts");
 });

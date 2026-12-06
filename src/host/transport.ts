@@ -5,10 +5,13 @@
 // the agent takes it in. The running
 // turn's chunks are kept, so a late reader (`reconnectToStream`: a mirror
 // opening the session, or reconnecting) replays the turn, then follows it live.
+// A subagent's steps are the reply's own parts, marked with their parent call;
+// its run (task, status, times, report) is a `data-subagent` part the
+// transport keeps whole from the harness's changes to it.
 import type { HarnessV1Prompt, HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
 import { type ChatTransport, createUIMessageStream, generateId, type UIMessageStreamWriter } from "ai";
-import type { ApprovalDecision, Harness, PromptControl, Session } from "../harness/define";
-import { type AgentChunk, type AgentMessage, type AgentMetadata, providerMetadataSchema } from "./messages";
+import { type ApprovalDecision, type Harness, isSubagentEvent, type PromptControl, type Session, type SubagentEvent } from "../harness/define";
+import { type AgentChunk, type AgentMessage, type AgentMetadata, providerMetadataSchema, type Subagent } from "./messages";
 
 type Turn = { writer: UIMessageStreamWriter<AgentMessage>; control: Promise<PromptControl>; replay: Replay };
 
@@ -51,9 +54,14 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
             if (permissionMode) await open.setPermissionMode(permissionMode);
             /** The model the agent says the turn runs, where none was chosen. */
             let reported: string | undefined;
+            const runs = subagentRuns((chunk) => writer.write(chunk));
             const emit = (part: HarnessV1StreamPart) => {
               if (part.type === "stream-start") reported = part.modelId;
-              if (part.type === "finish") return writer.write(finishOf(part, { model: model ?? reported, durationMs: Date.now() - startedAt }));
+              if (part.type === "raw" && isSubagentEvent(part.rawValue)) return runs.change(part.rawValue);
+              if (part.type === "finish") {
+                runs.end(part.finishReason.unified);
+                return writer.write(finishOf(part, { model: model ?? reported, durationMs: Date.now() - startedAt }));
+              }
               if (part.type === "tool-approval-request") asked.set(part.approvalId, part.toolCallId);
               if (part.type === "tool-result" && part.isError && denied.delete(part.toolCallId)) return writer.write({ type: "tool-output-denied", toolCallId: part.toolCallId });
               toChunks(part, harness).forEach((chunk) => writer.write(chunk));
@@ -99,6 +107,28 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     setPermissionMode: (mode: string) => session?.then((open) => open.setPermissionMode(mode)),
     close: () => void session?.then((open) => open.doDestroy()),
   } satisfies ChatTransport<AgentMessage> & Record<string, unknown>;
+}
+
+/**
+ * A turn's subagent runs: each change merged into its run, written whole as its `data-subagent` part (which replaces
+ * the one before), timed by the host's clock. At the turn's end, a run still going stops with it, unless it runs in the
+ * background (Claude's), whose end this turn cannot hear any more.
+ */
+function subagentRuns(write: (chunk: AgentChunk) => void) {
+  const runs = new Map<string, Subagent>();
+  const put = (id: string, run: Subagent) => (runs.set(id, run), write({ type: "data-subagent", id, data: run }));
+  return {
+    change({ type: _, toolCallId, ...change }: SubagentEvent) {
+      const before = runs.get(toolCallId);
+      const run: Subagent = { status: "running", startedAt: Date.now(), ...before, ...known(change) };
+      if (run.status !== "running" && before?.status === "running") run.endedAt = Date.now();
+      put(toolCallId, run);
+    },
+    end(reason: string) {
+      for (const [id, run] of runs)
+        if (run.status === "running" && (!run.background || reason !== "stop")) put(id, { ...run, status: "stopped", endedAt: Date.now() });
+    },
+  };
 }
 
 type Replay = ReturnType<typeof replayable>;
@@ -159,16 +189,18 @@ function toChunks(part: HarnessV1StreamPart, harness: Harness): AgentChunk[] {
   const dynamic = (toolName: string) => !(toolName in harness.builtinTools);
   switch (part.type) {
     case "stream-start": return [{ type: "start-step" }];
-    case "text-start": case "text-end": case "reasoning-start": case "reasoning-end":
+    case "text-start": case "reasoning-start":
+      return [{ type: part.type, id: part.id, providerMetadata: parentIn(part.harnessMetadata) }];
+    case "text-end": case "reasoning-end":
       return [{ type: part.type, id: part.id }];
     case "text-delta": case "reasoning-delta":
       return [{ type: part.type, id: part.id, delta: part.delta }];
     case "tool-input-start":
-      return [{ type: part.type, toolCallId: part.id, toolName: part.toolName, providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName) }];
+      return [{ type: part.type, toolCallId: part.id, toolName: part.toolName, providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName), providerMetadata: parentIn(part.providerMetadata) }];
     case "tool-input-delta":
       return [{ type: part.type, toolCallId: part.id, inputTextDelta: part.delta }];
     case "tool-call":
-      return [{ type: "tool-input-available", toolCallId: part.toolCallId, toolName: part.toolName, input: JSON.parse(part.input || "{}"), providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName) }];
+      return [{ type: "tool-input-available", toolCallId: part.toolCallId, toolName: part.toolName, input: JSON.parse(part.input || "{}"), providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName), providerMetadata: parentIn(part.providerMetadata) }];
     case "tool-approval-request":
       return [{ type: part.type, approvalId: part.approvalId, toolCallId: part.toolCallId }];
     case "tool-result":
@@ -182,6 +214,12 @@ function toChunks(part: HarnessV1StreamPart, harness: Harness): AgentChunk[] {
     default: return [];
   }
 }
+
+/** A subagent's step's parent (`nested`), alone of what the harness's metadata holds; none for the main agent's own. */
+const parentIn = (metadata: Record<string, Record<string, unknown>> | undefined) => {
+  const parentToolCallId = metadata?.koi?.parentToolCallId;
+  return typeof parentToolCallId === "string" ? { koi: { parentToolCallId } } : undefined;
+};
 
 /**
  * A failed tool's error, as a short message: the adapters report one as text (a command that exited non-zero is no

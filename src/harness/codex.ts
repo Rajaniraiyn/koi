@@ -1,7 +1,10 @@
 // Codex as an AI SDK harness, on `codex app-server`: one server per sandbox
 // runs every Codex session in it (any workspace), over JSON-RPC on stdio.
 // Settings are the server's own `ThreadStartParams`. Its types are generated
-// from the installed CLI by `bun install` (codex-protocol/).
+// from the installed CLI by `bun install` (codex-protocol/). An agent Codex
+// spawns (its collab tools, `spawnAgent`) runs in a thread of its own: its
+// notifications come to its parent's session, and its items go under the
+// spawn's call as that subagent's steps (`nestUnder`).
 import type { HarnessV1PromptTurnOptions } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
@@ -11,10 +14,10 @@ import { z } from "zod";
 import type { ClientRequest, InitializeResponse, ServerNotification, ServerRequest, WebSearchItem } from "./codex-protocol";
 import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
 import type {
-  ApprovalsReviewer, AskForApproval, CommandExecutionApprovalDecision, FileChangeApprovalDecision, GetAccountResponse, ModelListResponse, SandboxMode, SandboxPolicy,
+  ApprovalsReviewer, AskForApproval, CollabAgentStatus, CommandExecutionApprovalDecision, FileChangeApprovalDecision, GetAccountResponse, ModelListResponse, SandboxMode, SandboxPolicy,
   ThreadItem, ThreadResumeResponse, ThreadStartParams, ThreadStartResponse, TokenUsageBreakdown, TurnPlanUpdatedNotification, TurnStartResponse, TurnSteerResponse, UserInput,
 } from "./codex-protocol/v2";
-import { defineHarness, type Emit, finishTurn, type Health, noHostTools, type PermissionMode, promptContent, startTurn } from "./define";
+import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, startTurn, subagentPart } from "./define";
 import { lines } from "./sandbox";
 import { common, native, toolNamer } from "./tools";
 
@@ -46,7 +49,11 @@ async function connect(sandbox: SandboxSession) {
     for await (const line of lines(child.stdout)) {
       const message: Incoming | Reply = JSON.parse(line);
       if ("method" in message) {
-        const threadId = message.params && "threadId" in message.params ? message.params.threadId : null;
+        // A spawned agent's thread is its parent's news: the parent's session takes it on.
+        const threadId =
+          message.method === "thread/started" ? message.params.thread.parentThreadId
+          : message.params && "threadId" in message.params ? message.params.threadId
+          : null;
         if (threadId) threads.get(threadId)?.(message);
         continue;
       }
@@ -106,6 +113,7 @@ const sandboxPolicy = (mode: SandboxMode): SandboxPolicy =>
 type Item<T extends ThreadItem["type"]> = Extract<ThreadItem, { type: T }>;
 type Command = Item<"commandExecution">;
 type FileChange = Item<"fileChange">;
+type Collab = Item<"collabAgentToolCall">;
 
 /** Codex's tools as the UI sees them, typed by its generated protocol: common names (and native names) as the official adapter gives them. */
 export const codexTools = {
@@ -113,6 +121,8 @@ export const codexTools = {
   webSearch: common<Pick<WebSearchItem, "query"> & Partial<Pick<WebSearchItem, "action">>, Pick<WebSearchItem, "action" | "results">>()("webSearch", "web_search", "readonly"),
   fileChange: native<Pick<FileChange, "changes">, Pick<FileChange, "status">>(),
   update_plan: native<Pick<TurnPlanUpdatedNotification, "explanation" | "plan">, Pick<TurnPlanUpdatedNotification, "plan">>(),
+  /** An agent it spawned (its `spawnAgent` collab tool, or a sub-agent's activity): the call its subagent's steps go under. */
+  spawnAgent: native<Pick<Collab, "prompt" | "model" | "reasoningEffort"> & { agentPath?: string }, Pick<Collab, "status" | "receiverThreadIds">>(),
 } as const satisfies ToolSet;
 const nameTool = toolNamer(codexTools);
 
@@ -133,6 +143,13 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       let compacting = false;
       const streaming = new Set<string>(); // text and reasoning items mid-stream
       const approvals = new Map<string, ServerRequest["id"]>();
+      /**
+       * Spawned agents' threads, by id: the spawn call their steps go under (none until known: their notifications
+       * wait in `early`), and their last words, their report.
+       */
+      const children = new Map<string, { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string }>();
+      /** Spawn calls whose agent's thread is not known yet, oldest first. */
+      const spawning: string[] = [];
       /** Steers Codex accepted and has not reported taking in, by their `clientUserMessageId`. */
       const steers = new Map<string, () => void>();
       let mode: CodexMode = start.permissionMode ? specModes[start.permissionMode] : "auto";
@@ -156,14 +173,66 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         }));
       }
 
-      function handle(codex: Server, message: Incoming) {
+      /** Follows a spawned agent's thread (once), its notifications held until its spawn call is known. */
+      function adopt(codex: Server, child: string) {
+        if (children.has(child)) return children.get(child);
+        const entry = { early: [] as Incoming[], stop: () => {} } as NonNullable<ReturnType<typeof children.get>>;
+        children.set(child, entry);
+        entry.stop = codex.listen(child, (message) => (entry.parent ? handle(codex, message, entry.parent) : entry.early.push(message)));
+        return entry;
+      }
+      /** Puts a spawned agent's thread under its spawn call, with what it heard meanwhile. */
+      function link(codex: Server, child: string, parent: string) {
+        const entry = adopt(codex, child);
+        if (!entry || entry.parent) return;
+        entry.parent = parent;
+        const waiting = spawning.indexOf(parent);
+        if (waiting >= 0) spawning.splice(waiting, 1);
+        if (entry.nickname) turn?.emit(subagentPart(parent, { description: entry.nickname }));
+        entry.early.splice(0).forEach((message) => handle(codex, message, parent));
+      }
+      const parentOf = (child: string) => children.get(child)?.parent;
+
+      /** A collab tool's item: a spawn is a call of its own, its agent's subagent; any item says how its agents stand. */
+      function collab(codex: Server, item: Collab, done: boolean, emit: Emit) {
+        if (item.tool === "spawnAgent") {
+          if (!done) {
+            emit({ type: "tool-call", toolCallId: item.id, ...nameTool("spawnAgent"), input: JSON.stringify({ prompt: item.prompt, model: item.model, reasoningEffort: item.reasoningEffort }), providerExecuted: true });
+            emit(subagentPart(item.id, { status: "running", prompt: item.prompt ?? undefined, model: item.model ?? undefined }));
+            if (!item.receiverThreadIds.length) spawning.push(item.id);
+          } else {
+            const failed = item.status === "failed";
+            emit({ type: "tool-result", toolCallId: item.id, toolName: "spawnAgent", result: failed ? "The agent could not start" : { status: item.status, receiverThreadIds: item.receiverThreadIds }, isError: failed });
+            if (failed) emit(subagentPart(item.id, { status: "failed", error: "The agent could not start" }));
+          }
+          item.receiverThreadIds.forEach((child) => link(codex, child, item.id));
+        }
+        for (const [child, state] of Object.entries(item.agentsStates)) {
+          const parent = parentOf(child);
+          if (!parent || !state || state.status === "pendingInit" || state.status === "running") continue;
+          emit(subagentPart(parent, { status: agentStatus[state.status], ...(state.status === "completed" && state.message ? { result: state.message } : state.message ? { error: state.message } : {}) }));
+        }
+      }
+
+      function handle(codex: Server, message: Incoming, parent?: string) {
         // Codex names a thread only when a client sets it (`thread/name/set`: its TUI's own title, a /rename), not by itself.
         if (message.method === "thread/name/updated") {
-          if (message.params.threadName) events.title(message.params.threadName);
+          if (message.params.threadName && !parent) events.title(message.params.threadName);
+          return;
+        }
+        if (message.method === "thread/started") {
+          const { id, agentNickname, agentRole } = message.params.thread;
+          const entry = adopt(codex, id);
+          if (entry) entry.nickname = agentNickname ?? agentRole ?? undefined;
+          const waiting = spawning[0];
+          if (waiting) link(codex, id, waiting);
           return;
         }
         if (!turn) return;
-        const emit = turn.emit;
+        const main = turn.emit;
+        // A spawned agent's steps go under its spawn call; what is about its run goes as it is.
+        const emit: Emit = parent ? (part) => main(nestUnder(part, parent)) : main;
+        if (parent && child(message, parent)) return;
         const stream = (kind: "text" | "reasoning", id: string, delta: string) => {
           if (!streaming.has(id)) emit({ type: `${kind}-start`, id });
           streaming.add(id);
@@ -182,6 +251,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             const { item } = message.params;
             const steer = item.type === "userMessage" && item.clientId;
             if (steer) (steers.get(steer)?.(), steers.delete(steer));
+            if (item.type === "collabAgentToolCall") return collab(codex, item, false, emit);
             return started(item, emit);
           }
           case "item/completed": {
@@ -195,7 +265,9 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             } else if (item.type === "contextCompaction") {
               emit({ type: "compaction", trigger: compacting ? "manual" : "auto", summary: "" });
               compacting = false;
-            } else completed(item, emit);
+            } else if (item.type === "collabAgentToolCall") collab(codex, item, true, emit);
+            else if (item.type === "subAgentActivity") activity(codex, item, emit);
+            else completed(item, emit);
             return;
           }
           // Its to-do list (its `update_plan` tool), each update a call of its own, as Claude Code's TodoWrite.
@@ -240,6 +312,50 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           }
         }
         if ("id" in message) codex.reject(message.id, `koi does not handle ${message.method} yet`);
+      }
+
+      /** A sub-agent's activity (Codex's newer multi-agent items): its start is a spawn call, its end its run's. */
+      function activity(codex: Server, item: Item<"subAgentActivity">, emit: Emit) {
+        if (item.kind === "started") {
+          const input = { prompt: null, model: item.model, reasoningEffort: item.reasoningEffort, agentPath: item.agentPath };
+          emit({ type: "tool-call", toolCallId: item.id, ...nameTool("spawnAgent"), input: JSON.stringify(input), providerExecuted: true });
+          emit({ type: "tool-result", toolCallId: item.id, toolName: "spawnAgent", result: { status: "completed", receiverThreadIds: [item.agentThreadId] }, isError: false });
+          emit(subagentPart(item.id, { status: "running", description: item.agentPath, model: item.model ?? undefined }));
+          return link(codex, item.agentThreadId, item.id);
+        }
+        const parent = parentOf(item.agentThreadId);
+        if (parent && item.kind !== "interacted") emit(subagentPart(parent, { status: item.kind === "completed" ? "done" : "stopped" }));
+      }
+
+      /**
+       * What of a spawned agent's notification is about its run, not a step: its usage, its errors, its turn's end
+       * (its run's, with its last words as its report). True when that was all; its items go on as the main thread's,
+       * nested (and its own spawns nest under it in turn).
+       */
+      function child(message: Incoming, parent: string) {
+        const emit = (change: Parameters<typeof subagentPart>[1]) => turn?.emit(subagentPart(parent, change));
+        const entry = [...children.values()].find((each) => each.parent === parent);
+        switch (message.method) {
+          case "item/completed":
+            if (message.params.item.type === "agentMessage" && entry) entry.said = message.params.item.text;
+            return false;
+          case "thread/tokenUsage/updated":
+            emit({ usage: { totalTokens: message.params.tokenUsage.total.totalTokens } });
+            return true;
+          case "error":
+            if (!message.params.willRetry) emit({ error: message.params.error.message });
+            return true;
+          case "turn/started":
+            emit({ status: "running" });
+            return true;
+          case "turn/completed": {
+            const { status, error } = message.params.turn;
+            if (status !== "inProgress") emit({ status: status === "completed" ? "done" : status === "interrupted" ? "stopped" : "failed", result: entry?.said, error: error?.message });
+            return true;
+          }
+          default:
+            return false;
+        }
       }
 
       async function promptTurn(options: HarnessV1PromptTurnOptions) {
@@ -288,6 +404,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         state: () => ({ threadId }),
         close() {
           stopListening();
+          children.forEach((child) => child.stop());
+          children.clear();
           opened?.then(({ codex, threadId }) => codex.request("thread/unsubscribe", { threadId }));
           opened = undefined;
         },
@@ -322,6 +440,9 @@ function toInput(content: ReturnType<typeof promptContent>): UserInput[] {
   if (typeof content === "string") return [{ type: "text", text: content, text_elements: [] }];
   return content.map((part) => (part.type === "text" ? { type: "text", text: part.text, text_elements: [] } : { type: "image", url: `data:${part.mediaType};base64,${part.data}` }));
 }
+
+/** How a spawned agent stands, as a run's status (it is still running in `pendingInit` and `running`). */
+const agentStatus = { pendingInit: "running", running: "running", completed: "done", errored: "failed", notFound: "failed", interrupted: "stopped", shutdown: "stopped" } as const satisfies Record<CollabAgentStatus, string>;
 
 const addUsage = (a: TokenUsageBreakdown, b: TokenUsageBreakdown): TokenUsageBreakdown => ({
   totalTokens: a.totalTokens + b.totalTokens,

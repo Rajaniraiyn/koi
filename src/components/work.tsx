@@ -3,30 +3,44 @@
 // summary ("Ran 3 commands and changed 2 files"); while it runs, the group
 // names its latest call. A call that needs the user (an approval, a question,
 // the plan) or failed stands alone and open. One call is its own row.
+// A subagent's steps are not the main agent's: they show in its panel, its
+// call a line of its own, save one waiting for approval, which stands here too.
 import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
 import { signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
-import type { AgentMetadata, AgentPart } from "../host/messages";
+import { type AgentMetadata, type AgentPart, parentOf, startsSubagent } from "../host/messages";
 import { focusRing } from "../ui/focus-ring";
 import { Spinner } from "../ui/spinner";
-import { type Approve, changesOf, Row, Tool, type ToolPart } from "./tool";
+import { type Approve, changesOf, elapsed, Row, Tool, type ToolPart } from "./tool";
+
+export { elapsed };
 
 type Step = ToolPart | ReasoningUIPart;
 export type Segment = { kind: "text"; text: string; streaming: boolean } | { kind: "work"; steps: Step[] } | { kind: "steer"; text: string };
 
 const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";
 
-/** Calls the user must see: never folded away. */
+/** Calls the user must see, and subagents' (a run of their own): never folded away. */
 const standsAlone = (part: ToolPart) =>
+  startsSubagent(part) ||
   part.state === "approval-requested" || part.state === "output-error" || part.type === "tool-TodoWrite" || part.type === "tool-update_plan" || part.type === "tool-AskUserQuestion";
 
-/** A message's parts as text and groups of work. */
-export function segments(parts: AgentPart[]): Segment[] {
+/**
+ * A message's parts as text and groups of work: the main agent's, or with `parent` the steps of the subagent that call
+ * started. In the main agent's, a subagent's call waiting for approval stands among them too.
+ */
+export function segments(parts: AgentPart[], parent?: string): Segment[] {
   const out: Segment[] = [];
   let group: Step[] | undefined;
   for (const part of parts) {
+    if (parentOf(part) !== parent) {
+      if (parent || !isToolUIPart(part) || part.state !== "approval-requested") continue;
+      group = undefined;
+      out.push({ kind: "work", steps: [part] });
+      continue;
+    }
     if (isTextUIPart(part)) {
       group = undefined;
       if (part.text.trim()) out.push({ kind: "text", text: part.text, streaming: part.state === "streaming" });
@@ -120,14 +134,6 @@ export function Work(props: { steps: Step[]; onApprove: Approve }) {
     </If>
   );
 }
-
-/** Seconds as T3 Code says them: "8s", "1m 05s", and past an hour "1h 15m". */
-export const elapsed = (seconds: number) =>
-  seconds < 60
-    ? `${seconds}s`
-    : seconds < 3600
-      ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
-      : `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 
 /** A count as a status line says it: "940", "12.4k", "1.2M". */
 export const compact = (n: number) => {
