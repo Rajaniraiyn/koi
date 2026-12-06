@@ -30,6 +30,12 @@ export type HarnessModel = { id: string; label: string; description?: string; is
  */
 export type PermissionMode<Id extends string = string> = { id: Id; label: string; description: string; icon?: string; dangerous?: boolean; isDefault?: boolean };
 
+/**
+ * A command the composer offers after `/`, as the agent lists it: Claude Code's slash commands (its own, the user's,
+ * a project's, a plugin's or an MCP server's prompts) and its subagents, Codex's skills.
+ */
+export type SlashCommand = { name: string; description?: string; argumentHint?: string; kind: "command" | "skill" | "agent" | "builtin" };
+
 /** A user's answer to a tool approval: this call only, every like call this session, or no. */
 export type ApprovalDecision = "allow" | "allow-session" | "deny";
 export const approvalDecisions = ["allow", "allow-session", "deny"] as const satisfies ApprovalDecision[];
@@ -83,6 +89,8 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   /** The agent's own permission modes; none: it has no modes to pick. */
   permissionModes: readonly PermissionMode[];
   health(sandbox: SandboxSession): Promise<Health>;
+  /** What the agent offers after `/` in `workDir`: nothing billed, no session needed. */
+  commands(sandbox: SandboxSession, workDir: string): Promise<SlashCommand[]>;
 };
 
 export function defineHarness<TOOLS extends ToolSet = {}, MODE extends string = string, STATE extends JSONObject = {}>(
@@ -96,6 +104,7 @@ export function defineHarness<TOOLS extends ToolSet = {}, MODE extends string = 
     models?: Harness["models"];
     permissionModes?: readonly PermissionMode<MODE>[];
     health?: Harness["health"];
+    commands?: Harness["commands"];
   } = {},
 ): Harness<TOOLS> {
   const unsupported = (message: string) => new HarnessCapabilityUnsupportedError({ message: `The ${harnessId} harness cannot ${message}.`, harnessId });
@@ -111,6 +120,7 @@ export function defineHarness<TOOLS extends ToolSet = {}, MODE extends string = 
     models: features.models ?? (async () => []),
     permissionModes: features.permissionModes ?? [],
     health: features.health ?? (async () => ({ installed: true, message: "Ready" })),
+    commands: features.commands ?? (async () => []),
     async doStart(options) {
       const { resumeFrom } = options;
       if (resumeFrom && resumeFrom.harnessId !== harnessId) throw new Error(`A ${resumeFrom.harnessId} session cannot resume in the ${harnessId} harness.`);

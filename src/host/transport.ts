@@ -80,6 +80,8 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     },
     reconnectToStream: async () => replay(),
     replay,
+    /** Whether a turn runs. */
+    running: () => turn !== undefined,
     async approve(approvalId: string, decision: ApprovalDecision) {
       const approved = decision !== "deny";
       const call = asked.get(approvalId);
@@ -89,15 +91,17 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       await (await control())?.submitToolApproval({ approvalId, approved, session: decision === "allow-session" });
     },
     /**
-     * Adds `text` to the running turn; false when no turn runs. It waits as a `data-steer` part until the agent takes
-     * it in, then joins the reply where it did, as the SDK's `steering-message` (with the same id).
+     * Adds `text` to the running turn; false when none runs (or it ended meanwhile), or its agent takes no message
+     * mid-turn. It waits as a `data-steer` part until the agent takes it in, then joins the reply where it did, as the
+     * SDK's `steering-message` (with the same id).
      */
     async steer(text: string) {
       const current = turn;
-      if (!current) return false;
+      const control = await current?.control;
+      if (!current || !control?.submitUserMessage || turn !== current) return false;
       const id = generateId();
       current.writer.write({ type: "data-steer", id, data: { text } });
-      const taken = (await current.control).submitUserMessage?.(text);
+      const taken = control.submitUserMessage(text);
       // Not taken in (the turn ended, or the agent refused it): it stays a `data-steer`, shown as not delivered.
       const join = () => turn === current && current.writer.write({ type: "steering-message", id, parts: [{ type: "text", text }] });
       void Promise.resolve(taken).then(join, () => {});

@@ -19,7 +19,7 @@ import { cleanup, effect, platform, signal, Text, untracked, View } from "nsh";
 import { Button, DockArea, type DockAreaRef, type DockInfo, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "nsh-icon";
-import { Bot, FileDiff, FileText, Globe, Maximize2, MessageSquare, Minimize2, PanelBottomClose, PanelRightClose, Plus, SquareTerminal, X } from "nsh-icon-lucide";
+import { Bot, FileDiff, FileText, Globe, ListTodo, Maximize2, MessageSquare, Minimize2, PanelBottomClose, PanelRightClose, Plus, SquareTerminal, X } from "nsh-icon-lucide";
 import { keys } from "../components/command-palette";
 import type { Host } from "../host";
 import { phone, touch } from "../nav";
@@ -31,6 +31,7 @@ import { BrowserPanel } from "./browser";
 import { ChangesPanel } from "./changes";
 import { FilePanel } from "./file";
 import { conversationKey, dockControls, keysIn, newPanelId, openPanel, type Panel, panelsOf, panelTitle, requested, setPanels, type Side } from "./index";
+import { PlanPanel } from "./plan";
 import { SubagentPanel } from "./subagent";
 import { TerminalPanel } from "./terminal";
 
@@ -58,6 +59,8 @@ export function titleOf(panel: Panel | undefined): string {
       return "Terminal";
     case "subagent":
       return "Subagent";
+    case "plan":
+      return "Plan";
     case undefined:
       return "Conversation";
   }
@@ -76,6 +79,8 @@ export function iconOf(panel: Panel | undefined): string {
       return SquareTerminal;
     case "subagent":
       return Bot;
+    case "plan":
+      return ListTodo;
     case undefined:
       return MessageSquare;
   }
@@ -114,6 +119,9 @@ function Content(props: { host: Host; session: string; id: string }) {
       <If when={browser()}>{(shown) => <BrowserPanel host={props.host} session={props.session} panel={shown()} />}</If>
       <If when={shell()}>{(shown) => <TerminalPanel host={props.host} session={props.session} panel={shown()} />}</If>
       <If when={subagent()}>{(shown) => <SubagentPanel host={props.host} session={props.session} panel={shown()} />}</If>
+      <If when={panel()?.kind === "plan"}>
+        <PlanPanel host={props.host} session={props.session} />
+      </If>
     </View>
   );
 }

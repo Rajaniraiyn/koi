@@ -19,7 +19,7 @@ test("a device's images go with its prompt to the host's agent, and come back in
   expect(remote.sessions()[0].title).toBe("Image");
   await until(() => chat.messages[1].parts.some((part) => part.type === "text" && part.text === `echo: [{"type":"image","data":"iVBORw0KGgo=","mediaType":"image/png"}]`));
   // While the turn runs a prompt steers it: images wait for a turn of their own.
-  expect(await remote.send(id, "and this", [image]).catch((error) => error.message)).toBe("Images go with a new prompt: send them once the agent finishes");
+  expect(await remote.send(id, "and this", [image]).catch((error) => error.message)).toBe("Images go with a new prompt: queue them, or send them once the agent finishes");
 });
 
 test("a host refuses images past the limits", async () => {

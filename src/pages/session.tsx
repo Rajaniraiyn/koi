@@ -9,16 +9,22 @@
 // conversation puts the keyboard away (interactively on iOS, as Messages does).
 // On desktops and the web a rail of the turns runs down the conversation's left
 // (src/components/turn-rail.tsx), following the turn read and jumping to one;
-// the subagents at work show over the composer (src/components/subagents.tsx).
+// the subagents at work show over the composer (src/components/subagents.tsx),
+// with the turn's to-do list (src/components/todos.tsx) and the prompts queued
+// for after it (src/components/queue.tsx). A prompt sent while the agent works
+// steers its turn or is queued, as the user's follow-up setting says (Alt+Return
+// does the other).
 import { effect, keyboardFrame, List, type ListRef, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
 import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
 import { ImageDrop, MessageImages } from "../components/attachments";
-import { Composer, ComposerNotice, connectionNotice, type Notice } from "../components/composer";
+import { Composer, ComposerNotice, connectionNotice, type Notice, type SendIntent } from "../components/composer";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../components/model-picker";
+import { QueueBar } from "../components/queue";
 import { SubagentBar } from "../components/subagents";
+import { TodoCard } from "../components/todos";
 import { ToolScope } from "../components/tool";
 import { TurnRail } from "../components/turn-rail";
 import { type Segment, segments, TurnUsage, Work, Working } from "../components/work";
@@ -26,6 +32,7 @@ import { draftOf, setDraft } from "../drafts";
 import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { type AgentMessage, parentOf } from "../host/messages";
 import { followLink } from "../links";
+import { followUp, proseText } from "../settings";
 import { phone, sidebar } from "../nav";
 import { Header } from "../ui/header";
 import { focusRing } from "../ui/focus-ring";
@@ -170,11 +177,11 @@ export function Conversation(props: { host: Host; id: string }) {
   effect(() => {
     if (props.host.connection?.() === "connected") untracked(() => sendError.set(undefined));
   });
-  const sendPrompt = async (text: string, images: ImageAttachment[]) => {
+  const sendPrompt = async (text: string, images: ImageAttachment[], queue = false) => {
     sendError.set(undefined);
     sending.set(true);
     try {
-      await props.host.send(props.id, text, images.length ? images : undefined);
+      await (queue ? props.host.queue : props.host.send)(props.id, text, images.length ? images : undefined);
       return true;
     } catch (error) {
       sendError.set(messageOf(error));
@@ -183,14 +190,15 @@ export function Conversation(props: { host: Host; id: string }) {
       sending.set(false);
     }
   };
-  const send = async () => {
+  const send = async (intent: SendIntent = "send") => {
     const text = draft().trim();
-    // Images go with a new turn: while the agent works they wait for the next.
-    const images = busy() ? [] : attachmentsOf(props.host, props.id);
+    const queue = busy() && (intent === "send" ? followUp() : intent) === "queue";
+    // Images go with a new turn: a steer leaves them for the next, a queued prompt takes them along.
+    const images = busy() && !queue ? [] : attachmentsOf(props.host, props.id);
     if ((!text && !images.length) || sending()) return;
-    // A prompt sent while the agent works steers its turn: it waits at the end until the agent takes it in.
-    toEnd();
-    if (!(await sendPrompt(text, images))) return;
+    // A steer waits at the end of the turn until the agent takes it in; a queued prompt waits over the composer.
+    if (!queue) toEnd();
+    if (!(await sendPrompt(text, images, queue))) return;
     if (draft().trim() === text) setDraft(props.host, props.id, "");
     if (images.length) setAttachments(props.host, props.id, attachmentsOf(props.host, props.id).filter((image) => !images.includes(image)));
   };
@@ -258,7 +266,7 @@ export function Conversation(props: { host: Host; id: string }) {
                 {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sending()} />}
               </If>
               <Each of={turn().messages.flatMap(untaken)} key="index">
-                {(text) => <Bubble text={text()} note={busy() && index() === turns().length - 1 ? "Queued for the agent's next step" : "Not delivered"} />}
+                {(text) => <Bubble text={text()} note={busy() && index() === turns().length - 1 ? "Waiting for the agent's next step" : "Not delivered"} />}
               </Each>
             </View>
           )}
@@ -303,11 +311,13 @@ export function Conversation(props: { host: Host; id: string }) {
             </View>
           </If>
           <SubagentBar host={props.host} session={props.id} />
+          <TodoCard host={props.host} session={props.id} />
+          <QueueBar host={props.host} session={props.id} busy={busy()} onError={(message) => sendError.set(message)} />
           <If when={notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
           <Composer
             draft={draft()}
             onDraft={(text) => setDraft(props.host, props.id, text)}
-            onSend={() => void send()}
+            onSend={(intent) => void send(intent)}
             onStop={() => void props.host.stop(props.id)}
             busy={busy()}
             disabled={sending() || offline()}
@@ -316,6 +326,7 @@ export function Conversation(props: { host: Host; id: string }) {
             permission={permissionOf(info())}
             docked={started()}
             attachments={{ images: images(), onChange: setImages }}
+            suggestions={{ commands: () => props.host.slashCommands(props.id), files: (query) => props.host.findFiles(info()?.workspace ?? "", query, 30) }}
           />
         </View>
       </View>
@@ -353,7 +364,7 @@ export function Message(props: { message: AgentMessage; onApprove: Approve; mode
 const Bubble = (props: { text: string; note?: string }) => (
   <View class="items-end gap-1">
     <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
-      <Text class="text-sm leading-relaxed text-secondary-foreground">{props.text}</Text>
+      <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>
     </View>
     <If when={props.note}>{(note) => <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>}</If>
   </View>
@@ -390,8 +401,8 @@ const steerOf = (segment: Segment) => (segment.kind === "steer" ? segment.text :
  * off from what is above it more than from what it heads; lists hung on muted markers, a quote on a line at its side,
  * tables on hairlines with a tinted header, code in quiet bordered boxes, links in the info color without an underline.
  */
-const prose = {
-  root: "gap-2.5 text-sm leading-relaxed text-foreground",
+const prose = () => ({
+  root: `gap-2.5 ${proseText()} text-foreground`,
   heading: "mt-2.5 font-semibold leading-snug first:mt-0",
   heading1: "text-xl",
   heading2: "text-lg",
@@ -407,7 +418,7 @@ const prose = {
   code: "rounded-sm bg-muted px-1 py-px font-mono text-[0.857em]",
   codeBlock: "overflow-hidden rounded-(--radius) border border-line bg-card",
   codeBlockHeader: "gap-0.5 p-1",
-  codeBlockCode: "font-mono text-xs leading-normal",
+  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
   link: "text-info no-underline",
   table: "gap-1",
   tableGrid: "overflow-hidden rounded-(--radius-control) border-line",
@@ -416,7 +427,7 @@ const prose = {
   tableHeaderCell: "bg-muted font-semibold",
   rule: "my-2 border-line",
   footnotes: "mt-2 border-t border-line pt-3 text-xs text-muted-foreground",
-};
+});
 
 /** A message's words, as Markdown, streaming while the agent writes. */
 const Words = (props: { segment: Segment; onLink?: (url: string) => void }) => (
@@ -424,7 +435,7 @@ const Words = (props: { segment: Segment; onLink?: (url: string) => void }) => (
     onLinkPress={({ url }) => props.onLink?.(url)}
     markdown={props.segment.kind === "text" ? props.segment.text : ""}
     options={{ streaming: props.segment.kind === "text" && props.segment.streaming }}
-    classes={prose}
+    classes={prose()}
     codeBlockActions={[{ id: "copy" }]}
   />
 );

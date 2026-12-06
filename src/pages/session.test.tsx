@@ -4,7 +4,7 @@ test("a reply streams in, its tool asks for approval, and its result replaces th
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.waitFor("text:What should we work on?");
   expect(app.enabled("role:button[Send]")).toBe(false);
-  await app.type("text:Ask anything", "hi");
+  await app.type("label:Prompt", "hi");
   await app.press("role:button[Send]");
   await app.waitFor("text:echo: hi");
   expect(app.shows("text:What should we work on?")).toBe(false);
@@ -58,7 +58,7 @@ test("a model starred in the picker shows under Favorites", async () => {
 test("on a phone the composer and its model picker work", async () => {
   // Android's picker is a sheet the app draws; iOS's is the system's menu, which a headless run cannot open.
   const app = await open("./session.preview.tsx", { platform: "android" });
-  await app.waitFor("text:Ask anything");
+  await app.waitFor("label:Prompt");
   await app.press("role:button[Model]");
   await app.waitFor("text:Sonnet 5.5");
 });
@@ -71,19 +71,19 @@ test("while the agent works the timeline says so, a prompt steers it once the ag
   expect(app.shows("role:button[Stop]")).toBe(true);
   expect(app.shows("role:button[Send]")).toBe(false);
   await app.type("label:Prompt", "also this");
-  await app.press("role:button[Send]");
-  // The echo agent takes a steer in after its tool: until then it waits, queued.
-  await app.waitFor("text:Queued for the agent's next step");
+  await app.press("role:button[Steer the running turn]");
+  // The echo agent takes a steer in after its tool: until then it waits.
+  await app.waitFor("text:Waiting for the agent's next step");
   await app.press("role:button[Allow]");
   await app.waitFor("text:steered: also this");
   expect(app.shows("text:also this")).toBe(true);
-  expect(app.shows("text:Queued for the agent's next step")).toBe(false);
+  expect(app.shows("text:Waiting for the agent's next step")).toBe(false);
   // A steer the agent never took in says so once the turn stops.
   await app.type("label:Prompt", "next");
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
   await app.type("label:Prompt", "too late");
-  await app.press("role:button[Send]");
+  await app.press("role:button[Steer the running turn]");
   // While the approval waits, Escape would deny it: Stop stops the turn (Escape stops one with nothing waiting: focus.test.tsx).
   await app.press("role:button[Stop]");
   await app.waitFor("role:button[Stop]", { state: "gone" });

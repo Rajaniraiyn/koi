@@ -1,7 +1,7 @@
 // The session's side panels, as T3 Code's right panel and VS Code's docks: what
 // the agent's work points at, opened beside the conversation instead of in
 // another app. A file's preview, the workspace's changes, a web page, a
-// terminal, a subagent's transcript. Each session keeps its own panels and their
+// terminal, a subagent's transcript, the agent's plan. Each session keeps its own panels and their
 // arrangement (a `DockArea` layout whose center is the conversation), in memory
 // for as long as the app runs; on phones the same layout shows as nsh's compact
 // dock: the panels in a drawer and a sheet over the conversation. This module is
@@ -23,7 +23,9 @@ export type Panel =
   /** A shell in the workspace, on the session's machine. */
   | { kind: "terminal"; id: string }
   /** A subagent's work: the tool call that started it (Claude's Task/Agent, Codex's collab agents). */
-  | { kind: "subagent"; toolCallId: string };
+  | { kind: "subagent"; toolCallId: string }
+  /** The agent's to-do list (Claude's TodoWrite, Codex's plan), its latest, live. */
+  | { kind: "plan" };
 
 /** The conversation's key in the layout: the center's one panel, never closed. */
 export const conversationKey = "conversation";
@@ -41,6 +43,8 @@ export function keyOf(panel: Panel): string {
       return `terminal:${panel.id}`;
     case "subagent":
       return `subagent:${panel.toolCallId}`;
+    case "plan":
+      return "plan";
   }
 }
 

@@ -19,7 +19,7 @@ import type * as Tools from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 import type { ToolSet } from "ai";
 import { Ban, ListChecks, Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
-import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, startTurn, subagentPart, unsupportedSetting } from "./define";
+import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, type SlashCommand, startTurn, subagentPart, unsupportedSetting } from "./define";
 import { common, native, toolNamer } from "./tools";
 import { sandboxSocketUrl } from "./socket";
 
@@ -378,7 +378,7 @@ export const createClaudeCode = (settings: Options = {}) =>
         },
       };
     },
-    { builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes, models: (sandbox) => models(sandbox, settings), health: (sandbox) => health(sandbox, settings) },
+    { builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes, models: (sandbox) => models(sandbox, settings), health: (sandbox) => health(sandbox, settings), commands: (sandbox, workDir) => commands(sandbox, workDir, settings) },
   );
 
 /** Claude Code's tools that start a subagent: Agent, once Task. */
@@ -536,6 +536,24 @@ async function models(sandbox: SandboxSession, settings: Options) {
   const asking = query({ prompt: (async function* () {})(), websocket: { url: sandboxSocketUrl(sandbox, command) } });
   try {
     return (await asking.supportedModels()).map((model) => ({ id: model.value, label: model.displayName, description: model.description }));
+  } finally {
+    asking.close();
+  }
+}
+
+/**
+ * Claude Code's slash commands in `workDir` (its own, the user's, the project's, plugins' and MCP servers' prompts) and
+ * its subagents, from what a short-lived CLI answers to the Agent SDK's initialize: nothing sent, nothing billed.
+ */
+async function commands(sandbox: SandboxSession, workDir: string, settings: Options): Promise<SlashCommand[]> {
+  const command = [settings.pathToClaudeCodeExecutable ?? "claude", ...route({}).args];
+  const asking = query({ prompt: (async function* () {})(), websocket: { url: sandboxSocketUrl(sandbox, command, workDir) } });
+  try {
+    const { commands, agents } = await asking.initializationResult();
+    return [
+      ...commands.map(({ name, description, argumentHint, builtin }): SlashCommand => ({ name, description: description || undefined, argumentHint: argumentHint || undefined, kind: builtin ? "builtin" : "command" })),
+      ...agents.map(({ name, description }): SlashCommand => ({ name, description: description || undefined, kind: "agent" })),
+    ];
   } finally {
     asking.close();
   }

@@ -14,7 +14,9 @@ import {
   type HarnessModel,
   type Health,
   type PermissionMode,
+  type SlashCommand,
 } from "../harness";
+import { type FileMatch, findFiles } from "../find";
 import { type Pty, spawnShell } from "../terminal/pty";
 import { Chat, type ChatView } from "./chat-state";
 import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
@@ -28,7 +30,7 @@ export const agents = {
 };
 export type Agent = keyof typeof agents;
 export const agentIds = ["claude-code", "codex"] as const satisfies Agent[];
-export type { ApprovalDecision, Health, HarnessModel, PermissionMode };
+export type { ApprovalDecision, FileMatch, Health, HarnessModel, PermissionMode, SlashCommand };
 export type { ChangedFile, Changes, FileContent } from "./files";
 export type { TerminalEvent } from "./terminals";
 
@@ -49,6 +51,22 @@ export type SessionInfo = {
   permissionMode: string;
   /** When it last changed: created, sent to, or its status moved (ms since the epoch). */
   updated: number;
+  /** The prompts waiting for the running turn to end, in order: the first goes as the next turn (`queue`). */
+  queue: QueuedPrompt[];
+};
+
+/**
+ * A prompt queued while a turn ran: it goes as a turn of its own once that turn ends, unless the user stopped it or it
+ * failed (the queue then waits for a Send now, or the next prompt's turn to end). The host keeps the queue, so it goes
+ * on with no device connected, and every device shows it.
+ */
+export type QueuedPrompt = {
+  id: string;
+  text: string;
+  /** How many images go with it (the host keeps them). */
+  images: number;
+  /** Why it waits though the user asked to steer: the agent reads no messages mid-turn. */
+  note?: string;
 };
 
 /** What a workspace's new sessions start with: the agent last used there, and for each agent the model and permission mode last used there. */
@@ -98,8 +116,19 @@ export type Actions = {
   createScratchSession(): Promise<string>;
   /** Switches the session's agent (and so its model), until its first message. */
   setAgent(session: string, agent: Agent): Promise<void>;
-  /** Starts a turn, with `images` (`imageLimits`); while one runs, steers it instead (the agent reads `text` mid-turn; images wait for a turn of their own). */
+  /**
+   * Starts a turn, with `images` (`imageLimits`); while one runs, steers it instead: the agent reads `text` mid-turn
+   * (images wait for a turn of their own). An agent that reads no messages mid-turn gets it queued, with a note.
+   */
   send(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
+  /** Queues a prompt for when the running turn ends (`QueuedPrompt`); with none running, the queue goes now. */
+  queue(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
+  /** Changes a queued prompt's text. */
+  editQueued(session: string, id: string, text: string): Promise<void>;
+  /** Moves a queued prompt to `index` in its queue. */
+  moveQueued(session: string, id: string, index: number): Promise<void>;
+  /** Takes a prompt out of the queue: dropped, or with `send`, sent now (`send`: steering the running turn, else a turn of its own). */
+  unqueue(session: string, id: string, send?: boolean): Promise<void>;
   /** Answers a tool approval: `allow` this call, `allow-session` like calls for the rest of the session, or `deny` (`true`/`false`: allow/deny). */
   approve(session: string, approvalId: string, decision: ApprovalDecision | boolean): Promise<void>;
   stop(session: string): Promise<void>;
@@ -128,6 +157,10 @@ export type Actions = {
   resizeTerminal(id: string, cols: number, rows: number): Promise<void>;
   /** Ends the terminal's shell and forgets it. */
   closeTerminal(id: string): Promise<void>;
+  /** The files in `workspace` whose paths match `query`, best first (at most `limit`): the composer's `@` mentions. */
+  findFiles(workspace: string, query: string, limit?: number): Promise<FileMatch[]>;
+  /** What the session's agent offers after `/` in its workspace (`SlashCommand`), asked once per session. */
+  slashCommands(session: string): Promise<SlashCommand[]>;
 };
 
 export type Host = Actions & {
@@ -176,6 +209,11 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     listsChanged();
   };
   const modelLists = new Map<Agent, Promise<HarnessModel[]>>();
+  const commandLists = new Map<string, Promise<SlashCommand[]>>();
+  /** Each session's queue, with the images its prompts carry. */
+  const queues = new Map<string, { id: string; text: string; images: ImageAttachment[]; note?: string }[]>();
+  /** The sessions whose last turn was stopped or failed: their queue waits for the user. */
+  const held = new Set<string>();
   /** The agent the last session anywhere used: a new workspace's first. */
   let lastAgent: Agent = "claude-code";
   /** Per workspace, what its sessions last used (`WorkspaceDefaults`, as saved). */
@@ -232,12 +270,57 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     const chat: Chat = new Chat(id, transport, () => {
       const session = info(id);
       if (!session) return;
-      if (chat.status !== session.status) setInfo(id, { status: chat.status, updated: Date.now() });
+      if (chat.status !== session.status) {
+        setInfo(id, { status: chat.status, updated: Date.now() });
+        // A turn ended: the queue's next prompt goes (after the SDK's write), unless it failed or was stopped.
+        if (busy(session.status) && !busy(chat.status)) {
+          if (chat.status === "error") held.add(id);
+          setTimeout(() => !held.has(id) && drain(id));
+        }
+      }
       const waiting = waitingIn(chat.messages);
       if (waiting !== session.waiting) setInfo(id, { waiting });
     });
     chats.set(id, { chat, transport });
   }
+
+  /** Starts a turn of `text` and `images`, stamped by the host's clock. */
+  function begin(id: string, text: string, images: ImageAttachment[]) {
+    const { chat } = open(id);
+    held.delete(id);
+    setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: titleOf(text) || "Image", updated: Date.now() });
+    remember(id);
+    // The host stamps when the turn started: every view (here or a mirror, opened whenever) counts from it.
+    // Given as parts, the message starts its turn at once: a prompt right after it steers that turn.
+    const files = images.map(({ mediaType, data, name }) => ({ type: "file" as const, mediaType, url: `data:${mediaType};base64,${data}`, filename: name }));
+    void chat.sendMessage({ parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: Date.now() } });
+  }
+
+  const queueOf = (id: string) => queues.get(id) ?? [];
+  /** Replaces the session's queue, and lists it (without its images). */
+  function setQueue(id: string, next: ReturnType<typeof queueOf>) {
+    queues.set(id, next);
+    setInfo(id, { queue: next.map(({ id, text, images, note }) => ({ id, text, images: images.length, note })) });
+  }
+  /** Sends the queue's first prompt as a turn, when none runs. */
+  function drain(id: string) {
+    const entry = chats.get(id);
+    const [next, ...rest] = queueOf(id);
+    if (!entry || !next || busy(entry.chat.status)) return;
+    setQueue(id, rest);
+    begin(id, next.text, next.images);
+  }
+  /** Adds a prompt to the session's queue, which goes now if no turn runs. */
+  function enqueue(id: string, text: string, images: ImageAttachment[], note?: string) {
+    setQueue(id, [...queueOf(id), { id: newId(), text, images, note }]);
+    setInfo(id, { updated: Date.now() });
+    drain(id);
+  }
+  const queued = (id: string, prompt: string) => {
+    const found = queueOf(id).find((each) => each.id === prompt);
+    if (!found) throw new Error("That prompt is no longer queued");
+    return found;
+  };
 
   const actions: Actions = {
     async folders(path, hidden = false) {
@@ -251,12 +334,12 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       await saveWorkspaces(workspaces().filter((workspace) => workspace !== path));
     },
     async createSession(workspace) {
-      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const id = newId();
       await loaded;
       const { agent, agents: chosen } = defaultsOf(workspace);
       startChat(id, workspace, agent);
       const { model, permissionMode } = chosen[agent];
-      sessions.update((list) => [{ id, workspace, agent, model, title: "New session", status: "ready", waiting: false, permissionMode, updated: Date.now() }, ...list]);
+      sessions.update((list) => [{ id, workspace, agent, model, title: "New session", status: "ready", waiting: false, permissionMode, updated: Date.now(), queue: [] }, ...list]);
       listsChanged();
       return id;
     },
@@ -271,6 +354,7 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       if (open(id).chat.messages.length) throw new Error("A session keeps its agent once it has started");
       open(id).transport.close();
       startChat(id, session.workspace, agent);
+      commandLists.delete(id);
       const { model, permissionMode } = defaultsOf(session.workspace).agents[agent];
       setInfo(id, { agent, model, permissionMode });
       remember(id);
@@ -278,26 +362,50 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     async removeSession(id) {
       const entry = chats.get(id);
       chats.delete(id);
+      queues.delete(id);
+      held.delete(id);
+      commandLists.delete(id);
       entry?.transport.close();
       sessions.update((list) => list.filter((info) => info.id !== id));
       listsChanged();
     },
     async send(id, text, images = []) {
-      const { chat, transport } = open(id);
+      const { transport } = open(id);
       checkImages(images);
-      if (images.length && transport.replay()) throw new Error("Images go with a new prompt: send them once the agent finishes");
+      if (!transport.running()) return begin(id, text, images);
+      if (images.length) throw new Error("Images go with a new prompt: queue them, or send them once the agent finishes");
       if (await transport.steer(text)) return setInfo(id, { updated: Date.now() });
-      setInfo(id, chat.messages.length ? { updated: Date.now() } : { title: titleOf(text) || "Image", updated: Date.now() });
-      remember(id);
-      // The host stamps when the turn started: every view (here or a mirror, opened whenever) counts from it.
-      // Given as parts, the message starts its turn at once: a prompt right after it steers that turn.
-      const files = images.map(({ mediaType, data, name }) => ({ type: "file" as const, mediaType, url: `data:${mediaType};base64,${data}`, filename: name }));
-      void chat.sendMessage({ parts: [...files, ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: Date.now() } });
+      // Still running: its agent reads nothing mid-turn. Ended meanwhile: the prompt is the next turn's.
+      const agent = info(id)?.agent;
+      enqueue(id, text, [], transport.running() && agent ? `${agents[agent].label} reads no messages mid-turn: this goes once it finishes` : undefined);
+    },
+    async queue(id, text, images = []) {
+      open(id);
+      checkImages(images);
+      if (text.trim() || images.length) enqueue(id, text, images);
+    },
+    async editQueued(id, prompt, text) {
+      queued(id, prompt);
+      setQueue(id, queueOf(id).map((each) => (each.id === prompt ? { ...each, text } : each)));
+    },
+    async moveQueued(id, prompt, index) {
+      const moving = queued(id, prompt);
+      const rest = queueOf(id).filter((each) => each !== moving);
+      const at = Math.max(0, Math.min(rest.length, index));
+      setQueue(id, [...rest.slice(0, at), moving, ...rest.slice(at)]);
+    },
+    async unqueue(id, prompt, send = false) {
+      const taken = queued(id, prompt);
+      if (send && taken.images.length && open(id).transport.running()) throw new Error("Images go with a new prompt: this one waits for the agent to finish");
+      setQueue(id, queueOf(id).filter((each) => each !== taken));
+      if (send) await actions.send(id, taken.text, taken.images);
     },
     async approve(id, approvalId, answer) {
       await open(id).transport.approve(approvalId, answer === true ? "allow" : answer === false ? "deny" : answer);
     },
     async stop(id) {
+      // Stopped, the queue waits: the user may not want what was queued behind it any more.
+      held.add(id);
       await open(id).chat.stop();
     },
     models(agent) {
@@ -361,6 +469,15 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     async closeTerminal(id) {
       shells.close(id);
     },
+    findFiles: (workspace, query, limit) => findFiles(workspace, query, limit),
+    slashCommands(id) {
+      const session = info(id);
+      if (!session) return Promise.reject(new Error(`No session ${id}`));
+      const listed = commandLists.get(id) ?? harnesses[session.agent].harness.commands(sandboxSession, session.workspace);
+      commandLists.set(id, listed);
+      listed.catch(() => commandLists.delete(id)); // ask again next time
+      return listed;
+    },
   };
 
   return {
@@ -387,6 +504,12 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
 }
 
 export type LocalHost = ReturnType<typeof createHost>;
+
+/** Whether a chat's turn runs. */
+const busy = (status: ChatStatus) => status === "submitted" || status === "streaming";
+
+/** A fresh id for a session or a queued prompt. */
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Refuses images over `imageLimits`, here and from devices: a prompt's payload stays sane over the network. */
 function checkImages(images: ImageAttachment[]) {

@@ -10,14 +10,16 @@
 // real adapters' mapping, so a view of each shape can be seen and tested.
 // `/agents` starts two subagents: Claude's (its messages through the real
 // adapter's `subagentSteps`), whose command waits for approval, and Codex's
-// spawned agent; both stream their steps a little apart.
+// spawned agent; both stream their steps a little apart. `/plan` writes a
+// to-do list (Claude's TodoWrite) before its command and moves it on after.
+// It lists a few slash commands, as the agents' would.
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk/browser";
 import { claudeCodeTools, claudePermissionModes, subagentSteps, toolResult as claudeResult } from "./claude-code";
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { ClaudeCodeFinishMetadata } from "./claude-code";
 import { codexTools, toolResult as codexResult } from "./codex";
-import { defineHarness, type Emit, finishTurn, nestUnder, noHostTools, promptContent, startTurn, subagentPart } from "./define";
+import { defineHarness, type Emit, finishTurn, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
 export const echoUsage: LanguageModelV4Usage = {
@@ -54,6 +56,8 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
       emit({ type: "text-start", id: "t" });
       emit({ type: "text-delta", id: "t", delta: `echo: ${typeof text === "string" ? text : JSON.stringify(text)}` });
       emit({ type: "text-end", id: "t" });
+      const planned = text === "/plan";
+      if (planned) plan(emit, "p1", ["in_progress", "pending", "pending"]);
       emit({ type: "tool-input-start", id: "c", toolName: "bash", providerExecuted: true });
       emit({ type: "tool-input-delta", id: "c", delta: `{"command":` });
       emit({ type: "tool-input-delta", id: "c", delta: `"ls"}` });
@@ -63,6 +67,7 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
       const done = new Promise<Answer>((resolve) => (decide = resolve)).then(async ({ approved, session }) => {
         const stdout = [session ? "ran for the session" : "ran", mode === "default" ? "" : `in ${mode}`].filter(Boolean).join(" ");
         emit({ type: "tool-result", toolCallId: "c", toolName: "bash", result: approved ? { stdout, stderr: "", interrupted: false } : "denied", isError: !approved });
+        if (planned) plan(emit, "p2", ["completed", "in_progress", "pending"]);
         for (const [index, { text, taken }] of steers.entries()) {
           taken();
           await new Promise((resolve) => setTimeout(resolve)); // its steering-message comes first
@@ -85,7 +90,22 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
     state: () => ({}),
     close() {},
   };
-}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes });
+}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes, commands: async () => echoCommands });
+
+/** The slash commands every echo lists: one of each kind. */
+export const echoCommands: SlashCommand[] = [
+  { name: "compact", description: "Clear the conversation but keep a summary", kind: "builtin" },
+  { name: "review", description: "Review the uncommitted changes", argumentHint: "[focus]", kind: "command" },
+  { name: "pdf", description: "Read and write PDF files", kind: "skill" },
+  { name: "Explore", description: "Searches the codebase", kind: "agent" },
+];
+
+/** `/plan`'s to-do list (Claude Code's TodoWrite, as its adapter maps it), its three steps in `states`. */
+function plan(emit: Emit, toolCallId: string, states: ("pending" | "in_progress" | "completed")[]) {
+  const steps = [["Read the code", "Reading the code"], ["Fix the bug", "Fixing the bug"], ["Test it", "Testing it"]];
+  const todos = steps.map(([content, activeForm], index) => ({ content, activeForm, status: states[index] }));
+  call(toolCallId, "TodoWrite", { todos }, claudeResult("TodoWrite", block(""), { oldTodos: [], newTodos: todos })).forEach((part) => emit(part));
+}
 
 /** Claude Code's tools, and Codex's own. */
 function echoTools() {

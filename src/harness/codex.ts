@@ -15,9 +15,11 @@ import type { ClientRequest, InitializeResponse, ServerNotification, ServerReque
 import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
 import type {
   ApprovalsReviewer, AskForApproval, CollabAgentStatus, CommandExecutionApprovalDecision, FileChangeApprovalDecision, GetAccountResponse, ModelListResponse, SandboxMode, SandboxPolicy,
-  ThreadItem, ThreadResumeResponse, ThreadStartParams, ThreadStartResponse, TokenUsageBreakdown, TurnPlanUpdatedNotification, TurnStartResponse, TurnSteerResponse, UserInput,
+  SkillMetadata, SkillsListResponse, ThreadItem, ThreadResumeResponse, ThreadStartParams, ThreadStartResponse, TokenUsageBreakdown, TurnPlanUpdatedNotification, TurnStartResponse,
+  TurnSteerResponse, UserInput,
 } from "./codex-protocol/v2";
-import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, startTurn, subagentPart } from "./define";
+import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
+import { codexMentions } from "./mentions";
 import { lines } from "./sandbox";
 import { common, native, toolNamer } from "./tools";
 
@@ -365,7 +367,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         const done = new Promise<void>((finished) => (turn = { emit: options.emit, finished }));
         const { turn: started } = await codex.request<"turn/start", TurnStartResponse>("turn/start", {
           threadId,
-          input: toInput(promptContent(options.prompt)),
+          input: await withSkills(codex, start.sessionWorkDir, toInput(promptContent(options.prompt))),
           model: options.model,
           approvalPolicy: presets[mode].approvalPolicy,
           approvalsReviewer: presets[mode].approvalsReviewer,
@@ -422,6 +424,10 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       lifecycleStateSchema,
       permissionModes: codexPermissionModes,
       health,
+      async commands(sandbox, workDir) {
+        const skills = await skillsIn(await server(sandbox), workDir);
+        return skills.map((skill): SlashCommand => ({ name: skill.name, description: skill.interface?.shortDescription ?? skill.shortDescription ?? (skill.description || undefined), kind: "skill" }));
+      },
       async models(sandbox) {
         const codex = await server(sandbox);
         const models = [];
@@ -436,9 +442,31 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
     },
   );
 
+/** A prompt as Codex's input: its file mentions written as Codex's composer writes them (`codexMentions`). */
 function toInput(content: ReturnType<typeof promptContent>): UserInput[] {
-  if (typeof content === "string") return [{ type: "text", text: content, text_elements: [] }];
-  return content.map((part) => (part.type === "text" ? { type: "text", text: part.text, text_elements: [] } : { type: "image", url: `data:${part.mediaType};base64,${part.data}` }));
+  if (typeof content === "string") return [{ type: "text", text: codexMentions(content), text_elements: [] }];
+  return content.map((part) => (part.type === "text" ? { type: "text", text: codexMentions(part.text), text_elements: [] } : { type: "image", url: `data:${part.mediaType};base64,${part.data}` }));
+}
+
+/** The enabled skills Codex finds for `cwd` (its own, the user's, the repository's, plugins'). */
+async function skillsIn(codex: Server, cwd: string | undefined): Promise<SkillMetadata[]> {
+  const { data } = await codex.request<"skills/list", SkillsListResponse>("skills/list", { cwds: cwd ? [cwd] : [] });
+  return data.flatMap((entry) => entry.skills).filter((skill) => skill.enabled);
+}
+
+/**
+ * A prompt naming skills, as Codex's TUI sends one: a skill picked after `/` (the composer's menu) or typed as `$name`
+ * reads `$name` in the text, and goes with a `skill` input that points Codex at it.
+ */
+async function withSkills(codex: Server, cwd: string | undefined, input: UserInput[]): Promise<UserInput[]> {
+  const [first, ...rest] = input;
+  if (first?.type !== "text" || !/(^\/|\$)[\w.:-]/.test(first.text)) return input;
+  const skills = await skillsIn(codex, cwd).catch(() => []);
+  const named = (name: string) => skills.find((skill) => skill.name === name);
+  const leading = /^\/([\w.:-]+)/.exec(first.text);
+  const text = leading && named(leading[1]) ? `$${first.text.slice(1)}` : first.text;
+  const used = [...new Set([...text.matchAll(/\$([\w.:-]+)/g)].map((match) => match[1]))].flatMap((name) => named(name) ?? []);
+  return [{ ...first, text }, ...rest, ...used.map((skill): UserInput => ({ type: "skill", name: skill.name, path: skill.path }))];
 }
 
 /** How a spawned agent stands, as a run's status (it is still running in `pendingInit` and `running`). */
