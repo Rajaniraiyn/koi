@@ -1,6 +1,4 @@
-// A test-only app: the sidebar, the main pane and the command palette over a
-// host whose agent is the echo harness (bills nothing), with one workspace; the
-// commands bind their keystrokes as they load (`commands.ts`).
+// Test-only app: sidebar, main pane and command palette over the echo harness, with one workspace.
 import { mount, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

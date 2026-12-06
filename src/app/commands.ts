@@ -1,18 +1,10 @@
-// The app's commands, once: what each is called, its icon, its keystroke,
-// where it sits in macOS's menu bar, when it applies and what it does. The
-// command palette lists them (with the sessions and workspaces it finds), the
-// menu bar is laid out from their `menu` places (`app.tsx`), Settings ›
-// Keyboard shows their keystrokes, and this module binds those keystrokes.
+// The app's commands: name, icon, keystroke, macOS menu place, applicability and action. The
+// palette, the menu bar (`app.tsx`) and Settings › Keyboard read them, and this module binds them.
 //
-// A keystroke has one owner, so it never runs twice. By default that is macOS's
-// menu bar (whose item's shortcut chooses it) and the keymap elsewhere;
-// `binding: "keymap"` keeps it in the keymap everywhere, its menu item showing
-// it (a keystroke goes to a binding before the menu); `binding: "component"`
-// is bound by a component of its own (the model picker's Mod+Shift+M), only
-// shown here. The composer's rich editor keeps keys from the menu bar, so
-// there the menu's keystrokes are bound over it (`composerKey`). A command
-// that does not apply now is left out of the palette, dimmed in the menu bar,
-// and its keystroke does nothing.
+// A keystroke has one owner so it never runs twice: macOS's menu bar by default (the composer's
+// rich editor keeps keys from it, so `composerKey` binds over it) and the keymap elsewhere;
+// `binding: "keymap"` keeps it in the keymap everywhere; `binding: "component"` leaves it to a
+// component of its own. A command that does not apply is hidden, dimmed and inert.
 import type { ViewRef } from "nsh";
 import {
   ArrowDown,
@@ -68,7 +60,7 @@ export type Command = {
   /** Muted words after the title, as it is now (the session's model). */
   detail?: () => string | undefined;
   shortcut?: string;
-  /** Who binds `shortcut` (above): the menu bar on macOS and the keymap elsewhere, unless this says otherwise. */
+  /** Who binds `shortcut`: the menu bar on macOS and the keymap elsewhere, unless this says otherwise. */
   binding?: "keymap" | "component";
   /** Its item in macOS's menu bar: the menu, its label in Title Case, a separator above it. */
   menu?: { in: MenuName; title: string; separated?: boolean };
@@ -84,7 +76,7 @@ export type Command = {
   run: (anchor?: ViewRef) => void | Promise<void>;
 };
 
-/** Every session, machine by machine, as the sidebar lists them. */
+/** Every session, machine by machine. */
 export const allSessions = () => hosts().flatMap((host) => host.sessions().map((session) => ({ host, session })));
 
 /** Opens the session `by` places after the one shown, wrapping around. */
@@ -125,7 +117,6 @@ function onSession(
 const busy = (session: SessionInfo) => session.status === "submitted" || session.status === "streaming";
 const docked = () => !!dockControls();
 
-/** Every command, in each menu's order. */
 export const registry: Command[] = [
   { id: "settings", title: "Settings", icon: Settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: keys.settings, menu: { in: "Koi", title: "Settings…" }, run: () => openSettings() },
   { id: "new-session", title: "New session", icon: SquarePen, group: "Commands", keywords: ["create", "thread", "chat"], shortcut: keys.newSession, menu: { in: "File", title: "New Session" }, run: () => newSession() },
@@ -187,16 +178,13 @@ export const registry: Command[] = [
   { id: "shortcuts", title: "Keyboard shortcuts", icon: Keyboard, group: "Commands", keywords: ["keys", "help"], menu: { in: "Help", title: "Keyboard Shortcuts" }, run: () => openSettings("keyboard") },
 ];
 
-/** Whether `command` applies now. */
 export const applies = (command: Command) => command.when?.() ?? true;
-/** Runs `command` when it applies. */
 export const run = (command: Command, anchor?: ViewRef) => (applies(command) ? command.run(anchor) : undefined);
 /** The commands of `menu`, in order. */
 export const menuOf = (menu: MenuName) => registry.filter((command) => command.menu?.in === menu);
 /** The keystrokes Settings › Keyboard lists: each command's that has one. */
 export const shortcuts = () => registry.flatMap((command) => (command.shortcut ? [{ label: command.title, keys: [command.shortcut] }] : []));
 
-// Each keystroke bound by its one owner.
 for (const command of registry) {
   const { shortcut, binding } = command;
   if (!shortcut || binding === "component") continue;

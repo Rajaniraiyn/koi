@@ -1,6 +1,4 @@
-// A test-only app: one machine's sidebar beside its session, over a host whose
-// agent is the echo harness (bills nothing), its waiting count on the badge and
-// the tray (`presence.ts`).
+// Test-only app: one machine's sidebar beside its session, over the echo harness.
 import { mount, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Workspace } from "./workspace";

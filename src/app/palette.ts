@@ -1,7 +1,4 @@
-// The command palette's state: open or not, its query, and the list it shows:
-// the root (sessions, workspaces, commands), the commands alone, or a choice
-// one of them asks for (a model, a permission mode). The commands
-// (`commands.ts`) open it; its view (`command-palette.tsx`) shows it.
+// The command palette's state: open or not, its query, and the list it shows (the root, the commands alone, or a choice).
 import { signal } from "nsh";
 import { Cpu, ShieldAlert, ShieldCheck } from "nsh-icon-lucide";
 import { agents, permissionModesOf } from "../host";

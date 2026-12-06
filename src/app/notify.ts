@@ -1,8 +1,5 @@
-// Notifications for a machine's sessions: when one needs an approval, or
-// finishes while you look elsewhere. Pressing one opens the session. On an
-// iPhone, iPad or Android device (not a phone's browser, nor a desktop) each
-// also plays the haptic of how it ended: an error's, a wait's (an approval),
-// else success's.
+// Notifications for a session that needs an approval or finishes while you look elsewhere.
+// Pressing one opens the session; on iOS and Android each also plays a haptic.
 import { effect, lifecycle, Notifications } from "nsh";
 import { Haptics } from "nsh/mobile";
 import type { Host, SessionInfo } from "../host";
@@ -12,15 +9,9 @@ import { showMain } from "./presence";
 import { notifyOn } from "../settings/preferences";
 import { haptics } from "../lib/platform";
 
-/** Where there are haptics to play: iOS and Android themselves (a browser on a phone has none, nor has a Mac). */
-
 let asked = false;
 
-/**
- * What pressing the notification `id` does: the main window shows and takes the focus (hidden since its close on
- * macOS, else behind other windows), and the session opens in it. nsh 0.8.1 on Linux also presents its own hidden
- * host window, an empty one, before the app hears the press (`nsh-platform-linux`'s `notifications::invoked`).
- */
+/** Shows the main window and opens the session that notification `id` ("machine\nsession") names. */
 export function openNotified(id: string) {
   const [machine, session] = id.split("\n");
   const host = hostById(machine);
@@ -29,7 +20,7 @@ export function openNotified(id: string) {
 }
 Notifications.on("press", ({ id }) => openNotified(id));
 
-/** Watches `host`'s sessions while the calling component lives. */
+/** Notifies of `host`'s sessions' changes while the calling component lives. */
 export function watchSessions(host: Host) {
   let before = new Map<string, SessionInfo>();
   effect(() => {

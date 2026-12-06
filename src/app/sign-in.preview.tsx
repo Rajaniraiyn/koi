@@ -10,7 +10,6 @@ const size = signal("");
 const listening = signal(0);
 let first = "desk's password: ";
 
-/** Output ssh printed before anyone listened arrives at the first listener, as the real one's does. */
 const machine = signal<MachineEntry>({ id: "ssh:desk", kind: "ssh", name: "desk", where: "desk", state: {} });
 const terminal: Pty = {
   write(data) {

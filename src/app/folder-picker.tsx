@@ -1,14 +1,6 @@
-// Picks a workspace folder on any machine: a bottom sheet on phones and
-// tablets, a dialog on desktops, the web and the terminal. Its folders are a
-// tree from `/`, opened at the machine's home, each folder listed from the
-// host (this machine's or a paired one's) the first time it is expanded. The
-// typed path and the tree follow each other: typing a path reveals it, Tab
-// completes it (when there is something to complete; else Tab moves on), and
-// selecting a folder fills it in. The path has the focus as it opens, except
-// on touch screens, where that would raise the keyboard. Return adds it. For this
-// desktop's own folders the system's dialog is on offer (`browseLocal`, which
-// "Add workspace…" opens straight away on the desktops). A terminal draws the
-// tree's rows itself: labels indented two Cells a level after its own ▸ / ▾.
+// Picks a workspace folder on any machine: a sheet on touch screens, a dialog elsewhere. Folders are
+// a tree from `/` listed from the host on first expand; the typed path and the tree follow each
+// other (Tab completes, Return adds). `browseLocal` offers the system's dialog for this machine.
 import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { picking } from "./nav";
 import { Checkbox, Sheet, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
@@ -26,17 +18,12 @@ import { Spinner } from "../ui/spinner";
 import { terminal, touch } from "../lib/platform";
 import { messageOf } from "../lib/errors";
 
-/** The system's dialog shows this machine's folders, in a window (not the terminal's), where the system has one. */
 const hasSystemDialog = (host: Host) => host === local && !terminal && SystemDialog.available();
 
-/** Whether this machine's own folders can be chosen in the system's dialog: a desktop (not its terminal) running agents. */
+/** Whether this machine's own folders can be chosen in the system's dialog: a desktop, not a terminal or touch screen. */
 export const canBrowseLocal = () => !!local && hasSystemDialog(local) && !touch;
 
-/**
- * Asks for one of this machine's folders in the system's dialog (from `from`, else home) and adds it as a workspace:
- * the folder added, or undefined when cancelled. Where there is no such dialog (`canBrowseLocal`), it opens the
- * app's picker on this machine instead.
- */
+/** Adds a folder of this machine, chosen in the system's dialog from `from` (else home), as a workspace; undefined when cancelled. Without such a dialog it opens the app's picker. */
 export async function browseLocal(from?: string): Promise<string | undefined> {
   if (!local) return;
   if (!canBrowseLocal()) {
@@ -49,16 +36,15 @@ export async function browseLocal(from?: string): Promise<string | undefined> {
   return picked;
 }
 
-/** A folder's listing: on its way, its folders' names, or why it cannot be read. */
 type Listing = { state: "loading" } | { state: "listed"; names: string[] } | { state: "failed"; reason: string };
-/** The row under a folder that is not a folder of its own: its listing on its way, its error, or that it has none. */
+/** The id of a non-folder row under `path`: its listing loading, failed or empty. */
 const note = (path: string, kind: "loading" | "failed" | "empty") => `${path}\n${kind}`;
 const noteKind = (id: string) => (["loading", "failed", "empty"] as const).find((kind) => id.endsWith(`\n${kind}`));
 
 const join = (folder: string, name: string) => (folder === "/" ? `/${name}` : `${folder}/${name}`);
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 const nameOf = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "/";
-/** `/`, then each folder down to `path`: `/`, `/home`, `/home/raj`. */
+/** `/`, then each folder down to `path`. */
 const chain = (path: string) => ["/", ...path.split("/").filter(Boolean).map((_, index, all) => `/${all.slice(0, index + 1).join("/")}`)];
 const reasonOf = (error: unknown) => {
   const message = messageOf(error);
@@ -82,7 +68,6 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
   const typed = signal(`${home}/`);
   let tree: TreeRef | undefined;
 
-  // --- Listing, once per folder (again after an error) -------------------------------
   const pending = new Map<string, Promise<string[] | undefined>>();
   let generation = 0;
   const load = (path: string): Promise<string[] | undefined> => {
@@ -109,7 +94,6 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
   };
   reload();
 
-  // --- The tree's items: what is listed, a note under a folder not (yet) listed -------
   const itemOf = (path: string): TreeItem => {
     const listing = listings()[path];
     const label = path === "/" ? "/" : nameOf(path);
@@ -119,21 +103,17 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     return { id: path, label, children: listing.names.map((name) => itemOf(join(path, name))) };
   };
   const items = () => [itemOf("/")];
-  /** Whether `path` is a row of the tree: each folder above it lists it. */
   const shows = (path: string) => {
     const parent = listings()[parentOf(path)];
     return path === "/" || (parent?.state === "listed" && parent.names.includes(nameOf(path)));
   };
 
-  // --- The typed path ----------------------------------------------------------------
   const full = () => typed().replace(/^~(?=\/|$)/, home);
-  /** The folder the path is in: the typed path up to its last `/`. */
   const folder = () => full().slice(0, full().lastIndexOf("/")) || "/";
-  /** What the folder's names are completed from: the typed path after its last `/`. */
   const prefix = () => full().slice(full().lastIndexOf("/") + 1);
   const chosen = () => (prefix() ? full() : folder());
 
-  /** Expands the tree down to the typed path and selects the deepest folder of it that shows. */
+  // Expands the tree down to the typed path and selects the deepest folder of it that shows.
   let typing = 0;
   const reveal = async () => {
     const run = ++typing;
@@ -150,7 +130,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     selected.set(deepest);
     tree?.revealItem(deepest);
   };
-  /** What Tab makes of the typed path, from the folder's listing: its one match in full, else the matches' common start; none when that adds nothing (no match, nothing listed yet, already as far as it goes). */
+  /** What Tab makes of the typed path: the one match in full, else the matches' common start; none when that adds nothing. */
   const completion = () => {
     const listing = listings()[folder()];
     if (listing?.state !== "listed") return;
@@ -167,8 +147,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     const picked = await SystemDialog.pick("Add a workspace", folder());
     if (picked) choose(picked);
   };
-  // Tab completes while the path has the focus and there is a completion to make; else it moves the focus on, as
-  // anywhere else. The folder typed in is listed as the path gets the focus, so its completions are known.
+  // Tab completes while the path has the focus and there is a completion; else it moves the focus on.
   const pathFocused = signal(false);
   effect(() => {
     if (!pathFocused()) return;
@@ -254,7 +233,6 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         </Checkbox>
         <View class="flex-1" />
         <If when={hasSystemDialog(props.host) && !touch}><Button label="Browse…" onPress={browse} /></If>
-        {/* A label that keeps its width as the selection moves; the path field shows which folder, and screen readers hear it. */}
         {inDialogOrder([
           <Button label="Cancel" onPress={props.onClose} />,
           <Button variant="primary" label="Add" accessibilityLabel={`Add ${nameOf(chosen())}`} onPress={() => choose()} />,

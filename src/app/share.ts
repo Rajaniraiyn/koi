@@ -1,11 +1,6 @@
-// Sharing a session's transcript as Markdown: through the
-// system's share sheet where there is one (iOS, Android, macOS and browsers
-// with `navigator.share`: nsh-extra's `Share`), else onto the clipboard
-// (Windows, Linux, a terminal). On macOS and an iPad the sheet is a popover
-// pointing at what asked for it: the menu's trigger or the row whose menu it
-// was (menus hand their choices an anchor, `ui/menu.tsx`); what has no place
-// of its own (the command palette, the menu bar, a shortcut) points at the
-// session's header, which registers itself (`shareAnchor`).
+// Shares a session's transcript as Markdown: through the system share sheet where there is one,
+// else onto the clipboard. The sheet is a popover on macOS and iPad, pointing at the caller's
+// anchor, else at the session's header (`shareAnchor`).
 import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart } from "ai";
 import { cleanup, Clipboard, type ViewRef } from "nsh";
 import { Share } from "nsh-extra";

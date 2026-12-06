@@ -1,9 +1,5 @@
-// The command palette (Mod+K): one field over every session (on every
-// connected machine, most recent first), every workspace and every command
-// that applies now (`commands.ts`), filtered by nsh's `Command` on their names
-// and keywords. Mod+Shift+P opens it on the commands alone. Commands used
-// lately come first. Every "New session" opens the draft (`startIn`), which
-// makes the session when its first prompt is sent.
+// The command palette (Mod+K): one field over every session, workspace and applicable command;
+// Mod+Shift+P opens it on the commands alone. Recently used commands come first.
 import { computed, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -25,25 +21,23 @@ import { keys } from "./keys";
 import { openSession } from "./nav";
 import { close, commandsPage, type Entry, open, page, query, show } from "./palette";
 
-/** A command that applies now, as a row. */
 const entryOf = (command: AppCommand): Entry => ({ ...command, detail: command.detail?.(), command: true, run: () => run(command) });
-/** The palette's groups of commands, in order (the registry is in the menu bar's). */
+/** The palette's groups of commands, in order. */
 const groups = ["Commands", "Current session", "Panels", "Machines"];
 const rank = (entry: Entry) => groups.indexOf(entry.group);
-/** The commands the palette lists now, with adding a workspace on each other machine. */
 const commandEntries = () => [...registry.filter((command) => !command.hidden && applies(command)).map(entryOf), ...otherMachines()].sort((a, b) => rank(a) - rank(b));
 
-/** Commands chosen lately, newest first; kept on this device. */
+/** Commands chosen lately, newest first. */
 const recent = persisted<string[]>("palette-recent", [], z.array(z.string()));
 const used = (id: string) => recent.set([id, ...recent().filter((other) => other !== id)].slice(0, 5));
 
-/** With several machines, adding a workspace on each of the others (Add a workspace… adds on this one). */
+/** Adding a workspace on each machine but the first (Add a workspace… adds on this one). */
 const otherMachines = (): Entry[] =>
   hosts()
     .slice(1)
     .map((host) => ({ id: `workspace\n${host.id}`, title: `Add a workspace on ${host.name}…`, icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], run: () => addWorkspaceOn(host) }));
 
-/** The root list: sessions, workspaces, then every command; with no query, commands used lately first and the latest sessions only. */
+/** The root list: sessions, workspaces, then commands; with no query, recent commands first and only the latest sessions. */
 function rootEntries(): Entry[] {
   const several = hosts().length > 1;
   const typed = !!query().trim();
@@ -112,7 +106,7 @@ export function CommandPalette() {
         searchClass={`${touch ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
         listClass="max-h-96 px-2 py-2"
         itemClass={`group ${controlHeight} justify-center rounded-(--radius-control) px-2 focus:bg-accent`}
-        // A terminal draws the rows from the list's edge, so a heading inset as a window's would sit a Cell right of them.
+        // A terminal draws rows from the list's edge, so an inset heading would sit a cell right of them.
         groupClass={terminal ? "pt-1" : "px-2 pt-2 pb-1"}
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         renderItem={(entry) => {

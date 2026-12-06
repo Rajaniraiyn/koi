@@ -1,18 +1,15 @@
-// Where the focus goes, once for every platform. Desktops, the web and a
-// terminal keep it in the composer (on launch, a session shown, a picker or
-// menu closed); touch screens never raise the keyboard on their own, only when
-// the user asks for a new prompt (+), as Messages and ChatGPT do, or keeps
-// typing as a draft becomes its session.
+// Composer focus: desktops, the web and terminals keep it in the composer; touch screens raise
+// the keyboard only when the user asks for a new prompt or keeps typing as a draft becomes its session.
 import type { InputRef } from "nsh";
 import { touch } from "../lib/platform";
 
-/** What the composer registers: its text area, which it focuses with the caret at the end (T3 Code's `focusAtEnd`). */
+/** What the composer registers: its text area, focused with the caret at the end. */
 type Focusable = Pick<InputRef, "focus">;
 
 let composer: Focusable | undefined;
 /** Whether the composer shown has the focus now. */
 let focused = false;
-/** The next composer to show takes the focus, on touch screens too (`requestComposerFocus`). */
+/** The next composer to show takes the focus, on touch screens too. */
 let requested = false;
 
 /** The composer shown registers its text area; the returned function unregisters it. */
@@ -35,10 +32,7 @@ export function focusComposer() {
   if (!touch) composer?.focus();
 }
 
-/**
- * The user asked for a prompt (a phone's New session): the composer that shows next takes the focus, raising the
- * keyboard on touch screens too. When none comes (the draft was shown already) the one shown takes it; once, either way.
- */
+/** The user asked for a prompt: the composer that shows next (else the one shown) takes the focus, once, raising the keyboard on touch screens. */
 export function requestComposerFocus() {
   requested = true;
   setTimeout(() => {
@@ -53,7 +47,7 @@ export function keepComposerFocus() {
   if (focused) requestComposerFocus();
 }
 
-/** Whether a composer showing now takes the focus: on desktops always, on touch screens once when asked. Read once, as it mounts. */
+/** Whether a composer mounting now takes the focus: always on desktops, once when asked on touch screens. */
 export function takeFocusOnShow() {
   if (!requested) return !touch;
   requested = false;

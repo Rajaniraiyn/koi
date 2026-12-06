@@ -1,9 +1,3 @@
-// Settings, in pages as T3 Code's: General, Appearance, one page per provider, Devices, Keyboard (keyboards only)
-// and About (their bodies: general.tsx, appearance.tsx, system.tsx, composed of parts.tsx's rows). This file is the
-// container each platform gives them: the desktops show Settings in a window of its own (a dialog where there are no
-// windows: `shell.tsx`), its pages listed at the left on the window's material as macOS's System Settings lists
-// them, the page's name in the window's title and its title bar; phones push a list of the pages, and each page
-// over it as a route of its own.
 import { keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { NavPage } from "nsh/base";
 import { currentWindow, isAvailable as hasWindows } from "nsh/desktop";
@@ -28,7 +22,6 @@ const close = () => settingsOpen.set(false);
 
 type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element };
 
-/** Settings' pages, in groups. */
 const settingsPages: Page[][] = [
   [
     { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General },
@@ -49,34 +42,28 @@ const settingsPages: Page[][] = [
 ];
 const groupTitles = ["", "Providers", ""];
 const pageOf = (id: SettingsSection) => settingsPages.flat().find((page) => page.id === id) ?? settingsPages[0][0];
-/** A page's sections, built again only when the page changes. */
+/** Untracked, so the page is built again only when the page changes. */
 const body = (id: SettingsSection) => untracked(pageOf(id).body);
 
-/** The open page's name: Settings' window's title, as System Settings titles its window. */
+/** The open page's name, which titles Settings' window. */
 export const settingsTitle = () => pageOf(settingsSection()).label;
-/** Below this width Settings' pane lists its pages as icons (a dialog's; its window is never narrower). */
+/** Below this width the pane lists its pages as icons (only a dialog gets this narrow). */
 export const compactWidth = 640;
 
-/** What a page says about itself, over its sections. */
 const PageAbout = (props: { id: SettingsSection; class?: string }) => (
   <If when={pageOf(props.id).about}>{(about) => <Text class={`text-sm text-muted-foreground ${props.class ?? ""}`}>{about()}</Text>}</If>
 );
 
-/**
- * Settings: the desktop's pane, or on a phone the list of pages, a page opening in its place (`section`: shown from
- * the start, for a route that pushes it).
- */
+/** On a phone, the list of pages; `section` shows one page from the start, for the route that pushes it. */
 export function Settings(props: { section?: SettingsSection }) {
   return phone ? <PhoneSettings section={props.section} /> : <DesktopSettings />;
 }
 
 function DesktopSettings() {
-  /** The pane's width: a narrow one lists the pages as icons. */
   const width = signal(1000);
   const compact = () => width() < compactWidth;
-  // Escape in a text field leaves it for the page list (the page's row), and a second Escape closes Settings, as a
-  // macOS or GNOME sheet does: of two bindings of a key the newest that may fire runs, so outside a field it is
-  // `close`. An open menu or popover keeps its own Escape.
+  // Escape in a text field focuses the page's row; a second one closes. Of two bindings of a key the newest that may
+  // fire runs, so outside a field it is `close`.
   const pageRows = new Map<SettingsSection, ViewRef>();
   keymap.bind(
     "escape",
@@ -88,7 +75,6 @@ function DesktopSettings() {
     { when: "always" },
   );
   keymap.bind("escape", close, { when: "notEditing" });
-  /** In its window: the page list on the window's material, the page's name in the title bar over the page. */
   const window = hasWindows ? currentWindow() : undefined;
   return (
     <View class={`flex-1 ${window ? `flex-row ${material ? "bg-transparent" : "bg-sidebar"}` : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
@@ -149,7 +135,6 @@ function DesktopSettings() {
   );
 }
 
-/** A phone's Settings: its pages as an inset grouped list, each opened pushed over it (`section`), back returns to the list. */
 function PhoneSettings(props: { section?: SettingsSection }) {
   const title = props.section ? pageOf(props.section).label : "Settings";
   return (

@@ -1,15 +1,9 @@
-// The app's address on the web: what the main pane shows, as the page's URL
-// fragment (`#/settings`, `#/<machine id>/<session>`), so the browser's back and
-// forward step through what was opened and a reload or a shared link opens it
-// again. nsh keeps the address (`UrlScheme`): the app sets it as it changes
-// and hears the browser move it. Phones follow the same fragment for the
-// session they show; Settings' pages there are their `NavStack`'s, whose pages
-// the browser's back already pops. A link to a session its machine no longer
-// lists (deleted, or a stale link) goes back to `#/`, and says so.
+// The web address mirrors what the main pane shows, as the URL fragment
+// (`#/settings`, `#/<machine id>/<session>`), so back, forward, reload and shared links work.
+// Phones follow the session's fragment only; their Settings pages are a `NavStack`'s.
 import { effect, signal, UrlScheme, untracked } from "nsh";
 import { hostById } from "../sync/machines";
-import { openSession, openSettings, shown } from "./nav";
-import { settingsOpen } from "./nav";
+import { openSession, openSettings, settingsOpen, shown } from "./nav";
 import { notify } from "../ui/toast";
 import { phone, web } from "../lib/platform";
 
@@ -20,12 +14,12 @@ const fragment = () => {
 };
 const base = () => (UrlScheme.url() ?? "").split("#")[0];
 
-/** A session the address names that is not listed yet: opened once its machine lists it. */
+/** A session the address names that is not listed yet: opened once its machine lists it, else dropped with a toast. */
 const wanted = signal<{ machine: string; id: string }>();
 effect(() => {
   const want = wanted();
   const host = want && hostById(want.machine);
-  // A machine lists all its sessions once it is connected: one it does not list is gone.
+  // A connected machine lists all its sessions: one it does not list is gone.
   if (!want || !host || host.connected?.() === false) return;
   const listed = host.sessions().some((session) => session.id === want.id);
   untracked(() => {
@@ -48,7 +42,6 @@ function follow(url: string) {
 if (web) {
   follow(UrlScheme.url() ?? "");
   UrlScheme.on("change", ({ url }) => follow(url));
-  // Each change of what shows is an entry of the history; none while a session the address names is on its way.
   effect(() => {
     const next = fragment();
     const url = UrlScheme.url() ?? "";

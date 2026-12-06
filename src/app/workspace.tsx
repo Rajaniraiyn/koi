@@ -1,11 +1,5 @@
-// The main pane, beside the sidebar: one session at a time, as T3 Code and
-// noop show threads. It shows the place open now (`place`): a workspace's dock
-// (`panels/dock.tsx`), whose conversation is the session shown or, with none,
-// the draft of a new session in the workspace worked in last (`draft.tsx`), and
-// whose panels sit beside and under it, each group an island whose bar is a
-// part of the window's title bar; alone in its group the conversation's tab is
-// the session's header (its state, title and place) with its actions' menu.
-// Before there is any workspace, the welcome (T3 Code's hero) instead.
+// The main pane: the dock of the workspace open now, whose conversation is the session shown or
+// the draft of a new session; the welcome before there is any workspace.
 import { computed, keymap, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
@@ -29,7 +23,7 @@ import { keys } from "./keys";
 import { pairingDialog, shown, sidebarDocked, toggleSidebar } from "./nav";
 import { shareAnchor } from "./share";
 
-/** The window's own controls at the start of its title bar while the sidebar is hidden or collapsed: its toggle and New session. */
+/** The title bar's leading controls while the sidebar is not docked. */
 function Leading() {
   return (
     <If when={!sidebarDocked()}>
@@ -42,7 +36,6 @@ function Leading() {
   );
 }
 
-/** Where a session runs: its workspace's folder, then its machine. */
 function Breadcrumb(props: { target: Target }) {
   return (
     <View class="min-w-0 shrink-0 flex-row items-center gap-1.5">
@@ -55,10 +48,7 @@ function Breadcrumb(props: { target: Target }) {
   );
 }
 
-/**
- * The session's header, its conversation's tab alone in its bar: its state (unread is moot: it is being read), title
- * and place; the draft's "New session". Shares asked for without a place of their own point at it.
- */
+/** The conversation tab's header: state, title and place, or "New session" for the draft. It is the fallback share anchor. */
 function SessionHeader(props: { host: Host; id?: string }) {
   const info = () => props.host.sessions().find((session) => session.id === props.id);
   const state = () => {
@@ -76,7 +66,6 @@ function SessionHeader(props: { host: Host; id?: string }) {
   );
 }
 
-/** The session's actions, in its conversation's bar: a share points at this trigger. */
 function SessionActions(props: { host: Host; id: string }) {
   return (
     <Menu
@@ -91,10 +80,7 @@ function SessionActions(props: { host: Host; id: string }) {
   );
 }
 
-/**
- * The main pane's row of the window's title bar where it has no dock (the welcome): nsh's `TitleBar`, the platform's
- * height, the window's controls' room where it overlaps them. Phones have none: their page's header (`PhoneHome`).
- */
+/** The title bar row over the welcome, which has no dock. Phones have none. */
 function Bar() {
   if (phone) return null;
   return (
@@ -105,7 +91,6 @@ function Bar() {
   );
 }
 
-/** An empty state's message: a mark, what is missing, what it is for, and what to do. */
 function Empty(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
   return (
     <View class="flex-1">
@@ -125,7 +110,7 @@ function Empty(props: { icon: string; title: string; detail: string; children: J
   );
 }
 
-/** No workspace anywhere yet (T3 Code's hero), or no machine to run agents on. */
+/** Shown with no workspace anywhere yet, or no machine to run agents on. */
 function Welcome() {
   return (
     <If
@@ -144,7 +129,7 @@ function Welcome() {
   );
 }
 
-/** The dock on screen: the session shown and its workspace, or the draft's workspace; none before there is a workspace. */
+/** The dock on screen: the session shown or the draft, with its workspace. */
 type Place = { host: Host; workspace: string; session?: string; target?: Target };
 
 function place(): Place | undefined {
@@ -157,9 +142,8 @@ function place(): Place | undefined {
   return target && { host: target.host, workspace: target.path, target };
 }
 
-/** The workspace's dock: its conversation the session shown, or the draft. */
 function WorkspaceDock(props: { host: Host; workspace: string }) {
-  // The place shown while it is this workspace's, kept as it was once another workspace shows (this dock goes then).
+  // Keeps this workspace's last place while another workspace's dock replaces it.
   let last = untracked(place);
   const here = computed(() => {
     const at = place();
@@ -177,7 +161,6 @@ function WorkspaceDock(props: { host: Host; workspace: string }) {
       header={() => <SessionHeader host={props.host} id={session()} />}
       actions={() => <If when={session()}>{(id) => <SessionActions host={props.host} id={id()} />}</If>}
       leading={() => <Leading />}
-      // One conversation at a time: another session (or the draft) in its place is a conversation of its own.
       conversation={() => (
         <View class="flex-1 bg-background">
           {session() ? <Conversation host={props.host} id={untracked(session) ?? ""} /> : null}
@@ -189,7 +172,7 @@ function WorkspaceDock(props: { host: Host; workspace: string }) {
 }
 
 export function Workspace() {
-  /** The dock's workspace, by machine id and path: another is another dock, its own panels in their places. */
+  /** The dock's workspace by machine id and path; another workspace is another dock. */
   const where = computed(() => {
     const at = place();
     return at && `${at.host.id}\n${at.workspace}`;

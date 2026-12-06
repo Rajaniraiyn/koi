@@ -1,6 +1,4 @@
-// A test-only app: Koi itself, with a stand-in for the system's notification
-// press, which a headless run cannot make: `koi://notification?id=…` opens
-// what pressing the notification of that id opens (`notify.ts`).
+// Test-only app: Koi with a stand-in for a notification press: `koi://notification?id=…`.
 import "../../app";
 import { UrlScheme } from "nsh";
 import { openNotified } from "./notify";

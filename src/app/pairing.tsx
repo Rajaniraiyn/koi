@@ -1,8 +1,5 @@
-// Pairing, two ways. Show pairing code (QR icon): how phones, other machines
-// and browsers pair with this desktop, or, in its own browser, with the desktop
-// serving the page. Add a machine (`add-machine.tsx`): a Koi from its address
-// and code, or an SSH machine. The web build is paired with the Koi serving it
-// alone: without a token (its machine unpaired) it asks for the code.
+// Pairing: the pairing-code dialog, and the connect dialog (add a machine, plus the web build's
+// pairing screen for the Koi serving it).
 import { signal, Text, View } from "nsh";
 import { actionFor } from "../sidebar/machine";
 import { machineList, pair, pairing, restored } from "../sync/machines";
@@ -52,16 +49,12 @@ export const ConnectDialog = () => (
 /** The web page's one machine: the Koi serving it. */
 const served = () => machineList()[0];
 
-/**
- * Whether the page's machine waits for a code: it refused its token, or, once the kept ones are in, it has no host and
- * is not being reached (no token to try).
- */
+/** Whether the page's machine waits for a code: it refused its token, or it has no host and is not being reached. */
 const needsCode = () => {
   const state = served()?.state;
   return restored() && !!state && (!!state.unpaired || (!state.host && !state.error && !state.retrying));
 };
 
-/** The web build's pairing screen: this browser and the Koi serving it, from the code that desktop shows. */
 function BrowserPairing() {
   const code = signal("");
   const error = signal("");

@@ -1,6 +1,3 @@
-// General (what new sessions start with, the composer's Return and follow-ups, notifications) and one page per
-// provider (installed, signed in, its default model and mode, per machine). A machine's defaults are the machine's
-// (`Host.defaults`, `Host.setDefaults`), asked of each host in `PerMachine`.
 import { effect, keymap, resource, signal, Text, untracked, View } from "nsh";
 import { RotateCw } from "nsh-icon-lucide";
 import { PermissionPicker } from "../composer/permission-picker";
@@ -56,7 +53,6 @@ export function General() {
   );
 }
 
-/** A machine's defaults, and a change to them that shows at once. */
 function machineDefaults(host: Host) {
   const defaults = resource(() => host, (each) => each.defaults());
   const change = async (next: DefaultsChange) => {
@@ -66,7 +62,6 @@ function machineDefaults(host: Host) {
   return { defaults, change };
 }
 
-/** The machine's default agent, and each agent's model and mode. */
 function MachineDefaults(props: { host: Host }) {
   const { defaults, change } = machineDefaults(props.host);
   const catalog = modelCatalog(() => props.host);
@@ -86,7 +81,6 @@ function MachineDefaults(props: { host: Host }) {
       <Each of={agentIds}>
         {(agent) => (
           <Row label={agents[agent()].label} icon={agentIcons[agent()]}>
-            {/* Each named: the model and the mode can both be the agent's "Default". */}
             <View class="flex-row items-center gap-1">
               <Text class="text-xs text-faint">Model</Text>
               <ModelChoice agent={agent()} models={catalog()?.[agent()]} value={defaults()?.agents[agent()].model} onChange={(model) => void change({ agents: { [agent()]: { model } } })} />
@@ -104,7 +98,6 @@ const ModePicker = (props: { agent: Agent; value?: string; onChange: (mode: stri
   <PermissionPicker labeled refocus={false} modes={permissionModesOf(props.agent)} value={props.value ?? ""} onChange={props.onChange} />
 );
 
-/** A default model: the agent's own (none), or one of its current models. */
 function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: string; onChange: (model: string | null) => void }) {
   const own = () => props.models?.find((model) => model.id === defaultModelOf(props.models))?.label;
   const chosen = () => props.models?.find((model) => model.id === props.value)?.label;
@@ -122,15 +115,12 @@ function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: str
           ]}
           onSelect={(id) => props.onChange(id || null)}
           accessibilityLabel={label}
-          // The model itself, the agent's default or not: its menu says which.
           trigger={<MenuTrigger label={chosen() ?? own() ?? "…"} accessibilityLabel={label} chevron />}
         />
       )}
     </If>
   );
 }
-
-// Providers
 
 export function Provider(props: { agent: Agent }) {
   const refreshes = signal(0);
@@ -155,10 +145,9 @@ function AgentHealth(props: { host: Host; agent: Agent; refreshes: () => number 
   const load = (refresh: boolean) => {
     loading.set(true);
     const asked = props.host.health(refresh).then(health.set, () => {}).finally(() => loading.set(false));
-    // At launch what the last launch's check said, then this launch's, once it answers.
+    // At launch show the last launch's check, then this launch's once it answers.
     if (!refresh) void asked.then(() => props.host.health(false, true)).then(health.set, () => {});
   };
-  // At first what the host knows; asked again with each Check again.
   effect(() => {
     const refresh = props.refreshes() > 0;
     untracked(() => load(refresh));
@@ -178,7 +167,6 @@ function AgentHealth(props: { host: Host; agent: Agent; refreshes: () => number 
   );
 }
 
-/** A status: a spinner while checking, then a dot, green for yes and `off`'s tone for no. */
 const Mark = (props: { loading: boolean; on?: boolean; off: string }) => (
   <If when={!props.loading} else={<Spinner size={iconSize.small} class="text-faint" />}>
     <View accessibilityLabel={props.on ? "Yes" : "No"} class={`size-2 rounded-full ${props.on === undefined ? "bg-faint" : props.on ? "bg-up" : props.off}`} />

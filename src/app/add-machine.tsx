@@ -1,8 +1,6 @@
-// Add machine: one dialog, two ways in. A Koi on the network, from its address and the code it shows (a pairing link
-// that failed opens it filled in, saying why); or an SSH machine, from `~/.ssh/config`'s hosts or a typed
-// `user@host`. Choosing an SSH machine asks whether Koi runs there: if it does, using that Koi (its sessions live
-// there) is the default and using its claude and codex from here the alternative; if not, only the latter. Only a
-// device that runs agents reaches SSH machines (`runsAgents`: no phone, no browser), so elsewhere there is only the Koi way.
+// Add a machine: a Koi from its address and code (a failed pairing link opens it filled in), or an
+// SSH machine from `~/.ssh/config` or a typed `user@host`, used through the Koi there or its own
+// claude and codex. Only devices that run agents (`runsAgents`) reach SSH machines.
 import { effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { Fish, Terminal } from "nsh-icon-lucide";
@@ -18,7 +16,7 @@ import { Input } from "../ui/input";
 import { focusRing } from "../ui/states";
 import { pairingDialog } from "./nav";
 
-/** What the dialog asks of the app's machines: a preview or a test gives its own. */
+/** What the dialog asks of the app's machines; previews and tests give their own. */
 export type MachineCalls = {
   pair(address: string, code: string): Promise<Host>;
   sshTargets: typeof sshTargets;
@@ -35,7 +33,6 @@ const ways = [
 
 type Choice<Id extends string> = { id: Id; label: string; detail?: string };
 
-/** A choice of a few, one under another, each with what it means under its label. */
 function Choices<Id extends string>(props: { label: string; options: Choice<Id>[]; value?: Id; onChange: (id: Id) => void }) {
   return (
     <RadioGroup accessibilityLabel={props.label} class="rounded-(--radius-control) border border-input">
@@ -56,7 +53,6 @@ function Choices<Id extends string>(props: { label: string; options: Choice<Id>[
   );
 }
 
-/** How an SSH machine can be driven, as the dialog words it: the Koi there only when it was found. */
 const modes = (koi: boolean): Choice<SshMode>[] => [
   ...(koi ? [{ id: "koi" as const, label: "Use the Koi running there", detail: "Sessions live there, and go on when this device disconnects." }] : []),
   { id: "system", label: "Use its claude and codex from here", detail: "Sessions are kept on this device. The machine needs ssh, git and the agents." },
@@ -71,14 +67,13 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
   const code = signal("");
   const target = signal("");
   const targets = signal<string[]>([]);
-  /** What probing `target` found: whether Koi runs there. */
   const found = signal<{ target: string; koi: boolean }>();
   const mode = signal<SshMode>("system");
   const error = signal("");
-  /** What the dialog is doing now, as its button says; none while it waits for the user. */
+  /** What the dialog is doing now, as its button says. */
   const busy = signal<string>();
 
-  // A failed pairing link opens the dialog with what it carried, and why it failed.
+  // A failed pairing link opens the dialog with what it carried and why it failed.
   effect(() => {
     const failed = pairingLinkFailure();
     if (!failed) return;
@@ -90,7 +85,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
       pairingLinkFailure.set(undefined);
     });
   });
-  // The hosts of `~/.ssh/config`, asked once the SSH way is shown.
+  // `~/.ssh/config`'s hosts, asked once the SSH way is shown.
   let asked = false;
   effect(() => {
     if (way() !== "ssh" || pairingDialog() !== "connect" || asked) return;
@@ -120,7 +115,6 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
     const [where, secret] = [address().trim(), code().trim()];
     if (where && secret) void run("Connecting…", () => calls().pair(where, secret).then(done));
   };
-  /** Asks whether Koi runs on `typed`, which then waits for its mode to be chosen. */
   const check = (typed: string) => {
     const chosen = typed.trim();
     if (!chosen) return;
@@ -130,7 +124,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
       calls()
         .probeSsh(chosen)
         .then(({ koi }) => {
-          // The destination changed while it was asked: this answer is for another.
+          // The destination changed meanwhile.
           if (target() !== chosen) return;
           found.set({ target: chosen, koi });
           mode.set(koi ? "koi" : "system");
@@ -158,7 +152,6 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
         else={
           <>
             <Text class="text-sm text-muted-foreground">On that machine, Show pairing code gives its address and code. On a phone, scan its QR code with the camera instead.</Text>
-            {/* The address first, as it opens; a failed pairing link's, filled in, leaves the code to check. */}
             <Input
               value={address()}
               onChange={({ value }) => address.set(value)}

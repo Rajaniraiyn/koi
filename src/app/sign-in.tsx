@@ -1,7 +1,5 @@
-// The sign-in sheet: when ssh asks a machine's user to sign in (a password, a passphrase, whether to trust a host), the
-// terminal it asks in (`MachineState.signIn.terminal`) is shown here, in nsh's `Terminal`, so the answer goes straight
-// to ssh. It closes once the machine's sign-in is over. Dismissed, it stays away until the machine asks again (its
-// status line offers Sign in).
+// Shows the terminal ssh asks in (`MachineState.signIn.terminal`) so answers go straight to ssh.
+// Dismissed, it stays away until the machine asks again.
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { Terminal } from "nsh/base";
 import type { Pty } from "../native/pty";
@@ -10,7 +8,6 @@ import { machineList } from "../sync/machines";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 
-/** `terminal`'s output drawn, and what is typed (and the size of the view) given back to it. */
 function SignInTerminal(props: { terminal: Pty }) {
   let stop = () => {};
   cleanup(() => stop());
@@ -29,7 +26,7 @@ function SignInTerminal(props: { terminal: Pty }) {
   );
 }
 
-/** The sheet for the first machine whose sign-in is under way; `machines` lists them (the app's by default). */
+/** The sheet for the first machine whose sign-in is under way; `machines` defaults to the app's. */
 export function SignInSheet(props: { machines?: () => MachineEntry[] }) {
   /** The terminal the user dismissed. */
   const dismissed = signal<Pty>();

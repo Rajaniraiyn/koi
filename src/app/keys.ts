@@ -1,9 +1,5 @@
-// The app's keystrokes (`mod` is Cmd on Apple systems, Ctrl elsewhere). In a
-// browser, which keeps Mod+N for a window, Mod+Shift+P for a private one, Mod+B
-// for bookmarks, Mod+Shift+[ and ] for tabs, Mod+, for its settings, Mod+O to
-// open a file, Mod+J for downloads and Mod+D for a bookmark, they are Alt's
-// instead. The commands (`commands.ts`), tooltips and Settings › Keyboard all
-// read them from here, so what is shown is what is bound.
+// The app's keystrokes (`mod` is Cmd on Apple systems, Ctrl elsewhere). Browsers
+// keep many Mod chords for themselves, so on the web they are Alt's instead.
 import { web } from "../lib/platform";
 
 export const keys = {
@@ -18,7 +14,6 @@ export const keys = {
   commands: web ? "alt+shift+p" : "mod+shift+p",
   stop: "mod+.",
   model: "mod+shift+m",
-  // T3 Code's: its right panel, its terminal drawer and its diff.
   panel: "mod+alt+b",
   terminal: web ? "alt+j" : "mod+j",
   changes: web ? "alt+shift+d" : "mod+d",

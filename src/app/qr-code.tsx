@@ -1,6 +1,4 @@
-// A QR code of `value` (UnJS's uqr): drawn on a canvas, dark modules on white
-// with the quiet zone scanners need whatever the theme; in a terminal, as
-// half-block characters.
+// Dark modules on white with a quiet zone whatever the theme; half-block characters in a terminal.
 import { Canvas, Text } from "nsh";
 import { encode, renderUnicodeCompact } from "uqr";
 import { terminal } from "../lib/platform";

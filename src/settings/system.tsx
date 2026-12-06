@@ -1,4 +1,3 @@
-// Devices (pairing, the machines this device drives), Keyboard (the shortcuts; keyboards only) and About.
 import { appInfo, keymap, platform, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
 import { Monitor, Plus } from "nsh-icon-lucide";
@@ -16,8 +15,6 @@ import { iconSize } from "../ui/scale";
 import { Row, Section } from "./parts";
 import { sendKey } from "./preferences";
 import { askForget } from "../sidebar/actions";
-
-// Devices
 
 export function Devices() {
   return (
@@ -59,7 +56,6 @@ export function Devices() {
   );
 }
 
-/** A machine of the list: its kind's mark, its name and where it is, its status line, and what helps (the sidebar's status table) or forgets it. */
 export function MachineRow(props: { machine: MachineEntry }) {
   const status = () => actionFor(props.machine.state);
   return (
@@ -82,14 +78,10 @@ export function MachineRow(props: { machine: MachineEntry }) {
   );
 }
 
-/** Each status tone's dot. */
 const tones: Record<Tone, string> = { up: "bg-up", warn: "bg-warn", destructive: "bg-destructive", faint: "bg-faint" };
-
-// Keyboard
 
 type Shortcut = { label: string; keys: string[] };
 
-/** The shortcuts the composer and the conversation bind (composer.tsx, conversation.tsx, the model picker), as Send with sets Return. */
 const composerKeys = (swap: boolean): Shortcut[] => [
   { label: "Send", keys: [swap ? "mod+enter" : "enter"] },
   { label: "New line", keys: [swap ? "enter" : "shift+enter"] },
@@ -134,8 +126,6 @@ export function Shortcuts() {
     </>
   );
 }
-
-// About
 
 export function About() {
   const info = appInfo();

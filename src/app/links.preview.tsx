@@ -1,8 +1,4 @@
-// A test-only app: one session whose agent is the echo harness (bills nothing),
-// shown by its host and by a mirror of it (as a phone pairs with), each in its
-// dock, for the links in its replies (`links.ts`), the panels they open and the
-// toasts that say what one did. The host reads a few made-up files instead of
-// the disk.
+// Test-only app: one session on the echo harness, shown by its host and by a mirror, for link tests. The host reads made-up files.
 import { mount, signal, Text, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost, type FileContent, type Host } from "../host";
@@ -11,7 +7,6 @@ import { PanelDock } from "../panels/dock";
 import { connect, loopback, serve } from "../sync";
 import { Toasts } from "../ui/toast";
 
-/** The workspace's files, as the host reads them. */
 export const files: Record<string, FileContent> = {
   "/work/koi/README.md": { kind: "text", text: "# Koi\n\nA native home for coding agents. See [the principles](docs/principles.md).\n", size: 80 },
   "/work/koi/docs/principles.md": { kind: "text", text: "# Principles\n\n1. Native first\n2. Nothing billed in tests\n3. One host, every device\n", size: 70 },

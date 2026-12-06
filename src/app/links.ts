@@ -1,19 +1,8 @@
-// The links in an agent's reply. A file's (`README.md`, `docs/principles.md`,
-// `src/app.ts:12`, `src/app.ts#L12`, an absolute path, a `file:` URL) is
-// resolved against the session's workspace, on the machine that runs the
-// agent, and opens beside the conversation (its file panel, at its line), on a
-// phone or another machine's mirror too: the host reads it. A page of a dev
-// server (localhost, this network's addresses) opens in the browser panel, on
-// a mirror at the host's address; a web or mail link anywhere else opens in its
-// app (`openUrl`).
-// A file panel also opens its file in the system's default app
-// (`openExternally`), as a file manager's double click does (`gio open`,
-// macOS's `open`); a file that could run as a program (a script, an app, a
-// launcher; one without an extension) is shown in its folder instead, and
-// Windows always shows it selected in Explorer. nsh has no call that opens a
-// local file (`openUrl` refuses `file:`), so the system's own opener runs, as
-// `nsh.json` grants. On a phone or browser driving another machine the file is
-// not here: its path is copied, and a toast says where it is.
+// Links in an agent's reply. Files resolve against the session's workspace on the agent's machine
+// and open in a file panel; dev-server pages open in the browser panel; web and mail links open in
+// their app. `openExternally` opens a file in the system's default app via its own opener, since nsh
+// has no call for local files (`nsh.json` grants it); runnable files are shown in their folder
+// instead, and a mirror's file is not here, so its path is copied.
 import { Clipboard, openUrl } from "nsh";
 import { run } from "process";
 import type { Host } from "../host";
@@ -21,7 +10,6 @@ import { newPanelId, openPanelIn, panelsIn } from "../panels";
 import { notify } from "../ui/toast";
 import { mac, windows } from "../lib/platform";
 
-/** What a link points at: a page or app outside Koi, a file of the workspace's machine, or a place in the reply. */
 type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
 
 /** The schemes that open in another app (`nsh.json`'s `openUrl`). */
@@ -67,7 +55,6 @@ export function linkTarget(url: string, workspace: string, home: string): LinkTa
   return { kind: "file", path: normalize(path), line };
 }
 
-/** Whether `url` is one `openUrl` opens. */
 const opensOutside = (url: string) => schemes.some((scheme) => url.toLowerCase().startsWith(scheme));
 
 /** Whether `url` is a page served on this machine or its network (a dev server's): `localhost`, a loopback, private or link-local address, a `.local` name. */
@@ -166,18 +153,14 @@ export async function openExternally(host: Host, path: string) {
   await openFile(path, host.home);
 }
 
-/**
- * Follows `url`, a link pressed in a reply in `workspace` on `host` (or in a file of it in `folder`, which a relative
- * link starts from instead of the workspace): a file of the workspace's machine or a dev server's page in a panel
- * beside the conversation, another page or a mail link in its app.
- */
+/** Follows `url`, pressed in a reply in `workspace` on `host`; relative links start from `folder` when given (a link in a file). */
 export async function followLink(host: Host, workspace: string, url: string, folder?: string) {
   const target = linkTarget(url, folder ?? workspace, host.home);
   if (target.kind === "anchor") return;
   if (target.kind === "file") return openPanelIn(host, workspace, { kind: "file", path: target.path, line: target.line });
   if (isLocalPage(url)) {
     const page = pageUrl(host, url);
-    // The page again shows its panel, rather than another.
+    // Reuse the page's panel if it has one.
     const open = Object.values(panelsIn(host, workspace).panels).find((panel) => panel.kind === "browser" && panel.url === page);
     return openPanelIn(host, workspace, open ?? { kind: "browser", url: page, id: newPanelId() });
   }

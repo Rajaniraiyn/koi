@@ -1,7 +1,3 @@
-// Appearance: a live sample of a turn; the scheme, drawn small in each scheme's own colors, the palette and the
-// accent; text and code sizes, the code font; density, pane, corners and width; what the conversation and the
-// sidebar show. Each platform lists only what it can honour (`typeChoices`, `densityChoices`, `paneChoices`,
-// `codeFonts`): a terminal draws in its cells, a phone keeps its touch targets and its one column.
 import { colorScheme, platform, Text, View } from "nsh";
 import { ColorPicker, ColorSwatch, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -35,7 +31,7 @@ const schemes: { id: Scheme; label: string; icon: string }[] = [
   { id: "dark", label: "Dark", icon: Moon },
 ];
 
-/** A palette's token in `mode`, over theme.json's, its `var(--…)` references followed. */
+/** A palette's token in `mode`, over theme.json's, with `var(--…)` references followed. */
 function tokenOf(palette: Palette, mode: Mode, name: string) {
   const vars: Record<string, string> = { ...base.cssVars[mode], ...palette[mode] };
   let value = vars[name];
@@ -43,7 +39,6 @@ function tokenOf(palette: Palette, mode: Mode, name: string) {
   return value;
 }
 
-/** Koi drawn small in `mode`'s own colors and the chosen palette's: the sidebar, a prompt, the agent's lines, the composer with its send button. */
 function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
   const color = (name: string) => tokenOf(paletteOf(look().palette), props.mode, name);
   const fill = (name: string) => ({ backgroundColor: color(name) });
@@ -69,7 +64,6 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
   );
 }
 
-/** A scheme in small; System is half of each. */
 function SchemePreview(props: { scheme: Scheme }) {
   return (
     <View class="overflow-hidden rounded-md border border-border">
@@ -87,7 +81,6 @@ function SchemePreview(props: { scheme: Scheme }) {
   );
 }
 
-/** A palette in the scheme shown: its page and sidebar, its text in its three strengths. */
 function PaletteSwatch(props: { palette: Palette }) {
   const color = (name: string) => tokenOf(props.palette, colorScheme(), name);
   return (
@@ -102,10 +95,7 @@ function PaletteSwatch(props: { palette: Palette }) {
   );
 }
 
-/**
- * Replies as the conversation shows them, at the chosen sizes (`text-prose`, `text-code`), line height
- * (`proseLeading`) and code font: what the conversation's Markdown names, so the sample is the real thing.
- */
+// The class names the conversation's Markdown uses, so the sample is the real thing.
 const sampleProse = () => ({
   root: `gap-2.5 text-(length:--text-prose) ${proseLeading()} text-foreground`,
   code: "rounded-sm bg-muted px-1 py-px font-mono text-(length:--text-code)",
@@ -117,7 +107,6 @@ const sampleReply = [
   "```ts\nconst config = new URL(\"./config.json\", import.meta.url);\nexpect(await read(config)).toMatchObject({ retries: 3 });\n```",
 ].join("\n\n");
 
-/** A turn in small: a prompt in its bubble, a tool call, the reply with code, in the theme and sizes chosen. */
 function Sample() {
   return (
     <View accessibilityLabel="Preview" class="gap-3 bg-background p-4">
@@ -135,7 +124,7 @@ function Sample() {
   );
 }
 
-/** Where each system sets its text size, which every text in Koi follows; macOS has none for apps. */
+/** Where each system sets its text size; macOS has none for apps. */
 const systemTextSize: Record<string, string> = {
   ios: "Settings › Display & Brightness › Text Size",
   android: "Settings › Display › Font size",
@@ -177,7 +166,6 @@ export function Appearance() {
                   class={`group ${touch ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
-                    {/* Only the chosen accent shows its check, and it is the theme's primary now. */}
                     <Icon icon={Check} size={iconSize.small} class="text-primary-foreground" />
                   </View>
                 </ColorSwatch>

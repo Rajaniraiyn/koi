@@ -1,6 +1,3 @@
-// The pieces Settings' pages are composed of, so a new setting is one line: a `Section` (a titled card), its rows
-// (`Row` is the layout: label, detail, control; `SwitchRow`, `ChoiceRow` and `MenuRow` bind one control to a value),
-// `Tiles` for a choice that is drawn, and `PerMachine` for what each connected machine answers for itself.
 import { type Accessor, Text, View } from "nsh";
 import { Radio, RadioGroup, Switch } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -13,7 +10,6 @@ import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import { controlHeight, iconSize } from "../ui/scale";
 import { focusRing } from "../ui/states";
 
-/** A group of settings: its title (and what it is about), then its rows in one rounded card. */
 export function Section(props: { title: string; detail?: string; action?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-2.5">
@@ -29,7 +25,7 @@ export function Section(props: { title: string; detail?: string; action?: JSX.El
   );
 }
 
-/** A row of a section: a label over an optional detail, its control at the end (`stacked`: below); a line between rows. */
+/** A label over an optional detail, its control at the end (`stacked`: below). */
 export function Row(props: { label: string; detail?: string; icon?: string; stacked?: boolean; dense?: boolean; children?: JSX.Element }) {
   return (
     <View class={`${props.stacked ? "gap-3" : "flex-row items-center gap-4"} border-t border-line px-4 first:border-t-0 ${props.dense ? `py-1.5 ${controlHeight}` : `py-3 ${touch ? "min-h-14" : "min-h-12"}`}`}>
@@ -45,7 +41,6 @@ export function Row(props: { label: string; detail?: string; icon?: string; stac
   );
 }
 
-/** A setting that is on or off, taking effect at once. */
 export const SwitchRow = (props: { label: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void }) => (
   <Row label={props.label} detail={props.detail}>
     <Switch
@@ -61,7 +56,6 @@ export const SwitchRow = (props: { label: string; detail?: string; checked: bool
 
 type Option<Id extends string> = { id: Id; label: string; icon?: string };
 
-/** A choice of a few, side by side: one silhouette, the chosen segment raised. */
 export function Segmented<Id extends string>(props: { label: string; options: Option<Id>[]; value: Id; onChange: (id: Id) => void }) {
   return (
     <RadioGroup axis="horizontal" accessibilityLabel={props.label} class="flex-row rounded-(--radius-control) border border-input bg-muted p-0.5">
@@ -81,14 +75,12 @@ export function Segmented<Id extends string>(props: { label: string; options: Op
   );
 }
 
-/** A setting of a few choices, side by side; its label names the group. */
 export const ChoiceRow = <Id extends string>(props: { label: string; detail?: string; options: Option<Id>[]; value: Id; onChange: (id: Id) => void }) => (
   <Row label={props.label} detail={props.detail}>
     <Segmented label={props.label} options={props.options} value={props.value} onChange={props.onChange} />
   </Row>
 );
 
-/** A setting of many choices, from a menu (the system's own where it has menus: iOS, Android); the trigger shows the chosen one. */
 export function MenuRow<Id extends string>(props: { label: string; detail?: string; options: readonly MenuAction<Id>[]; value: Id; onChange: (id: Id) => void }) {
   const chosen = () => props.options.find((option) => option.id === props.value);
   return (
@@ -104,16 +96,13 @@ export function MenuRow<Id extends string>(props: { label: string; detail?: stri
   );
 }
 
-/** A choice that is drawn: each tile a picture of its option over a caption, the chosen one ringed in the primary color. */
 export function Tiles<T extends { id: string; label: string }>(props: {
   label: string;
   of: T[];
   value: T["id"];
   onChange: (id: T["id"]) => void;
   gap?: string;
-  /** The option drawn. */
   picture: (option: Accessor<T>) => JSX.Element;
-  /** An icon before the caption. */
   icon?: (option: T) => string;
 }) {
   return (
@@ -133,7 +122,6 @@ export function Tiles<T extends { id: string; label: string }>(props: {
   );
 }
 
-/** Each connected machine's part of a section, titled with its name when there are several. */
 export function PerMachine(props: { empty: string; each: (props: { host: Host }) => JSX.Element }) {
   const Part = props.each;
   return (

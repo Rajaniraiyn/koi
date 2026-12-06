@@ -1,9 +1,7 @@
-// The choices of Appearance's colors: the accents, and the palettes of neutrals, each over theme.json's.
 export type Mode = "light" | "dark";
 type Pair = Record<Mode, string>;
-export type Accent = { id: string; label: string; color: Pair; foreground: Pair };
+type Accent = { id: string; label: string; color: Pair; foreground: Pair };
 
-/** The accents offered: the theme's own orange first. */
 export const accents: Accent[] = [
   { id: "orange", label: "Orange", color: { light: "#ea580c", dark: "#f97316" }, foreground: { light: "#ffffff", dark: "#140a02" } },
   { id: "blue", label: "Blue", color: { light: "#2563eb", dark: "#3b82f6" }, foreground: { light: "#ffffff", dark: "#ffffff" } },
@@ -14,17 +12,13 @@ export const accents: Accent[] = [
 ];
 export const accentOf = (id: string) => accents.find((accent) => accent.id === id) ?? accents[0];
 
-/** The neutrals a palette sets in each scheme: the surfaces, the text's three strengths and the lines. */
 type Neutrals = Record<
   "background" | "foreground" | "card" | "popover" | "muted" | "muted-foreground" | "faint" | "accent" | "border" | "line" | "input" | "field" | "raised" | "sidebar" | "sidebar-border",
   string
 >;
 export type Palette = { id: string; label: string; detail: string; light?: Neutrals; dark?: Neutrals };
 
-/**
- * The palettes offered: Koi's own neutrals (theme.json's), a cool slate, warm paper, and high contrast (black text on
- * white, white on true black, the lines drawn firmer). Each keeps its text readable on its surfaces (settings.test.tsx).
- */
+/** The first, Koi, sets no neutrals: theme.json's apply. Each keeps its text readable on its surfaces (settings.test.tsx). */
 export const palettes: Palette[] = [
   { id: "koi", label: "Koi", detail: "Neutral grays." },
   {
