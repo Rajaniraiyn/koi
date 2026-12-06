@@ -9,7 +9,7 @@
 // desktop's own folders the system's dialog is on offer (`browseLocal`, which
 // "Add workspace…" opens straight away on the desktops). A terminal draws the
 // tree's rows itself: labels indented two Cells a level after its own ▸ / ▾.
-import { effect, keymap, platform, signal, Text, untracked, View } from "nsh";
+import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { picking } from "./nav";
 import { Checkbox, Sheet, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -18,15 +18,16 @@ import { FolderPicker as SystemDialog } from "koi-folder-picker";
 import type { Host } from "../host";
 import { local } from "../sync/machines";
 import { Button, inDialogOrder } from "../ui/button";
-import { focusRing } from "../ui/focus-ring";
+import { focusRing, hover } from "../ui/states";
 import { controlHeight, iconSize } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { terminal, touch } from "../lib/platform";
+import { messageOf } from "../lib/errors";
 
-/** The system's dialog shows this machine's folders, in a window (not the terminal's). */
-const hasSystemDialog = (host: Host) => host === local && platform.idiom !== "terminal";
+/** The system's dialog shows this machine's folders, in a window (not the terminal's), where the system has one. */
+const hasSystemDialog = (host: Host) => host === local && !terminal && SystemDialog.available();
 
 /** Whether this machine's own folders can be chosen in the system's dialog: a desktop (not its terminal) running agents. */
 export const canBrowseLocal = () => !!local && hasSystemDialog(local) && !touch;
@@ -60,7 +61,7 @@ const nameOf = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "/";
 /** `/`, then each folder down to `path`: `/`, `/home`, `/home/raj`. */
 const chain = (path: string) => ["/", ...path.split("/").filter(Boolean).map((_, index, all) => `/${all.slice(0, index + 1).join("/")}`)];
 const reasonOf = (error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = messageOf(error);
   if (/EACCES|EPERM|permission/i.test(message)) return "Permission denied";
   if (/ENOENT|no such/i.test(message)) return "Not found";
   if (/ENOTDIR/i.test(message)) return "Not a folder";
@@ -236,7 +237,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
           selected={selected()}
           onSelectedChange={({ selected: id }) => (selected.set(id), typed.set(id === "/" ? "/" : `${id}/`))}
           onAction={({ id }) => !noteKind(id) && choose(id)}
-          itemClass={`group rounded-(--radius-control) hover:bg-hover selected:bg-selected ${focusRing} ${terminal ? "selected:font-bold selected:text-primary" : ""}`}
+          itemClass={`group rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${focusRing} ${terminal ? "selected:font-bold selected:text-primary" : ""}`}
           renderItem={terminal ? undefined : row}
           accessibilityLabel="Folders"
         />

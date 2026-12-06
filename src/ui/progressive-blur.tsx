@@ -8,16 +8,17 @@
 //   picture of what is behind trails a scroll by a frame or more, which shows
 //   as ghosts of rows that moved on.)
 // A terminal floats nothing (`floats`): the bar sits below the content there.
-import { platform, token, View } from "nsh";
+import { token, View } from "nsh";
+import { linux, terminal, windows } from "../lib/platform";
 
 /** Whether a bar floats over the content here, which scrolls on under it: everywhere but a terminal's cells. */
-export const floats = platform.idiom !== "terminal";
+export const floats = !terminal;
 
 /** Where a floating bar can blur what is behind it (`backdropFilter`): everywhere it floats but Linux. */
-export const blurs = floats && platform.os !== "linux";
+export const blurs = floats && !linux;
 
 /** Where the system blurs behind a view through a gradient mask. */
-const masksBlur = platform.os !== "windows" && platform.os !== "linux";
+const masksBlur = !windows && !linux;
 
 /** The background's color, from transparent at the top to opaque at `to` of the way down. */
 const fade = (to: string) => {

@@ -13,9 +13,9 @@ import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { QrCode } from "./qr-code";
+import { messageOf } from "../lib/errors";
 
 const close = () => pairingDialog.set(undefined);
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 export function PairingCodeDialog() {
   return (
@@ -71,7 +71,7 @@ function MachinePairing() {
     pending.set(true);
     error.set("");
     pair(address().trim(), code().trim())
-      .then(close, (reason) => error.set(message(reason)))
+      .then(close, (reason) => error.set(messageOf(reason)))
       .finally(() => pending.set(false));
   };
   return (
@@ -113,7 +113,7 @@ function BrowserPairing() {
     pending.set(true);
     error.set("");
     pairBrowser(code())
-      .then(() => code.set(""), (reason) => error.set(message(reason)))
+      .then(() => code.set(""), (reason) => error.set(messageOf(reason)))
       .finally(() => pending.set(false));
   };
   return (

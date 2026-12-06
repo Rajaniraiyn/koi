@@ -58,3 +58,29 @@ test("the draft's workspace is marked; with its last workspace removed, the mach
   // One machine: the main pane's welcome offers it, not a second button in the sidebar.
   expect(app.shows("role:button[Add workspace on preview]")).toBe(false);
 });
+
+test("the sidebar's lines share one grid: one row height, the labels on one column, the marks on another", async () => {
+  const app = await open("./sidebar.preview.tsx", desktop);
+  await app.press("role:button[New session in work]");
+  await app.type("label:Prompt", "Hello");
+  await app.press("role:button[Send]");
+  await app.waitUntil(() => inSidebar(app));
+  const at = (selector: string) => {
+    const layout = app.layout(selector);
+    if (!layout) throw new Error(`${selector} is not on screen`);
+    return layout;
+  };
+  // A workspace's heading, a session's row, the search field and Settings: one height.
+  const heading = at("label:Collapse work");
+  expect(at("label:Settings").height).toBe(heading.height);
+  expect(at("label:Search sessions").height).toBe(heading.height);
+  // The workspace's name, its session's title and the search field's text start on one line.
+  const column = at("text:work >> nth=0").x;
+  expect(at("text:Hello >> nth=0").x).toBe(column);
+  expect(at("label:Search sessions").x).toBe(column);
+  expect(at("text:Settings >> nth=0").x).toBe(column);
+  // The session's state mark sits in the column before it, as wide as an icon.
+  const mark = at("label:Needs approval >> nth=0");
+  expect(mark.x + mark.width).toBeLessThan(column);
+  expect(mark.x).toBeGreaterThan(heading.x);
+});

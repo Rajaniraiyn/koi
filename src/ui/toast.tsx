@@ -8,13 +8,13 @@
 // docked sidebar, not over it), as macOS's and iOS's banners drop; on an Android
 // phone a snackbar at the bottom above the composer and the keyboard, as
 // Material's. A terminal shows the newest on its status line.
-import { cleanup, keyboardFrame, Overlay, platform, safeArea, signal, Text, token, windowSize } from "nsh";
+import { cleanup, keyboardFrame, Overlay, safeArea, signal, Text, token, windowSize } from "nsh";
 import { Toast, ToastManager, ToastStack } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { AlertCircle, Check } from "nsh-icon-lucide";
 import { sidebarDocked, sidebarWidth } from "../app/nav";
 import { iconSize } from "./scale";
-import { phone } from "../lib/platform";
+import { android, phone } from "../lib/platform";
 
 export type Tone = "error";
 
@@ -46,7 +46,7 @@ export function notify(text: string, options?: { tone?: Tone }) {
 }
 
 /** A bottom snackbar, Material's: Android phones. Elsewhere a banner from the top. */
-const snackbar = phone && platform.os === "android";
+const snackbar = phone && android;
 
 /** How far over the window's bottom edge a phone's composer reaches: its two rows of touch targets and their insets. */
 const composerHeight = () => 2 * token("control-touch") + 4 * token("pane-inset");

@@ -9,6 +9,7 @@ import { createAnimatedValue, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import type { JSX } from "nsh/jsx-runtime";
+import { list } from "./row";
 import { iconSize } from "./scale";
 import { phone, touch } from "../lib/platform";
 
@@ -31,7 +32,7 @@ export function SwipeRow(props: { label: string; icon: string; onAction: () => v
     props.onAction();
   };
   return (
-    <View class="overflow-hidden rounded-(--radius-control)" onLayout={({ bounds }) => (width = bounds.size.width)}>
+    <View class={`overflow-hidden ${list.radius}`} onLayout={({ bounds }) => (width = bounds.size.width)}>
       <Button
         onPress={run}
         accessibilityLabel={props.label}

@@ -6,12 +6,12 @@
 // session they show; Settings' pages there are their `NavStack`'s, whose pages
 // the browser's back already pops. A link to a session its machine no longer
 // lists (deleted, or a stale link) goes back to `#/`, and says so.
-import { effect, platform, signal, UrlScheme, untracked } from "nsh";
+import { effect, signal, UrlScheme, untracked } from "nsh";
 import { hosts } from "../sync/machines";
 import { openSession, openSettings, shown } from "./nav";
 import { settingsOpen } from "../settings/preferences";
 import { notify } from "../ui/toast";
-import { phone } from "../lib/platform";
+import { phone, web } from "../lib/platform";
 
 const fragment = () => {
   if (settingsOpen() && !phone) return "#/settings";
@@ -45,7 +45,7 @@ function follow(url: string) {
   wanted.set(first && second ? { machine: first, id: second } : undefined);
 }
 
-if (platform.os === "web") {
+if (web) {
   follow(UrlScheme.url() ?? "");
   UrlScheme.on("change", ({ url }) => follow(url));
   // Each change of what shows is an entry of the history; none while a session the address names is on its way.

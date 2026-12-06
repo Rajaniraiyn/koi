@@ -1,11 +1,12 @@
 // A QR code of `value` (UnJS's uqr): drawn on a canvas, dark modules on white
 // with the quiet zone scanners need whatever the theme; in a terminal, as
 // half-block characters.
-import { Canvas, platform, Text } from "nsh";
+import { Canvas, Text } from "nsh";
 import { encode, renderUnicodeCompact } from "uqr";
+import { terminal } from "../lib/platform";
 
 export function QrCode(props: { value: string; size: number; accessibilityLabel: string }) {
-  if (platform.idiom === "terminal") return <Text accessibilityLabel={props.accessibilityLabel}>{renderUnicodeCompact(props.value)}</Text>;
+  if (terminal) return <Text accessibilityLabel={props.accessibilityLabel}>{renderUnicodeCompact(props.value)}</Text>;
   return (
     <Canvas
       class="rounded-(--radius)"

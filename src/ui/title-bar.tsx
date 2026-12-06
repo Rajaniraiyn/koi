@@ -13,13 +13,13 @@
 // pane meets the window's top edge and its row is the window's bar. A narrow
 // window's pane goes edge to edge (`shell.tsx`), as libadwaita's does when it
 // collapses: its row is then the window's bar too.
-import { platform, token, View } from "nsh";
+import { token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
 import { currentWindow, isAvailable as hasWindow, type WindowRef } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
 import { narrow } from "../app/nav";
 import { look } from "../settings/preferences";
-import { island, touch } from "../lib/platform";
+import { island, mac, touch, windows } from "../lib/platform";
 
 
 /** A control's height, a pointer's or a finger's. */
@@ -27,7 +27,7 @@ const control = () => token(touch ? "control-touch" : "control");
 /** The room between a control and the pane's edges where it sits in the pane's corner: the pane's radius less the control's. */
 export const cornerGap = () => token("radius-pane") - token("radius-control");
 /** How far the main pane is from the window's top: the pane's inset, or none under Windows' caption buttons. */
-export const paneTop = () => (platform.os === "windows" ? 0 : token("pane-inset"));
+export const paneTop = () => (windows ? 0 : token("pane-inset"));
 /** The main pane's row: a control with the corner's gap above and below it, from the pane's outer edge. */
 const paneRow = () => control() + 2 * cornerGap();
 /** The pane's border, inside its edge: the row's padding is the corner's gap less it. */
@@ -43,7 +43,7 @@ export const controlsOffset = () => {
   return { x: at, y: at };
 };
 /** The window's title bar, hidden for the app's own, as `app.tsx` and Settings' window give it. */
-export const hiddenTitleBar = () => ({ style: "hidden" as const, height: appBarHeight(), controlsOffset: platform.os === "macos" ? controlsOffset() : undefined });
+export const hiddenTitleBar = () => ({ style: "hidden" as const, height: appBarHeight(), controlsOffset: mac ? controlsOffset() : undefined });
 /** The title bar's height where it is drawn now in `window`: the window's, else the app's own. */
 const barHeight = (window: WindowRef | undefined) => window?.titleBar().height || appBarHeight();
 
@@ -60,7 +60,7 @@ export const insetPanes = () => island && !narrow() && look().pane === "inset";
  */
 export const paneClass = () =>
   insetPanes()
-    ? `mb-(--pane-inset) ${platform.os === "windows" ? "rounded-tr-none" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) border border-line bg-background shadow-xs`
+    ? `mb-(--pane-inset) ${windows ? "rounded-tr-none" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) border border-line bg-background shadow-xs`
     : "bg-background";
 
 /**

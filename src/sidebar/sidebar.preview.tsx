@@ -4,7 +4,9 @@ import { mount, View } from "nsh";
 import { Workspace } from "../app/workspace";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { Machine, Sidebar } from "./sidebar";
+import { list } from "../ui/row";
+import { MachineSection } from "./rows";
+import { Sidebar } from "./sidebar";
 
 const host = createHost("preview", echoHarnesses);
 host.addWorkspace("/work");
@@ -12,7 +14,7 @@ mount(() => (
   <View class="flex-1 flex-row bg-background">
     <View class="w-72">
       <Sidebar>
-        <View class="flex-1 px-2"><Machine host={host} /></View>
+        <View class={`flex-1 ${list.inset}`}><MachineSection host={host} /></View>
       </Sidebar>
     </View>
     <View class="flex-1"><Workspace /></View>
