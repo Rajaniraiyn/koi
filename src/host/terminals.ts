@@ -1,8 +1,9 @@
-// A machine's terminals: shells in its workspaces (`terminal/pty.ts`), each
+// A machine's terminals: shells in its workspaces (`native/pty.ts`), each
 // with the tail of what it wrote, so a view opened late (a panel shown again, a
 // phone that pairs, a mirror that reconnects) draws the screen it missed. The
 // tail counts from the shell's start: a subscriber that saw part of it (by
 // `from`) gets only the rest.
+import { generateId } from "ai";
 import type { Pty } from "../native/pty";
 
 /** What a terminal's subscriber hears: output, then (last) how its shell exited. */
@@ -53,7 +54,7 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
   return {
     async open(cwd: string, cols: number, rows: number) {
       const pty = await spawn(cwd, cols, rows);
-      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const id = generateId();
       const created: Entry = { pty, output: new Scrollback(), listeners: new Set() };
       open.set(id, created);
       pty.onData((data) => {
