@@ -15,21 +15,21 @@ import { agentIds, agents } from "../host";
 import { material, phone, touch } from "../lib/platform";
 import { agentIcons } from "../ui/brand-icons";
 import { Header } from "../ui/header";
-import { IconButton, Tip } from "../ui/icon-button";
 import { SidebarRow } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
 import { Appearance } from "./appearance";
 import { General, Provider } from "./general";
-import { settingsOpen, type SettingsSection, settingsSection } from "./preferences";
+import { settingsOpen, type SettingsSection, settingsSection } from "../app/nav";
 import { About, Devices, Shortcuts } from "./system";
+import { IconButton, Tip } from "../ui/button";
 
 const close = () => settingsOpen.set(false);
 
 type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element };
 
 /** Settings' pages, in groups. */
-export const settingsPages: Page[][] = [
+const settingsPages: Page[][] = [
   [
     { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General },
     { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance },

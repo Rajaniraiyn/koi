@@ -10,7 +10,7 @@ import { pairingDialog } from "../app/nav";
 import { createHost, type Host } from "../host";
 import { messageOf } from "../lib/errors";
 import { persisted } from "../lib/persisted";
-import { runsAgents } from "../lib/platform";
+import { runsAgents, web } from "../lib/platform";
 import { notify } from "../ui/toast";
 import { type PairingStore, pairedMachines, pairingSchema, type Remote } from "./paired";
 import { defaultPort, listen } from "./server";
@@ -27,9 +27,9 @@ export const alreadyRunning = runningElsewhere == null ? undefined : runningElse
 export const local = runsAgents && !alreadyRunning ? createHost(`${homedir().split("/").pop()} on ${platform.name}`) : undefined;
 
 /** The page's address on the web (the app runs in a frame of its own: `location` is not the page's). */
-const page = platform.os === "web" ? URL.parse(UrlScheme.url() ?? "") : null;
+const page = web ? URL.parse(UrlScheme.url() ?? "") : null;
 /** On the web, the Koi on the computer serving the page (`host:7650`): the one machine the page drives. */
-export const servingMachine = platform.os === "web" ? `${page?.hostname || "localhost"}:${defaultPort}` : undefined;
+export const servingMachine = web ? `${page?.hostname || "localhost"}:${defaultPort}` : undefined;
 
 /** Where phones and browsers pair with this desktop, once it listens. */
 const own = local ? listen(local) : undefined;
@@ -93,12 +93,18 @@ UrlScheme.on("open", ({ url }) => {
   );
 });
 
+/** An unpaired machine asks for a new code: the connect dialog opens with its address filled in (on the web, with the page's own code prompt). */
+export function pairAgain(address: string) {
+  if (!servingMachine) pairingLinkFailure.set({ address, code: "", error: "That machine no longer knows this device. Enter the code it shows to pair again." });
+  pairingDialog.set("connect");
+}
+
 export const reconnect = (address: string): Promise<Host | undefined> => paired.retryNow(address);
 
 export const forget = (address: string) => paired.forget(address);
 
 /** Where the web page's connection is: `unpaired` asks for a pairing code. */
-export type WebPhase = "connecting" | "connected" | "backoff" | "offline" | "unpaired";
+type WebPhase = "connecting" | "connected" | "backoff" | "offline" | "unpaired";
 /** Why the last pairing of this page failed, for the pairing screen. */
 export const webPairingError = signal<string>();
 

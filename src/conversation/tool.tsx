@@ -18,15 +18,3 @@ export function Tool(props: { part: ToolPart; onApprove: Approve }) {
     </If>
   );
 }
-
-// Where other areas still import these from; they live in their own modules now.
-/** @deprecated phase 2: import from ./scope */
-export { ToolScope, resolvePath, shortPath } from "./scope";
-/** @deprecated phase 2: import from ./file-changes */
-export { Counts, changesOf, type FileChange, lineCounts } from "./file-changes";
-/** @deprecated phase 2: import from ./runs */
-export { elapsed, runFacts, runLive, stepTitle, stepsSaid, subagentStates, ticking } from "./runs";
-/** @deprecated phase 2: import from ./approval */
-export { type Approve, approvalKeys, approvalPending, denyPending } from "./approval";
-/** @deprecated phase 2: import from ./row */
-export { Row, cardClass } from "./row";

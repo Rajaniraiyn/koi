@@ -22,7 +22,7 @@ import { notify } from "../ui/toast";
 import { mac, windows } from "../lib/platform";
 
 /** What a link points at: a page or app outside Koi, a file of the workspace's machine, or a place in the reply. */
-export type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
+type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
 
 /** The schemes that open in another app (`nsh.json`'s `openUrl`). */
 const schemes = ["http:", "https:", "mailto:"];
@@ -68,7 +68,7 @@ export function linkTarget(url: string, workspace: string, home: string): LinkTa
 }
 
 /** Whether `url` is one `openUrl` opens. */
-export const opensOutside = (url: string) => schemes.some((scheme) => url.toLowerCase().startsWith(scheme));
+const opensOutside = (url: string) => schemes.some((scheme) => url.toLowerCase().startsWith(scheme));
 
 /** Whether `url` is a page served on this machine or its network (a dev server's): `localhost`, a loopback, private or link-local address, a `.local` name. */
 export function isLocalPage(url: string) {
@@ -151,7 +151,7 @@ export async function revealExternally(host: Host, path: string) {
 }
 
 /** Opens `url` in the system's browser (or mail app), or says why it could not. */
-export async function openInBrowser(url: string) {
+async function openInBrowser(url: string) {
   if (!opensOutside(url)) return notify(`Koi doesn't open ${url.split(":")[0]} links`, { tone: "error" });
   const { opened } = await openUrl(url).catch(() => ({ opened: false }));
   if (!opened) notify(`No app opens ${url}`, { tone: "error" });

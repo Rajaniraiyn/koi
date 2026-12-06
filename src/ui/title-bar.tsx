@@ -25,7 +25,7 @@ import { island, mac, touch, windows } from "../lib/platform";
 /** A control's height, a pointer's or a finger's. */
 const control = () => token(touch ? "control-touch" : "control");
 /** The room between a control and the pane's edges where it sits in the pane's corner: the pane's radius less the control's. */
-export const cornerGap = () => token("radius-pane") - token("radius-control");
+const cornerGap = () => token("radius-pane") - token("radius-control");
 /** How far the main pane is from the window's top: the pane's inset, or none under Windows' caption buttons. */
 export const paneTop = () => (windows ? 0 : token("pane-inset"));
 /** The main pane's row: a control with the corner's gap above and below it, from the pane's outer edge. */
@@ -33,12 +33,12 @@ const paneRow = () => control() + 2 * cornerGap();
 /** The pane's border, inside its edge: the row's padding is the corner's gap less it. */
 const hairline = 1;
 /** The window's title bar's height: the pane's row and its distance from the window's top above and below it. */
-export const appBarHeight = () => paneRow() + 2 * paneTop();
+const appBarHeight = () => paneRow() + 2 * paneTop();
 /**
  * macOS's traffic lights (14 points tall), centered in the bar and as far from the window's left edge as from its top:
  * in the sidebar's row, or in the main pane's corner with the sidebar hidden, as far from the pane's edges.
  */
-export const controlsOffset = () => {
+const controlsOffset = () => {
   const at = (appBarHeight() - 14) / 2;
   return { x: at, y: at };
 };

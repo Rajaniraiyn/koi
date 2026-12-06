@@ -1,10 +1,10 @@
 import { validateUIMessages } from "ai";
 import { expect, test } from "nsh/test";
-import { usageOf } from "../conversation/work";
 import { createHost } from "../host";
 import { dataSchemas, metadataSchema } from "../host/messages";
 import { type Admit, connect, loopback, serve } from ".";
 import { echoHarnesses, until } from "./testing";
+import { usageOf } from "../conversation/usage";
 
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 

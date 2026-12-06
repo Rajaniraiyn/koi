@@ -16,8 +16,7 @@ import { effect, openUrl, signal, Text, View, WebView, type WebViewNavigation, t
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, TriangleAlert, X } from "nsh-icon-lucide";
 import { isLocalPage, pageUrl, unreachable } from "../app/links";
-import { Button } from "../ui/button";
-import { IconButton } from "../ui/icon-button";
+import { Button, IconButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { iconSize, small } from "../ui/scale";
 import { terminal, touch } from "../lib/platform";

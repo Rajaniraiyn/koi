@@ -13,7 +13,7 @@ import { local, machines, reconnect } from "../sync/machines";
 import { keys } from "../app/keys";
 import { drawer, openSettings, pairingDialog, search, toggleSidebar } from "../app/nav";
 import { focusComposer } from "../app/focus";
-import { settingsOpen } from "../settings/preferences";
+import { settingsOpen } from "../app/nav";
 import { Button, IconButton } from "../ui/button";
 import { SearchField } from "../ui/input";
 import { list, Row } from "../ui/row";
@@ -126,12 +126,3 @@ export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
     </View>
   );
 }
-
-/** @deprecated phase 2: `MachineSection` from ./rows. */
-export const Machine = MachineSection;
-/** @deprecated phase 2: from ./model. */
-export { addWorkspace, addWorkspaceOn, chooseTarget, draftTarget, folderName, newSession, recentWorkspace, type SessionState, startIn, startScratch, stateLabels, stateOf, type Target } from "./model";
-/** @deprecated phase 2: from ./actions. */
-export { copyPath, deleteSession, forgetMachine, runSessionAction, sessionActions } from "./actions";
-/** @deprecated phase 2: from ./state-mark. */
-export { StateMark } from "./state-mark";

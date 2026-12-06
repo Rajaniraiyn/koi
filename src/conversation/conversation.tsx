@@ -21,17 +21,14 @@ import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
 import { ImageDrop } from "../composer/attachments";
-import { Composer, type SendIntent } from "../composer/composer";
+import { Composer } from "../composer/composer";
 import { suggestionsFor } from "../composer/completions";
 import { ComposerNotice, type Notice } from "../composer/notice";
-import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/model-picker";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
 import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { followLink } from "../app/links";
 import { followUp } from "../settings/preferences";
-import { folderName } from "../sidebar/sidebar";
-import { focusRing } from "../ui/focus-ring";
 import { blurs, floats, ProgressiveBlur } from "../ui/progressive-blur";
 import { iconSize, small } from "../ui/scale";
 import { keyboardDismissMode } from "../lib/platform";
@@ -46,17 +43,18 @@ import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
 import { FailedTurn, Working } from "./turn-status";
 import { imagesOf, lastPrompt, sameTurns, textOf, type Turn, turnsOf } from "./turns";
+import { type SendIntent } from "../composer/send-controls";
+import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models";
+import { folderName } from "../sidebar/model";
+import { focusRing } from "../ui/states";
 
 /** The composer's permission picker: the session's agent's modes, once the session is listed. */
 const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
   session && { modes: permissionModesOf(session.agent), value: session.permissionMode, onChange: (mode: string) => host.setPermissionMode(id, mode) };
 
-export { Message } from "./message";
-export { turnsOf } from "./turns";
-export { untaken } from "./segments";
 
 /** A model's label from the catalog, any agent's; its id when the catalog does not list it. */
-export const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string) =>
+const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string) =>
   agentIds.flatMap((agent) => catalog?.[agent] ?? []).find((model) => model.id === id)?.label ?? id;
 
 /** Room above the first turn, under the last, and between turns (the spacing scale's 24, 16 and 32). */

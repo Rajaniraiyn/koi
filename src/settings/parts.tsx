@@ -9,9 +9,9 @@ import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import { touch } from "../lib/platform";
 import { hosts, local } from "../sync/machines";
-import { focusRing } from "../ui/focus-ring";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import { controlHeight, iconSize } from "../ui/scale";
+import { focusRing } from "../ui/states";
 
 /** A group of settings: its title (and what it is about), then its rows in one rounded card. */
 export function Section(props: { title: string; detail?: string; action?: JSX.Element; children: JSX.Element }) {

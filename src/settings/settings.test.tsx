@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { accents, palettes, themeOf, look } from "./preferences";
+import { accents, palettes } from "./palettes";
+import { themeOf, look } from "./preferences";
 
 const desktop = { platform: "macos", width: 1100, height: 760 } as const;
 

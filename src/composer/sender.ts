@@ -81,4 +81,3 @@ export function promptSender(options: {
   };
 }
 
-export type PromptSender = ReturnType<typeof promptSender>;

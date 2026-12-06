@@ -116,7 +116,7 @@ const presets = {
   "full-access": { approvalPolicy: "never", sandbox: "danger-full-access", approvalsReviewer: "user" },
 } as const satisfies Record<string, Preset>;
 type CodexMode = keyof typeof presets;
-export const codexPermissionModes = [
+const codexPermissionModes = [
   { id: "read-only", label: "Read Only", description: "Codex can read files in the current workspace. Approval is required to edit files or access the internet.", icon: Lock },
   { id: "auto", label: "Auto", description: "Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files.", icon: PenLine, isDefault: true },
   { id: "auto-review", label: "Auto-review", description: "As Auto, with approval requests routed through Codex's automatic review.", icon: ShieldCheck },

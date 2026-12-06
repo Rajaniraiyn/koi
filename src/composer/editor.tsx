@@ -30,20 +30,20 @@ import { Bot, FileText } from "nsh-icon-lucide";
 import { takeFocusOnShow } from "../app/focus";
 import { imageLimits } from "../host";
 import { sendKey } from "../settings/preferences";
-import { Tip } from "../ui/icon-button";
 import { iconSize } from "../ui/scale";
 import { touch } from "../lib/platform";
 import { type ComposerSuggestions, completions, listKeys } from "./completions";
 import { contentSize, docOf, textOf } from "./mentions";
 import { SuggestionList } from "./suggestions";
+import { Tip } from "../ui/button";
 
 /** The text area: two lines at first, growing to this, then scrolling. */
 const lines = { min: 48, max: 208 };
 
-export type Caret = "start" | "end";
+type Caret = "start" | "end";
 
 /** What a field reads of the composer, and what it asks of it. */
-export type FieldInput = {
+type FieldInput = {
   draft: string;
   onDraft: (text: string) => void;
   suggestions?: ComposerSuggestions;
@@ -55,7 +55,7 @@ export type FieldInput = {
 };
 
 /** The text area, as the composer drives it. */
-export type Field = {
+type Field = {
   view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void }) => JSX.Element;
   /** The list of `/` or `@`, while `showsList`: floating at the caret, or part of the card. */
   list: (floating: boolean) => JSX.Element;

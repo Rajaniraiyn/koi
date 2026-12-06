@@ -46,7 +46,7 @@ export function usageOf(metadata: AgentMetadata | undefined, modelName: (id: str
 }
 
 /** Under a finished turn: what it used, in one quiet line, its breakdown in a tooltip. */
-export function TurnUsage(props: { metadata: AgentMetadata | undefined; modelName?: (id: string) => string }) {
+export function TurnUsage(props: { metadata?: AgentMetadata; modelName?: (id: string) => string }) {
   return (
     <If when={usageOf(props.metadata, props.modelName)}>
       {(usage) => (

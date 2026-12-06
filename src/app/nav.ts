@@ -11,10 +11,17 @@
 import { computed, effect, lifecycle, signal, token, untracked, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import { z } from "zod";
-import type { Host, SessionInfo } from "../host";
+import type { Agent, Host, SessionInfo } from "../host";
 import { persisted } from "../lib/persisted";
-import { settingsOpen, type SettingsSection, settingsSection } from "../settings/preferences";
 import { desktopApp, phone } from "../lib/platform";
+
+/** Settings shown in the main pane (desktops) or pushed as a page (phones). */
+export const settingsOpen = signal(false);
+
+/** Settings' pages: Providers has one per agent. */
+export type SettingsSection = "general" | "appearance" | Agent | "devices" | "keyboard" | "about";
+/** The page the desktop's Settings shows. */
+export const settingsSection = signal<SettingsSection>("general");
 
 export type Route = { name: "home" } | { name: "settings"; section?: SettingsSection };
 
@@ -138,7 +145,7 @@ const paneMin = 480;
  * smallest width and the pane's, so a half-screen tile (Hyprland's, Windows' snap) keeps it. Narrower, it hides,
  * and Mod+B lays it over the session as a drawer until a row is chosen. Wider again, it comes back as it was.
  */
-export const narrowWidth = () => token("sidebar-min") + paneMin;
+const narrowWidth = () => token("sidebar-min") + paneMin;
 export const narrow = computed(() => !phone && windowSize().width < narrowWidth());
 /** The sidebar laid over the session: a narrow window's, a phone's. */
 export const drawerOpen = signal(false);
@@ -150,7 +157,7 @@ export const sidebarDocked = () => sidebarShown() && !narrow();
 export const drawer = () => phone || narrow();
 
 /** Shows or hides the sidebar, at once. */
-export const setSidebarShown = (shown: boolean) => layout.update((was) => ({ ...was, shown }));
+const setSidebarShown = (shown: boolean) => layout.update((was) => ({ ...was, shown }));
 export const toggleSidebar = () => (drawer() ? drawerOpen.set(!drawerOpen()) : setSidebarShown(!sidebarShown()));
 
 /**

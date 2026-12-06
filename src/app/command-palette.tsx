@@ -136,10 +136,3 @@ export function CommandPalette() {
     </Dialog>
   );
 }
-
-/** @deprecated phase 2: from ./keys. */
-export { keys };
-/** @deprecated phase 2: from ./palette. */
-export { chooseMode, chooseModel, type Entry, showCommands, togglePalette } from "./palette";
-/** @deprecated phase 2: from ./commands (Settings › Keyboard should list `shortcuts()`). */
-export { commands } from "./commands";

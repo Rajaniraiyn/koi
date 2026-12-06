@@ -14,10 +14,9 @@ import { Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { FileText, Folder, FolderOpen, FolderTree, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
-import type { FileEntry, FileMatch, Host } from "../host";
+import type { FileEntry, FileMatch } from "../host";
 import { revealExternally } from "../app/links";
-import { Button } from "../ui/button";
-import { IconButton } from "../ui/icon-button";
+import { Button, IconButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize } from "../ui/scale";
@@ -44,7 +43,7 @@ type Listing = { entries: FileEntry[] } | { failure: string };
 type Row = { path: string; folder: boolean; status?: string; note?: string };
 
 /** The workspace's files, as a tree. */
-export type FilesData = { kind: "files" };
+type FilesData = { kind: "files" };
 
 export function FilesPanel(props: PanelProps<FilesData>) {
   /** Each folder's listing, by its path from the workspace (`""` the workspace's own). */

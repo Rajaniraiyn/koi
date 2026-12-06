@@ -11,23 +11,13 @@
 // the corners and the conversation's width. The appearance is one theme given to nsh (`setTheme`), built from
 // theme.json, so every class and component naming its tokens follows at once on every platform. (A machine's default
 // agent, model and mode are the machine's: `Host.setDefaults`.)
-import { computed, effect, platform, setColorScheme, setTheme, signal, type Theme } from "nsh";
+import { computed, effect, platform, setColorScheme, setTheme, type Theme } from "nsh";
 import { z } from "zod";
 import base from "../../theme.json";
-import type { Agent } from "../host";
 import { persisted } from "../lib/persisted";
-import { terminal, touch } from "../lib/platform";
+import { android, phone, terminal, touch } from "../lib/platform";
 import { accentOf, accents, type Mode, paletteOf, palettes } from "./palettes";
 
-export * from "./palettes";
-
-/** Settings shown in the main pane (desktops) or pushed as a page (phones). */
-export const settingsOpen = signal(false);
-
-/** Settings' pages: Providers has one per agent. */
-export type SettingsSection = "general" | "appearance" | Agent | "devices" | "keyboard" | "about";
-/** The page the desktop's Settings shows. */
-export const settingsSection = signal<SettingsSection>("general");
 
 /** A value of `allowed`, else `fallback`. */
 const oneOf = <T extends string | number>(allowed: readonly T[], fallback: T) => z.custom<T>((value) => allowed.some((each) => each === value)).catch(fallback);
@@ -65,13 +55,12 @@ const preferencesSchema = displaySchema.extend({
   notifyOn: notifySchema.catch(notifySchema.parse({})),
 });
 
-export type Preferences = z.infer<typeof preferencesSchema>;
+type Preferences = z.infer<typeof preferencesSchema>;
 export type Display = z.infer<typeof displaySchema>;
-export type NotifyOn = z.infer<typeof notifySchema>;
-export type SendKey = Preferences["sendKey"];
-export type FollowUp = Preferences["followUp"];
+type NotifyOn = z.infer<typeof notifySchema>;
+type SendKey = Preferences["sendKey"];
+type FollowUp = Preferences["followUp"];
 export type Times = Display["times"];
-export type DiffLayout = Display["diffLayout"];
 
 const preferences = persisted("preferences", preferencesSchema.parse({}), preferencesSchema);
 
@@ -81,7 +70,7 @@ export const notifyOn = computed(() => preferences().notifyOn);
 /** The display choices, a new value only when one changed: what reads one is not run again for another preference. */
 export const display = computed(() => displaySchema.parse(preferences()), { equals: (was, now) => displaySchema.keyof().options.every((name) => was[name] === now[name]) });
 
-export const setPreferences = (change: Partial<Preferences>) => preferences.update((was) => ({ ...was, ...change }));
+const setPreferences = (change: Partial<Preferences>) => preferences.update((was) => ({ ...was, ...change }));
 export const setSendKey = (sendKey: SendKey) => setPreferences({ sendKey });
 export const setFollowUp = (followUp: FollowUp) => setPreferences({ followUp });
 export const setNotifyOn = (change: Partial<NotifyOn>) => setPreferences({ notifyOn: { ...notifyOn(), ...change } });
@@ -121,7 +110,7 @@ export const densityChoices = !terminal && !touch;
  * Whether the main pane can sit flush and the conversation grow wider: where the pane is an island (not on a phone,
  * whose page is the pane and whose one column is never wide, nor in a terminal).
  */
-export const paneChoices = !terminal && platform.idiom !== "phone";
+export const paneChoices = !terminal && !phone;
 
 const lookSchema = z.object({
   scheme: z.enum(["system", "light", "dark"]).catch("system"),
@@ -159,14 +148,13 @@ export type Scheme = Look["scheme"];
 export type Density = Look["density"];
 export type Pane = Look["pane"];
 export type Corners = Look["corners"];
-export type Width = Look["width"];
 export type Leading = Look["leading"];
 
 const defaultLook = lookSchema.parse({});
 export const look = persisted("appearance", defaultLook, lookSchema);
 
 /** The theme's tokens that differ by platform, which theme.json cannot say: Material's 48dp touch target on Android, over iOS's 44pt. */
-const platformTokens: Record<string, string> = platform.os === "android" ? { "control-touch": "48px" } : {};
+const platformTokens: Record<string, string> = android ? { "control-touch": "48px" } : {};
 
 /** A pointer's controls a step smaller: rows, buttons and fields. */
 const compactTokens = { control: "28px", "control-sm": "24px", "control-xs": "20px" };

@@ -10,10 +10,10 @@
 // props (`PanelProps`), never the dock's state itself, so a kind's module
 // imports nothing of the dock and its content shows standalone in a preview.
 import type { JSX } from "nsh/jsx-runtime";
-import type { keys } from "../app/command-palette";
 import type { Host } from "../host";
 import type { Panel } from "./kinds";
 import type { Side } from "./layout";
+import { type keys } from "../app/keys";
 
 /** Where a panel shows: the workspace's machine, the workspace, and the session shown with it (none: the draft). */
 export type Where = { host: Host; workspace: string; session?: string };
@@ -44,7 +44,7 @@ export type Tile<P> = {
 };
 
 /** Rows the launcher lists under its tiles, under a heading: the session's subagents, the files its tools touched. */
-export type Suggestions<P> = { title: string; rows: { id: string; icon: string; title: string; detail?: string; panel: P }[] };
+type Suggestions<P> = { title: string; rows: { id: string; icon: string; title: string; detail?: string; panel: P }[] };
 
 export type PanelKind<P extends { kind: string }> = {
   kind: P["kind"];

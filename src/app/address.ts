@@ -9,7 +9,7 @@
 import { effect, signal, UrlScheme, untracked } from "nsh";
 import { hosts } from "../sync/machines";
 import { openSession, openSettings, shown } from "./nav";
-import { settingsOpen } from "../settings/preferences";
+import { settingsOpen } from "./nav";
 import { notify } from "../ui/toast";
 import { phone, web } from "../lib/platform";
 

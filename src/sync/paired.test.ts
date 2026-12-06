@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
+import { messageOf } from "../lib/errors";
 import { type Admit, type Channel, loopback, OfflineError, serve } from ".";
 import { pairedMachines } from "./paired";
 import { echoHarnesses, memoryStore, until } from "./testing";
@@ -72,7 +73,7 @@ test("while a lost machine is retried a send waits for it; once the tries run ou
   expect(paired.remotes()["a:1"]?.retrying).toBe(false);
   const failure = await host.send(id, "again").then(() => undefined, (error: unknown) => error);
   expect(failure instanceof OfflineError).toBe(true);
-  expect(failure instanceof Error && failure.message).toBe("desk is offline");
+  expect(messageOf(failure)).toBe("desk is offline");
 
   // A send that waited when the tries ran out fails too, rather than hang.
   net.set("a:1", true);
@@ -80,7 +81,7 @@ test("while a lost machine is retried a send waits for it; once the tries run ou
   expect(host.connection()).toBe("connected");
   net.set("a:1", false);
   await until(() => host.connection() === "reconnecting");
-  const waited = host.send(id, "later").then(() => "sent", (error: unknown) => (error instanceof Error ? error.message : ""));
+  const waited = host.send(id, "later").then(() => "sent", messageOf);
   expect(await waited).toBe("desk is offline");
 });
 
@@ -97,17 +98,21 @@ test("a call made while the channel is closed never hangs: Reconnect (the mirror
   expect(await host.folders("/")).toBeTruthy();
 });
 
-test("a machine that forgot this device refuses its token: it is unpaired, not retried, and its pairing is dropped", async () => {
+test("a machine that forgot this device refuses its token: it stays listed as unpaired, is not retried, and pairs again with a code", async () => {
   const net = network();
   net.add("a:1", "desk");
   const { store, saved } = memoryStore([{ address: "a:1", token: "stale" }]);
   const paired = pairedMachines({ open: net.open, store, delay: () => 5 });
   await until(() => paired.remotes()["a:1"]?.unpaired === true);
   expect(paired.remotes()["a:1"]).toMatchObject({ error: "Wrong or expired pairing code", retrying: false });
-  expect(paired.pairings()).toEqual([]);
-  expect(saved.at(-1)).toEqual([]);
+  expect(paired.pairings()).toEqual([{ address: "a:1", token: "stale" }]);
+  await expect(paired.retryNow("a:1")).rejects.toThrow("Wrong or expired pairing code");
+  paired.retryAll();
+  expect(paired.remotes()["a:1"]).toMatchObject({ unpaired: true, retrying: false });
+  expect(paired.remotes()["a:1"]?.host).toBeUndefined();
   // Paired again with the code, it is a machine like any other.
   const host = await paired.pair("a:1", "424242");
   expect(host.connected()).toBe(true);
   expect(paired.remotes()["a:1"]?.unpaired).toBe(false);
+  expect(saved.at(-1)).toEqual([{ address: "a:1", token: "token" }]);
 });

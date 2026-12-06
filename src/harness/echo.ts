@@ -22,7 +22,7 @@ import { codexTools, toolResult as codexResult } from "./codex";
 import { defineHarness, type Emit, finishTurn, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
-export const echoUsage: LanguageModelV4Usage = {
+const echoUsage: LanguageModelV4Usage = {
   inputTokens: { total: 11_200, noCache: 9_200, cacheRead: 2_000, cacheWrite: 0 },
   outputTokens: { total: 1_200, text: 900, reasoning: 300 },
 };

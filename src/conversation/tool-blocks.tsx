@@ -57,7 +57,7 @@ export const fields = (entries: [string, unknown][]) => command(entries.map(([na
 export const files = (paths: string[]) => (paths.length ? <Text class="font-mono text-xs text-foreground/80">{paths.join("\n")}</Text> : undefined);
 
 /** Pages a web search found. */
-export type Hit = { title: string; url: string };
+type Hit = { title: string; url: string };
 export const hits = (found: Hit[]) =>
   found.length ? (
     <View class="gap-1">

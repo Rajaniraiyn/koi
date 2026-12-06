@@ -9,10 +9,10 @@ import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
 import { Icon } from "nsh-icon";
 import { Mic } from "nsh-icon-lucide";
-import { focusRing } from "../ui/focus-ring";
-import { Tip } from "../ui/icon-button";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
+import { focusRing } from "../ui/states";
+import { Tip } from "../ui/button";
 
 /** Whether speech is recognized here, asked once. */
 const available = signal(false);

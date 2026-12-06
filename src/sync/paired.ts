@@ -2,7 +2,8 @@
 // connection is tried again after a jittered wait doubling from a second (`backoff`), a bounded number of times:
 // meanwhile the mirror is `reconnecting` and what is sent waits for it; once the tries run out it is `offline` and what
 // is sent fails at once, until the user (or the app coming back, the network returning, the machine waking) tries
-// again. A machine that refuses the token (it forgot this device) is `unpaired`, and asks for a code.
+// again. A machine that refuses the token (it forgot this device) is `unpaired`: it stays listed, is never tried again, and
+// waits for a new code (`pair`) or to be forgotten.
 import { signal } from "nsh";
 import { z } from "zod";
 import { messageOf } from "../lib/errors";
@@ -13,11 +14,11 @@ export const pairingSchema = z.object({ address: z.string(), token: z.string() }
 export type Pairing = z.infer<typeof pairingSchema>;
 /** Where the pairings are kept: a `persisted` signal fits. `loaded` resolves once the kept ones are in. */
 export type PairingStore = { (): Pairing[]; set(next: Pairing[]): void; loaded: Promise<void> };
-/** A paired machine as known now: its mirror once it connected, why the last try failed, and whether it is still tried. */
+/** A paired machine as known now: its mirror once it connected, why the last try failed, whether it is still tried, and whether it refused the token. */
 export type Remote = { host?: Mirror; error?: string; retrying?: boolean; unpaired?: boolean };
 
 /** How many times a lost machine is tried again before it shows offline (about a minute of waits). */
-export const maxAttempts = 6;
+const maxAttempts = 6;
 
 /** The delay before the next try: 1 s doubling to 30 s, between half and all of it. */
 export const backoff = (attempt: number) => Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1)) * (0.5 + Math.random() / 2);
@@ -84,7 +85,7 @@ export function pairedMachines(options: {
     if (retrying) state.timer = setTimeout(() => void tryOnce(address).catch(() => {}), delay(++state.attempt));
   }
 
-  /** Reaches `address` with its saved token; a failure schedules the next try, unless the machine refused the token (a dead one is dropped). */
+  /** Reaches `address` with its saved token; a failure schedules the next try, unless the machine refused the token: that one is unpaired. */
   async function tryOnce(address: string) {
     const pairing = saved(address);
     if (!pairing) throw new Error(`Not paired with ${address}`);
@@ -93,9 +94,9 @@ export function pairedMachines(options: {
     } catch (error) {
       if (refused(error)) {
         retries.delete(address);
-        remotes()[address]?.host?.close();
-        update(address, { unpaired: true, retrying: false });
-        store.set(store().filter((each) => each.address !== address));
+        const host = remotes()[address]?.host;
+        update(address, { host: undefined, unpaired: true, retrying: false });
+        host?.close();
       } else if (saved(address)) schedule(address);
       throw error;
     }
@@ -103,6 +104,8 @@ export function pairedMachines(options: {
 
   /** Tries `address` again now, with a fresh round of tries after it. */
   function retryNow(address: string) {
+    const refusal = remotes()[address];
+    if (refusal?.unpaired) return Promise.reject(new Error(refusal.error ?? `${address} no longer knows this device`));
     clearTimeout(retries.get(address)?.timer);
     retries.delete(address);
     const host = remotes()[address]?.host;
@@ -134,7 +137,7 @@ export function pairedMachines(options: {
     retryNow,
     /** Tries every machine not connected now: the app came back, the network returned, or the machine woke. */
     retryAll() {
-      for (const { address } of store()) if (!remotes()[address]?.host?.connected() && !connecting.has(address)) retryNow(address).catch(() => {});
+      for (const { address } of store()) if (!remotes()[address]?.host?.connected() && !remotes()[address]?.unpaired && !connecting.has(address)) retryNow(address).catch(() => {});
     },
     /** Every machine still waiting for a try is offline now: the network went. */
     goneOffline() {

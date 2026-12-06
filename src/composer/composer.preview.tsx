@@ -11,12 +11,12 @@ import { mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../ui/app-keys";
 import { agentIds, permissionModesOf } from "../host";
-import { catalogOf, type ModelCatalog } from "./model-picker";
 import { Composer } from "./composer";
 import type { ComposerSuggestions } from "./completions";
 import type { SendIntent } from "./send-controls";
 import { codexMentions } from "../harness/mentions";
 import { fuzzyMatch } from "./mentions";
+import { catalogOf, type ModelCatalog } from "./models";
 
 const files = ["src/main.ts", "src/components/composer.tsx", "docs/read me.md", "README.md", ...Array.from({ length: 12 }, (_, at) => `notes/note-${at + 1}.md`)];
 const suggestions: ComposerSuggestions = {

@@ -7,7 +7,7 @@ import { type Host, scratchPath, type SessionInfo } from "../host";
 import { hosts, local, machines } from "../sync/machines";
 import { browseLocal, canBrowseLocal } from "../app/folder-picker";
 import { closeDrawer, isUnread, picking, placeKey, search, shown, shownSession } from "../app/nav";
-import { settingsOpen } from "../settings/preferences";
+import { settingsOpen } from "../app/nav";
 
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -35,7 +35,7 @@ export const targetName = (target: Target) => (target.scratch ? "No workspace" :
 export const targets = (): Target[] => hosts().flatMap((host) => [...host.workspaces().map((path) => ({ host, path })), { host, path: scratchPath(host.home), scratch: true }]);
 
 /** The workspace worked in last, on any machine: its latest session's, else the first one listed. */
-export function recentWorkspace(): Target | undefined {
+function recentWorkspace(): Target | undefined {
   const latest = hosts()
     .flatMap((host) => host.sessions().filter((session) => host.workspaces().includes(session.workspace) || isScratch(host, session.workspace)).map((session) => ({ host, session })))
     .sort((a, b) => (b.session.updated ?? 0) - (a.session.updated ?? 0))[0];

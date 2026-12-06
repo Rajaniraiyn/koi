@@ -11,13 +11,13 @@ import { keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "nsh-icon";
-import { keys } from "../app/command-palette";
 import { phone } from "../lib/platform";
-import { focusRing } from "../ui/focus-ring";
 import { Input } from "../ui/input";
 import { controlHeight, iconSize } from "../ui/scale";
 import type { PanelKind, Tile, Where } from "./kind";
 import type { Panel } from "./kinds";
+import { keys } from "../app/keys";
+import { focusRing } from "../ui/states";
 
 /** The launcher's width from which its tiles are a grid, and from which a row of the grid holds three. */
 const gridWidth = { two: 400, three: 640 };

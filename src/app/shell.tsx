@@ -30,15 +30,15 @@ import { shareAnchor } from "./share";
 import { compactWidth, Settings, settingsTitle } from "../settings/settings";
 import { dockControls, keysIn, panelsIn, toggleDock } from "../panels";
 import { waitingCount } from "./presence";
-import { settingsOpen } from "../settings/preferences";
+import { settingsOpen } from "./nav";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { Dialog } from "../ui/dialog";
 import { Header } from "../ui/header";
-import { IconButton } from "../ui/icon-button";
 import { ResizeHandle } from "../ui/resize-handle";
 import { hiddenTitleBar } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 import { android, ios, island, material, phone, web } from "../lib/platform";
+import { IconButton } from "../ui/button";
 
 /** Opens the phone's drawer (no haptic: iOS's and Android's drawers have none). */
 const openDrawer = () => drawerOpen.set(true);

@@ -2,19 +2,18 @@
 import { appInfo, keymap, platform, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
 import { Link, Monitor, RotateCw, Server } from "nsh-icon-lucide";
-import { commands, keys } from "../app/command-palette";
+import { shortcuts } from "../app/commands";
 import { pairingDialog } from "../app/nav";
 import { QrCode } from "../app/qr-code";
 import { turnKeys } from "../conversation/turn-rail";
 import { phone, touch } from "../lib/platform";
-import { forgetMachine } from "../sidebar/sidebar";
 import { local, type Machine, machines, pairing, reconnect, servingMachine, webStatus } from "../sync/machines";
 import { pairUrl } from "../sync/server";
-import { Button } from "../ui/button";
-import { IconButton } from "../ui/icon-button";
+import { Button, IconButton } from "../ui/button";
 import { iconSize } from "../ui/scale";
 import { Row, Section } from "./parts";
 import { sendKey } from "./preferences";
+import { forgetMachine } from "../sidebar/actions";
 
 // Devices
 
@@ -97,15 +96,7 @@ const composerKeys = (swap: boolean): Shortcut[] => [
   { label: "Stop the running turn", keys: ["escape"] },
   { label: "Focus the composer", keys: ["mod+l"] },
   { label: "Previous and next prompt", keys: ["up", "down"] },
-  { label: "Choose a model", keys: ["mod+shift+m"] },
   { label: "Previous and next message", keys: [turnKeys.previous, turnKeys.next] },
-];
-const paletteKeys: Shortcut[] = [
-  { label: "Command palette", keys: [keys.palette] },
-  { label: "Commands", keys: [keys.commands] },
-  { label: "Toggle side panel", keys: [keys.panel] },
-  { label: "Toggle bottom panel", keys: [keys.terminal] },
-  { label: "Show changes", keys: [keys.changes] },
 ];
 
 const Keys = (props: { keys: string[] }) => (
@@ -137,7 +128,7 @@ function ShortcutList(props: { title: string; list: Shortcut[] }) {
 export function Shortcuts() {
   return (
     <>
-      <ShortcutList title="App" list={[...commands.flatMap((command) => (command.shortcut ? [{ label: command.title, keys: [command.shortcut] }] : [])), ...paletteKeys]} />
+      <ShortcutList title="App" list={shortcuts()} />
       <ShortcutList title="Composer" list={composerKeys(sendKey() === "mod+enter")} />
     </>
   );

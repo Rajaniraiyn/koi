@@ -14,7 +14,7 @@ export type Side = "right" | "bottom";
 export type Placement = Side | "center";
 
 /** A tab group: the panels it holds, in tab order, one of them shown. */
-export type Group = Extract<DockNode, { type: "tabs" }>;
+type Group = Extract<DockNode, { type: "tabs" }>;
 
 /** The docks a layout may have, in nsh's order. */
 const docks = ["left", "right", "bottom"] as const;

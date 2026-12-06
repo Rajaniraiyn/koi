@@ -7,8 +7,8 @@ import { Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import type { JSX } from "nsh/jsx-runtime";
 import { proseText } from "../settings/preferences";
-import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
+import { focusRing } from "../ui/states";
 
 /** A panel's bar: a small row over a hairline, its title at the left and its buttons at the right. */
 export const PanelBar = (props: { class?: string; children: JSX.Element }) => (

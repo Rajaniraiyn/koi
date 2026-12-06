@@ -35,7 +35,7 @@ export const sessionActions = [
   { id: "share", label: "Share transcript", icon: Share, symbol: "square.and.arrow.up" },
   { id: "delete", label: "Delete session…", icon: Trash2, symbol: "trash", destructive: true, separated: true },
 ] as const satisfies readonly MenuAction[];
-export type SessionActionId = (typeof sessionActions)[number]["id"];
+type SessionActionId = (typeof sessionActions)[number]["id"];
 
 export function runSessionAction(host: Host, session: SessionInfo, id: SessionActionId, anchor?: ViewRef) {
   if (id === "delete") return deleteSession(host, session);
@@ -45,7 +45,7 @@ export function runSessionAction(host: Host, session: SessionInfo, id: SessionAc
 }
 
 /** A workspace's actions, on its heading's context menu: no removing the no-workspace folder. */
-export type WorkspaceActionId = "new" | "copy" | "remove";
+type WorkspaceActionId = "new" | "copy" | "remove";
 export const workspaceActions = (scratch?: boolean): MenuAction<WorkspaceActionId>[] => [
   { id: "new", label: "New session", icon: SquarePen },
   { id: "copy", label: "Copy path", icon: Copy },

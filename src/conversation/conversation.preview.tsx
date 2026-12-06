@@ -11,7 +11,7 @@ import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from
 import { createHost } from "../host";
 import { openSession } from "../app/nav";
 import { Toasts } from "../ui/toast";
-import { chooseTarget } from "../sidebar/sidebar";
+import { chooseTarget } from "../sidebar/model";
 
 const talk = defineHarness("talk", () => ({
   async promptTurn(options) {

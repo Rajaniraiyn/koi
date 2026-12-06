@@ -10,7 +10,7 @@ import type { Pty } from "../native/pty";
 export type TerminalEvent = { data: string } | { exit: number | null };
 
 /** How much of a terminal's output it keeps for late subscribers. */
-export const scrollbackLength = 64 * 1024;
+const scrollbackLength = 64 * 1024;
 
 /** A shell's output as it is kept: its tail, and where that tail starts in all it wrote. */
 export class Scrollback {

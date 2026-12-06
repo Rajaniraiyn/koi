@@ -15,13 +15,13 @@ import { ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, ListTodo, Panel
 import type { Host } from "../host";
 import { type AgentMessage, type AgentPart, parentOf } from "../host/messages";
 import { openPanel } from "../panels";
-import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
-import { IconButton } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { phone, terminal } from "../lib/platform";
+import { focusRing } from "../ui/states";
+import { IconButton } from "../ui/button";
 
-export type TodoStatus = "pending" | "in_progress" | "completed";
+type TodoStatus = "pending" | "in_progress" | "completed";
 /** A step: its words (the step in hand in its present tense, where the agent gave one) and how it stands. */
 export type Todo = { text: string; status: TodoStatus };
 /** A to-do list as one call wrote it: Codex adds why it changed. */

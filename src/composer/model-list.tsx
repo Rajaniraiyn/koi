@@ -11,10 +11,10 @@ import { type Agent, agentIds, agents } from "../host";
 import { openSettings } from "../app/nav";
 import { agentIcons } from "../ui/brand-icons";
 import { Glyph } from "../ui/glyph";
-import { Tip } from "../ui/icon-button";
 import { controlHeight, iconSize } from "../ui/scale";
 import { terminal } from "../lib/platform";
 import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, toggleFavorite } from "./models";
+import { Tip } from "../ui/button";
 
 /** A favorite's row in a list that also has it under its agent: its own id, so the two differ. */
 const favoritePrefix = "favorite\n";
@@ -86,7 +86,7 @@ function AgentRail(props: { tab: Tab; searching: boolean; locked: (agent: Agent)
 export function ModelList(props: {
   catalog: ModelCatalog;
   agent: Agent;
-  chosen: string | undefined;
+  chosen?: string;
   lockedAgent?: Agent;
   grouped?: boolean;
   agentIssues?: AgentIssues;

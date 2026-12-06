@@ -16,7 +16,7 @@ export type Mention = { kind: "file" | "agent"; path: string };
 const codePattern = /`([^`\n]+)`/g;
 
 /** A mention as the draft writes it. */
-export function mentionText({ kind, path }: Mention) {
+function mentionText({ kind, path }: Mention) {
   if (kind === "agent") return `@${agentPrefix}${path}`;
   return /\s/.test(path) ? `@"${path}"` : `@${path}`;
 }

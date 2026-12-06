@@ -44,9 +44,9 @@ export const list = {
 };
 
 /** How a row's label reads: a session's title (`item`), a workspace's name over its sessions (`group`), a machine's (`section`). */
-export type RowKind = "item" | "group" | "section";
+type RowKind = "item" | "group" | "section";
 
-export type RowProps = {
+type RowProps = {
   label: string;
   kind?: RowKind;
   /** In the mark column: a state's mark, a folder, an icon. Without one the column stays, empty, and the label on its line. */

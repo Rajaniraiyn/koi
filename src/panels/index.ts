@@ -35,7 +35,7 @@ export { keysIn, type Placement, type Side } from "./layout";
 export const conversationKey = "conversation";
 
 /** One workspace's panels: their arrangement, what each key shows, and the session they were last shown with. */
-export type WorkspacePanels = { layout: DockAreaLayout; panels: Record<string, Panel>; session?: string };
+type WorkspacePanels = { layout: DockAreaLayout; panels: Record<string, Panel>; session?: string };
 
 /** The conversation alone; the docks are made as panels open into them. */
 const initialLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [conversationKey] } });
@@ -44,7 +44,7 @@ const initialLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [
  * A new dock's size across its edge: T3 Code's right panel and VS Code's panel on the desktops; on a phone the drawer
  * leaves a strip of the conversation beside it (as Android's modal side sheet does) and the sheet most of the screen.
  */
-export function dockSize(side: Side) {
+function dockSize(side: Side) {
   const window = windowSize();
   if (phone) return side === "right" ? Math.max(window.width - 48, 280) : Math.round(window.height * 0.6);
   return side === "right" ? 440 : 260;
@@ -103,7 +103,7 @@ function update(host: Host, workspace: string, edit: (current: WorkspacePanels) 
 export const setPanelsIn = (host: Host, workspace: string, next: WorkspacePanels) => update(host, workspace, () => next);
 
 /** A request to show a panel, which the workspace's dock takes up: on a phone or in a narrow pane it presents the panel's drawer or sheet. */
-export type PanelRequest = { host: Host; workspace: string; key: string; seq: number };
+type PanelRequest = { host: Host; workspace: string; key: string; seq: number };
 let seq = 0;
 /** The latest request; `dock.tsx` shows the panel, and compactly presents the drawer or sheet that holds it. */
 export const requested = signal<PanelRequest>();
@@ -127,7 +127,7 @@ export function openBeside(host: Host, workspace: string, beside: string, panel:
 }
 
 /** Puts `panel` in the place of the panel at `key` (a launcher's choice), or shows it where it is open already. */
-export function replacePanel(host: Host, workspace: string, key: string, panel: Panel) {
+function replacePanel(host: Host, workspace: string, key: string, panel: Panel) {
   const next = keyOf(panel);
   update(host, workspace, (current) => {
     const { [key]: _, ...panels } = current.panels;
@@ -150,7 +150,7 @@ export function closePanelIn(host: Host, workspace: string, key: string) {
  * Moves the panel at `key` to `to`, as a drag does: after the tabs of the group there, shown, or in place of a
  * launcher alone there (an empty dock's, the center's), which it takes; a dock missing there is made.
  */
-export function movePanelIn(host: Host, workspace: string, key: string, to: Placement) {
+function movePanelIn(host: Host, workspace: string, key: string, to: Placement) {
   update(host, workspace, (current) => {
     const layout = without(current.layout, [key]);
     const there = keysIn(regionIn(layout, to));
@@ -182,7 +182,7 @@ export function showSession(host: Host, workspace: string, session?: string) {
  */
 const titles = signal<Record<string, string>>({});
 export const panelTitle = (host: Host, workspace: string, key: string): string | undefined => titles()[`${workspaceKey(host, workspace)}\n${key}`];
-export function setPanelTitle(host: Host, workspace: string, key: string, title?: string) {
+function setPanelTitle(host: Host, workspace: string, key: string, title?: string) {
   const at = `${workspaceKey(host, workspace)}\n${key}`;
   if (untracked(titles)[at] === title) return;
   titles.update(({ [at]: _, ...rest }) => (title ? { ...rest, [at]: title } : rest));

@@ -10,8 +10,7 @@ import { keyboardFrame, resource, signal, Text, View } from "nsh";
 import { Folder, FolderPlus, MessageSquareDashed } from "nsh-icon-lucide";
 import { type Agent, agentIds, permissionModesOf } from "../host";
 import { ImageDrop } from "../composer/attachments";
-import { Composer, ComposerNotice, suggestionsFor } from "../composer/composer";
-import { agentHealth, defaultModelOf, modelCatalog } from "../composer/model-picker";
+import { Composer } from "../composer/composer";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
 import { hosts } from "../sync/machines";
@@ -20,6 +19,9 @@ import { Menu, MenuTrigger } from "../ui/menu";
 import { terminal } from "../lib/platform";
 import { keepComposerFocus } from "./focus";
 import { openSession, openSettings } from "./nav";
+import { ComposerNotice } from "../composer/notice";
+import { suggestionsFor } from "../composer/completions";
+import { agentHealth, defaultModelOf, modelCatalog } from "../composer/models";
 
 /** Chooses the draft's workspace: those of every machine (named by machine when there are several), or a new one. */
 function TargetPicker(props: { target: Target }) {

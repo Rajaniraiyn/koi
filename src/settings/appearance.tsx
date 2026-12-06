@@ -9,21 +9,16 @@ import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Sun, SunMoon } from 
 import base from "../../theme.json";
 import { phone, touch } from "../lib/platform";
 import { Button } from "../ui/button";
-import { focusRing } from "../ui/focus-ring";
+import { focusRing } from "../ui/states";
 import { iconSize } from "../ui/scale";
+import { accentOf, accents, type Mode, paletteOf, type Palette, palettes } from "./palettes";
 import { ChoiceRow, MenuRow, Row, Section, SwitchRow, Tiles } from "./parts";
 import {
-  accentOf,
-  accents,
   codeFonts,
   codeSizes,
   densityChoices,
   display,
   look,
-  type Mode,
-  paletteOf,
-  type Palette,
-  palettes,
   paneChoices,
   proseLeading,
   proseSizes,

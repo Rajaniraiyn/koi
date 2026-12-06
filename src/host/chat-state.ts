@@ -23,7 +23,7 @@ import { type AgentMessage, dataSchemas, metadataSchema } from "./messages";
  * How long a streaming reply's changes wait at most before its views see them: the AI SDK React binding's
  * `experimental_throttle`.
  */
-export const streamThrottle = 50;
+const streamThrottle = 50;
 
 /** Whether two parts hold the same values, key by key (what the AI SDK changes in place is a part's own fields). */
 function same(a: object, b: object) {

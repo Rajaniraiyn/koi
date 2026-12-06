@@ -5,7 +5,8 @@ import { echoHarnesses, until } from "../sync/testing";
 import { createHost } from ".";
 import { Chat } from "./chat-state";
 import { parentOf, subagentsIn } from "./messages";
-import { errorText, harnessTransport } from "./transport";
+import { errorText } from "./chunks";
+import { harnessTransport } from "./transport";
 
 test("a failed tool's error is a short message, never its data", () => {
   expect(errorText("String to replace not found in file.")).toBe("String to replace not found in file.");

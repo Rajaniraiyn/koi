@@ -58,7 +58,7 @@ export function modelCatalog(host: Accessor<Host>) {
 }
 
 /** Why an agent cannot run on `machine` now, as the composer says it; none while it is ready (or not checked yet). */
-export function healthIssue(agent: Agent, health: Health | undefined, machine: string) {
+function healthIssue(agent: Agent, health: Health | undefined, machine: string) {
   if (!health) return undefined;
   if (!health.installed) return `${agents[agent].label} isn't installed on ${machine}`;
   if (health.signedIn === false) return `Sign in to ${agents[agent].label} in a terminal`;

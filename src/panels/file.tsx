@@ -14,18 +14,18 @@ import { Copy, ExternalLink, FilePen, FileQuestion, FileText, RotateCw, Triangle
 import type { FileContent, Host } from "../host";
 import { followLink, folderOf, nameOf, normalize, openExternally } from "../app/links";
 import { display } from "../settings/preferences";
-import { Button } from "../ui/button";
-import { IconButton } from "../ui/icon-button";
+import { Button, IconButton } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
-import { changesOf, resolvePath, shortPath } from "../conversation/tool";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
 import { definePanel, messagesIn, type Where } from "./kind";
 import { PanelBar, prose, Segmented, State } from "./parts";
+import { changesOf } from "../conversation/file-changes";
+import { resolvePath, shortPath } from "../conversation/scope";
 
 /** A file of the workspace's machine, at `line` when given: text, Markdown, an image. */
-export type FileData = { kind: "file"; path: string; line?: number };
+type FileData = { kind: "file"; path: string; line?: number };
 
 const views = [
   { label: "Preview", value: false },
@@ -35,7 +35,7 @@ const views = [
 const markdown = /\.(md|markdown|mdx|mdown)$/i;
 
 /** A size as a person reads it: 812 B, 14 KB, 2.3 MB. */
-export function sizeLabel(bytes: number) {
+function sizeLabel(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB"];
   let size = bytes / 1024;
@@ -45,14 +45,14 @@ export function sizeLabel(bytes: number) {
 }
 
 /** `path`'s folders and name from the workspace (or the home folder) down: where the file is, as the header shows it. */
-export function crumbsOf(path: string, workspace: string, home: string) {
+function crumbsOf(path: string, workspace: string, home: string) {
   const inside = (root: string) => root && (path === root || path.startsWith(`${root}/`));
   const [root, label] = inside(workspace) ? [workspace, nameOf(workspace)] : inside(home) ? [home, "~"] : ["", ""];
   const rest = path.slice(root.length).split("/").filter(Boolean);
   return root ? [label, ...rest] : rest;
 }
 
-export function FilePanel(props: Where & { panel: FileData }) {
+function FilePanel(props: Where & { panel: FileData }) {
   // A value of its own: the panel opened again at another line reads the file once.
   const path = computed(() => normalize(props.panel.path));
   const file = resource(path, (at) => props.host.readFile(at));

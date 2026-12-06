@@ -193,8 +193,6 @@ export const applies = (command: Command) => command.when?.() ?? true;
 export const run = (command: Command, anchor?: ViewRef) => (applies(command) ? command.run(anchor) : undefined);
 /** The commands of `menu`, in order. */
 export const menuOf = (menu: MenuName) => registry.filter((command) => command.menu?.in === menu);
-/** @deprecated phase 2: `shortcuts()`. The app-wide commands with keystrokes, as Settings › Keyboard lists them. */
-export const commands = registry.filter((command) => command.group === "Commands" && command.shortcut && !command.hidden);
 /** The keystrokes Settings › Keyboard lists: each command's that has one. */
 export const shortcuts = () => registry.flatMap((command) => (command.shortcut ? [{ label: command.title, keys: [command.shortcut] }] : []));
 

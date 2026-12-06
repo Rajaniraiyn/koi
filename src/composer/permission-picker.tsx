@@ -6,10 +6,10 @@
 // (`Menu`). Compact (a narrow composer) it is its icon alone; its tooltip, on
 // the desktops, names the mode and says what it allows.
 import { Text } from "nsh";
-import { Tip } from "../ui/icon-button";
 import { Shield } from "nsh-icon-lucide";
 import type { PermissionMode } from "../host";
 import { Menu, MenuTrigger } from "../ui/menu";
+import { Tip } from "../ui/button";
 
 export function PermissionPicker(props: {
   /** The session's agent's modes (`permissionModesOf(agent)`). */

@@ -15,7 +15,7 @@ import { TurnUsage } from "./usage";
 import { Work } from "./work";
 
 /** The user's words: a bubble at the right, as a prompt or as a steer sent while the agent worked, with a `note` under it while the agent has not taken it in. */
-export const Bubble = (props: { text: string; note?: string }) => (
+const Bubble = (props: { text: string; note?: string }) => (
   <View class="items-end gap-1">
     <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
       <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>

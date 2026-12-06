@@ -10,7 +10,6 @@ import { signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView } from "nsh/base";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { display } from "../settings/preferences";
-import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import type { Approve } from "./approval";
@@ -18,10 +17,7 @@ import { changesOf } from "./file-changes";
 import { Row } from "./row";
 import { isTool, type Step, stepKey } from "./segments";
 import { Tool } from "./tool";
-
-export { type Segment, segments } from "./segments";
-/** @deprecated phase 2: import from ./usage */
-export { compact, TurnUsage, usageOf } from "./usage";
+import { focusRing } from "../ui/states";
 
 const running = (step: Step) => isTool(step) && (step.state === "input-streaming" || step.state === "input-available" || step.state === "approval-responded");
 

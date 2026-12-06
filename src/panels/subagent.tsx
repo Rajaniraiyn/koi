@@ -3,22 +3,25 @@
 // task it was given, its steps as the conversation shows the main agent's
 // (the same tool rows, its words as Markdown), and its report. It follows the
 // run live; its calls waiting for approval are answered here as anywhere.
-import { Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { subagentRun, subagentsIn } from "../host/messages";
 import { StatusMark } from "../conversation/subagents";
-import { runFacts, runLive, stepsSaid, subagentStates, ticking, ToolScope } from "../conversation/tool";
-import { compact, type Segment, segments, Work } from "../conversation/work";
-import { focusRing } from "../ui/focus-ring";
+import { Work } from "../conversation/work";
 import { Glyph } from "../ui/glyph";
 import { iconSize } from "../ui/scale";
 import { definePanel, messagesIn, type Where } from "./kind";
 import { prose, State } from "./parts";
+import { runFacts, runLive, stepsSaid, subagentStates, ticking } from "../conversation/runs";
+import { ToolScope } from "../conversation/scope";
+import { compact } from "../conversation/usage";
+import { type Segment, sameSegments, segments } from "../conversation/segments";
+import { focusRing } from "../ui/states";
 
 /** A subagent's work: the tool call that started it (Claude's Task/Agent, Codex's collab agents). */
-export type SubagentData = { kind: "subagent"; toolCallId: string };
+type SubagentData = { kind: "subagent"; toolCallId: string };
 
 /** The task it was given: a few lines, opening to all of it when it is long. */
 function Task(props: { prompt: string }) {
@@ -88,7 +91,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
             facts().took ?? "",
             info()?.usage?.totalTokens ? `${compact(info()?.usage?.totalTokens ?? 0)} tokens` : "",
           ].filter(Boolean);
-        const steps = () => segments(run().message.parts, run().toolCallId);
+        const steps = computed<Segment[]>((before) => segments(run().message.parts, run().toolCallId, before), { equals: sameSegments });
         return (
           <ToolScope.Provider value={scope}>
             <View class="flex-1">

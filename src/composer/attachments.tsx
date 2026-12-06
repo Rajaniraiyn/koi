@@ -11,13 +11,13 @@ import { Camera, ImagePlus, X } from "nsh-icon-lucide";
 import { acceptImages, cameraAvailable, canPickImages, type ImageAttachment, imageUrl, pickImages, takePhoto } from "./images";
 import { imageLimits } from "../host";
 import type { AgentMessage } from "../host/messages";
-import { IconButton, Tip } from "../ui/icon-button";
-import { focusRing } from "../ui/focus-ring";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { terminal, touch } from "../lib/platform";
+import { IconButton, Tip } from "../ui/button";
+import { focusRing } from "../ui/states";
 
 type Add = (images: ImageAttachment[]) => void;
 

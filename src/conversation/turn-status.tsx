@@ -2,10 +2,10 @@
 // has been at it; if it ended in an error, what the agent said and Retry.
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { focusRing } from "../ui/focus-ring";
 import { small, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { elapsed } from "./runs";
+import { focusRing } from "../ui/states";
 
 /** The timeline's last line while the agent works. */
 export function Working(props: { seconds: number }) {

@@ -4,7 +4,7 @@ import { mount, signal, Text, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { BrowserPanel, type BrowserData } from "./browser";
-import { keyOf, openPanelIn, type Panel, panelActions, panelTitle } from "./index";
+import { keyOf, openPanelIn, panelActions, panelTitle } from "./index";
 
 const host = createHost("preview", echoHarnesses);
 const panel: BrowserData = { kind: "browser", url: "localhost:3000", id: "b1" };

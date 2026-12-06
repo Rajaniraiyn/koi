@@ -10,7 +10,7 @@ import templateIcon from "../assets/tray.svg";
 import colorIcon from "../assets/tray-color.svg";
 import type { Host, SessionInfo } from "../host";
 import { isUnread } from "./nav";
-import { settingsOpen } from "../settings/preferences";
+import { settingsOpen } from "./nav";
 import { mac } from "../lib/platform";
 
 
@@ -19,7 +19,7 @@ export const waitingCount = (hosts: Host[]) =>
   hosts.reduce((count, host) => count + host.sessions().filter((session) => session.waiting || isUnread(host, session.id)).length, 0);
 
 /** What a session does that the taskbar shows: it waits on an approval, it failed out of sight, it works. */
-export type Activity = "approval" | "failed" | "working";
+type Activity = "approval" | "failed" | "working";
 const activityOf = (host: Host, session: SessionInfo): Activity | undefined => {
   if (session.waiting) return "approval";
   if (session.status === "error" && isUnread(host, session.id)) return "failed";

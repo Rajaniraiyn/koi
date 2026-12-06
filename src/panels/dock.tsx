@@ -32,12 +32,9 @@ import { Button, DockArea, type DockAreaLayout, type DockAreaRef, type DockTab }
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "nsh-icon";
 import { Maximize2, MessageSquare, Minimize2, PanelBottom, PanelBottomClose, PanelRight, PanelRightClose, Plus, X } from "nsh-icon-lucide";
-import { keys } from "../app/command-palette";
 import type { Host } from "../host";
 import { ios, island, phone, pointer, terminal } from "../lib/platform";
-import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
-import { IconButton, Tip } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { insetPanes, paneClass, paneTop, TitleBar } from "../ui/title-bar";
 import {
@@ -60,6 +57,9 @@ import { iconOf, kindNameOf, PanelContent, titleOf } from "./kinds";
 import { groupOf, groupsIn, keysIn, regionIn, regionOf, topGroupsIn } from "./layout";
 import { gripClass } from "./parts";
 import { adoptIds } from "./workarounds";
+import { keys } from "../app/keys";
+import { focusRing } from "../ui/states";
+import { IconButton, Tip } from "../ui/button";
 
 /** A tab: its panel's icon (Close in its place under a pointer) and title; the shown one on the selection's fill. */
 function Tab(props: { title: string; icon: string; active: boolean; closable: boolean; lined: boolean; onClose: () => void }) {

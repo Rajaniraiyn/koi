@@ -11,25 +11,22 @@ import { agentIds, agents, type Agent } from "../host";
 import { focusComposer } from "../app/focus";
 import { agentIcons } from "../ui/brand-icons";
 import { appKey } from "../ui/app-keys";
-import { Tip } from "../ui/icon-button";
 import { MenuTrigger, menuKind } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { ios } from "../lib/platform";
 import { favoriteRow, favoritesLabel, keyOfRow, legacyRow, ModelList } from "./model-list";
 import { type AgentIssues, byKeyOf, type CatalogModel, defaultModelOf, favorites, keyOf, type ModelCatalog } from "./models";
-
-/** @deprecated phase 2: import from ./models */
-export { agentHealth, type AgentIssues, catalogOf, type CatalogModel, defaultModelOf, healthIssue, type ModelCatalog, modelCatalog } from "./models";
+import { Tip } from "../ui/button";
 
 const presentation = menuKind !== "touch" ? "popover" : ios ? "menu" : "sheet";
 
 export type ModelPickerProps = {
   /** Every agent's models; `undefined` while they load. */
-  catalog: ModelCatalog | undefined;
+  catalog?: ModelCatalog;
   agent: Agent;
   /** The chosen model; none: the agent's default (`defaultModelOf`). */
-  model: string | undefined;
+  model?: string;
   /** A started session's agent: the others cannot be chosen. */
   lockedAgent?: Agent;
   onChange: (agent: Agent, model: string) => void;

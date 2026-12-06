@@ -8,15 +8,15 @@ import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp } from "nsh-icon-lucide";
 import { followUp, sendKey } from "../settings/preferences";
-import { focusRing } from "../ui/focus-ring";
-import { Tip } from "../ui/icon-button";
 import { iconSize } from "../ui/scale";
 import { touch } from "../lib/platform";
+import { focusRing } from "../ui/states";
+import { Tip } from "../ui/button";
 
 /** How long a pressed Stop holds while the turn goes on, before it can be pressed again (T3 Code's pending stop). */
 const stopGrace = 5000;
 /** Sends what is typed as the other follow-up while the agent works (queued instead of steering, or the other way). */
-export const otherIntentKey = "alt+enter";
+const otherIntentKey = "alt+enter";
 
 /** What a send asks for: a prompt now, or while the agent works, to steer its turn or to wait for the next. */
 export type SendIntent = "send" | "steer" | "queue";

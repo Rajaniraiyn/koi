@@ -16,10 +16,10 @@ import { sidebarDocked, sidebarWidth } from "../app/nav";
 import { iconSize } from "./scale";
 import { android, phone } from "../lib/platform";
 
-export type Tone = "error";
+type Tone = "error";
 
 /** How long each tone shows, in milliseconds. */
-export const toastTimeout: Record<Tone | "done", number> = { done: 2000, error: 5000 };
+const toastTimeout: Record<Tone | "done", number> = { done: 2000, error: 5000 };
 
 const manager = new ToastManager();
 const entries = signal(manager.visible(3));

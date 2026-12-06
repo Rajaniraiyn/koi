@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { AgentPart } from "../host/messages";
-import { segments, summary } from "./work";
+import { summary } from "./work";
+import { segments } from "./segments";
 
 const bash = (id: string, state = "output-available") => ({ type: "tool-bash", toolCallId: id, state, input: { command: "ls" }, output: { stdout: "", stderr: "", interrupted: false } });
 const edit = (id: string, path: string) => ({ type: "tool-edit", toolCallId: id, state: "output-available", input: { file_path: path, old_string: "a", new_string: "b" }, output: {} });

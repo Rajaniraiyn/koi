@@ -7,12 +7,12 @@ import { Button as Pressable, Collapsible, HoverCard } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { pointer } from "../lib/platform";
+import { focusRing } from "../ui/states";
 
 /** The status's color: a failure's, one waiting on the user's (the sidebar's mark for it), else muted. */
 const statusTone = { failed: "text-destructive", waiting: "text-warn", none: "text-muted-foreground" };

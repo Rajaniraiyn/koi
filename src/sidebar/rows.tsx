@@ -7,11 +7,11 @@
 // delete on touch screens.
 import { cleanup, signal, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
-import { Folder, FolderOpen, FolderPlus, Laptop, MessageSquareDashed, RotateCw, Server, SquarePen, Trash2, WifiOff } from "nsh-icon-lucide";
+import { Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, RotateCw, Server, SquarePen, Trash2, WifiOff } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import { draftOf } from "../composer/drafts";
-import { local, type Machine as Paired, reconnect, servingMachine, webStatus } from "../sync/machines";
+import { local, type Machine as Paired, pairAgain, reconnect, servingMachine, webStatus } from "../sync/machines";
 import { isCollapsed, isOpen, openSession, placeKey, search, toggleCollapsed } from "../app/nav";
 import { ago, fullTime } from "../ui/age";
 import { Button, IconButton, Tip } from "../ui/button";
@@ -90,20 +90,30 @@ export function MachineSection(props: { host: Host; onForget?: () => void }) {
   );
 }
 
-/** A paired machine not connected yet: its address, and connecting, or why not with a press to try again. */
-export function PendingMachine(props: { machine: Paired; onForget: () => void }) {
+/** What a paired machine not connected yet offers: connecting, a press to reconnect, or (it forgot this device) to pair again. */
+function PendingRow(props: { machine: Paired }) {
+  const address = props.machine.address;
   return (
-    <View class={list.groups}>
-      <MachineHeading title={props.machine.address} icon={props.machine.error ? WifiOff : Server} onForget={props.onForget} />
+    <If when={!props.machine.unpaired} else={<Row label="Not paired · Pair again" tone="faint" mark={<Icon icon={Link} size={iconSize.small} class="text-faint" />} onPress={() => pairAgain(address)} accessibilityLabel={`Pair again with ${address}`} />}>
       <If when={props.machine.error || servingMachine} else={<Row label="Connecting…" tone="faint" mark={<Spinner size={iconSize.small} class="text-faint" />} />}>
         <Row
           label={servingMachine ? webStatus() : "Offline · Reconnect"}
           tone="faint"
           mark={<Icon icon={RotateCw} size={iconSize.small} class="text-faint" />}
-          onPress={() => reconnect(props.machine.address).catch(() => {})}
-          accessibilityLabel={`Reconnect to ${props.machine.address}`}
+          onPress={() => reconnect(address).catch(() => {})}
+          accessibilityLabel={`Reconnect to ${address}`}
         />
       </If>
+    </If>
+  );
+}
+
+/** A paired machine not connected yet: its address over what it offers. */
+export function PendingMachine(props: { machine: Paired; onForget: () => void }) {
+  return (
+    <View class={list.groups}>
+      <MachineHeading title={props.machine.address} icon={props.machine.error ? WifiOff : Server} onForget={props.onForget} />
+      <PendingRow machine={props.machine} />
     </View>
   );
 }

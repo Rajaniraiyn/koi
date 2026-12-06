@@ -11,12 +11,12 @@ import type { Host } from "../host";
 import { type SubagentRun, type SubagentStatus, subagentsIn } from "../host/messages";
 import { openPanel } from "../panels";
 import { Button } from "../ui/button";
-import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { cardClass } from "./row";
 import { runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./runs";
 import { pointer } from "../lib/platform";
+import { focusRing } from "../ui/states";
 
 /** How a run ended, as a mark: a check, a cross, a stop (none while it runs). */
 const ends: Record<SubagentStatus, { icon: string; tone: string } | undefined> = {
@@ -40,7 +40,7 @@ export function StatusMark(props: { status: SubagentStatus }) {
 const recent = 5;
 
 /** What resting on a subagent shows: its name and status, its last steps as they come, Open. */
-export function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; workspace?: string; onOpen: () => void }) {
+function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; workspace?: string; onOpen: () => void }) {
   const facts = () => runFacts(props.run, props.live, props.now, props.workspace);
   const last = () => props.run.steps.map((part) => stepTitle(part, props.workspace)).filter(Boolean).slice(-recent);
   return (

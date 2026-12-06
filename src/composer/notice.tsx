@@ -4,9 +4,9 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { Host } from "../host";
-import { focusRing } from "../ui/focus-ring";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
+import { focusRing } from "../ui/states";
 
 /** `waiting`: the prompt will go once it can. */
 export type Notice = { text: string; tone?: "error" | "waiting"; actions?: { label: string; onPress: () => void }[] };

@@ -12,8 +12,8 @@ import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Bot, FileText, SquareSlash, Sparkles, SquareTerminal } from "nsh-icon-lucide";
 import type { SlashCommand } from "../host";
-import { focusRing } from "../ui/focus-ring";
 import { iconSize } from "../ui/scale";
+import { focusRing } from "../ui/states";
 
 /** A row: what it shows, the characters of `label` and `detail` the query matched (UTF-16 offsets). */
 export type Suggestion = {
@@ -98,7 +98,7 @@ function Highlighted(props: { text: string; indices?: number[]; class: string })
 }
 
 /** `text` cut into runs of matched and unmatched characters. */
-export function runsOf(text: string, indices: readonly number[]) {
+function runsOf(text: string, indices: readonly number[]) {
   const matched = new Set(indices);
   const runs: { text: string; matched: boolean }[] = [];
   for (let at = 0; at < text.length; at++) {

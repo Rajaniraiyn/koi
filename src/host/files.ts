@@ -105,7 +105,7 @@ const diffArgs = [
   "diff", "--relative", "--find-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
 ];
 /** The untracked files shown at most, and the size of each that shows its lines. */
-export const untrackedLimits = { files: 300, bytes: 256 * 1024 };
+const untrackedLimits = { files: 300, bytes: 256 * 1024 };
 
 /** Runs git in `workspace` (from the home folder: nsh runs programs only in folders the app may write). */
 async function git(workspace: string, args: string[]) {

@@ -56,7 +56,7 @@ export type MenuAction<Id extends string = string> = {
   accessibilityLabel?: string;
 };
 /** A choice, with where its menu was opened from (its trigger, its row) when that is known. */
-export type OnSelect<Id extends string> = (id: Id, anchor?: ViewRef) => void;
+type OnSelect<Id extends string> = (id: Id, anchor?: ViewRef) => void;
 type Props<Id extends string> = { items: readonly MenuAction<Id>[]; onSelect: OnSelect<Id> };
 
 /** Where a `MenuTrigger` registers itself with the menu it opens. */
@@ -98,7 +98,7 @@ const Items = <Id extends string>(props: { items: readonly MenuAction<Id>[]; onS
 
 const svgUri = "data:image/svg+xml,";
 /** An icon's SVG document, for Android's system menus (which draw SVG, not URIs); iOS's take SF Symbols' names instead. */
-export const svgOf = (icon: string | undefined) => (icon?.startsWith(svgUri) ? decodeURIComponent(icon.slice(svgUri.length)) : undefined);
+const svgOf = (icon: string | undefined) => (icon?.startsWith(svgUri) ? decodeURIComponent(icon.slice(svgUri.length)) : undefined);
 
 /** The items as the system's menus on iOS and Android take them: each run between separators a section, one choice when each of its items is checked or not. */
 function touchItems<Id extends string>(items: readonly MenuAction<Id>[]): MenuButtonItem[] {

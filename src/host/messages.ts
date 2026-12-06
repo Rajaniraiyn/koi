@@ -15,7 +15,7 @@ export type AgentTools = Union<InferUITools<typeof claudeCodeTools>, InferUITool
 const count = z.number().optional();
 
 /** A turn's tokens, in the AI SDK's `LanguageModelUsage` shape (what the agent does not report is left out). */
-export const usageSchema = z.object({
+const usageSchema = z.object({
   inputTokens: count,
   inputTokenDetails: z.object({ noCacheTokens: count, cacheReadTokens: count, cacheWriteTokens: count }).optional(),
   outputTokens: count,
@@ -54,7 +54,7 @@ export const metadataSchema = z.object({
  * are the reply's own parts (tool calls, text, reasoning), marked with that call as their parent (`parentOf`), so they
  * stream, ask for approval and render as the main conversation's do. Times are the host's clock (ms since the epoch).
  */
-export const subagentSchema = z.object({
+const subagentSchema = z.object({
   /** What it was asked to do, in a few words (Claude's `description`, Codex's agent path or nickname). */
   description: z.string().optional(),
   /** The kind of agent (Claude's `subagent_type`, Codex's role). */
@@ -85,8 +85,7 @@ export const dataSchemas = {
 };
 
 export type AgentMetadata = z.infer<typeof metadataSchema>;
-export type AgentUsage = z.infer<typeof usageSchema>;
-export type AgentData = InferUIDataParts<typeof dataSchemas>;
+type AgentData = InferUIDataParts<typeof dataSchemas>;
 export type AgentMessage = UIMessage<AgentMetadata, AgentData, AgentTools>;
 export type AgentChunk = UIMessageChunk<AgentMetadata, AgentData>;
 export type AgentPart = AgentMessage["parts"][number];
@@ -99,7 +98,7 @@ export type SubagentStatus = Subagent["status"] | "background";
  * Where a subagent's step names its parent: `{ koi: { parentToolCallId } }`, in a tool part's `callProviderMetadata`
  * and a text or reasoning part's `providerMetadata` (from the harness's `providerMetadata` and `harnessMetadata`).
  */
-export type Nested = { koi: { parentToolCallId: string } };
+type Nested = { koi: { parentToolCallId: string } };
 export const nested = (parentToolCallId: string): Nested => ({ koi: { parentToolCallId } });
 
 /** The tool call of the subagent whose step `part` is; none: the main agent's own. */

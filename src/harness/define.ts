@@ -66,12 +66,12 @@ export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
 };
 
 /** What an adapter reports about its session outside any turn. */
-export type SessionEvents = {
+type SessionEvents = {
   /** The agent's own title for the session (e.g. Codex's `thread/name/updated`). */
   title(title: string): void;
 };
 
-export type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject> = {
+type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject> = {
   promptTurn(options: HarnessV1PromptTurnOptions): PromiseLike<PromptControl>;
   /** Absent: the adapter runs every turn the same way. */
   setPermissionMode?(mode: MODE): PromiseLike<void> | void;
@@ -244,7 +244,7 @@ export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
 }
 export type AdapterTurn = ReturnType<typeof adapterTurn>;
 
-export const emptyUsage: LanguageModelV4Usage = {
+const emptyUsage: LanguageModelV4Usage = {
   inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: undefined, text: undefined, reasoning: undefined },
 };
@@ -258,7 +258,7 @@ export const noHostTools = async (): Promise<never> => {
  * `extractHarnessPromptContent`, whose module needs Node. Images are base64
  * strings or `data:` URLs.
  */
-export type PromptContent = string | ({ type: "text"; text: string } | { type: "image"; data: string; mediaType: string })[];
+type PromptContent = string | ({ type: "text"; text: string } | { type: "image"; data: string; mediaType: string })[];
 
 export function promptContent(prompt: HarnessV1Prompt): PromptContent {
   if (typeof prompt === "string") return prompt;

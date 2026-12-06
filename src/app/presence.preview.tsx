@@ -7,7 +7,8 @@ import { Workspace } from "./workspace";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { watchUnread } from "./nav";
-import { Machine, Sidebar } from "../sidebar/sidebar";
+import { MachineSection } from "../sidebar/rows";
+import { Sidebar } from "../sidebar/sidebar";
 import { hideMain, hidesOnClose, showPresence } from "./presence";
 
 const host = createHost("preview", echoHarnesses);
@@ -20,7 +21,7 @@ mount(() => (
       <Watch />
       <View class="w-72">
         <Sidebar>
-          <View class="flex-1 px-2"><Machine host={host} /></View>
+          <View class="flex-1 px-2"><MachineSection host={host} /></View>
         </Sidebar>
       </View>
       <View class="flex-1"><Workspace /></View>

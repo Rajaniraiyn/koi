@@ -17,7 +17,7 @@ import { subagentPanel } from "./subagent";
 import { terminalPanel } from "./terminal";
 
 /** What to open in its place: an empty dock's, a new tab's. */
-export type LauncherData = { kind: "launcher"; id: string };
+type LauncherData = { kind: "launcher"; id: string };
 
 const launcherPanel = definePanel<LauncherData>({
   kind: "launcher",
@@ -54,7 +54,7 @@ let registry: Kinds | undefined;
 const kinds = (): Kinds => (registry ??= registryOf());
 
 /** A panel's kind. */
-export function kindOf<K extends Kind>(panel: DataOf<K> & { kind: K }): PanelKind<DataOf<K>> {
+function kindOf<K extends Kind>(panel: DataOf<K> & { kind: K }): PanelKind<DataOf<K>> {
   return kinds()[panel.kind];
 }
 

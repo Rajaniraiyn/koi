@@ -11,13 +11,12 @@ import { Button as Pressable } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowUp, ChevronDown, Clock, Images, Pencil, X } from "nsh-icon-lucide";
 import type { Host, QueuedPrompt } from "../host";
-import { focusRing } from "../ui/focus-ring";
-import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, small } from "../ui/scale";
 import { messageOf } from "../lib/errors";
-import { Button } from "../ui/button";
+import { Button, IconButton } from "../ui/button";
+import { focusRing } from "../ui/states";
 
 /** How many rows show before "N more". */
 const shownRows = 3;
@@ -25,7 +24,7 @@ const shownRows = 3;
 type Action = "send" | "edit" | "up" | "down" | "remove";
 
 /** What a queued prompt's Send does: steers the running turn, or starts one. */
-export const sendLabel = (busy: boolean) => (busy ? "Send now" : "Send");
+const sendLabel = (busy: boolean) => (busy ? "Send now" : "Send");
 
 function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: boolean; onAction: (action: Action) => void; onEdit: (text: string) => void }) {
   const editing = signal<string>();

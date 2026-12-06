@@ -12,9 +12,8 @@ import { messageOf } from "../lib/errors";
 import { finishOf, known, repairOrder, subagentRuns, toChunks } from "./chunks";
 import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
 
-export { errorText } from "./chunks";
 
-export type SessionHooks = {
+type SessionHooks = {
   /** The model and permission mode of the next turn. */
   settings(): Pick<AgentMetadata, "model" | "permissionMode">;
   /** The agent's own title for the session, whenever it names or renames it. */

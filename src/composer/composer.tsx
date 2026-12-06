@@ -25,13 +25,13 @@
 // as its icon alone, named in its tooltip and to screen readers. The keyboard's
 // focus in the text area draws the card's border a step stronger: visible,
 // without the accent shouting.
-import { cleanup, computed, effect, keymap, Overlay, platform, signal, token, View, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, Overlay, signal, token, View, type ViewRef } from "nsh";
 import { composerFocused, registerComposer } from "../app/focus";
 import { followUp } from "../settings/preferences";
 import { approvalKeys, approvalPending, denyPending } from "../conversation/approval";
 import { overComposer } from "../ui/app-keys";
 import { blurs } from "../ui/progressive-blur";
-import { terminal, touch } from "../lib/platform";
+import { terminal, touch, web } from "../lib/platform";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { DictationButton } from "./dictation";
 import { createField } from "./editor";
@@ -42,17 +42,10 @@ import { promptRecall } from "./recall";
 import { holdStop, otherIntent, SendControls, type SendIntent } from "./send-controls";
 import type { ComposerSuggestions } from "./completions";
 
-/** @deprecated phase 2: import from ./completions, ./notice and ./send-controls */
-export { type ComposerSuggestions, suggestionsFor } from "./completions";
-/** @deprecated phase 2: import from ./notice */
-export { ComposerNotice, connectionNotice, type Notice } from "./notice";
-/** @deprecated phase 2: import from ./send-controls */
-export type { SendIntent } from "./send-controls";
-
 /** The card's width, in points, under which its footer is compact (T3 Code's is 620, with more controls in it). */
 const compactWidth = 480;
 /** Focuses the composer: Mod+L, or on the web (whose browser keeps Mod+L for its address bar) Alt+L, as `keys` does. */
-export const focusKey = platform.os === "web" ? "alt+l" : "mod+l";
+const focusKey = web ? "alt+l" : "mod+l";
 
 export function Composer(props: {
   draft: string;

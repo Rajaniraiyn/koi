@@ -13,15 +13,12 @@ import { computed, effect, resource, Scroll, signal, Text, token, View } from "n
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronRight, FileDiff, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
-import { Counts, shortPath } from "../conversation/tool";
 import type { ChangedFile, Changes, Host } from "../host";
 import { patchFiles } from "../host/files";
 import type { AgentPart } from "../host/messages";
 import { folderOf, nameOf, normalize } from "../app/links";
 import { display } from "../settings/preferences";
-import { Button } from "../ui/button";
-import { focusRing } from "../ui/focus-ring";
-import { IconButton } from "../ui/icon-button";
+import { Button, IconButton } from "../ui/button";
 import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
@@ -29,8 +26,11 @@ import { definePanel, type PanelProps } from "./kind";
 import { gripClass, PanelBar, Segmented, State } from "./parts";
 
 /** The workspace's uncommitted changes (`git diff`), at `path` when given; with `turn`, only what that turn's tool calls changed. */
-export type ChangesData = { kind: "changes"; path?: string; turn?: string };
+type ChangesData = { kind: "changes"; path?: string; turn?: string };
 import { touch } from "../lib/platform";
+import { Counts } from "../conversation/file-changes";
+import { shortPath } from "../conversation/scope";
+import { focusRing } from "../ui/states";
 
 /** How wide the panel is before the diff shows side by side, and before the file list sits beside it. */
 const splitWidth = 760;

@@ -6,7 +6,7 @@ import { NavStack } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { sidebar } from "../app/nav";
-import { settingsOpen, settingsSection } from "./preferences";
+import { settingsOpen, settingsSection } from "../app/nav";
 import { Settings } from "./settings";
 import { phone } from "../lib/platform";
 

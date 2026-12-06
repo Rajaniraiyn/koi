@@ -17,14 +17,14 @@ import { Icon } from "nsh-icon";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, SquareTerminal, TriangleAlert } from "nsh-icon-lucide";
 import { nameOf } from "../app/links";
 import { Button } from "../ui/button";
-import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
 import { messageOf } from "../lib/errors";
 import { touch } from "../lib/platform";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
+import { focusRing } from "../ui/states";
 
 /** A shell in the workspace, on its machine. */
-export type TerminalData = { kind: "terminal"; id: string };
+type TerminalData = { kind: "terminal"; id: string };
 
 /** A panel's place among every shell: its host, workspace and id. */
 const placeOf = (where: Where, panel: TerminalData) => `${where.host.name}\n${where.workspace}\n${panel.id}`;

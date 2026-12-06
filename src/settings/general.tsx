@@ -3,7 +3,6 @@
 // (`Host.defaults`, `Host.setDefaults`), asked of each host in `PerMachine`.
 import { effect, keymap, resource, signal, Text, untracked, View } from "nsh";
 import { RotateCw } from "nsh-icon-lucide";
-import { defaultModelOf, modelCatalog, type CatalogModel } from "../composer/model-picker";
 import { PermissionPicker } from "../composer/permission-picker";
 import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
 import { touch } from "../lib/platform";
@@ -14,6 +13,7 @@ import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { ChoiceRow, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
 import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey } from "./preferences";
+import { defaultModelOf, modelCatalog, type CatalogModel } from "../composer/models";
 
 const needsDesktop = "Agents run on a desktop; connect to one under Devices.";
 

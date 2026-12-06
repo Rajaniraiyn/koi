@@ -8,7 +8,7 @@ import { definePanel, messagesIn, type Where } from "./kind";
 import { State } from "./parts";
 
 /** The agent's plan, a workspace's one. */
-export type PlanData = { kind: "plan" };
+type PlanData = { kind: "plan" };
 
 /** The latest plan of the session shown. */
 const planIn = (where: Where) => latestPlan(messagesIn(where));

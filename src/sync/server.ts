@@ -17,7 +17,6 @@ const maxFailures = 10;
 const random = (digits: number) => String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** digits).padStart(digits, "0");
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
-export type { Pairing } from ".";
 
 /** Serves `host` at `port` (another free one when it is taken). */
 export function listen(host: LocalHost, port = defaultPort) {
