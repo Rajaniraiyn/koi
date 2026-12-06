@@ -6,7 +6,7 @@ import { Radio, RadioGroup } from "nsh/base";
 import { Fish, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
-import { runsAgents } from "../lib/platform";
+import { phone, runsAgents } from "../lib/platform";
 import { Segmented } from "../settings/parts";
 import type { SshMode } from "../sync/machine";
 import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "../sync/machines";
@@ -151,7 +151,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
         when={ssh()}
         else={
           <>
-            <Text class="text-sm text-muted-foreground">On that machine, Show pairing code gives its address and code. On a phone, scan its QR code with the camera instead.</Text>
+            <Text class="text-sm text-muted-foreground">{phone ? "On that machine, Show pairing code gives its address and code. Or scan its QR code with this phone's camera." : "On that machine, Show pairing code gives its address and code."}</Text>
             <Input
               value={address()}
               onChange={({ value }) => address.set(value)}

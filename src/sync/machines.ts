@@ -15,11 +15,12 @@ import { createRegistry, machineStore, routeId, routeName, webMachineStore } fro
 import { defaultPort, listen } from "./server";
 import { koiTransport, lanRoute } from "./transports";
 
-const thisName = `${homedir().split("/").pop()} on ${platform.name}`;
+// Only machines that run agents have a home folder (a phone has none).
+const thisName = () => `${homedir().split("/").pop()} on ${platform.name}`;
 
 const anotherHere = runsAgents && LanServer.running(process.dataDir) !== null;
 
-export const local = runsAgents && !anotherHere ? createHost(thisHost, thisName) : undefined;
+export const local = runsAgents && !anotherHere ? createHost(thisHost, thisName()) : undefined;
 
 const own = local ? listen(local) : undefined;
 
@@ -27,7 +28,7 @@ const isHere = (machine: Machine) => machine.kind === "koi" && machine.routes.so
 
 /** `store`, with the other Koi on this machine listed first and never kept. */
 function withAnotherHere(store: MachineStore): MachineStore {
-  const here = signal<Machine[]>([{ id: routeId({ via: "here" }), kind: "koi", name: thisName, routes: [{ via: "here" }] }]);
+  const here = signal<Machine[]>([{ id: routeId({ via: "here" }), kind: "koi", name: thisName(), routes: [{ via: "here" }] }]);
   const set = (next: Machine[]) => (here.set(next.filter(isHere)), store.set(next.filter((machine) => !isHere(machine))));
   return Object.assign(() => [...here(), ...store()], { set, loaded: store.loaded });
 }

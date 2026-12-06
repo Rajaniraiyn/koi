@@ -1,10 +1,10 @@
 // The window content: a phone's stack with the sidebar in a drawer; elsewhere the sidebar beside the
 // main pane, with Settings in an owned window (or a dialog without windows). `app.tsx` owns the window and menus.
-import { cleanup, PanResponder, Text, View } from "nsh";
+import { cleanup, Text, View } from "nsh";
 import { NavPage, NavStack, Sheet } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Head } from "nsh/web";
-import { PanelLeft, PanelRight, SquarePen } from "nsh-icon-lucide";
+import { PanelRight, SquarePen } from "nsh-icon-lucide";
 import { isAvailable as hasWindows, Window } from "nsh/desktop";
 import type { Host } from "../host";
 import "./address";
@@ -26,12 +26,14 @@ import { waitingCount } from "./presence";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { SignInSheet } from "./sign-in";
 import { Dialog } from "../ui/dialog";
-import { Header } from "../ui/header";
+import { Header, systemHeader } from "../ui/header";
 import { ResizeHandle } from "../ui/resize-handle";
 import { hiddenTitleBar } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 import { android, ios, island, material, phone, web } from "../lib/platform";
 import { IconButton } from "../ui/button";
+import { DrawerMenu } from "../ui/icons";
+import { PhoneDrawer } from "./phone-drawer";
 
 const openDrawer = () => drawerOpen.set(true);
 
@@ -60,7 +62,7 @@ function panelSide() {
 /** A phone's first page: the session shown or the draft, under a bar with the sessions drawer and New session. */
 function PhoneHome() {
   const title = () => shownSession()?.session.title ?? "New session";
-  const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
+  const sessions = () => <IconButton icon={DrawerMenu} label="Sessions" onPress={openDrawer} />;
   const add = () => <IconButton icon={SquarePen} label="New session" onPress={newPrompt} />;
   const showPanels = () => toggleDock(panelSide());
   const right = () => (
@@ -86,11 +88,6 @@ function PhoneHome() {
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: systemMenu(sessionActions.filter((action) => action.id !== "new"), (id) => void runSessionAction(here.host, here.session, id)) }] : []),
     ];
   };
-  // iOS: a swipe from the leading edge opens the drawer. Android keeps that edge for the system's Back.
-  const edge = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gesture) => gesture.dx > 10 && Math.abs(gesture.dy) < gesture.dx,
-    onPanResponderRelease: (_, gesture) => gesture.dx > 40 && openDrawer(),
-  });
   // Android: Back over a session opens the sessions; from there, or the draft, it leaves.
   if (android)
     BackHandler.on("press", () => {
@@ -104,13 +101,11 @@ function PhoneHome() {
       headerTitle={titleView()}
       headerLeft={sessions()}
       headerRight={right()}
-      ios={{ headerLeftSymbol: "sidebar.left", headerRightItems: rightItems() }}
+      headerClass={systemHeader}
+      ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
       header={<Header title={title()} left={sessions()} right={right()} />}
     >
       <Workspace />
-      <If when={ios}>
-        <View {...edge.panHandlers} class="absolute inset-y-0 left-0 w-4" />
-      </If>
     </NavPage>
   );
 }
@@ -193,9 +188,15 @@ export function App() {
         <Head title={tabTitle()} />
       </If>
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
-      {phone ? <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack> : <Split />}
+      {phone ? (
+        <PhoneDrawer drawer={<Sidebar />}>
+          <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack>
+        </PhoneDrawer>
+      ) : (
+        <Split />
+      )}
       <Sheet
-        open={drawer() && drawerOpen()}
+        open={!phone && drawer() && drawerOpen()}
         onOpenChange={({ open }) => !open && closeDrawer()}
         side="left"
         accessibilityLabel="Sidebar"

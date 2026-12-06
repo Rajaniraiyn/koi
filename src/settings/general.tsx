@@ -3,6 +3,7 @@ import { RotateCw } from "nsh-icon-lucide";
 import { PermissionPicker } from "../composer/permission-picker";
 import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
 import { touch } from "../lib/platform";
+import { hosts } from "../sync/machines";
 import { agentIcons } from "../ui/brand-icons";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
@@ -128,7 +129,7 @@ export function Provider(props: { agent: Agent }) {
     <>
       <Section
         title="Status"
-        action={<Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={() => refreshes.update((n) => n + 1)} />}
+        action={hosts().length ? <Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={() => refreshes.update((n) => n + 1)} /> : undefined}
       >
         <PerMachine empty={needsDesktop} each={(part) => <AgentHealth host={part.host} agent={props.agent} refreshes={refreshes} />} />
       </Section>

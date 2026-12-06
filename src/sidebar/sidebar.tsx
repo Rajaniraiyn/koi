@@ -13,7 +13,7 @@ import { Shortcut } from "../ui/shortcut";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
-import { keyboardDismissMode, touch } from "../lib/platform";
+import { keyboardDismissMode, phone, touch } from "../lib/platform";
 import { connected } from "./machine";
 import { matches, newSession } from "./model";
 import { listed, MachineSection, SideEmpty } from "./rows";
@@ -73,10 +73,13 @@ export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
   return (
     <View class="flex-1">
       <TitleBar floating={props.floating}>
-        <Text class="flex-1 pl-2 text-sm font-semibold tracking-tight text-sidebar-foreground">Koi</Text>
+        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${phone ? "text-xl" : "text-sm"}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
           <IconButton icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
-          <IconButton icon={PanelLeft} label={drawer() ? "Close sidebar" : "Hide sidebar"} shortcut={keys.sidebar} onPress={toggleSidebar} />
+          {/* A phone closes its drawer from the page beside it, a swipe or Back. */}
+          <If when={!phone}>
+            <IconButton icon={PanelLeft} label={drawer() ? "Close sidebar" : "Hide sidebar"} shortcut={keys.sidebar} onPress={toggleSidebar} />
+          </If>
         </Toolbar>
       </TitleBar>
       <Search />

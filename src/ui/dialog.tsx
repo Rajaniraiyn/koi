@@ -1,6 +1,12 @@
-import { type ViewStyle } from "nsh";
+import { keyboardFrame, token, type ViewStyle } from "nsh";
 import { AlertDialog, Dialog as Base } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+
+/** With the software keyboard up, the dialog rests just above it rather than centered behind it. */
+const aboveKeyboard = (): ViewStyle => {
+  const keyboard = keyboardFrame().height;
+  return keyboard ? { marginBottom: keyboard + token("pane-inset") } : {};
+};
 
 export const Dialog = (props: { open: boolean; onClose: () => void; class?: string; style?: ViewStyle; accessibilityLabel?: string; children: JSX.Element }) => (
   <Base
@@ -10,7 +16,7 @@ export const Dialog = (props: { open: boolean; onClose: () => void; class?: stri
     animation="none"
     backdropClass="bg-scrim"
     accessibilityLabel={props.accessibilityLabel}
-    style={props.style}
+    style={{ ...props.style, ...aboveKeyboard() }}
     class={props.class ?? "m-auto w-full max-w-sm shrink gap-3 rounded-(--radius) border border-border bg-popover p-5 shadow-2xl"}
   >
     {props.children}

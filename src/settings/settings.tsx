@@ -6,9 +6,9 @@ import { ChevronRight, Info, Keyboard, MonitorSmartphone, Palette, Settings2, X 
 import type { JSX } from "nsh/jsx-runtime";
 import { sidebar } from "../app/nav";
 import { agentIds, agents } from "../host";
-import { material, phone, touch } from "../lib/platform";
+import { ios, material, phone, touch } from "../lib/platform";
 import { agentIcons } from "../ui/brand-icons";
-import { Header } from "../ui/header";
+import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
@@ -138,7 +138,7 @@ function DesktopSettings() {
 function PhoneSettings(props: { section?: SettingsSection }) {
   const title = props.section ? pageOf(props.section).label : "Settings";
   return (
-    <NavPage title={title} headerLargeTitle={!props.section} header={<Header title={title} onBack={() => (props.section ? sidebar.pop() : close())} />} class="bg-background">
+    <NavPage title={title} headerLargeTitle={ios && !props.section} headerClass={systemHeader} header={<Header title={title} onBack={() => (props.section ? sidebar.pop() : close())} />} class="bg-background">
       <If when={props.section} else={<PageList onOpen={(section) => sidebar.push({ name: "settings", section })} />}>
         {(id) => (
           <Scroll class="flex-1" contentClass="gap-8 px-4 pt-4 pb-12">
