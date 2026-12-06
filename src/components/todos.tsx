@@ -112,7 +112,7 @@ export function TodoCard(props: { host: Host; session: string }) {
           reveal
           open={open()}
           accessibilityLabel="Plan"
-          class="mx-1 mb-2 rounded-(--radius) border border-border bg-card"
+          class="mx-1 rounded-(--radius) border border-border bg-card"
           content={
             <View class="gap-2 border-t border-line px-3 pt-2 pb-3">
               <If when={shown().explanation}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>

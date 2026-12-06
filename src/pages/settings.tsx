@@ -298,7 +298,7 @@ function Segmented<Id extends string>(props: { label: string; options: { id: Id;
           <Radio
             checked={props.value === option().id}
             onChange={() => props.onChange(option().id)}
-            class={`group ${touch ? "min-h-(--control-touch)" : "min-h-(--control-sm)"} flex-row items-center justify-center gap-1.5 rounded-md px-3 hover:bg-hover checked:bg-background checked:shadow-sm ${focusRing}`}
+            class={`group ${touch ? "min-h-(--control-touch)" : "min-h-(--control-sm)"} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-3 hover:bg-hover checked:bg-background checked:shadow-sm ${focusRing}`}
           >
             <If when={option().icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class="text-muted-foreground group-checked:text-foreground" />}</If>
             <Text class="text-sm text-muted-foreground group-checked:text-foreground">{option().label}</Text>
@@ -705,21 +705,23 @@ function Appearance() {
           </If>
         </Section>
       </If>
-      <If when={densityChoices}>
+      <If when={typeChoices}>
         <Section title="Layout">
-          <Row first label="Density" detail="The height of rows, buttons and fields.">
-            <Segmented
-              label="Density"
-              options={[
-                { id: "comfortable", label: "Comfortable" },
-                { id: "compact", label: "Compact" },
-              ]}
-              value={chosen().density}
-              onChange={(density) => setLook({ density })}
-            />
-          </Row>
+          <If when={densityChoices}>
+            <Row first label="Density" detail="The height of rows, buttons and fields.">
+              <Segmented
+                label="Density"
+                options={[
+                  { id: "comfortable", label: "Comfortable" },
+                  { id: "compact", label: "Compact" },
+                ]}
+                value={chosen().density}
+                onChange={(density) => setLook({ density })}
+              />
+            </Row>
+          </If>
           <If when={paneChoices}>
-            <Row label="Main pane" detail="Inset as an island on the window, or flush beside the sidebar, edge to edge.">
+            <Row first={!densityChoices} label="Main pane" detail="Inset as an island on the window, or flush beside the sidebar, edge to edge.">
               <Segmented
                 label="Main pane"
                 options={[
@@ -731,7 +733,7 @@ function Appearance() {
               />
             </Row>
           </If>
-          <Row label="Corners" detail="How round buttons, cards and the pane are.">
+          <Row first={!paneChoices} label="Corners" detail="How round buttons, cards and the pane are.">
             <Segmented
               label="Corners"
               options={[
@@ -743,17 +745,19 @@ function Appearance() {
               onChange={(corners) => setLook({ corners })}
             />
           </Row>
-          <Row label="Conversation width" detail="How wide replies and the composer grow in a large window.">
-            <Segmented
-              label="Conversation width"
-              options={[
-                { id: "default", label: "Default" },
-                { id: "wide", label: "Wide" },
-              ]}
-              value={chosen().width}
-              onChange={(width) => setLook({ width })}
-            />
-          </Row>
+          <If when={paneChoices}>
+            <Row label="Conversation width" detail="How wide replies and the composer grow in a large window.">
+              <Segmented
+                label="Conversation width"
+                options={[
+                  { id: "default", label: "Default" },
+                  { id: "wide", label: "Wide" },
+                ]}
+                value={chosen().width}
+                onChange={(width) => setLook({ width })}
+              />
+            </Row>
+          </If>
         </Section>
       </If>
       <Section title="Conversation">

@@ -3,7 +3,7 @@
 // context menu (right-click, or long-press on touch). A search field at the top
 // narrows the sessions by title, once there are sessions to narrow; Escape
 // clears it, and again hands the focus back to the composer.
-import { cleanup, Clipboard, computed, effect, type InputRef, keymap, platform, Scroll, signal, Storage, Text, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, type InputRef, keymap, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button as BaseButton, Input, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
@@ -34,7 +34,7 @@ import { draftOf } from "../drafts";
 import { forget, hosts, local, machines, reconnect, servingMachine, webStatus } from "../machines";
 import { keys } from "../components/command-palette";
 import { browseLocal, canBrowseLocal } from "../components/folder-picker";
-import { closeDrawer, closeSession, drawer, isOpen, isUnread, openSession, openSettings, pairingDialog, phone, picking, search, shown, toggleSidebar, touch } from "../nav";
+import { closeDrawer, closeSession, drawer, isOpen, isUnread, keyboardDismissMode, openSession, openSettings, pairingDialog, phone, picking, search, shown, shownSession, toggleSidebar, touch } from "../nav";
 import { settingsOpen } from "../settings";
 import { shareSession } from "../share";
 import { Button } from "../ui/button";
@@ -52,7 +52,7 @@ import { iconSize, small } from "../ui/scale";
 import { SwipeRow } from "../ui/swipe-row";
 import { notify } from "../ui/toast";
 
-export const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
+export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 /** Sessions a workspace lists before "Show more". */
 const shownAtFirst = 6;
 
@@ -110,7 +110,7 @@ export const sessionActions = [
 export function runSessionAction(host: Host, session: SessionInfo, id: (typeof sessionActions)[number]["id"]) {
   if (id === "delete") return deleteSession(host, session);
   if (id === "copy") return copyPath(session.workspace);
-  if (id === "share") return shareSession(host, session).catch((error) => notify(error instanceof Error ? error.message : String(error)));
+  if (id === "share") return shareSession(host, session).catch((error) => notify(error instanceof Error ? error.message : String(error), { tone: "error" }));
   return startIn({ host, path: session.workspace, scratch: isScratch(host, session.workspace) });
 }
 
@@ -136,10 +136,6 @@ export function recentWorkspace(): Target | undefined {
   const host = hosts().find((each) => each.workspaces().length);
   return host && { host, path: host.workspaces()[0] };
 }
-export const recentName = () => {
-  const recent = recentWorkspace();
-  return recent && (recent.scratch ? "No workspace" : folderName(recent.path));
-};
 
 /** Where the new-session draft sends, when chosen; else the workspace worked in last. */
 const chosenTarget = signal<Target>();
@@ -171,9 +167,8 @@ export function startIn(target: Target) {
 
 /** A new session where the one shown is, else in the workspace worked in last; with none yet, asks for one. */
 export function newSession() {
-  const current = shown();
-  const info = current?.host.sessions().find((session) => session.id === current.id);
-  const target = current && info ? { host: current.host, path: info.workspace, scratch: isScratch(current.host, info.workspace) } : draftTarget();
+  const here = shownSession();
+  const target = here ? { host: here.host, path: here.session.workspace, scratch: isScratch(here.host, here.session.workspace) } : draftTarget();
   if (target) return startIn(target);
   addWorkspace();
 }
@@ -228,7 +223,7 @@ async function refresh() {
 
 export function Machines() {
   return (
-    <Scroll class="flex-1" contentClass="px-2 pb-3" keyboardDismissMode={platform.os === "ios" ? "interactive" : platform.os === "android" ? "on-drag" : undefined} refreshing={refreshing()} onRefresh={touch && machines().length ? refresh : undefined}>
+    <Scroll class="flex-1" contentClass="px-2 pb-3" keyboardDismissMode={keyboardDismissMode} refreshing={refreshing()} onRefresh={touch && machines().length ? refresh : undefined}>
       <If when={local}>{(host) => <Machine host={host()} />}</If>
       <Each of={machines()}>
         {(machine) => (
@@ -471,7 +466,7 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
                 <Text class="text-xs text-faint">{String(sessions().length)}</Text>
               </If>
             </BaseButton>
-            <IconButton small icon={SquarePen} label={newLabel} onPress={start} class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+            <IconButton small icon={SquarePen} label={newLabel} onPress={start} class={touch ? undefined : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"} />
           </View>
         </ContextMenu>
         <If when={open()}>

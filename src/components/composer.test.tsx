@@ -11,6 +11,10 @@ test("/ lists the agent's commands, skills and built-ins, filtered as one types,
   const app = await openComposer();
   await app.type("label:Mentions >> label:Prompt", "/");
   await app.waitFor("label:Commands >> label:Command /review");
+  // It floats along the card, as wide as it, never past its left edge.
+  const card = app.layout("label:Mentions");
+  const list = app.layout("label:Commands");
+  expect([list?.x, list?.width]).toEqual([card?.x, card?.width]);
   expect(app.shows("text:Review the changes")).toBe(true);
   expect(app.shows("text:[focus]")).toBe(true);
   expect(app.shows("label:Skill /pdf")).toBe(true);

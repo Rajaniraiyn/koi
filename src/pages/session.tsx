@@ -7,15 +7,15 @@
 // where it was left (at its end, or at the turn being read); phones open at the
 // end. Phones keep the composer above the keyboard, and dragging the
 // conversation puts the keyboard away (interactively on iOS, as Messages does).
-// On desktops and the web a rail of the turns runs down the conversation's left
+// With a pointer a rail of the turns runs down the conversation's left
 // (src/components/turn-rail.tsx), following the turn read and jumping to one;
 // the subagents at work show over the composer (src/components/subagents.tsx),
 // with the turn's to-do list (src/components/todos.tsx) and the prompts queued
 // for after it (src/components/queue.tsx). A prompt sent while the agent works
 // steers its turn or is queued, as the user's follow-up setting says (Alt+Return
 // does the other).
-import { effect, keyboardFrame, List, type ListRef, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
-import { Button, NavPage, TextView } from "nsh/base";
+import { effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+import { Button, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
 import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
@@ -25,7 +25,7 @@ import { agentHealth, type ModelCatalog, modelCatalog } from "../components/mode
 import { QueueBar } from "../components/queue";
 import { SubagentBar } from "../components/subagents";
 import { TodoCard } from "../components/todos";
-import { ToolScope } from "../components/tool";
+import { type Approve, ToolScope } from "../components/tool";
 import { TurnRail } from "../components/turn-rail";
 import { type Segment, segments, TurnUsage, Work, Working } from "../components/work";
 import { draftOf, setDraft } from "../drafts";
@@ -33,24 +33,12 @@ import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } 
 import { type AgentMessage, parentOf } from "../host/messages";
 import { followLink } from "../links";
 import { followUp, proseText } from "../settings";
-import { phone, sidebar } from "../nav";
-import { Header } from "../ui/header";
+import { keyboardDismissMode, phone, touch } from "../nav";
+import { folderName } from "./home";
 import { focusRing } from "../ui/focus-ring";
 import { terminal } from "../ui/glyph";
 import { blurs, floats, ProgressiveBlur } from "../ui/progressive-blur";
 import { iconSize, small } from "../ui/scale";
-
-type Approve = import("../components/tool").Approve;
-
-/** A session's page on phones. */
-export function Session(props: { host: Host; id: string }) {
-  const title = () => props.host.sessions().find((session) => session.id === props.id)?.title ?? "Session";
-  return (
-    <NavPage title={title()} header={<Header title={title()} onBack={() => sidebar.pop()} />}>
-      <Conversation host={props.host} id={props.id} />
-    </NavPage>
-  );
-}
 
 /** A prompt and what the agent did with it: the list's row. */
 type Turn = { key: string; messages: AgentMessage[] };
@@ -90,16 +78,14 @@ const between = 32;
 const reach = 48;
 /** Within this of the end the list keeps to it as the reply grows; further up it stays put. */
 const follow = 48;
-/** How dragging the conversation puts the keyboard away: following the finger on iOS, as Messages; at once on Android. */
-const keyboardDismissMode = platform.os === "ios" ? "interactive" : platform.os === "android" ? "on-drag" : undefined;
 
 /** Where each session's conversation was left, in memory, by machine and session: its end, or its first row on screen and how far into it. */
 type Position = { index: number; offset: number } | "end";
 const positions = new Map<string, Position>();
 /** Desktops and the web reopen a session where it was left; phones at its end, as chat apps do. */
 const keepsPosition = !phone;
-/** The turn rail is for a pointer: desktops, tablets and the web, not phones nor a terminal. */
-const railed = !phone && !terminal;
+/** The turn rail is for a pointer, its ticks too small for a finger: desktops and the web, not touch screens nor a terminal. */
+const railed = !touch && !terminal;
 
 /** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
@@ -223,7 +209,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
   /** A link pressed in a reply: resolved against the session's workspace (`links.ts`). */
   const followIn = (url: string) => void followLink(props.host, props.id, url);
-  const folder = () => info()?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "";
+  const folder = () => folderName(info()?.workspace ?? "");
   const images = () => attachmentsOf(props.host, props.id);
   const setImages = (next: ImageAttachment[]) => setAttachments(props.host, props.id, next);
   return (
@@ -259,8 +245,9 @@ export function Conversation(props: { host: Host; id: string }) {
               <Each of={turn().messages} key={(message) => message.id}>
                 {(message) => <Message message={message()} onApprove={approve} modelName={modelName()} onLink={followIn} />}
               </Each>
-              <If when={busy() && index() === turns().length - 1}>
-                <Working seconds={Math.max(0, Math.floor((now() - turnStart()) / 1000))} waiting={info()?.waiting} />
+              {/* Waiting on an approval, the tool's row says so and holds its actions: no second line under it. */}
+              <If when={busy() && !info()?.waiting && index() === turns().length - 1}>
+                <Working seconds={Math.max(0, Math.floor((now() - turnStart()) / 1000))} />
               </If>
               <If when={!busy() && index() === turns().length - 1 ? chat().error : undefined}>
                 {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sending()} />}

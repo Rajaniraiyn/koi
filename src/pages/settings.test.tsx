@@ -141,11 +141,13 @@ test("each platform offers only what it can honour", async () => {
   const linux = await open(preview, { platform: "linux", width: 1100, height: 760 });
   await linux.waitFor("text:Density");
   expect(linux.shows("label:Code font")).toBe(false);
-  // A phone keeps its touch targets and its one column: no density, width or diff layout; iOS's code fonts are there.
+  // A phone keeps its touch targets and its one column: no density, pane, width or diff layout, but its corners; iOS's code fonts are there.
   const ios = await open(preview, { platform: "ios" });
   await ios.press("label:Appearance");
   await ios.waitFor("label:Code font");
   expect(ios.shows("text:Density")).toBe(false);
+  expect(ios.shows("label:Corners")).toBe(true);
+  expect(ios.shows("label:Main pane") || ios.shows("label:Conversation width")).toBe(false);
   expect(ios.shows("label:Diff layout")).toBe(false);
   const android = await open(preview, { platform: "android" });
   await android.press("label:Appearance");

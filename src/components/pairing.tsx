@@ -9,7 +9,7 @@ import { effect, signal, Text, untracked, View } from "nsh";
 import { alreadyRunning, pair, pairBrowser, pairing, pairingLinkFailure, servingMachine, webPairingError, webPhase } from "../machines";
 import { pairingDialog } from "../nav";
 import { pairUrl } from "../sync/server";
-import { Button } from "../ui/button";
+import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { QrCode } from "./qr-code";
@@ -94,8 +94,10 @@ function MachinePairing() {
       <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={submit} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus={Boolean(address())} />
       <If when={error()}>{(text) => <Text class="text-sm text-destructive">{text()}</Text>}</If>
       <View class="flex-row justify-end gap-2">
-        <Button label="Cancel" onPress={close} />
-        <Button variant="primary" label={pending() ? "Connecting…" : "Connect"} disabled={!address().trim() || !code().trim() || pending()} onPress={submit} />
+        {inDialogOrder([
+          <Button label="Cancel" onPress={close} />,
+          <Button variant="primary" label={pending() ? "Connecting…" : "Connect"} disabled={!address().trim() || !code().trim() || pending()} onPress={submit} />,
+        ])}
       </View>
     </Dialog>
   );

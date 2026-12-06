@@ -44,7 +44,7 @@ import { controlHeight, iconSize } from "../ui/scale";
 import { addWorkspace, copyPath, deleteSession, folderName, newSession, startIn, startScratch, StateMark, stateOf, type SessionState } from "../pages/home";
 import { hosts, pairing, servingMachine } from "../machines";
 import { newPanelId, openInShown, toggleDock } from "../panels";
-import { closeSession, openSession, openSettings, pairingDialog, picking, shown, toggleSidebar, touch } from "../nav";
+import { closeSession, openSession, openSettings, pairingDialog, picking, shown, shownSession, toggleSidebar, touch } from "../nav";
 import { ago, fullTime } from "../ui/age";
 import { appKey } from "../ui/app-keys";
 import { Tip } from "../ui/icon-button";
@@ -74,13 +74,6 @@ export type Entry = {
 
 /** Every session, machine by machine, as the sidebar lists them. */
 const allSessions = () => hosts().flatMap((host) => host.sessions().map((session) => ({ host, session })));
-
-/** The session shown, with its info. */
-function current() {
-  const at = shown();
-  const info = at?.host.sessions().find((session) => session.id === at.id);
-  return at && info ? { host: at.host, session: info } : undefined;
-}
 
 /** Opens the session `by` places after the one shown, wrapping around. */
 function step(by: 1 | -1) {
@@ -113,7 +106,7 @@ function used(id: string) {
 
 /** Lists the models of the shown session's agent, to choose one. */
 async function chooseModel() {
-  const here = current();
+  const here = shownSession();
   if (!here) return;
   const { host, session } = here;
   const group = agents[session.agent].label;
@@ -128,7 +121,7 @@ async function chooseModel() {
 
 /** Lists the permission modes the shown session's agent offers, to choose one. */
 function chooseMode() {
-  const here = current();
+  const here = shownSession();
   if (!here) return;
   const { host, session } = here;
   show({
@@ -184,7 +177,7 @@ export const showCommands = () => show(commandsPage);
 
 /** The current session's commands, while one is shown (the palette's, and the macOS menu bar's Session menu). */
 export function sessionCommands(): Entry[] {
-  const here = current();
+  const here = shownSession();
   if (!here) return [];
   const { host, session } = here;
   const group = "Current session";

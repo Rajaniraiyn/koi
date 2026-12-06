@@ -69,7 +69,10 @@ function Breadcrumb(props: { host: Host; path: string; scratch?: boolean }) {
 /** The open session's bar: its state, title and place, and its actions. */
 function SessionBar(props: { host: Host; id: string }) {
   const info = () => props.host.sessions().find((session) => session.id === props.id);
-  const state = () => (info() ? stateOf(props.host, info()!) : "idle");
+  const state = () => {
+    const session = info();
+    return session ? stateOf(props.host, session) : "idle";
+  };
   return (
     <Bar>
       <View class="min-w-0 flex-1 flex-row items-center gap-2.5 pl-1">
@@ -217,7 +220,7 @@ function Draft(props: { target: Target }) {
         <Text class="pl-1 text-sm font-semibold text-foreground">New session</Text>
       </Bar>
       <View class={`justify-end px-4 pb-6 ${terminal ? "grow-2" : "flex-1"}`}>
-        <View class="w-full max-w-184 items-center gap-2 self-center">
+        <View class="w-full max-w-(--content-width) items-center gap-2 self-center">
           <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
           <View class="flex-row items-center gap-0.5">
             <Text class="text-sm text-muted-foreground">in</Text>
@@ -225,7 +228,7 @@ function Draft(props: { target: Target }) {
           </View>
         </View>
       </View>
-      <View class="w-full max-w-184 gap-2 self-center px-4">
+      <View class="w-full max-w-(--content-width) gap-2 self-center px-4">
         <If when={notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
         <Composer
           draft={text()}

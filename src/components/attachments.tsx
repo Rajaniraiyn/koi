@@ -63,7 +63,7 @@ export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (i
               <Button
                 accessibilityLabel={`Remove ${image().name ?? "image"}`}
                 onPress={() => props.onRemove(index())}
-                hitSlop={6}
+                hitSlop={touch ? 12 : 6}
                 tooltip={<Tip label="Remove image" detail={image().name} />}
                 class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover hover:bg-accent active:bg-selected ${focusRing}`}
               >

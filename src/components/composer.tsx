@@ -31,9 +31,9 @@
 // as its icon alone, named in its tooltip and to screen readers. A pressed Stop
 // holds, off and saying "Stopping…", until the turn has ended (or, should the
 // stop go unheard, for `stopGrace`), so a second press cannot land on the Send
-// that takes its place. The keyboard's focus in
-// the text area draws the card's border in the theme's ring color.
-import { cleanup, effect, type InputRef, keymap, platform, signal, Text, token, View } from "nsh";
+// that takes its place. The keyboard's focus in the text area draws the card's
+// border a step stronger: visible, without the accent shouting.
+import { cleanup, effect, type InputRef, keymap, Overlay, platform, signal, Text, token, View, type ViewRef } from "nsh";
 import {
   Button,
   Code,
@@ -155,6 +155,7 @@ export function Composer(props: {
   const takesImages = () => Boolean(props.attachments) && !terminal;
 
   const field = terminal ? plainField(props) : richField(props, { send, sendOther, takesImages, attach });
+  let card: ViewRef | undefined;
   const focused = signal(false);
   const onFocus = () => (focused.set(true), composerFocused(true));
   const onBlur = () => (focused.set(false), composerFocused(false));
@@ -220,16 +221,24 @@ export function Composer(props: {
   const placeholder = () => (!props.busy ? "Ask anything" : followUp() === "queue" ? "Queue a follow-up" : "Steer the agent while it works");
   return (
     <View
+      ref={(node) => (card = node)}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
-      class={`rounded-(--radius-pane) border shadow-sm ${focused() && !touch ? "border-ring" : "border-border"} ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
+      class={`rounded-(--radius-pane) border shadow-sm ${focused() && !touch ? "border-foreground/25" : "border-border"} ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
       ios={{ backdropMaterial: "regular" }}
       // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur.
       style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
     >
-      {/* On touch screens the list sits in the card, over the text and so over the keyboard. */}
-      {field.list()}
+      {/* On touch screens the list sits in the card, over the text and so over the keyboard; with a pointer it floats
+          along the card's edge, as wide as the card (T3 Code's command menu), never past it over the sidebar. */}
+      <If when={field.listing()}>
+        <If when={!touch} else={field.list()}>
+          <Overlay anchor={card} placement={props.docked ? "top" : "bottom"} align="start" offset={6} margin={8} style={{ width: width() }}>
+            {field.list()}
+          </Overlay>
+        </If>
+      </If>
       <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
-      <View class="px-4 pt-3.5 pb-2">{field.view({ placeholder: placeholder(), onFocus, onBlur, floatingList: props.docked ? "top" : "bottom" })}</View>
+      <View class="px-4 pt-3.5 pb-2">{field.view({ placeholder: placeholder(), onFocus, onBlur })}</View>
       <View class="flex-row items-center gap-1 px-2 pb-2">
         <ModelPicker
           catalog={props.model.catalog}
@@ -285,8 +294,8 @@ type Caret = "start" | "end";
 
 /** The text area, as the composer drives it: the rich editor, or a terminal's plain field. */
 type Field = {
-  view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void; floatingList: "top" | "bottom" }) => JSX.Element;
-  /** The list of `/` or `@` where it sits in the card, over the text: touch screens' (desktops' floats at the caret). */
+  view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void }) => JSX.Element;
+  /** The list of `/` or `@`, while `listing`. */
   list: () => JSX.Element;
   /** A list is open: its keys are the list's. */
   listing: () => boolean;
@@ -485,7 +494,6 @@ function richField(
   editor.on("transaction", follow);
 
   const autoFocus = takeFocusOnShow();
-  const floating = () => (listed() && !touch ? <SuggestionList items={items()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating /> : undefined);
   const listLabel = () => (listing()?.kind === "slash" ? "Commands" : "Files and subagents");
   return {
     view: (view) => (
@@ -504,13 +512,11 @@ function richField(
           const tooLarge = paste.tooLarge.map((file) => ({ name: file.name, type: file.mime, size: file.size }));
           if (files.length || tooLarge.length) void acceptImages(props.attachments?.images.length ?? 0, files, tooLarge).then(actions.attach);
         }}
-        bubbleMenu={floating()}
-        bubbleMenuPlacement={view.floatingList}
         classes={{ placeholder: "text-muted-foreground", marks: { code: "font-mono text-sm bg-muted rounded-xs" } }}
         class="min-h-12 max-h-52 text-base text-foreground"
       />
     ),
-    list: () => (listed() && touch ? <SuggestionList items={items()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating={false} /> : undefined),
+    list: () => <SuggestionList items={items()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating={!touch} />,
     listing: listed,
     focus: () => editor.focus(),
     setText,
@@ -585,28 +591,9 @@ const MentionChip = defineExtension({
     );
   },
 });
-/** What a composer notice offers to do: "Reconnect", "Check again", "Open Settings". */
-export type NoticeAction = { label: string; onPress: () => void };
-/** A line over the composer: what keeps a prompt from going as it should, and what to do about it. `waiting`: it will go once it can. */
-export type Notice = { text: string; tone?: "error" | "waiting"; actions?: NoticeAction[] };
 
-/**
- * The notices over the composer, as T3 Code's banner stack: each its own line, in the order given (the machine's
- * connection first, then what needs the user, so lines never trade places as they come and go); the same text twice
- * shows once.
- */
-export function ComposerNotices(props: { notices: readonly (Notice | undefined)[] }) {
-  const shown = () => props.notices.filter((notice, at, all): notice is Notice => Boolean(notice) && all.findIndex((other) => other?.text === notice?.text) === at);
-  return (
-    <If when={shown().length}>
-      <View class="gap-0.5">
-        <Each of={shown()} key={(notice) => notice.text}>
-          {(notice) => <ComposerNotice notice={notice()} />}
-        </Each>
-      </View>
-    </If>
-  );
-}
+/** A line over the composer: what keeps a prompt from going as it should, and what to do about it ("Reconnect", "Check again"). `waiting`: it will go once it can. */
+export type Notice = { text: string; tone?: "error" | "waiting"; actions?: { label: string; onPress: () => void }[] };
 
 export function ComposerNotice(props: { notice: Notice }) {
   return (

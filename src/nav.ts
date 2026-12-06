@@ -16,10 +16,18 @@ export const phone = platform.idiom === "phone";
 /** A touch screen (phones, tablets; not a terminal, nor Mac Catalyst's Mac idiom): 44-point rows and targets. */
 export const touch = !platform.desktop && platform.idiom !== "mac";
 export const sidebar = createNavStack<Route>([{ name: "home" }]);
+/** How dragging a list puts the keyboard away: following the finger on iOS, as Messages; at once on Android. */
+export const keyboardDismissMode = platform.os === "ios" ? "interactive" : platform.os === "android" ? "on-drag" : undefined;
 
 /** The session shown; none: the new-session draft. */
 export const shown = signal<{ host: Host; id: string }>();
 export const isOpen = (host: Host, id: string) => shown()?.host === host && shown()?.id === id;
+/** The session shown with its info, once its machine lists it. */
+export function shownSession(): { host: Host; session: SessionInfo } | undefined {
+  const at = shown();
+  const session = at?.host.sessions().find((each) => each.id === at.id);
+  return at && session ? { host: at.host, session } : undefined;
+}
 
 const sessionKey = (host: Host, id: string) => `${host.name}\n${id}`;
 
@@ -127,15 +135,6 @@ export const closeDrawer = () => drawerOpen.set(false);
 effect(() => (narrow(), closeDrawer()));
 /** Whether the sidebar is beside the session now (not hidden, not collapsed by a narrow window). */
 export const sidebarDocked = () => sidebarShown() && !narrow();
-/** The width a drag may give it, from the theme: below half its smallest it snaps shut, and opens again as the drag comes back. */
-export const sidebarRange = {
-  get min() {
-    return token("sidebar-min");
-  },
-  get max() {
-    return token("sidebar-max");
-  },
-};
 /** The width the user gave it, kept between launches; until then the theme's. */
 const chosenWidth = signal<number>();
 export const sidebarWidth = () => chosenWidth() ?? token("sidebar-width");
@@ -164,9 +163,11 @@ export function dragSidebar() {
   return {
     move(dx: number) {
       const width = start + dx;
-      const open = width >= sidebarRange.min / 2;
+      // The theme's range: below half its smallest it snaps shut, and opens again as the drag comes back.
+      const min = token("sidebar-min");
+      const open = width >= min / 2;
       if (open !== sidebarShown()) sidebarShown.set(open);
-      if (open) chosenWidth.set(Math.min(Math.max(width, sidebarRange.min), sidebarRange.max));
+      if (open) chosenWidth.set(Math.min(Math.max(width, min), token("sidebar-max")));
     },
     end: saveSidebar,
   };

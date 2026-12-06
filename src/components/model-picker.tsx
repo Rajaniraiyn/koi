@@ -17,7 +17,7 @@ import { Glyph, terminal } from "../ui/glyph";
 import { appKey } from "../ui/app-keys";
 import { Tip } from "../ui/icon-button";
 import { MenuTrigger, menuKind } from "../ui/menu";
-import { controlHeight } from "../ui/scale";
+import { controlHeight, iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 
 /** A model as the picker lists it: `legacy` when a newer one of its family is listed. */
@@ -175,7 +175,7 @@ export function ModelPicker(props: ModelPickerProps) {
       when={props.catalog}
       else={
         <View accessibilityLabel="Loading models" class="h-7 flex-row items-center gap-2 px-2">
-          <Spinner size={12} />
+          <Spinner size={iconSize.tiny} />
           <Text class="text-sm text-muted-foreground">Loading models</Text>
         </View>
       }
@@ -204,7 +204,7 @@ export function ModelPicker(props: ModelPickerProps) {
               grabber
               grabberClass="mx-auto my-2 h-1 w-9 rounded-full bg-border"
               grabberAccessibilityLabel="Models sheet height"
-              popupClass="overflow-hidden rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)]"
+              popupClass="overflow-hidden rounded-t-(--radius-pane) bg-popover pb-[env(safe-area-inset-bottom)]"
               backdropClass="bg-scrim"
               accessibilityLabel="Models"
             >
@@ -221,7 +221,7 @@ export function ModelPicker(props: ModelPickerProps) {
             align="start"
             offset={6}
             margin={8}
-            popupClass="h-80 w-105 max-w-full flex-row overflow-hidden rounded-lg border border-border bg-popover shadow-lg"
+            popupClass="h-80 w-105 max-w-full flex-row overflow-hidden rounded-(--radius) border border-border bg-popover shadow-lg"
             trigger={trigger()}
           >
             {content(catalog())}
@@ -340,9 +340,9 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
                     disabled={tabOf().disabled}
                     onChange={() => pick(each())}
                     accessibilityLabel={tabOf().disabled ? `${tabOf().label}: ${lockedReason}` : tabOf().label}
-                    class={`min-h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-hover focus-visible:bg-hover aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm disabled:opacity-40 ${terminal ? "px-1" : ""}`}
+                    class={`min-h-8 min-w-8 items-center justify-center rounded-(--radius-control) text-muted-foreground hover:bg-hover focus-visible:bg-hover aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm disabled:opacity-40 ${terminal ? "px-1" : ""}`}
                   >
-                    <If when={terminal} else={<Icon icon={tabOf().icon} size={16} />}>
+                    <If when={terminal} else={<Icon icon={tabOf().icon} size={iconSize.base} />}>
                       <Text class="text-sm text-muted-foreground">{tabOf().label}</Text>
                     </If>
                   </Toggle>
@@ -373,15 +373,15 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
         searchAccessibilityLabel="Search models"
         separator={false}
         class="min-w-0 flex-1"
-        searchPrefix={<Icon icon={Search} size={14} class="text-muted-foreground" />}
+        searchPrefix={<Icon icon={Search} size={iconSize.small} class="text-muted-foreground" />}
         searchBarClass="flex-row items-center gap-2 border-b border-border px-3"
         searchClass="min-h-10 flex-1 text-sm text-foreground"
         listClass="flex-1 p-1"
-        itemClass={`group ${props.grouped ? controlHeight : "min-h-8"} justify-center rounded-md px-2 focus:bg-accent disabled:opacity-40`}
+        itemClass={`group ${props.grouped ? controlHeight : "min-h-8"} justify-center rounded-(--radius-control) px-2 focus:bg-accent disabled:opacity-40`}
         groupClass="px-2 pt-2 pb-1"
         renderGroup={(group) => (
           <View class="flex-row items-center gap-1.5">
-            <If when={groupIcon(group.heading)}>{(icon) => <Icon icon={icon()} size={12} class="text-muted-foreground" />}</If>
+            <If when={groupIcon(group.heading)}>{(icon) => <Icon icon={icon()} size={iconSize.tiny} class="text-muted-foreground" />}</If>
             <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>
           </View>
         )}
@@ -399,7 +399,7 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
           if (entry.id === legacyRow)
             return (
               <View class="w-full flex-row items-center gap-2">
-                <Glyph icon={older() ? ChevronDown : ChevronRight} size={14} class="text-muted-foreground" />
+                <Glyph icon={older() ? ChevronDown : ChevronRight} size={iconSize.small} class="text-muted-foreground" />
                 <Text class="text-sm text-muted-foreground">{entry.label}</Text>
               </View>
             );
@@ -408,19 +408,19 @@ function Content(props: { catalog: ModelCatalog; agent: Agent; chosen: string | 
           const favorite = () => favorites().includes(key);
           return (
             <View class="w-full min-w-0 flex-row items-center gap-2">
-              <Icon icon={agentIcons[found?.agent ?? "claude-code"]} size={14} class="text-muted-foreground group-focus:text-accent-foreground" />
+              <Icon icon={agentIcons[found?.agent ?? "claude-code"]} size={iconSize.small} class="text-muted-foreground group-focus:text-accent-foreground" />
               <Text class="min-w-0 shrink text-sm text-popover-foreground line-clamp-1">{entry.label}</Text>
               <If when={entry.checked}>
-                <Glyph icon={Check} size={14} class="text-foreground" />
+                <Glyph icon={Check} size={iconSize.small} class="text-foreground" />
               </If>
               <View class="flex-1" />
               <Button
                 accessibilityLabel={favorite() ? `Remove ${entry.label} from favorites` : `Add ${entry.label} to favorites`}
                 disabled={entry.disabled}
                 onPress={() => toggleFavorite(key)}
-                class={`size-6 items-center justify-center rounded-sm hover:bg-hover ${favorite() || props.grouped ? "" : "opacity-0 group-focus:opacity-100 group-hover:opacity-100"}`}
+                class={`size-6 items-center justify-center rounded-(--radius-control) hover:bg-hover ${favorite() || props.grouped ? "" : "opacity-0 group-focus:opacity-100 group-hover:opacity-100"}`}
               >
-                <Icon icon={Star} size={12} class={favorite() ? "text-warn" : "text-muted-foreground"} />
+                <Icon icon={Star} size={iconSize.tiny} class={favorite() ? "text-warn" : "text-muted-foreground"} />
               </Button>
             </View>
           );

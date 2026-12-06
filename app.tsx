@@ -92,7 +92,7 @@ if (mac) {
   effect(() => Menu.setApplicationMenu(menuBar()));
   // The composer's rich editor keeps keys from the menu bar: there they are bound over it.
   for (const command of commands) if (command.shortcut) composerKey(command.shortcut, () => void command.run());
-} else for (const command of commands) if (command.shortcut) appKey(command.shortcut,() => void command.run());
+} else for (const command of commands) if (command.shortcut) appKey(command.shortcut, () => void command.run());
 
 mount(() => (
   <Window

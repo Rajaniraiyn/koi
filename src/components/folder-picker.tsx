@@ -52,7 +52,7 @@ export async function browseLocal(from?: string): Promise<string | undefined> {
 type Listing = { state: "loading" } | { state: "listed"; names: string[] } | { state: "failed"; reason: string };
 /** The row under a folder that is not a folder of its own: its listing on its way, its error, or that it has none. */
 const note = (path: string, kind: "loading" | "failed" | "empty") => `${path}\n${kind}`;
-const noteKind = (id: string) => id.split("\n")[1] as "loading" | "failed" | "empty" | undefined;
+const noteKind = (id: string) => (["loading", "failed", "empty"] as const).find((kind) => id.endsWith(`\n${kind}`));
 
 const join = (folder: string, name: string) => (folder === "/" ? `/${name}` : `${folder}/${name}`);
 const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
@@ -262,7 +262,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     </>
   );
   return touch ? (
-    <Sheet open onOpenChange={({ open }) => !open && props.onClose()} side="bottom" detents={["medium", "large"]} grabber popupClass="gap-3 rounded-t-(--radius-pane) bg-popover p-4 pb-[env(safe-area-inset-bottom)]" backdropClass="bg-scrim" accessibilityLabel="Add a workspace">
+    <Sheet open onOpenChange={({ open }) => !open && props.onClose()} side="bottom" detents={["medium", "large"]} grabber grabberClass="self-center h-1 w-9 rounded-full bg-border" grabberAccessibilityLabel="Sheet height" popupClass="gap-3 rounded-t-(--radius-pane) bg-popover px-4 pt-2 pb-[env(safe-area-inset-bottom)]" backdropClass="bg-scrim" accessibilityLabel="Add a workspace">
       {body}
     </Sheet>
   ) : (

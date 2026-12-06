@@ -99,7 +99,7 @@ export function SubagentBar(props: { host: Host; session: string }) {
   const workspace = () => props.host.sessions().find((session) => session.id === props.session)?.workspace;
   return (
     <If when={runs().length}>
-      <View accessibilityLabel="Subagents" accessibilityLiveRegion="polite" class="flex-row flex-wrap gap-1.5 px-1 pb-2">
+      <View accessibilityLabel="Subagents" accessibilityLiveRegion="polite" class="flex-row flex-wrap gap-1.5 px-1">
         <Each of={runs()} key={(run) => run.toolCallId}>
           {(run) => <Chip run={run()} now={now()} workspace={workspace()} onOpen={() => openPanel(props.host, props.session, { kind: "subagent", toolCallId: run().toolCallId })} />}
         </Each>

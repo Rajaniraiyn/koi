@@ -3,9 +3,9 @@
 // name with the typed characters in the foreground, and after it what it is
 // (a command's description and its arguments, a file's folder), muted. The
 // keyboard stays in the text: Up and Down move the highlighted row, Return or
-// Tab takes it, Escape closes the list; a press takes a row too. On desktops
-// it floats at the caret (the editor's bubble menu), on touch screens it sits
-// in the card over the text, above the keyboard.
+// Tab takes it, Escape closes the list; a press takes a row too. With a pointer
+// it floats along the composer card, on touch screens it sits in the card over
+// the text, above the keyboard.
 import { Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -34,7 +34,7 @@ export function SuggestionList(props: { items: Suggestion[]; highlighted: number
   return (
     <View
       accessibilityLabel={props.label}
-      class={props.floating ? "w-96 max-w-full rounded-(--radius-pane) border border-border bg-popover p-1 shadow-lg" : "border-b border-border p-1"}
+      class={props.floating ? "rounded-(--radius) border border-border bg-popover p-1 shadow-lg" : "border-b border-border p-1"}
     >
       <Scroll class="max-h-72" keyboardShouldPersistTaps="always">
         <Each of={props.items} key={(item) => item.id}>

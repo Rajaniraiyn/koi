@@ -26,13 +26,6 @@ export function setAttachments(host: Host, session: string, images: ImageAttachm
   pending.set(images.length ? { ...rest, [key(host, session)]: images.slice(0, imageLimits.count) } : rest);
 }
 
-/** The images waiting for `session`, which are sent now: they leave the composer. */
-export function takeAttachments(host: Host, session: string) {
-  const images = attachmentsOf(host, session);
-  setAttachments(host, session, []);
-  return images;
-}
-
 /** Whether images can be picked here: every platform but the terminal, which has no picker to show. */
 export const canPickImages = platform.idiom !== "terminal";
 

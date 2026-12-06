@@ -6,9 +6,6 @@
 import type { InputRef } from "nsh";
 import { touch } from "./nav";
 
-/** The composer takes the focus when it shows: not on touch screens. */
-export const focusOnShow = !touch;
-
 /** What the composer registers: its text area, which it focuses with the caret at the end (T3 Code's `focusAtEnd`). */
 type Focusable = Pick<InputRef, "focus">;
 
@@ -58,7 +55,7 @@ export function keepComposerFocus() {
 
 /** Whether a composer showing now takes the focus: on desktops always, on touch screens once when asked. Read once, as it mounts. */
 export function takeFocusOnShow() {
-  if (!requested) return focusOnShow;
+  if (!requested) return !touch;
   requested = false;
   return true;
 }

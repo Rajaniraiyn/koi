@@ -19,7 +19,7 @@ import { requestComposerFocus } from "../focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, picking, reopenLastSession, type Route, shown, sidebar, sidebarDocked, sidebarWidth, watchUnread } from "../nav";
+import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, picking, reopenLastSession, type Route, shown, sidebar, sidebarDocked, sidebarWidth, shownSession, watchUnread } from "../nav";
 import { watchSessions } from "../notify";
 import { draftTarget, folderName, newSession, runSessionAction, sessionActions, Sidebar } from "../pages/home";
 import { compactWidth, Settings, settingsTitle } from "../pages/settings";
@@ -35,13 +35,6 @@ import { hiddenTitleBar, material, paneTop } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 
 export { material };
-
-/** The session shown, with its info. */
-function current(): { host: Host; session: SessionInfo } | undefined {
-  const at = shown();
-  const session = at?.host.sessions().find((each) => each.id === at.id);
-  return at && session ? { host: at.host, session } : undefined;
-}
 
 /** Opens the phone's drawer (no haptic: iOS's and Android's drawers have none). */
 const openDrawer = () => drawerOpen.set(true);
@@ -61,7 +54,7 @@ const actionMenu = (host: Host, session: SessionInfo): MenuItem[] =>
 
 /** Under the phone's title: where the session (or the draft) runs, `folder · machine`, or that its machine is offline. */
 function subtitle() {
-  const here = current();
+  const here = shownSession();
   const host = here?.host ?? draftTarget()?.host;
   const path = here?.session.workspace ?? draftTarget()?.path;
   if (!host || !path) return undefined;
@@ -71,7 +64,7 @@ function subtitle() {
 
 /** The dock a phone's Panels button presents: the right one's drawer, or the terminals' sheet when only they are open; none without panels. */
 function panelSide() {
-  const here = current();
+  const here = shownSession();
   const layout = here && panelsOf(here.host, here.session.id).layout;
   if (keysIn(layout?.right?.layout).length) return "right";
   return keysIn(layout?.bottom?.layout).length ? "bottom" : undefined;
@@ -83,7 +76,7 @@ function panelSide() {
  * buttons, the session's actions in its ⋯ menu.
  */
 function PhoneHome() {
-  const title = () => current()?.session.title ?? "New session";
+  const title = () => shownSession()?.session.title ?? "New session";
   const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
   const add = () => <IconButton icon={SquarePen} label="New session" onPress={newPrompt} />;
   /** The session's panels (a file, the changes a link opened), once it has some: their drawer or sheet over the conversation. */
@@ -106,7 +99,7 @@ function PhoneHome() {
     </View>
   );
   const rightItems = () => {
-    const here = current();
+    const here = shownSession();
     return [
       { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newPrompt },
       ...(panelSide() ? [{ key: "panels", symbol: "sidebar.right", label: "Panels", onPress: showPanels }] : []),
@@ -224,7 +217,7 @@ function Split() {
 /** The browser tab's title: the session shown (or Settings), after how many sessions wait on you. */
 function tabTitle() {
   const waiting = waitingCount(hosts());
-  const title = settingsOpen() ? "Settings" : (current()?.session.title ?? "Koi");
+  const title = settingsOpen() ? "Settings" : (shownSession()?.session.title ?? "Koi");
   return waiting ? `(${waiting}) ${title}` : title;
 }
 

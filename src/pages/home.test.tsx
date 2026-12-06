@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
 const desktop = { platform: "macos", width: 1000, height: 700 } as const;
-/** The session's row in the sidebar says it needs approval (as do the bar and the approval itself, after it). */
+/** The session's row in the sidebar says it needs approval (as does the approval itself, after it). */
 const row = "text:Needs approval >> nth=0";
-const inSidebar = (app: { count(selector: string): number }) => app.count("text:Needs approval") === 3;
+const inSidebar = (app: { count(selector: string): number }) => app.count("text:Needs approval") === 2;
 
 test("a workspace's New session opens the draft, which its first prompt makes a session; its context menu deletes it", async () => {
   const app = await open("./home.preview.tsx", desktop);

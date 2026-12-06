@@ -1,16 +1,15 @@
-// A test-only app: the session page over the echo harness (bills nothing), and
+// A test-only app: a session's conversation over the echo harness (bills nothing), and
 // beside it the subagent panel the session last asked to open.
-import { mount, View } from "nsh";
-import { createNavStack, NavStack } from "nsh/base";
+import { mount, signal, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { Session } from "../pages/session";
+import { Conversation } from "../pages/session";
 import { panelsOf, requested } from "../panels";
 import { SubagentPanel } from "../panels/subagent";
 
 const host = createHost("preview", echoHarnesses);
-const stack = createNavStack<string>([]);
-host.createSession("/work").then((id) => stack.setRoutes([id]));
+const session = signal<string>();
+host.createSession("/work").then(session.set);
 const subagent = () => {
   const shown = requested();
   const panel = shown && panelsOf(shown.host, shown.session).panels[shown.key];
@@ -18,7 +17,7 @@ const subagent = () => {
 };
 mount(() => (
   <View class="flex-1 flex-row bg-background">
-    <NavStack state={stack} class="flex-1">{(id) => <Session host={host} id={id} />}</NavStack>
+    <View class="flex-1"><If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If></View>
     <If when={subagent()}>
       {(shown) => (
         <View accessibilityLabel="Subagent panel" class="w-96 border-l border-border">

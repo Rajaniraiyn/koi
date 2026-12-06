@@ -269,7 +269,7 @@ export const codeFonts: { family: string; label: string }[] = terminal || !monoF
 /** Sizes offered, in points, for replies' text and for code; each multiplied by the system's text size, as all text is. */
 export const proseSizes = [13, 14, 15, 16, 17];
 export const codeSizes = [11, 12, 13, 14, 15];
-/** Whether this platform lets the user choose text sizes, a code font, density and width (a terminal draws in its cells). */
+/** Whether this platform lets the user choose text sizes, a code font and the layout (a terminal draws in its cells). */
 export const typeChoices = !terminal;
 export const densityChoices = !terminal && !touch;
 
@@ -278,7 +278,10 @@ export type Density = "comfortable" | "compact";
 export type Pane = "inset" | "flush";
 /** How round the theme's corners are: its own, a subtler step, or square. */
 export type Corners = "rounded" | "subtle" | "square";
-/** Whether the main pane can sit flush: where it is an island (not on a phone, whose page is the pane, nor in a terminal). */
+/**
+ * Whether the main pane can sit flush and the conversation grow wider: where the pane is an island (not on a phone,
+ * whose page is the pane and whose one column is never wide, nor in a terminal).
+ */
 export const paneChoices = !terminal && platform.idiom !== "phone";
 export type Width = "default" | "wide";
 export type Leading = "comfortable" | "compact";
