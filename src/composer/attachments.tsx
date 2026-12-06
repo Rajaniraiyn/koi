@@ -1,4 +1,4 @@
-import { Image, Scroll, signal, Text, type ViewStyle, View } from "nsh";
+import { createMotion, Image, Scroll, signal, Text, untracked, type ViewStyle, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button, Dialog } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -12,7 +12,8 @@ import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { cells } from "../lib/traits";
 import { IconButton, Tip } from "../ui/button";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
+import { durations } from "../ui/motion";
 
 type Add = (images: ImageAttachment[]) => void;
 
@@ -46,24 +47,37 @@ export function AttachButton(props: { count: number; onAttach: Add; disabled?: b
   );
 }
 
+/** A thumbnail added while the strip is on screen comes in where it lands: from 90 % and clear, eased out over
+ * `paced.state` (Emil Kowalski: never from nothing). One that was there when the strip was made is simply there. */
+function Thumb(props: { arriving: boolean; children: JSX.Element }) {
+  const motion = createMotion(props.arriving ? { enter: { duration: durations.state, easing: "easeOut", keyframes: { opacity: [0, 1], scale: [0.9, 1] } } } : {});
+  return (
+    <View class="size-14" style={motion.style}>
+      {props.children}
+    </View>
+  );
+}
+
+/** The prompt's images over its text. The composer glides its height as they come and go (`motion.glide`). */
 export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (index: number) => void }) {
+  const there = new Set(untracked(() => props.images));
   return (
     <If when={props.images.length}>
       <View class="flex-row flex-wrap gap-2 px-4 pt-3">
         <Each of={props.images}>
           {(image, index) => (
-            <View class="size-14">
-              <Image src={imageUrl(image())} accessibilityLabel={image().name ?? "Image"} class="size-14 rounded-(--radius-control) border border-border bg-muted" style={{ objectFit: "cover" }} />
+            <Thumb arriving={!there.has(untracked(image))}>
+              <Image src={imageUrl(image())} accessibilityLabel={image().name ?? "Image"} class="size-14 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
               <Button
                 accessibilityLabel={`Remove ${image().name ?? "image"}`}
                 onPress={() => props.onRemove(index())}
                 hitSlop={hitSlop()}
                 tooltip={<Tip label="Remove image" detail={image().name} />}
-                class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover ${hover("hover:bg-accent")} active:bg-selected ${focusRing}`}
+                class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border-(length:--hairline) border-border bg-popover ${hover("hover:bg-accent")} ${press.fill()} ${focusRing}`}
               >
                 <Icon icon={X} size={iconSize.mark} class="text-muted-foreground" />
               </Button>
-            </View>
+            </Thumb>
           )}
         </Each>
       </View>
@@ -109,9 +123,9 @@ export function MessageImages(props: { message: AgentMessage }) {
             <Button
               accessibilityLabel={`Open ${image().filename ?? "image"}`}
               onPress={() => shown.set({ url: image().url, name: image().filename ?? "Image" })}
-              class={`rounded-(--radius) active:opacity-80 ${focusRing}`}
+              class={`rounded-(--radius) ${press.dim()} ${press.give} ${focusRing}`}
             >
-              <Image src={image().url} accessibilityLabel={image().filename ?? "Image"} class="size-24 rounded-(--radius) border border-border bg-muted" style={{ objectFit: "cover" }} />
+              <Image src={image().url} accessibilityLabel={image().filename ?? "Image"} class="size-24 rounded-(--radius) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
             </Button>
           )}
         </Each>

@@ -234,10 +234,10 @@ test("on a 390-point phone Settings lines up: titles, rows and the page's descri
   }
 });
 
-test("a desktop's Settings keeps the desktop's look: bordered cards, 14-point labels beside their controls", async () => {
+test("a Mac's Settings keeps the Mac's look: labels in the HIG's 13-point body, beside their controls", async () => {
   const app = await open(preview, desktop);
   await app.waitFor("text:Line height");
-  expect(app.spanStyle("text:Line height").fontSize).toBe(14);
+  expect(app.spanStyle("text:Line height").fontSize).toBe(13);
   const label = app.layout("text:Line height");
   const control = app.layout("text:Relaxed");
   if (!label || !control) throw new Error("no layout");
@@ -282,4 +282,19 @@ test("selection precedence: a hovered selected Settings row keeps the selection'
   await app.hover("role:button[Appearance]");
   await app.waitUntil(() => fill("role:button[General]") === undefined);
   expect(fill("role:button[Appearance]")).toBe(selected);
+});
+
+test("Sounds is off until switched on under Notifications; switching it on plays the clip once, quietly", async () => {
+  const app = await open("../../app.tsx", desktop);
+  await app.press("label:Settings");
+  await app.waitFor("label:Play sounds");
+  const saved = () => JSON.parse(app.storage().preferences ?? "{}");
+  expect(app.accessibility("label:Play sounds")?.checked).toBe("false");
+  expect(app.audio().filter((call) => call.command === "play")).toEqual([]);
+  await app.press("label:Play sounds");
+  await app.waitUntil(() => saved().sounds === true);
+  await app.waitUntil(() => app.audio().some((call) => call.command === "play"));
+  const plays = app.audio().filter((call) => call.command === "play");
+  expect(plays).toHaveLength(1);
+  expect(plays[0].volume).toBeLessThan(1);
 });

@@ -6,10 +6,11 @@ import { Button } from "nsh/base";
 import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph } from "./glyph";
-import { row } from "./scale";
-import { focusRing, hover } from "./states";
+import { corners, row } from "./scale";
+import { focusRing, hover, press } from "./states";
 import { type } from "./type";
 import { cells } from "../lib/traits";
+import { windowActive } from "./title-bar";
 
 /** The list's geometry. The gaps follow the input (the `row-gap` token): a finger's taller rows get a little more air
  * between them. */
@@ -18,7 +19,7 @@ export const list = {
   inset: "px-(--pane-inset)",
   /** Every line's least height: the `row` token, dense with a pointer, 44 or 48 for a finger; it grows with large text. */
   height: row,
-  radius: "rounded-(--radius-control)",
+  radius: `rounded-(--radius-control) ${corners}`,
   /** Inside a row, before its first part and after its last. */
   padding: cells ? "pr-2" : "px-2",
   /** Between a row's columns: its mark, its label, what trails it. */
@@ -32,6 +33,14 @@ export const list = {
   /** Between its sections (machines): the rhythm's section. */
   sections: "gap-(--space-section)",
 };
+
+/** The selection's fill: the OS's (`--selected`, tinted with the accent on macOS and Windows) while the window has the
+ * focus, its neutral one (`--selected-inactive`) while it has not, as the system's lists turn gray. Call it while
+ * rendering, where the window is known. */
+export function selectionFill(): () => string {
+  const active = windowActive();
+  return () => (active() ? "bg-selected" : "bg-selected-inactive");
+}
 
 /** `item` a session or a free line; `group` a workspace's heading, quiet; `section` a machine's, the strongest. */
 type RowKind = "item" | "group" | "section";
@@ -64,6 +73,7 @@ const labelClass = (props: RowProps) => {
 };
 
 export function Row(props: RowProps) {
+  const fill = selectionFill();
   const content = (
     <>
       <If when={cells}>
@@ -73,7 +83,7 @@ export function Row(props: RowProps) {
         <View class={list.mark}>{props.mark}</View>
       </If>
       <View class="min-w-0 flex-1 flex-row items-center gap-1">
-        <Text class={`line-clamp-1 shrink ${labelClass(props)}`}>{props.label}</Text>
+        <Text class={`line-clamp-1 shrink select-none ${labelClass(props)}`}>{props.label}</Text>
         <If when={props.expanded !== undefined}>
           <Glyph icon={props.expanded ? ChevronDown : ChevronRight} role="mark" class="text-faint" />
         </If>
@@ -83,14 +93,14 @@ export function Row(props: RowProps) {
   );
   const inner = `min-w-0 flex-1 self-stretch flex-row items-center ${list.columns} ${list.padding} ${list.radius}`;
   return (
-    <View ref={props.ref} testID="sidebar-row" class={`group ${list.height} min-w-0 flex-row items-center ${list.radius} ${props.selected ? "bg-selected" : hover("hover:bg-hover")}`}>
+    <View ref={props.ref} testID="sidebar-row" class={`group ${list.height} min-w-0 flex-row items-center ${list.radius} ${props.selected ? fill() : hover("hover:bg-hover")}`}>
       {props.onPress ? (
         <Button
           onPress={props.onPress}
           selected={props.selected}
           expanded={props.expanded}
           accessibilityLabel={props.accessibilityLabel}
-          class={`group/item ${inner} active:bg-selected ${focusRing}`}
+          class={`group/item ${inner} ${press.fill()} ${focusRing}`}
         >
           {content}
         </Button>
@@ -108,6 +118,7 @@ export function Row(props: RowProps) {
 
 /** Free content on the list's geometry, without the mark column. */
 export function SidebarRow(props: { selected?: boolean; onPress: () => void; accessibilityLabel?: string; ref?: (ref: ViewRef) => void; children: JSX.Element }) {
+  const fill = selectionFill();
   return (
     <Button
       ref={props.ref}
@@ -115,7 +126,7 @@ export function SidebarRow(props: { selected?: boolean; onPress: () => void; acc
       selected={props.selected}
       accessibilityLabel={props.accessibilityLabel}
       // The selection holds under the pointer, as `Row`'s does: `aria-selected:` outranks `hover:` (`selected:` would not).
-      class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} active:bg-selected aria-selected:bg-selected ${focusRing}`}
+      class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} ${press.fill()} aria-selected:${fill()} ${focusRing}`}
     >
       <If when={cells}>
         <Text class="font-bold text-primary">{props.selected ? "▌" : " "}</Text>

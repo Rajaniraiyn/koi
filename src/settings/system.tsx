@@ -99,7 +99,7 @@ const Keys = (props: { keys: string[] }) => (
   <View class="flex-row gap-1">
     <Each of={props.keys}>
       {(key) => (
-        <View class="min-w-6 items-center rounded-md border border-border bg-muted px-1.5 py-0.5">
+        <View class="min-w-6 items-center rounded-md border-(length:--hairline) border-border bg-muted px-1.5 py-0.5">
           <Text class="font-mono text-xs text-foreground">{keymap.label(key())}</Text>
         </View>
       )}

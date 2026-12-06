@@ -1,35 +1,79 @@
 // The segmented control: a few exclusive choices side by side, the chosen one filled with the tonal selection color
-// (`bg-selected`, as a selected row is) rather than lifted; the fill holds under the pointer (`aria-checked:` outranks
-// `hover:`, as the picker's chosen row does). Heights follow the input through the control tokens.
-import { Text, token, View } from "nsh";
+// (`bg-selected`, as a selected row is) rather than lifted. Heights follow the input through the control tokens.
+//
+// One selection, sliding (nsh's guides, "Surfaces, lists and navigation"; Emil Kowalski's tabs): a single thumb sits
+// under the chosen segment and glides to the next one on the structural spring when a press changes it, so the eye
+// follows the choice instead of seeing one fill go out and another come on. What the keyboard does lands at once (the
+// arrows move it without motion), and so does everything under reduced motion. Until the segments are measured, the
+// chosen one carries the fill itself, so nothing is missing in the first frame.
+import { effect, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
+import { feedback } from "../app/feedback";
 import { Icon } from "./glyph";
-import { concentric, iconSize, slopFor, smallHeight } from "./scale";
+import { structural } from "./motion";
+import { selectionFill } from "./row";
+import { concentric, corners, iconSize, slopFor, smallHeight } from "./scale";
 import { focusRing, hover } from "./states";
 import { type } from "./type";
 
-/** The track's edge and padding round the segments: a segment's corners nest in the track's that far in. */
-const trackInset = 1 + 2;
+/** The track's edge (the OS's hairline) and padding round the segments: a segment's corners nest in the track's that far
+ * in. */
+const trackInset = () => token("hairline") + 2;
+/** A press this recent made the change: it slides. Anything else (the arrow keys, the app) lands at once. */
+const pressReach = 600;
 
 export type SegmentOption<Id extends string> = { id: Id; label: string; icon?: string };
 
 export function Segmented<Id extends string>(props: { label: string; options: readonly SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void }) {
+  const frames = signal<Partial<Record<string, { x: number; width: number }>>>({});
+  const chosen = () => frames()[props.value];
+  let thumb: ViewRef | undefined;
+  let pressedAt = Number.NEGATIVE_INFINITY;
+  let was = untracked(() => props.value);
+  effect(() => {
+    const now = props.value;
+    if (now === was) return;
+    was = now;
+    if (!reduceMotion() && Date.now() - pressedAt < pressReach) thumb?.animateLayout({ type: "spring", ...structural });
+  });
+  const radius = () => concentric(token("radius-control"), trackInset());
+  // The OS's selection while the window has the focus, its neutral one while it has not (`row.tsx`).
+  const fill = selectionFill();
   return (
-    <RadioGroup axis="horizontal" accessibilityLabel={props.label} class="flex-row rounded-(--radius-control) border border-input bg-muted p-0.5">
-      <Each of={props.options}>
-        {(option) => (
-          <Radio
-            checked={props.value === option().id}
-            onChange={() => props.onChange(option().id)}
-            hitSlop={{ top: slopFor("control-sm"), bottom: slopFor("control-sm") }}
-            class={`group ${smallHeight} flex-row items-center justify-center gap-1.5 px-3 ${hover("hover:bg-hover")} aria-checked:bg-selected ${focusRing}`}
-            style={{ borderRadius: concentric(token("radius-control"), trackInset) }}
-          >
-            <If when={option().icon}>{(icon) => <Icon icon={icon()} size={iconSize.inline} class="text-muted-foreground group-checked:text-foreground" />}</If>
-            <Text class={`${type.label} text-muted-foreground group-checked:font-medium group-checked:text-foreground`}>{option().label}</Text>
-          </Radio>
-        )}
-      </Each>
-    </RadioGroup>
+    <View onTouchStartCapture={() => (pressedAt = Date.now())}>
+      <RadioGroup axis="horizontal" accessibilityLabel={props.label} class={`flex-row rounded-(--radius-control) ${corners} border-(length:--hairline) border-input bg-muted p-0.5`}>
+        <If when={chosen()}>
+          {(frame) => (
+            <View
+              ref={(ref) => (thumb = ref)}
+              testID="segment-thumb"
+              accessibilityElementsHidden
+              class={`absolute top-0.5 bottom-0.5 ${corners} ${fill()}`}
+              style={{ left: frame().x, width: frame().width, borderRadius: radius() }}
+            />
+          )}
+        </If>
+        <Each of={props.options}>
+          {(option) => (
+            <Radio
+              checked={props.value === option().id}
+              onChange={() => {
+              // A press's change ticks under the finger; the arrows' lands silently.
+              if (Date.now() - pressedAt < pressReach) feedback.selectionChanged();
+              props.onChange(option().id);
+            }}
+              onLayout={({ bounds }) => frames.update((all) => ({ ...all, [option().id]: { x: bounds.origin.x, width: bounds.size.width } }))}
+              hitSlop={{ top: slopFor("control-sm"), bottom: slopFor("control-sm") }}
+              // The hover wash is the segment's own; the chosen one's fill is the thumb under it once measured.
+              class={`group ${smallHeight} ${corners} flex-row items-center justify-center gap-1.5 px-3 ${hover("hover:bg-hover")} ${chosen() ? "" : `aria-checked:${fill()}`} ${focusRing}`}
+              style={{ borderRadius: radius() }}
+            >
+              <If when={option().icon}>{(icon) => <Icon icon={icon()} size={iconSize.inline} class="text-muted-foreground group-checked:text-foreground" />}</If>
+              <Text class={`select-none ${type.label} text-muted-foreground group-checked:font-medium group-checked:text-foreground`}>{option().label}</Text>
+            </Radio>
+          )}
+        </Each>
+      </RadioGroup>
+    </View>
   );
 }

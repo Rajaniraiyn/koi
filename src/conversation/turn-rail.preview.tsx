@@ -9,7 +9,7 @@ const many = Array.from({ length: 60 }, (_, index) => ({ key: `many ${index}`, t
 function Pane(props: { name: string; turns: { key: string; text: string }[]; class: string }) {
   const current = signal(props.turns.length - 1);
   return (
-    <View class={`flex-row rounded-(--radius-pane) border border-border bg-card ${props.class}`}>
+    <View class={`flex-row rounded-(--radius-pane) border-(length:--hairline) border-border bg-card ${props.class}`}>
       <TurnRail turns={props.turns} current={current()} onJump={current.set} />
       <View class="flex-1 justify-center p-3">
         <Text class="text-sm text-foreground">{`${props.name}: turn ${current() + 1} of ${props.turns.length}`}</Text>

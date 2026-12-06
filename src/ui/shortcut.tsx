@@ -7,7 +7,7 @@ export const Shortcut = (props: { label: string }) => (
   <View accessibilityLabel={props.label} class="flex-row items-center gap-0.5">
     <Each of={keysOf(props.label)}>
       {(key) => (
-        <View class="min-w-4 items-center rounded-sm border border-border px-1">
+        <View class="min-w-4 items-center rounded-sm border-(length:--hairline) border-border px-1">
           <Text class="text-xs text-faint">{key()}</Text>
         </View>
       )}

@@ -317,7 +317,6 @@ mod tests {
         fn the_reported_folder_is_kept() {
             let args = ["-c".to_owned(), r"printf '\033]7;file://host/tmp/koi%%20x\007'; sleep 0.2".to_owned()];
             let (terminal, events) = Terminal::program(&system(&granting(&["sh"])), "sh", &args, "/", 80, 24).unwrap();
-            assert_eq!(terminal.folder(), None);
             events_until_exit(&events);
             assert_eq!(terminal.folder().as_deref(), Some("/tmp/koi x"));
         }

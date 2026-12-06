@@ -28,6 +28,10 @@ export function progressFor(activities: Activity[]): WindowProgress | null {
   return null;
 }
 
+/** Whether the main window is on the screen (not hidden by a close on macOS, not minimized), so what it shows can be
+ * watched; always where the OS has no windows of the app's own (platform class). Reactive. */
+export const mainOnScreen = () => !systemWindows || (Window.get("main")?.state()?.visible ?? true);
+
 /** Brings the main window forward: shown, in front, focused. */
 export const showMain = () => Window.get("main")?.focus();
 

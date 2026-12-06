@@ -253,6 +253,15 @@ test("on a phone a panel is a page over the conversation, its title the panel's,
   await app.waitFor("text:echo: hi");
 });
 
+test("on a phone the panel page's header sits under the status bar, never behind it", async () => {
+  const top = 32;
+  const app = await open("./dock.preview.tsx", { ...android, safeArea: { top, right: 0, bottom: 24, left: 0 } });
+  await app.waitFor("label:Prompt");
+  await app.press("role:button[Open file]");
+  await app.waitFor("role:toolbar[Panel] >> text:README.md");
+  expect(app.layout("role:toolbar[Panel]")?.y).toBeGreaterThanOrEqual(top);
+});
+
 test("on a phone New panel shows the launcher in the page; its choice takes its place, a terminal's keys above the screen's foot", async () => {
   const app = await open("./dock.preview.tsx", android);
   await app.waitFor("label:Prompt");

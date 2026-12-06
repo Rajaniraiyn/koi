@@ -47,7 +47,7 @@ export function TurnUsage(props: { metadata?: AgentMetadata; modelName?: (id: st
         <View
           accessibilityLabel={`Usage: ${usage().line}`}
           tooltip={
-            <Tooltip class="gap-0.5 rounded-(--radius-control) border border-border bg-popover px-2 py-1 shadow-sm">
+            <Tooltip class="gap-0.5 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2 py-1 shadow-sm">
               <Each of={usage().breakdown} key="index">{(line) => <Text class="text-xs text-popover-foreground tabular-nums">{line()}</Text>}</Each>
             </Tooltip>
           }

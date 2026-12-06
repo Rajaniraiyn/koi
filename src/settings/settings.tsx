@@ -17,8 +17,9 @@ import { Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
 import { iconSize } from "../ui/scale";
+import { type } from "../ui/type";
 import { ownWidths, Region, short, stacked } from "../ui/space";
-import { TitleBar } from "../ui/title-bar";
+import { inactive, TitleBar } from "../ui/title-bar";
 import { Appearance, AppearancePreview } from "./appearance";
 import { General, Provider } from "./general";
 import { LinkRow, pageClass, pageEdge, pageContent, pageLead, Section } from "./parts";
@@ -52,7 +53,7 @@ const pageOf = (id: SettingsSection) => everyPage.find((page) => page.id === id)
 /** What a page pins above its scrolling options. */
 const pinned = (id: SettingsSection) => {
   const part = pageOf(id).pinned;
-  return part ? <View class="z-10 border-b border-line bg-background shadow-sm">{untracked(part)}</View> : null;
+  return part ? <View class="z-10 border-b-(length:--hairline) border-line bg-background shadow-sm">{untracked(part)}</View> : null;
 };
 /** Untracked, so the page is built again only when the page changes. */
 const body = (id: SettingsSection) => untracked(pageOf(id).body);
@@ -158,9 +159,10 @@ function Panes(props: { window?: boolean }) {
     keymap.bind("escape", closeSettings, { when: "notEditing" });
   }
   const window = props.window ? currentWindow() : undefined;
+  const dim = inactive("title");
   return (
     <View class={`flex-1 flex-row ${window ? (windowMaterial ? "bg-transparent" : "bg-sidebar") : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <View class={`shrink-0 ${window ? "" : "border-r border-line"} ${iconsOnly() ? "w-14" : "w-56"}`}>
+      <View class={`shrink-0 ${window ? "" : "border-r-(length:--hairline) border-line"} ${iconsOnly() ? "w-14" : "w-56"}`}>
         <If when={window}>
           <TitleBar>{null}</TitleBar>
         </If>
@@ -190,10 +192,10 @@ function Panes(props: { window?: boolean }) {
       </View>
       {/* Space: the page measures its own room, so its rows' `compact()` reads the page (about 416 points in a 640-point
           window), not the window around the list. */}
-      <Region class={`flex-1 ${window ? "border-l border-line bg-background" : pageClass}`}>
+      <Region class={`flex-1 ${window ? "border-l-(length:--hairline) border-line bg-background" : pageClass}`}>
         <If when={window}>
-          <TitleBar class="border-b border-line">
-            <Text role="header" class="line-clamp-1 flex-1 pl-2 text-sm font-semibold text-foreground">{settingsTitle()}</Text>
+          <TitleBar class="border-b-(length:--hairline) border-line">
+            <Text role="header" class={`line-clamp-1 flex-1 pl-2 ${type.label} font-semibold text-foreground ${dim()}`}>{settingsTitle()}</Text>
           </TitleBar>
         </If>
         {pinned(settingsSection())}

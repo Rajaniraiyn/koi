@@ -4,13 +4,13 @@ import { Icon } from "./glyph";
 import { Search, X } from "nsh-icon-lucide";
 import { IconButton } from "./button";
 import { list } from "./row";
-import { controlHeight, iconSize } from "./scale";
+import { controlHeight, corners, iconSize } from "./scale";
 import { type } from "./type";
 
 export const Input = (props: InputProps) => (
   <Base
     {...props}
-    class={`${controlHeight} rounded-(--radius-control) border border-input bg-field px-3 ${type.body} text-foreground placeholder:text-faint focus:border-ring ${props.class ?? ""}`}
+    class={`${controlHeight} rounded-(--radius-control) ${corners} border-(length:--hairline) border-input bg-field px-3 ${type.body} text-foreground placeholder:text-faint focus:border-ring ${props.class ?? ""}`}
   />
 );
 

@@ -5,8 +5,9 @@ import { type } from "../ui/type";
 import { display } from "../settings/preferences";
 import type { ToolPart } from "../host/messages";
 import { changesOf, Counts, type FileChange } from "./file-changes";
+import { replyImage } from "./message";
 
-const frame = "overflow-hidden rounded-(--radius) border border-border bg-card";
+const frame = "overflow-hidden rounded-(--radius) border-(length:--hairline) border-border bg-card";
 const diffFit = (lines: number) => Math.min(320, Math.max(1, lines) * 20 + 2);
 
 /** A command's output: one code block, its lines as text on the block's own inset, scrolling inside it past a height
@@ -41,7 +42,7 @@ export const command = (text: string) => (
   </View>
 );
 export const lines = (items: string[]) => <Text class="text-sm text-foreground/80">{items.join("\n")}</Text>;
-const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border border-border bg-card", codeBlockCode: "font-mono text-(length:--text-code)" };
+const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border-(length:--hairline) border-border bg-card", codeBlockCode: "font-mono text-(length:--text-code)", image: replyImage };
 export const words = (markdown: string) => <TextView selectable markdown={markdown} classes={prose} />;
 export const data = (value: unknown) => command(typeof value === "string" ? value : JSON.stringify(value, null, 2));
 export const fields = (entries: [string, unknown][]) => command(entries.map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n"));

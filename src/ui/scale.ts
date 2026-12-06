@@ -1,6 +1,7 @@
 // Control geometry from the theme's target tokens, which follow the input in use (`src/settings/tokens.ts`): dense
 // for a mouse, trackpad or pen, the OS's touch sizes after a finger. The classes never change; the tokens under them do.
 import { token } from "nsh";
+import { continuousCorners } from "../lib/traits";
 
 export const control = "h-(--control) min-w-(--control)";
 export const controlHeight = "min-h-(--control)";
@@ -65,3 +66,7 @@ export const hitSlop = () => token("hit-slop");
  * `inset` from its edge: its radius, so the two curves share a centre. Past the outer radius the curve would vanish, so
  * it keeps `least` (a control's softest corner). */
 export const concentric = (outer: number, inset: number, least = 4) => Math.max(least, outer - inset);
+
+/** The OS's corner curve, for a rounded surface's class beside its `rounded-*` (OS axis): continuous on macOS and iOS,
+ * as their own surfaces are, circular elsewhere (nsh: `corner-squircle`, docs/styling.md "Borders"). */
+export const corners = continuousCorners ? "corner-squircle" : "";

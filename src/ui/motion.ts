@@ -1,7 +1,9 @@
 // Motion tokens: how long each kind of change takes. A feature names a role here, never a time of its own, so the
-// app's pace is set in one place (`tokens-lint.test.ts` holds the .tsx files to that). Springs time themselves and
-// are not here. Reduced motion is each transition's own decision: a class transition adds `motion-reduce:transition-none`,
-// a JS one reads `reduceMotion()`.
+// app's pace is set in one place (`tokens-lint.test.ts` holds the .tsx files to that). Springs time themselves: the one
+// for structure (`structural`) and the layout glide on it (`glide`) are here too, and so are the shared patterns built on
+// these tokens (`popupMotion`; the press is `states.press`). Reduced motion is each transition's own decision: a class
+// transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`.
+import { cleanup, effect, LayoutAnimation, reduceMotion, signal, untracked } from "nsh";
 
 /** Milliseconds by what moves. */
 export const durations = {
@@ -15,9 +17,77 @@ export const durations = {
   beat: 60,
 };
 
+/**
+ * Waiting: how long before a wait shows, and how it grows (mewla's table), in milliseconds. Under `quiet` nothing is
+ * drawn but the press (most answers arrive inside it); a placeholder once drawn stays at least `hold`, so it never
+ * flashes; from `slow` it says it is slow; from `late` it offers Try again. `waitPhase` (`src/app/feedback.ts`) follows it.
+ */
+export const waits = { quiet: 150, hold: 300, slow: 3_000, late: 15_000 };
+
 /** The transition durations as classes, written out whole so the build checks them. */
 export const paced = {
   quick: "duration-150",
   state: "duration-200",
   morph: "duration-260",
 };
+
+/** Structural motion: a critically damped spring, which settles without overshoot (from a flick in about 300 ms, as
+ * ChatGPT's drawer does). The sessions drawer, the panels' page and every glide of the window's layout move on it. */
+export const structural = { stiffness: 420, damping: 42, mass: 1 };
+/** How long `structural` takes to settle from rest to within a thousandth of its way (ωt ≈ 9.2 at ω = √420). */
+const settle = 450;
+
+const streams = signal(0);
+/**
+ * Marks a surface that is streaming while `live` holds (a conversation taking a turn), for the calling scope: no
+ * `glide` runs meanwhile. A glide animates every frame of its commit, app-wide (nsh's docs/animation.md, "Layout
+ * animation"), so one fired while words arrive would spring the growing rows along with the layout. Call it while rendering.
+ */
+export function streaming(live: () => boolean) {
+  effect(() => {
+    if (!live()) return;
+    streams.update((count) => count + 1);
+    cleanup(() => streams.update((count) => count - 1));
+  });
+}
+
+/**
+ * Makes `change` a glide: the frames it moves (an island, a dock, the pane beside a sidebar) spring to their new places
+ * on the UI thread, what it adds fades in at its place and what it removes fades out at its own while its neighbours
+ * close the gap (a removed view takes no room from the start). For a change the pointer or a finger asked for: a
+ * keystroke's (a shortcut, the palette, the menu bar) is `change` at once, as is every change under reduced motion and
+ * while a conversation streams (`streaming`).
+ */
+export function glide(change: () => void) {
+  if (!reduceMotion() && untracked(streams) === 0) {
+    const fade = { type: "easeOut", property: "opacity", duration: durations.quick } as const;
+    LayoutAnimation.configureNext({ duration: settle, update: { type: "spring", ...structural }, create: fade, delete: { ...fade, type: "easeIn" } });
+  }
+  change();
+}
+
+/** The side of its trigger a popup went on (nsh's `onPosition` placement), and how it lines up along it. */
+export type PopupSide = "top" | "bottom" | "left" | "right";
+export type PopupAlign = "start" | "center" | "end";
+
+/** The popup's corner nearest its trigger, written out whole: above or below it, the corner along the line mirrors for
+ * a right-to-left language (`rtl:`); beside it, along the vertical. */
+const origins: Record<PopupSide, Record<PopupAlign, string>> = {
+  bottom: { start: "origin-top-left rtl:origin-top-right", center: "origin-top", end: "origin-top-right rtl:origin-top-left" },
+  top: { start: "origin-bottom-left rtl:origin-bottom-right", center: "origin-bottom", end: "origin-bottom-right rtl:origin-bottom-left" },
+  right: { start: "origin-top-left", center: "origin-left", end: "origin-bottom-left" },
+  left: { start: "origin-top-right", center: "origin-right", end: "origin-bottom-right" },
+};
+
+/**
+ * A popup that grows out of its trigger and goes back into it (Emil Kowalski's origin-aware popovers; nsh's guides,
+ * "Popups grow from where they belong"): from the corner nearest the trigger, from 96 % and clear, eased out over
+ * `paced.state`; it leaves the same way and faster (`paced.quick`). For nsh's `Popover`, `Menu` and `ContextMenu`
+ * (`popupClass` + `popupStartingClass` + `popupEndingClass`); nsh shows and hides them at once under reduced motion,
+ * and so does the class. Modals stay centred and do not use it.
+ */
+export const popupMotion = (side: PopupSide, align: PopupAlign = "start") => ({
+  class: `transition ${paced.state} ease-out motion-reduce:transition-none ${origins[side][align]}`,
+  starting: "opacity-0 scale-[0.96]",
+  ending: `opacity-0 scale-[0.96] ${paced.quick}`,
+});

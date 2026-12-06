@@ -1,5 +1,7 @@
 // A slim column of ticks, one per prompt (a tick stands for a run of turns when they outnumber what fits); the
 // current turn's is longest. Hover previews the prompt, press or wheel jumps, Mod+Alt+Up/Down step from anywhere.
+// Motion: a press glides to a near turn; steps by key or wheel land at once (a scrub plays nothing), and the ticks follow
+// the pointer without easing, as a scrub wants.
 import { signal, Text, View, type WheelEvent } from "nsh";
 import { Tooltip } from "nsh/base";
 import { appKey } from "../ui/app-keys";
@@ -36,22 +38,23 @@ export function wheelStep(event: Pick<WheelEvent, "delta" | "deltaMode">, carrie
   return { steps: steps || 0, carried: total - steps * travel };
 }
 
-export function TurnRail(props: { turns: { key: string; text: string }[]; current: number; onJump: (index: number) => void }) {
+/** `onJump`'s `glide`: a press may glide there; a step by key or wheel lands at once. */
+export function TurnRail(props: { turns: { key: string; text: string }[]; current: number; onJump: (index: number, glide: boolean) => void }) {
   const height = signal(0);
   const hovered = signal<number>();
   // The last jump target; until the conversation reports a new current turn, steps continue from it so quick steps do not repeat.
   let aim: { to: number; from: number } | undefined;
   const last = () => props.turns.length - 1;
-  const jump = (index: number) => {
+  const jump = (index: number, glide: boolean) => {
     const to = Math.max(0, Math.min(last(), index));
     aim = { to, from: props.current };
-    props.onJump(to);
+    props.onJump(to, glide);
   };
   const step = (by: number) => {
     if (props.turns.length < 2) return;
     const from = aim?.from === props.current ? aim.to : props.current;
     // Nothing read yet: Down goes to the first turn.
-    jump(from < 0 ? (by > 0 ? 0 : last()) : from + by);
+    jump(from < 0 ? (by > 0 ? 0 : last()) : from + by, false);
   };
   appKey(turnKeys.previous, () => step(-1), { when: "always" });
   appKey(turnKeys.next, () => step(1), { when: "always" });
@@ -90,10 +93,10 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
                   role="button"
                   accessibilityLabel={`Jump to prompt ${turnOf(tick()) + 1}: ${previewOf(turn()?.text ?? "")}`}
                   accessibilityState={{ selected: current() }}
-                  onPress={() => jump(turnOf(tick()))}
+                  onPress={() => jump(turnOf(tick()), true)}
                   onMouseEnter={() => hovered.set(index())}
                   tooltip={
-                    <Tooltip placement="right" delay={150} offset={6} class="max-w-72 gap-1 rounded-(--radius-control) border border-border bg-popover px-2.5 py-1.5 shadow-sm">
+                    <Tooltip placement="right" delay={150} offset={6} class="max-w-72 gap-1 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2.5 py-1.5 shadow-sm">
                       <Text class="line-clamp-4 text-xs text-popover-foreground">{previewOf(turn()?.text ?? "")}</Text>
                       <If when={more()}>
                         <Text class="text-xs text-faint">{`and ${more()} more ${more() === 1 ? "prompt" : "prompts"}`}</Text>

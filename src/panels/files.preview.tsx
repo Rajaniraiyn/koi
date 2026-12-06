@@ -55,10 +55,10 @@ mount(() => (
     </View>
     <Text class="p-1 text-sm text-foreground">{`Opened: ${opened()}`}</Text>
     <View class="flex-1 flex-row">
-      <View testID="desk" class="flex-1 border border-border">
+      <View testID="desk" class="flex-1 border-(length:--hairline) border-border">
         <If when={session()}>{(id) => <FilesPanel host={host} workspace={workspace} session={id()} panel={{ kind: "files" }} {...panelActions(host, workspace, "files")} />}</If>
       </View>
-      <View testID="phone" class="w-72 border border-border">
+      <View testID="phone" class="w-72 border-(length:--hairline) border-border">
         <If when={mirror()}>{(remote) => <FilesPanel host={remote()} workspace={workspace} session={session()} panel={{ kind: "files" }} {...panelActions(remote(), workspace, "files")} />}</If>
       </View>
     </View>

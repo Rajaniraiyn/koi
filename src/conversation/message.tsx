@@ -36,6 +36,10 @@ export function Prompt(props: { message: AgentMessage }) {
   );
 }
 
+/** An image in a reply: at most the text's width (the TextView's own cap) and a fixed height, fitted whole, so a huge
+ * one cannot take over the thread or move it far as it loads. */
+export const replyImage = "max-h-96 object-contain";
+
 const prose = () => ({
   root: `gap-2.5 ${proseText()} text-foreground`,
   heading: "mt-2.5 font-semibold leading-snug first:mt-0",
@@ -51,17 +55,18 @@ const prose = () => ({
   listMarker: "text-muted-foreground tabular-nums",
   blockquote: "gap-2 border-l-2 border-input pl-3 text-muted-foreground",
   code: `rounded-sm bg-muted px-1 py-px font-mono ${type.code}`,
-  codeBlock: "overflow-hidden rounded-(--radius) border border-line bg-card",
+  codeBlock: "overflow-hidden rounded-(--radius) border-(length:--hairline) border-line bg-card",
   codeBlockHeader: "gap-0.5 p-1",
   codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
   link: "text-info no-underline",
+  image: replyImage,
   table: "gap-1",
   tableGrid: "overflow-hidden rounded-(--radius-control) border-line",
   tableRow: "border-line",
   tableCell: "border-line px-3 py-1.5",
   tableHeaderCell: "bg-muted font-semibold",
   rule: "my-2 border-line",
-  footnotes: "mt-2 border-t border-line pt-3 text-xs text-muted-foreground",
+  footnotes: "mt-2 border-t-(length:--hairline) border-line pt-3 text-xs text-muted-foreground",
 });
 
 export const Words = (props: { words: SegmentWords; onLink?: (url: string) => void }) => (

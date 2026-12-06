@@ -22,7 +22,7 @@ function Task(props: { prompt: string }) {
   const open = signal(false);
   const long = () => props.prompt.split("\n").length > 4 || props.prompt.length > 320;
   return (
-    <View class="gap-1 rounded-(--radius) border border-border bg-card px-3 py-2">
+    <View class="gap-1 rounded-(--radius) border-(length:--hairline) border-border bg-card px-3 py-2">
       <Pressable
         onPress={() => open.set(!open())}
         disabled={!long()}
@@ -43,7 +43,7 @@ function Task(props: { prompt: string }) {
 
 function Report(props: { result?: string; error?: string }) {
   return (
-    <View class="gap-1 border-t border-border pt-3">
+    <View class="gap-1 border-t-(length:--hairline) border-border pt-3">
       <Text class="text-xs font-medium text-muted-foreground">{props.error && !props.result ? "Error" : "Report"}</Text>
       <If when={props.result}>{(result) => <TextView selectable markdown={result()} classes={prose()} />}</If>
       <If when={props.error}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
@@ -88,7 +88,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
         return (
           <ToolScope.Provider value={scope}>
             <View class="flex-1">
-              <View accessibilityLiveRegion="polite" class="gap-1 border-b border-border px-4 py-3">
+              <View accessibilityLiveRegion="polite" class="gap-1 border-b-(length:--hairline) border-border px-4 py-3">
                 <View class="flex-row items-center gap-2">
                   <StatusMark status={facts().status} />
                   <Text class="line-clamp-2 shrink text-sm font-medium text-foreground">{facts().name}</Text>

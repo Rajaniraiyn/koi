@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { Host } from "../host";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 
 /** `waiting`: the prompt will go once it can. */
 export type Notice = { text: string; tone?: "error" | "waiting"; actions?: { label: string; onPress: () => void }[] };
@@ -19,7 +19,7 @@ export function ComposerNotice(props: { notice: Notice }) {
         {(action) => (
           <>
             <Text class="text-sm text-faint">·</Text>
-            <Button accessibilityLabel={action().label} onPress={action().onPress} class={`rounded-(--radius-control) ${hover("hover:opacity-80")} active:opacity-60 ${focusRing}`}>
+            <Button accessibilityLabel={action().label} onPress={action().onPress} class={`rounded-(--radius-control) ${hover("hover:opacity-80")} ${press.dim()} ${focusRing}`}>
               <Text class="text-sm font-medium text-foreground">{action().label}</Text>
             </Button>
           </>

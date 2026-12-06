@@ -11,11 +11,12 @@ import { iconSize, smallHeight } from "../ui/scale";
 import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
 import { disclosure } from "./disclosure";
+import { replyImage } from "./message";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
 import { Tool } from "./tool";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 
 const running = (step: Step) => isTool(step) && (step.state === "input-streaming" || step.state === "input-available" || step.state === "approval-responded");
 
@@ -45,7 +46,7 @@ export function summary(steps: Step[]) {
 }
 
 /** Classes of a thought's words, and of the interim words in a turn's log: quieter than the reply. */
-export const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)" };
+export const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)", image: replyImage };
 
 /** `id` keeps its open state: unique in the session. */
 function Thought(props: { step: ReasoningUIPart; id: string }) {
@@ -94,10 +95,10 @@ export function Work(props: { steps: Step[]; onApprove: Approve }) {
       <Collapsible
         reveal
         open={open()}
-        content={<View class="ml-1.5 border-l border-border pl-3"><Steps steps={steps()} group={group()} onApprove={props.onApprove} /></View>}
+        content={<View class="ml-1.5 border-l-(length:--hairline) border-border pl-3"><Steps steps={steps()} group={group()} onApprove={props.onApprove} /></View>}
       >
         {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
-        <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}>
+        <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}>
           <Glyph icon={open() ? ChevronDown : ChevronRight} role="inline" class="text-muted-foreground" />
           <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{label()}</Text>
         </Pressable>

@@ -27,16 +27,18 @@
 //   with the rows' real trailing content (a favorite's star, a shortcut).
 // - Screen readers still hear it: the rows are `menuitemradio` with `checked`. The OS's own menus (iOS's, macOS's and
 //   Windows' context menus) keep their system checkmark, which is theirs to draw.
-import { computed, effect, keymap, Scroll, signal, Text, token, View, type ViewRef, windowSize } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type ViewRef, windowSize } from "nsh";
 import { Button, MenuButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
 import { conventions } from "../lib/traits";
+import { feedback } from "../app/feedback";
 import { buttonItems, KeepsFocus, sheeted } from "./actions";
 import { Surface } from "./material";
 import { concentric, iconSize, row, rowLarge } from "./scale";
 import { BottomSheet } from "./sheet";
-import { hover, focusRing } from "./states";
+import { hover, focusRing, press } from "./states";
+import { popupMotion, type PopupSide } from "./motion";
 import { type } from "./type";
 
 export { sheeted };
@@ -86,7 +88,7 @@ export function ChoiceRow<Id extends string>(props: {
       accessibilityLabel={props.choice.accessibilityLabel ?? props.choice.label}
       // The chosen row keeps its fill under the pointer and the keyboard's focus: `aria-checked:` outranks `hover:`,
       // `focus:` and `active:`.
-      class={`group ${props.choice.detail ? rowLarge : row} flex-row items-center gap-3 px-3 py-2 ${hover("hover:bg-hover")} focus:bg-hover active:bg-selected aria-checked:bg-selected disabled:opacity-40 ${focusRing}`}
+      class={`group ${props.choice.detail ? rowLarge : row} flex-row items-center gap-3 px-3 py-2 ${hover("hover:bg-hover")} focus:bg-hover ${press.fill()} aria-checked:bg-selected disabled:opacity-40 ${focusRing}`}
       style={{ borderRadius: rowRadius() }}
     >
       <If when={props.choice.icon}>
@@ -110,7 +112,7 @@ export function QuietRow(props: { label: string; onPress: () => void; accessibil
     <Button
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      class={`${row} flex-row items-center px-3 ${hover("hover:bg-hover")} focus:bg-hover active:bg-selected ${focusRing}`}
+      class={`${row} flex-row items-center px-3 ${hover("hover:bg-hover")} focus:bg-hover ${press.fill()} ${focusRing}`}
       style={{ borderRadius: rowRadius() }}
     >
       <Text class={`line-clamp-1 ${type.body} text-muted-foreground`}>{props.label}</Text>
@@ -182,6 +184,19 @@ export function ChoiceSurface(props: {
 }) {
   // Decided as it opens and kept while it is open; an opening by the app (a shortcut) decides the same way.
   const form = computed<PickerForm | undefined>((was) => (props.open ? (was ?? (sheeted() ? "sheet" : "popover")) : undefined));
+  // The side it went on (the other one when the room asks), so it grows out of the trigger and goes back into it.
+  const side = signal<PopupSide>(props.placement ?? "bottom");
+  // A press opens it out of its trigger; a shortcut (Mod+Shift+M) shows it at once, as what the keyboard does never
+  // animates (Emil Kowalski). Decided as it opens.
+  // It keeps the opening's way while it closes, so a pressed one goes back into its trigger.
+  let pressed = false;
+  const byPress = signal(false);
+  effect(() => {
+    if (!props.open) return;
+    byPress.set(untracked(() => pressed));
+    pressed = false;
+  });
+  const motion = () => (byPress() ? popupMotion(side()) : { class: "", starting: "", ending: "" });
   return (
     <>
       <KeepsFocus>
@@ -194,9 +209,12 @@ export function ChoiceSurface(props: {
           align="start"
           offset={6}
           margin={8}
-          popupClass={`${props.popoverClass ?? "w-96"} max-w-full`}
+          onPosition={({ placement }) => side.set(placement)}
+          popupClass={`${props.popoverClass ?? "w-96"} max-w-full ${motion().class}`}
+          popupStartingClass={motion().starting}
+          popupEndingClass={motion().ending}
           popupStyle={props.popoverHeight ? { maxHeight: props.popoverHeight } : undefined}
-          trigger={props.trigger(() => props.onOpenChange(!props.open))}
+          trigger={props.trigger(() => ((pressed = !props.open), props.onOpenChange(!props.open)))}
         >
           <Surface kind="popover" accessibilityLabel={props.accessibilityLabel} class="max-h-full shrink overflow-hidden rounded-(--radius)">
             {props.popover()}
@@ -285,7 +303,10 @@ export function Picker<Id extends string>(props: {
   const chosenAt = () => props.choices.findIndex((choice) => choice.id === props.value);
   const choose = (choice: Choice<Id>) => {
     open.set(false);
-    if (!choice.disabled && choice.id !== props.value) props.onChange(choice.id);
+    if (choice.disabled || choice.id === props.value) return;
+    // A press chose it (the arrows only move the focus): a selection tick under the finger.
+    feedback.selectionChanged();
+    props.onChange(choice.id);
   };
   arrowKeys(open, () => rows, chosenAt);
   if (conventions.picker === "system")

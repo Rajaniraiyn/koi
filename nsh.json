@@ -81,7 +81,8 @@
     "clipboard": true,
     "picker": true,
     "share": true,
-    "speech": true
+    "speech": true,
+    "audio": true
   },
   "dependencies": {
     "koi-lan": {

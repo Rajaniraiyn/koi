@@ -8,7 +8,7 @@ import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { hover as hovers } from "../lib/input";
 import { material } from "../ui/material";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 
 const statusTone = { failed: "text-destructive", waiting: "text-warn", none: "text-muted-foreground" };
 /** The popup of a hover card: a popover's material, as wide as a card reads. The card is a pointer's preview of what a
@@ -37,13 +37,14 @@ export function Row(props: {
       onPress={() => props.onToggle?.()}
       disabled={!props.detail}
       accessibilityLabel={props.title}
-      class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
+      class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
     >
       <If when={!props.running} else={<Spinner size={iconSize.inline} />}>
         <Icon icon={props.icon} size={iconSize.inline} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
       </If>
       <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`}>{props.title}</Text>
-      <If when={props.status}>{(status) => <Text class={`text-xs ${tone()}`}>{status()}</Text>}</If>
+      {/* Steady digits: a subagent's status counts its seconds and steps as it runs, and the chevron after it stays put. */}
+      <If when={props.status}>{(status) => <Text class={`text-xs tabular-nums ${tone()}`}>{status()}</Text>}</If>
       {props.trailing}
       <If when={props.detail}>
         <Glyph icon={props.open ? ChevronDown : ChevronRight} role="mark" class="text-muted-foreground" />

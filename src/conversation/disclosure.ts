@@ -33,6 +33,12 @@ export const stepsOpen = (scope: Scope, section: string) => disclosure(scope).op
 // The shown conversation of each session flips the steps of the turn being read (`toggleSteps`).
 const togglers = new Map<string, () => void>();
 
+// A flip from a shortcut, a menu or the command palette is instant: a keyboard action shows its result at once rather
+// than playing it. A log's reveal reads this as its `open` changes, in the same update; the next turn clears it.
+const sudden = signal(false);
+/** Whether a log opening or closing now plays its reveal: a press on its row does, a keyboard command does not. */
+export const reveals = () => !sudden();
+
 /** Lets `toggleSteps` reach this conversation's turn being read, until the caller's owner goes. */
 export function onToggleSteps(scope: Scope, toggle: () => void) {
   const key = keyOf(scope);
@@ -41,4 +47,10 @@ export function onToggleSteps(scope: Scope, toggle: () => void) {
 }
 
 /** Opens or closes the steps of the turn being read in a session's shown conversation. */
-export const toggleSteps = (scope: Scope) => togglers.get(keyOf(scope))?.();
+export function toggleSteps(scope: Scope) {
+  const toggle = togglers.get(keyOf(scope));
+  if (!toggle) return;
+  sudden.set(true);
+  toggle();
+  setTimeout(() => sudden.set(false));
+}

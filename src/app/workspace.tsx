@@ -17,12 +17,12 @@ import { Button, IconButton } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { type } from "../ui/type";
-import { gap, islands, paneClass, TitleBar } from "../ui/title-bar";
+import { gap, inactive, islands, paneClass, TitleBar } from "../ui/title-bar";
 import { hardwareKeyboard } from "../lib/input";
 import { stacked } from "../ui/space";
 import { Draft } from "./draft";
 import { keys } from "./keys";
-import { pairingDialog, shown, sidebarDocked, toggleSidebar } from "./nav";
+import { pairingDialog, pressSidebar, shown, sidebarDocked } from "./nav";
 import { shareAnchor } from "./share";
 
 /** The title bar's leading controls while the sidebar is not docked. */
@@ -30,7 +30,7 @@ function Leading() {
   return (
     <If when={!sidebarDocked()}>
       <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
-        <IconButton kind="bar" icon={PanelLeftOpen} label="Show sidebar" shortcut={keys.sidebar} onPress={toggleSidebar} />
+        <IconButton kind="bar" icon={PanelLeftOpen} label="Show sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
         <IconButton kind="bar" icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
         <ToolbarSeparator class="h-(--icon-bar) w-px bg-line" />
       </Toolbar>
@@ -57,12 +57,13 @@ function SessionHeader(props: { host: Host; id?: string }) {
     const session = info();
     return session ? stateOf(props.host, session) : "idle";
   };
+  const dim = inactive("title");
   return (
     <View ref={shareAnchor()} class="min-w-0 shrink flex-row items-center gap-2.5">
       <If when={state() !== "idle" && state() !== "unread"}>
         <StateMark state={state()} />
       </If>
-      <Text class="line-clamp-1 min-w-0 shrink text-sm font-semibold text-foreground">{props.id ? (info()?.title ?? "Session") : "New session"}</Text>
+      <Text class={`line-clamp-1 min-w-0 shrink text-sm font-semibold text-foreground ${dim()}`}>{props.id ? (info()?.title ?? "Session") : "New session"}</Text>
       <If when={info()}>{(session) => <Breadcrumb target={{ host: props.host, path: session().workspace, scratch: isScratch(props.host, session().workspace) }} />}</If>
     </View>
   );
@@ -86,7 +87,7 @@ function SessionActions(props: { host: Host; id: string }) {
 function Bar() {
   return (
     <If when={!stacked()}>
-      <TitleBar class={islands() ? "" : "border-b border-line"}>
+      <TitleBar class={islands() ? "" : "border-b-(length:--hairline) border-line"}>
         <Leading />
         <View class="flex-1" />
       </TitleBar>

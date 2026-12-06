@@ -9,11 +9,12 @@ import type { AgentMessage, AgentPart } from "../host/messages";
 import { folderOf, nameOf, normalize } from "../app/links";
 import { display } from "../settings/preferences";
 import { Button, IconButton } from "../ui/button";
-import { iconSize, small } from "../ui/scale";
+import { iconSize, small, tiny } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
-import { gripClass, PanelBar, State } from "./parts";
+import { gripClass, PanelBar, State, Waiting } from "./parts";
+import { showsWait, waitPhase } from "../app/feedback";
 import { Segmented } from "../ui/segmented";
 
 import { Counts } from "../conversation/file-changes";
@@ -145,6 +146,11 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
     const error = changes.error();
     return error === undefined ? undefined : messageOf(error);
   };
+  // Content and state: the first read's placeholder by the waiting thresholds; a refresh keeps the diff and shows its
+  // spinner in the bar.
+  const phase = waitPhase(() => !shown() && !failure());
+  const ready = () => (showsWait(phase()) ? undefined : shown());
+  const refreshPhase = waitPhase(() => changes.loading() && !!changes());
 
   return (
     <View class="flex-1 bg-background" onLayout={({ bounds }) => width.set(bounds.size.width)}>
@@ -159,20 +165,22 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
           )}
         </If>
         <View class="flex-1" />
-        <If when={changes.loading() && changes()}>
-          <Spinner label="Refreshing" />
-        </If>
         <If when={wide()}>
           <Segmented label="Diff layout" options={layouts} value={chosenLayout()} onChange={chosenLayout.set} />
         </If>
+        {/* A refresh shows in Refresh's own place, at its size, so nothing in the bar moves. */}
         <If when={!props.panel.turn}>
-          <IconButton kind="chip" icon={RotateCw} label="Refresh" onPress={changes.refetch} />
+          <If when={showsWait(refreshPhase())} else={<IconButton kind="chip" icon={RotateCw} label="Refresh" onPress={changes.refetch} />}>
+            <View class={`${tiny} items-center justify-center`}>
+              <Spinner label="Refreshing" />
+            </View>
+          </If>
         </If>
       </PanelBar>
       <If
-        when={shown()}
+        when={ready()}
         else={
-          <If when={failure()} else={<State title="Reading changes…"><Spinner label="Reading changes" /></State>}>
+          <If when={failure()} else={<Waiting phase={phase()} title="Reading changes…" slow={`Still asking git on ${props.host.name}…`} onRetry={changes.refetch} />}>
             {(message) => (
               <State icon={TriangleAlert} title="Couldn't read the changes" detail={message()}>
                 <Button label="Try again" onPress={changes.refetch} />
@@ -222,7 +230,7 @@ function Review(props: {
   });
   const open = (path: string) => props.open({ kind: "file", path: `${props.workspace}/${path}` });
   const header = (file: DiffFile) => (
-    <Pressable onPress={() => diff()?.toggleFile(file.path)} accessibilityLabel={`${file.collapsed ? "Expand" : "Collapse"} ${file.path}`} class={`flex-1 flex-row items-center gap-2 border-b border-border bg-secondary pl-2 pr-1 ${focusRing}`}>
+    <Pressable onPress={() => diff()?.toggleFile(file.path)} accessibilityLabel={`${file.collapsed ? "Expand" : "Collapse"} ${file.path}`} class={`flex-1 flex-row items-center gap-2 border-b-(length:--hairline) border-border bg-secondary pl-2 pr-1 ${focusRing}`}>
       <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.mark} class="text-muted-foreground" />
       <Text class={`font-mono text-xs ${statuses[file.status][1]}`}>{statuses[file.status][0]}</Text>
       <Text class="line-clamp-1 flex-1 text-xs font-medium text-foreground">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</Text>

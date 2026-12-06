@@ -2,8 +2,9 @@
 // way, and the live tail; then a footer with the files the turn changed and what it used. Open states live in the
 // disclosure store, by section key, so they survive the list reusing this cell and the session going off screen.
 //
-// Motion: the log opens and closes with `Collapsible`'s reveal (a spring, at once with reduced motion) and the chevron
-// swaps with it; the summary's words change in place (each second while live: no motion, and no live region).
+// Motion: the log opens and closes with `Collapsible`'s reveal (a spring, at once with reduced motion, and at once when a
+// keyboard command flips it: `reveals`) and the chevron swaps with it; the summary's words change in place (each second
+// while live: no motion, and no live region).
 import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView } from "nsh/base";
 import { ChevronDown, ChevronRight, FileDiff, ListChecks, ListTodo } from "nsh-icon-lucide";
@@ -14,9 +15,9 @@ import { Button } from "../ui/button";
 import { Glyph, Icon } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 import type { Approve } from "./approval";
-import { disclosure, stepsOpen } from "./disclosure";
+import { disclosure, reveals, stepsOpen } from "./disclosure";
 import { Counts } from "./file-changes";
 import { type Block, type Files, type Fold, foldTurn, type Item, type Section, type Summary, summaryLine } from "./fold";
 import { Bubble, Words } from "./message";
@@ -101,7 +102,7 @@ function BlockView(props: { block: Block; open: boolean; built: boolean; after: 
     <If when={log()} else={<If when={item()}>{(shown) => <View class={props.after ? "pt-3" : ""}><ItemView item={shown()} shown onApprove={props.onApprove} onLink={props.onLink} /></View>}</If>}>
       {(items) => (
         <Collapsible
-          reveal
+          reveal={reveals()}
           open={props.open}
           content={
             <If when={props.built}>
@@ -172,7 +173,7 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
             onPress={toggle}
             accessibilityLabel={summary().sentence}
             accessibilityState={{ expanded: open(), busy: props.live }}
-            class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
+            class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
           >
             <SummaryFace summary={summary()} live={props.live} open={open()} opens />
           </Pressable>
@@ -215,7 +216,7 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
           <Pressable
             onPress={() => openPanel(at().host, at().session, { kind: "changes", turn: props.turnKey })}
             accessibilityLabel={`${said()}, ${props.files.added} lines added, ${props.files.removed} removed`}
-            class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
+            class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
           >
             <Icon icon={FileDiff} size={iconSize.inline} class="text-muted-foreground" />
             <Text class={`text-xs text-foreground/80 ${hover("group-hover:text-foreground")}`}>{said()}</Text>
@@ -231,15 +232,17 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
 }
 
 /**
- * The agent's half of a turn. `live` while it runs (`waiting` on the user), `seconds` into it. `onHide` puts the
+ * The agent's half of a turn. `live` while it runs (`waiting` on the user), `seconds` into it; `hold` while the reader is
+ * up in it, off the end, so its words do not fold away under them (`foldTurn`). `onHide` puts the
  * turn's top in view as a long log closes from its end. `compact` is for little room: plug the conversation's
  * `compact()` from `src/ui/space.tsx` in here once it lands (regular until then).
  */
-export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; modelName?: (id: string) => string; onHide: () => void; compact?: boolean } & Handlers) {
+export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; hold?: boolean; modelName?: (id: string) => string; onHide: () => void; compact?: boolean } & Handlers) {
   const replies = computed(() => props.turn.messages.filter((message) => message.role !== "user"), {
     equals: (a, b) => a.length === b.length && a.every((message, index) => message === b[index]),
   });
-  const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, showReasoning: display().showReasoning }, before));
+  // `hold` is read only while live, so the reader's scrolling reaches no finished turn's fold.
+  const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, hold: props.live && props.hold, showReasoning: display().showReasoning }, before));
   const metadata = () => replies().findLast((message) => message.metadata)?.metadata;
   const usage = () => !!usageOf(metadata(), props.modelName);
   const footer = () => !props.live && (fold().files.count > 0 || usage());

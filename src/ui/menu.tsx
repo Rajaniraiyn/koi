@@ -9,7 +9,7 @@ import { focusComposer } from "../app/focus";
 import { type Action, type ActionGroup, ActionAnchor, Actions, ActionsMenu, systemItems } from "./actions";
 import { Glyph, Icon } from "./glyph";
 import { control, iconSize } from "./scale";
-import { focusRing, hover } from "./states";
+import { focusRing, hover, press } from "./states";
 import { type } from "./type";
 
 export type MenuAction<Id extends string = string> = Action<Id> & {
@@ -67,13 +67,16 @@ export function ContextMenu<Id extends string>(props: Props<Id> & { title?: stri
 export function MenuTrigger(props: { label?: string; icon?: string; iconClass?: string; accessibilityLabel: string; kind?: "control" | "bar"; chevron?: boolean; tooltip?: JSX.Element; class?: string; onPress?: () => void; ref?: (ref: ViewRef) => void; children?: JSX.Element }) {
   const anchor = ActionAnchor();
   const iconOnly = () => !props.label && !props.children;
-  // Alone, its icon is an icon button's and so is its frame (a full target); labelled, it gives way to its row.
-  const look = () => `group ${control} ${iconOnly() ? "" : "min-w-0 shrink"} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 ${hover("hover:bg-hover")} active:bg-selected ${focusRing} ${props.class ?? ""}`;
+  // Alone, its icon is an icon button's and so is its frame (a full target); labelled, it gives way to its row. It stays
+  // pressed while what it opened is open (nsh gives a menu's or popover's trigger `aria-expanded:`), so the surface
+  // reads as its own (nsh's guides: "a button that owns a menu must remain visibly pressed or open").
+  const look = () =>
+    `group ${control} ${iconOnly() ? "" : "min-w-0 shrink"} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-expanded:bg-selected ${focusRing} ${props.class ?? ""}`;
   const iconSizeOf = () => (props.kind === "bar" ? iconSize.bar : iconOnly() ? iconSize.control : iconSize.inline);
   const content = () => (
     <>
       <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSizeOf()} class={props.iconClass ?? `text-muted-foreground ${hover("group-hover:text-foreground")}`} />}</If>
-      <If when={props.label}>{(label) => <Text class={`line-clamp-1 shrink ${type.label} font-medium text-foreground`}>{label()}</Text>}</If>
+      <If when={props.label}>{(label) => <Text class={`line-clamp-1 shrink select-none ${type.label} font-medium text-foreground`}>{label()}</Text>}</If>
       {props.children}
       <If when={props.chevron}>
         <Glyph icon={ChevronDown} role="mark" class="text-faint" />

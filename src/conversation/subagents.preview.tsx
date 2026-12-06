@@ -19,7 +19,7 @@ mount(() => (
     <View class="flex-1"><If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If></View>
     <If when={subagent()}>
       {(shown) => (
-        <View accessibilityLabel="Subagent panel" class="w-96 border-l border-border">
+        <View accessibilityLabel="Subagent panel" class="w-96 border-l-(length:--hairline) border-border">
           <SubagentPanel host={host} workspace={shown().workspace} session={session()} panel={shown().panel} />
         </View>
       )}

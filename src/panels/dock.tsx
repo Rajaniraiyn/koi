@@ -15,7 +15,8 @@ import { type Space, spaceOf, stacked } from "../ui/space";
 import { material, Surface } from "../ui/material";
 import { bar, barRow, small } from "../ui/scale";
 import { Tab, TabLabel, tabGap } from "../ui/tab";
-import { gap, islandClass, islands as islandsShown, stripHeight, TitleBar } from "../ui/title-bar";
+import { glide } from "../ui/motion";
+import { gap, inactive, islandClass, islands as islandsShown, stripHeight, TitleBar } from "../ui/title-bar";
 import {
   closePanelIn,
   conversationKey,
@@ -54,7 +55,9 @@ const DragPreview = (props: { title: string; icon: string }) => (
  * starts under the status bar; both end clear of a landscape phone's side inset. */
 function CompactHeader(props: { title: string; side: Side; onClose: () => void }) {
   return (
-    <View class={`border-b border-line ${props.side === "right" ? "pt-[env(safe-area-inset-top)]" : ""}`}>
+    // The top inset as a length, not `env()`: a drawer lies over the area as an overlay, where Android's host resolves
+    // `env(safe-area-inset-top)` to nothing (the panels' page had its header under the status bar so).
+    <View class="border-b-(length:--hairline) border-line" style={{ paddingTop: props.side === "right" ? safeArea().top : 0 }}>
       {/* An inset and an env length: no class adds the two. */}
       <View class={`${bar} ${barRow}`} style={{ paddingRight: token("bar-inset") + safeArea().right }}>
         <Text role="header" class="line-clamp-1 flex-1 pl-(--bar-gap) text-base font-semibold text-foreground">{props.title}</Text>
@@ -216,6 +219,10 @@ export function PanelDock(props: {
     closePanelIn(props.host, props.workspace, key);
     if (side && compact() && !keysIn(regionIn(untracked(layout), side)).length) area?.setDockOpen(side, false);
   };
+  // What a pointer asks of the islands glides: they spring to their new frames as one dock or tab group comes or goes,
+  // what leaves fading where it stood while its neighbours close the gap (`glide`). A compact drawer or sheet has its
+  // own slide, and a keystroke (Mod+`, the palette, the menu bar) changes the layout at once.
+  const pressed = (change: () => void) => (compact() ? change() : glide(change));
   const closable = (key: string) => key !== conversationKey && !(panelOf(key)?.kind === "launcher" && keysIn(layout().center).join() === key);
   const newTab = (key: string) => openBeside(props.host, props.workspace, key, { kind: "launcher", id: newPanelId() });
   const dockTitle = (side: Side) => {
@@ -238,7 +245,7 @@ export function PanelDock(props: {
       icon={shown("right") ? PanelRightClose : PanelRight}
       label={shown("right") ? "Hide secondary sidebar" : "Show secondary sidebar"}
       shortcut={keys.panel}
-      onPress={() => toggleIn(areaControls, "right")}
+      onPress={() => pressed(() => toggleIn(areaControls, "right"))}
       selected={shown("right")}
     />
   );
@@ -259,6 +266,8 @@ export function PanelDock(props: {
   // than its tabs.
   const Toolbar = (tab: DockTab) => {
     const kind = () => (inRow(tab) ? "bar" : "chip");
+    // A strip is a bar between islands: it dims as the band's rows do (`TitleBar`).
+    const dim = inactive("bar");
     // After the tabs, the last tab's slot keeps half the gap already.
     const inset = () => ({ start: alone(tab.panel) ? tabGap : tabGap - tabMargin, end: tabGap });
     const items = () => (
@@ -271,12 +280,12 @@ export function PanelDock(props: {
               {/* The header's text starts where a tab's mark does: a tab's padding in. */}
               <View class="min-w-0 shrink flex-row items-center self-stretch pl-2">{props.header()}</View>
             </If>
-            <IconButton kind={kind()} icon={Plus} label="New tab" onPress={() => newTab(tab.panel)} />
+            <IconButton kind={kind()} icon={Plus} label="New tab" onPress={() => pressed(() => newTab(tab.panel))} />
           </View>
         </View>
         <If when={tab.panel === conversationKey}>{props.actions?.()}</If>
         <If when={!compact() && several()}>
-          <IconButton kind={kind()} icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => area?.toggleZoom(tab.group)} />
+          <IconButton kind={kind()} icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => pressed(() => area?.toggleZoom(tab.group))} />
         </If>
         <If when={last(tab)}>
           <SidebarToggle />
@@ -287,7 +296,7 @@ export function PanelDock(props: {
       <If
         when={inRow(tab)}
         else={
-          <View testID="strip" class="flex-1 flex-row items-center gap-(--bar-gap) self-stretch" style={{ minHeight: stripHeight(), paddingLeft: inset().start, paddingRight: inset().end }}>
+          <View testID="strip" class={`flex-1 flex-row items-center gap-(--bar-gap) self-stretch ${dim()}`} style={{ minHeight: stripHeight(), paddingLeft: inset().start, paddingRight: inset().end }}>
             {items()}
           </View>
         }
@@ -368,13 +377,13 @@ export function PanelDock(props: {
       panels={[{ id: conversationKey, closable: false }]}
       groupClass={islands() ? "flex-1" : "flex-1 bg-background"}
       groupStyle={{ margin: half() }}
-      tabBarClass={islands() ? "flex-row" : "flex-row border-b border-line bg-background"}
+      tabBarClass={islands() ? "flex-row" : "flex-row border-b-(length:--hairline) border-line bg-background"}
       tabClass="group justify-center self-stretch"
       contentClass="flex-1"
       handleClass={islands() ? "" : "bg-line"}
       handleThumbClass={gripClass}
       handleAccessibilityLabel="Resize the panel"
-      dropIndicatorClass="rounded-(--radius-pane) border border-ring bg-primary/10"
+      dropIndicatorClass="rounded-(--radius-pane) border-(length:--hairline) border-ring bg-primary/10"
       drawerClass={material("sheet").class}
       drawerStyle={material("sheet").style}
       sheetClass={`overflow-hidden rounded-t-(--radius-pane) ${material("sheet").class}`}
@@ -392,7 +401,7 @@ export function PanelDock(props: {
           <If when={!alone(tab.panel)}>
             {/* The tab's slot is the tab's, margins too: a press that slips off a tab never moves the window. */}
             <View desktop={{ windowDrag: false }} class="flex-1 justify-center" style={{ paddingHorizontal: tabMargin }}>
-              <Tab title={title(tab.panel)} detail={panelDetail(props.host, props.workspace, tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => close(tab.panel)} />
+              <Tab title={title(tab.panel)} detail={panelDetail(props.host, props.workspace, tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))} />
             </View>
           </If>
         </View>

@@ -1,11 +1,13 @@
-import { cleanup, effect, keymap, signal, View } from "nsh";
+import { cleanup, createMotion, effect, keymap, signal, untracked, View } from "nsh";
+import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ArrowUp } from "nsh-icon-lucide";
 import { followUp, sendKey } from "../settings/preferences";
 import { iconSize, slopFor } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
+import { durations, paced } from "../ui/motion";
 import { Tip } from "../ui/button";
 
 /** How long a pressed Stop holds while the turn goes on, before it can be pressed again. */
@@ -41,6 +43,17 @@ export function holdStop(busy: () => boolean, onStop: () => (() => void) | undef
 /** One round button: Stop while the agent works and nothing is typed, Send (steering the turn) once there is text. A round button a little smaller than a control, whose press reaches past it to a full target. */
 const round = "h-(--control-sm) w-(--control-sm)";
 
+/**
+ * Send and Stop are one button whose face swaps (nsh's guides, "A changed glyph swaps, it does not jump"): its fill
+ * eases from the accent to the ink over `paced.quick`, and the new glyph grows in from 60 % and clear while the old one
+ * is gone, so the change reads as the same control changing its mind, in place. Reduced motion swaps at once.
+ */
+function Face(props: { swapped: boolean; children: JSX.Element }) {
+  // The face it opened with is simply there: only a swap moves.
+  const motion = createMotion(props.swapped ? { enter: { duration: durations.quick, keyframes: { opacity: [0, 1], scale: [0.6, 1] } } } : {});
+  return <View style={motion.style}>{props.children}</View>;
+}
+
 export function SendControls(props: {
   busy: boolean;
   empty: boolean;
@@ -53,37 +66,41 @@ export function SendControls(props: {
 }) {
   const intentLabel = () => (followUp() === "queue" ? "Queue for when the turn ends" : "Steer the running turn");
   const otherLabel = () => (followUp() === "queue" ? "steers the running turn instead" : "queues it for when the turn ends");
-  const off = () => props.empty || props.disabled;
+  const stops = () => props.busy && props.stoppable && props.empty;
+  const sendLabel = () => (props.busy ? intentLabel() : "Send");
+  // Whether the face has swapped since the button was made: read as each face is made.
+  const opened = untracked(stops);
+  let swapped = false;
+  const swap = () => untracked(() => (swapped ||= stops() !== opened));
   return (
-    <View class="flex-row items-center">
+    <Button
+      accessibilityLabel={stops() ? "Stop" : sendLabel()}
+      accessibilityState={stops() ? { busy: props.stopping } : undefined}
+      disabled={stops() ? props.stopping : props.empty || props.disabled}
+      onPress={() => (stops() ? props.onStop() : props.onSend())}
+      tooltip={
+        stops() ? (
+          <Tip label={props.stopping ? "Stopping…" : "Stop"} shortcut={props.stopping ? undefined : "escape"} />
+        ) : (
+          <Tip label={sendLabel()} shortcut={sendKey()} detail={props.busy && hardwareKeyboard() ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />
+        )
+      }
+      hitSlop={slopFor("control-sm")}
+      // Nothing to send is the button's disabled state (content/state): its fill and ink follow it natively.
+      class={`group ${round} items-center justify-center rounded-full transition-colors ${paced.quick} ease-out motion-reduce:transition-none ${stops() ? "bg-foreground disabled:opacity-40" : "bg-primary disabled:bg-selected"} ${hover("hover:opacity-90")} ${press.dim()} ${press.give} ${focusRing}`}
+    >
       <If
-        when={props.busy && props.stoppable && props.empty}
+        when={stops()}
         else={
-          <Button
-            accessibilityLabel={props.busy ? intentLabel() : "Send"}
-            disabled={off()}
-            onPress={props.onSend}
-            tooltip={<Tip label={props.busy ? intentLabel() : "Send"} shortcut={sendKey()} detail={props.busy && hardwareKeyboard() ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />}
-            hitSlop={slopFor("control-sm")}
-            class={`group ${round} items-center justify-center rounded-full bg-primary ${hover("hover:opacity-90")} active:opacity-75 disabled:bg-selected ${focusRing}`}
-          >
-            {/* Nothing to send is the button's disabled state (content/state): its ink follows it natively. */}
+          <Face swapped={swap()}>
             <Icon icon={ArrowUp} size={iconSize.control} class="text-primary-foreground group-disabled:text-muted-foreground" />
-          </Button>
+          </Face>
         }
       >
-        <Button
-          accessibilityLabel="Stop"
-          accessibilityState={{ busy: props.stopping }}
-          disabled={props.stopping}
-          onPress={props.onStop}
-          tooltip={<Tip label={props.stopping ? "Stopping…" : "Stop"} shortcut={props.stopping ? undefined : "escape"} />}
-          hitSlop={slopFor("control-sm")}
-          class={`${round} items-center justify-center rounded-full bg-foreground ${hover("hover:opacity-90")} active:opacity-75 disabled:opacity-40 ${focusRing}`}
-        >
+        <Face swapped={swap()}>
           <View class="size-2.5 rounded-xs bg-background" />
-        </Button>
+        </Face>
       </If>
-    </View>
+    </Button>
   );
 }

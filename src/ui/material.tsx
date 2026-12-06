@@ -12,6 +12,7 @@
 // nsh reports no Reduce Transparency setting; the system materials (glass, iOS's, AppKit's) follow it themselves.
 import { Shader, shadersAvailable, token, View, type Bounds, type ScrollEdgeElement, type ViewProps, type ViewStyle } from "nsh";
 import { blurs, cells, elevation, glass, visualEffects } from "../lib/traits";
+import { corners } from "./scale";
 
 export { blurs, glass, masksBlur } from "../lib/traits";
 
@@ -90,9 +91,9 @@ function fill(kind: MaterialKind, host: boolean) {
 /** `host`: drawn by a `Surface`, which also gives Android its elevation instead of a drawn shadow. */
 function look(kind: MaterialKind, host: boolean, edge?: string) {
   // Android's surfaces are bounded by their elevation, Material's way, not a hairline.
-  const border = glassy(kind) || elevation ? "" : `border ${edge ?? "border-border"}`;
+  const border = glassy(kind) || elevation ? "" : `border-(length:--hairline) ${edge ?? "border-border"}`;
   const shadow = glassy(kind) || (host && elevation) ? "" : shadows[kind];
-  return `${fill(kind, host)} ${border} ${shadow}`;
+  return `${fill(kind, host)} ${border} ${shadow} ${corners}`;
 }
 
 /** A backdrop blur of `radius` points, none for a radius that is not a positive number (a token read before the theme
@@ -109,8 +110,8 @@ function style(kind: MaterialKind, host: boolean): ViewStyle | undefined {
 
 /**
  * The material as classes and a style alone, for a component that takes no more (a `Popover`'s or `Menu`'s
- * `popupClass` / `popupStyle`, a `Dialog`, a `Button`). The classes are the fill, the edge and the shadow: add the
- * shape (`rounded-*`) and the layout. Without a view of its own, macOS before 26 draws the blur rather than an
+ * `popupClass` / `popupStyle`, a `Dialog`, a `Button`). The classes are the fill, the edge, the shadow and the OS's
+ * corner curve: add the radius (`rounded-*`) and the layout. Without a view of its own, macOS before 26 draws the blur rather than an
  * NSVisualEffectView, iOS its default material and Android a drawn shadow; `Surface` draws them all.
  */
 export const material = (kind: MaterialKind) => ({ class: look(kind, false), style: style(kind, false) });

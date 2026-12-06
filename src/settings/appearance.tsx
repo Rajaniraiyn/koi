@@ -3,6 +3,7 @@ import { ColorPicker, ColorSwatch, TextView } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
 import base from "../../theme.json";
+import { feedback } from "../app/feedback";
 import { os } from "../lib/traits";
 import { compact } from "../ui/space";
 import { Button } from "../ui/button";
@@ -45,7 +46,7 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
   const fill = (name: string) => ({ backgroundColor: color(name) });
   return (
     <View class={`absolute inset-y-0 ${props.side === "right" ? "right-0" : "left-0"} w-28 flex-row`} style={fill("background")}>
-      <View class="w-8 gap-1 border-r p-1.5" style={{ ...fill("sidebar"), borderColor: color("sidebar-border") }}>
+      <View class="w-8 gap-1 border-r-(length:--hairline) p-1.5" style={{ ...fill("sidebar"), borderColor: color("sidebar-border") }}>
         <View class="h-1 w-4 rounded-full" style={fill("faint")} />
         <View class="mt-1 h-1.5 rounded-xs" style={fill("raised")} />
         <View class="h-1.5 rounded-xs" style={fill("border")} />
@@ -57,7 +58,7 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
           <View class="h-1 w-14 rounded-full" style={fill("faint")} />
           <View class="h-1 w-10 rounded-full" style={fill("border")} />
         </View>
-        <View class="h-4.5 flex-row items-center justify-end rounded-sm border px-0.5" style={{ ...fill("card"), borderColor: color("border") }}>
+        <View class="h-4.5 flex-row items-center justify-end rounded-sm border-(length:--hairline) px-0.5" style={{ ...fill("card"), borderColor: color("border") }}>
           <View class="size-3 rounded-full" style={{ backgroundColor: accentOf(look().accent).color[props.mode] }} />
         </View>
       </View>
@@ -69,7 +70,7 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
 function SchemePreview(props: { scheme: Scheme }) {
   const isCompact = compact();
   return (
-    <View class="overflow-hidden rounded-md border border-border">
+    <View class="overflow-hidden rounded-md border-(length:--hairline) border-border">
       <View class={`relative ${isCompact() ? "h-15 w-22" : "h-18 w-28"} flex-row overflow-hidden`}>
         <If when={props.scheme === "system"} else={<Miniature mode={props.scheme === "dark" ? "dark" : "light"} />}>
           <View class={`relative ${isCompact() ? "w-11" : "w-14"} overflow-hidden`}>
@@ -87,8 +88,8 @@ function SchemePreview(props: { scheme: Scheme }) {
 function PaletteSwatch(props: { palette: Palette }) {
   const color = (name: string) => tokenOf(props.palette, colorScheme(), name);
   return (
-    <View class="h-9 w-14 flex-row overflow-hidden rounded-md border" style={{ backgroundColor: color("background"), borderColor: color("border") }}>
-      <View class="w-3.5 border-r" style={{ backgroundColor: color("sidebar"), borderColor: color("sidebar-border") }} />
+    <View class="h-9 w-14 flex-row overflow-hidden rounded-md border-(length:--hairline)" style={{ backgroundColor: color("background"), borderColor: color("border") }}>
+      <View class="w-3.5 border-r-(length:--hairline)" style={{ backgroundColor: color("sidebar"), borderColor: color("sidebar-border") }} />
       <View class="flex-1 justify-center gap-1 px-1.5">
         <View class="h-1 w-6 rounded-full" style={{ backgroundColor: color("foreground") }} />
         <View class="h-1 w-5 rounded-full" style={{ backgroundColor: color("muted-foreground") }} />
@@ -102,7 +103,7 @@ function PaletteSwatch(props: { palette: Palette }) {
 const sampleProse = () => ({
   root: `gap-2.5 text-(length:--text-prose) ${proseLeading()} text-foreground`,
   code: "rounded-sm bg-muted px-1 py-px font-mono text-(length:--text-code)",
-  codeBlock: "overflow-hidden rounded-(--radius) border border-line bg-card",
+  codeBlock: "overflow-hidden rounded-(--radius) border-(length:--hairline) border-line bg-card",
   codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
 });
 const sampleShort = "Resolve it from the test's own file:\n\n```ts\nconst config = load(\"config.json\");\n```";
@@ -135,7 +136,7 @@ function Sample() {
 export function AppearancePreview() {
   return (
     <View class="relative px-4 py-2">
-      <View class="overflow-hidden rounded-(--radius-pane) border border-border bg-card">
+      <View class="overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card">
         <Sample />
       </View>
       <View class="absolute top-3 right-5">
@@ -179,8 +180,8 @@ export function Appearance() {
                 <ColorSwatch
                   color={each().color[colorScheme()]}
                   accessibilityLabel={each().label}
-                  onPress={() => setLook({ accent: each().id })}
-                  class={`group size-(--swatch) items-center justify-center rounded-full border border-border ${focusRing}`}
+                  onPress={() => (setLook({ accent: each().id }), feedback.selectionChanged())}
+                  class={`group size-(--swatch) items-center justify-center rounded-full border-(length:--hairline) border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
                     <Icon icon={Check} size={iconSize.inline} class="text-primary-foreground" />

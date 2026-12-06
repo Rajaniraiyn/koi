@@ -50,6 +50,7 @@
       "drawer-width": "288px",
       "completion-width": "400px",
       "pane-inset": "8px",
+      "hairline": "1px",
       "blur-bar": "14px",
       "compact-height": "500px"
     },
@@ -78,6 +79,7 @@
       "raised": "#f4f4f5",
       "hover": "color-mix(in srgb, var(--foreground) 5%, transparent)",
       "selected": "color-mix(in srgb, var(--foreground) 8%, transparent)",
+      "selected-inactive": "color-mix(in srgb, var(--foreground) 8%, transparent)",
       "scrim": "rgba(16,17,20,0.36)",
       "chart-1": "#ea580c",
       "chart-2": "#0d9488",
@@ -126,6 +128,7 @@
       "raised": "#29292d",
       "hover": "color-mix(in srgb, var(--foreground) 6%, transparent)",
       "selected": "color-mix(in srgb, var(--foreground) 10%, transparent)",
+      "selected-inactive": "color-mix(in srgb, var(--foreground) 10%, transparent)",
       "scrim": "rgba(0,0,0,0.55)",
       "chart-1": "#f97316",
       "chart-2": "#2dd4bf",

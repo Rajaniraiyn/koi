@@ -60,8 +60,9 @@ export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
               class="px-2"
             />
           </View>
-          <If when={each().status === "running" ? each().last : undefined}>
-            {(last) => <Text class="line-clamp-1 pl-6 text-xs text-muted-foreground">{last()}</Text>}
+          {/* Its line is there from the run's start, so its first step fills it rather than pushing the thread down. */}
+          <If when={each().status === "running"}>
+            <Text class="line-clamp-1 pl-6 text-xs text-muted-foreground">{each().last ?? "Starting…"}</Text>
           </If>
         </View>
       )}

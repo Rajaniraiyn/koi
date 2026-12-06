@@ -14,7 +14,7 @@ import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "../sync/
 import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 import { pairingDialog } from "./nav";
 
 /** What the dialog asks of the app's machines; previews and tests give their own. */
@@ -36,14 +36,14 @@ type Choice<Id extends string> = { id: Id; label: string; detail?: string };
 
 function Choices<Id extends string>(props: { label: string; options: Choice<Id>[]; value?: Id; onChange: (id: Id) => void }) {
   return (
-    <RadioGroup accessibilityLabel={props.label} class="rounded-(--radius-control) border border-input">
+    <RadioGroup accessibilityLabel={props.label} class="rounded-(--radius-control) border-(length:--hairline) border-input">
       <Each of={props.options} key={(option) => option.id}>
         {(option) => (
           <Radio
             checked={props.value === option().id}
             onChange={() => props.onChange(option().id)}
             accessibilityLabel={option().label}
-            class={`group min-h-(--control-sm) gap-0.5 border-t border-input px-3 py-2 first:border-t-0 ${hover("hover:bg-hover")} checked:bg-selected ${focusRing}`}
+            class={`group min-h-(--control-sm) gap-0.5 border-t-(length:--hairline) border-input px-3 py-2 first:border-t-0 ${hover("hover:bg-hover")} ${press.fill()} checked:bg-selected ${focusRing}`}
           >
             <Text class="text-sm text-foreground">{option().label}</Text>
             <If when={option().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>

@@ -4,6 +4,7 @@
 import { computed, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
+import { streaming } from "../ui/motion";
 import { ArrowDown } from "nsh-icon-lucide";
 import { ImageDrop } from "../composer/attachments";
 import { Composer } from "../composer/composer";
@@ -35,7 +36,7 @@ import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { type SendIntent } from "../composer/send-controls";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models";
 import { folderName } from "../sidebar/model";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 import { compact, short } from "../ui/space";
 
 const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
@@ -57,6 +58,8 @@ export function Conversation(props: { host: Host; id: string }) {
   const messages = () => chat().messages;
   const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
   const busy = computed(() => chat().status === "submitted" || chat().status === "streaming");
+  // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
+  streaming(busy);
   // Whether the room around the conversation is compact (its Region's, else the window's): summaries say less.
   const inCompact = compact();
   const started = computed(() => messages().length > 0);
@@ -163,6 +166,7 @@ export function Conversation(props: { host: Host; id: string }) {
                     live={busy() && last()}
                     waiting={!!info()?.waiting}
                     seconds={last() ? seconds() : 0}
+                    hold={busy() && last() && !position.following()}
                     modelName={modelName()}
                     compact={inCompact()}
                     onHide={() => position.reveal(index())}
@@ -200,7 +204,7 @@ export function Conversation(props: { host: Host; id: string }) {
               accessibilityLabel="Scroll to end"
               onPress={position.toEnd}
               style={material("bar").style}
-              class={`${small} flex-row items-center gap-1.5 rounded-full px-3 ${material("bar").class} ${hover("hover:bg-accent")} active:bg-selected ${focusRing}`}
+              class={`${small} flex-row items-center gap-1.5 rounded-full px-3 ${press.give} ${material("bar").class} ${hover("hover:bg-accent")} ${press.fill()} ${focusRing}`}
             >
               <Icon icon={ArrowDown} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">Scroll to end</Text>

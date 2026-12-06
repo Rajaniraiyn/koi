@@ -21,7 +21,7 @@ function SignInTerminal(props: { terminal: Pty }) {
       accessibilityLabel="Sign-in terminal"
       onData={({ data }) => props.terminal.write(data)}
       onResize={({ cols, rows }) => props.terminal.resize(cols, rows)}
-      class="h-64 rounded-(--radius-control) border border-border bg-background pl-2 pt-1"
+      class="h-64 rounded-(--radius-control) border-(length:--hairline) border-border bg-background pl-2 pt-1"
     />
   );
 }

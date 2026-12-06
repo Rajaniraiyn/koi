@@ -168,3 +168,28 @@ test("selection precedence: a chosen picker row keeps its fill under the pointer
   await app.waitUntil(() => fill(other) === undefined);
   expect(fill(chosen)).toBe(selected);
 });
+
+// Emil-pass: a trigger that owns an open surface stays pressed until it closes (nsh's guides), and the popover settles
+// to its own look after growing out of the trigger (`popupMotion`), and leaves.
+test("a menu's trigger stays filled while its menu is open, and lets go once it closes", async () => {
+  const app = await open("./actions.preview.tsx", linux);
+  const fill = () => app.viewStyle("role:button[More]")?.backgroundColor ?? undefined;
+  await app.hover("text:Fix the build");
+  expect(fill()).toBeUndefined();
+  await app.press("role:button[More]");
+  await app.waitFor("role:menuitem[Rename]");
+  expect(fill()).toBeDefined();
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitem[Rename]", { state: "gone" });
+  await app.waitUntil(() => fill() === undefined);
+});
+
+test("the picker's popover settles fully opaque at its place, and goes", async () => {
+  const app = await open("./actions.preview.tsx", linux);
+  await app.press("label:Mode: ask");
+  await app.waitFor("role:menuitemradio[Accept edits]");
+  await app.wait(400);
+  expect(app.viewStyle("role:menuitemradio[Accept edits]")?.effectiveOpacity).toBe(1);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitemradio[Accept edits]", { state: "gone" });
+});

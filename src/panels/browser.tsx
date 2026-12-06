@@ -12,6 +12,8 @@ import { compact, Region } from "../ui/space";
 import { iconSize } from "../ui/scale";
 import { definePanel, newPanelId, type PanelProps } from "./kind";
 import { BarField, barInput, State } from "./parts";
+import { showsWait, waitPhase } from "../app/feedback";
+import { paced } from "../ui/motion";
 
 export type BrowserData = { kind: "browser"; url: string; id: string };
 
@@ -72,6 +74,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   const url = () => nav()?.url || src();
   const loading = () => nav()?.loading ?? false;
   const secure = () => url().startsWith("https://");
+  const loadPhase = waitPhase(loading);
 
   function go(typed: string) {
     const next = pageUrl(props.host, addressOf(typed));
@@ -121,7 +124,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   function Toolbar() {
     const inCompact = compact();
     return (
-      <View class="flex-row items-center gap-1 border-b border-border p-1">
+      <View class="flex-row items-center gap-1 border-b-(length:--hairline) border-border p-1">
         <If when={!inCompact() || nav()?.canGoBack}>
           <IconButton kind="chip" icon={ArrowLeft} label="Back" onPress={() => view?.goBack()} disabled={!nav()?.canGoBack} />
         </If>
@@ -168,13 +171,16 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   return (
     <Region class="flex-1 bg-background">
       <Toolbar />
+      {/* The load line: in its own reserved 2 points, so the page never moves for it; drawn only for a load that takes
+          longer than `waits.quiet` (a page from the cache never flickers it), fading in and out. */}
       <View class="h-0.5">
-        <If when={loading()}>
-          <View class="h-full w-full bg-primary/60" accessibilityLabel="Loading" />
-        </If>
+        <View
+          accessibilityLabel={showsWait(loadPhase()) ? "Loading" : undefined}
+          class={`h-full w-full bg-primary/60 transition-opacity ${paced.quick} ease-out motion-reduce:transition-none ${showsWait(loadPhase()) ? "opacity-100" : "opacity-0"}`}
+        />
       </View>
       <If when={elsewhere()}>
-        <View class="flex-row items-center gap-2 border-b border-border bg-raised px-3 py-1">
+        <View class="flex-row items-center gap-2 border-b-(length:--hairline) border-border bg-raised px-3 py-1">
           <Icon icon={Globe} size={iconSize.inline} class="text-faint" />
           <Text class="flex-1 text-xs text-muted-foreground">This page is served on {props.host.name}; here it opens on this device.</Text>
         </View>

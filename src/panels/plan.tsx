@@ -18,7 +18,7 @@ export function PlanPanel(props: Where & { panel: PlanData }) {
     >
       {(shown) => (
         <View accessibilityLabel="Plan panel" class="flex-1">
-          <View accessibilityLiveRegion="polite" class="gap-0.5 border-b border-border px-4 py-3">
+          <View accessibilityLiveRegion="polite" class="gap-0.5 border-b-(length:--hairline) border-border px-4 py-3">
             <Text class="text-sm font-medium text-foreground tabular-nums">
               {progressOf(shown().todos).done} of {shown().todos.length} done
             </Text>

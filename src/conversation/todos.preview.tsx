@@ -20,7 +20,7 @@ mount(() => (
     <View class="flex-1"><If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If></View>
     <If when={plan()}>
       {(workspace) => (
-        <View class="w-96 border-l border-border">
+        <View class="w-96 border-l-(length:--hairline) border-border">
           <PlanPanel host={host} workspace={workspace()} session={session()} panel={{ kind: "plan" }} />
         </View>
       )}

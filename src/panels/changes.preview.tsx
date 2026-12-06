@@ -62,7 +62,7 @@ Promise.all(Object.keys(answers).map((workspace) => host.createSession(workspace
 });
 
 const Pane = (props: { id: string; host: Host; session?: string; class: string }) => (
-  <View testID={props.id} class={`border border-border ${props.class}`}>
+  <View testID={props.id} class={`border-(length:--hairline) border-border ${props.class}`}>
     <If when={props.session}>
       {(session) => (
         <ChangesPanel

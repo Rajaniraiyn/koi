@@ -2,12 +2,13 @@
 // it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
 // Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no images wait.
 import { cleanup, computed, createMotion, effect, keyboardFrame, keymap, Overlay, reduceMotion, signal, token, untracked, View, type ViewRef } from "nsh";
+import { feedback } from "../app/feedback";
 import { composerFocused, registerComposer } from "../app/focus";
 import { followUp } from "../settings/preferences";
 import { approvalKeys, approvalPending, denyPending } from "../conversation/approval";
 import { overComposer } from "../ui/app-keys";
 import { Surface } from "../ui/material";
-import { durations, paced } from "../ui/motion";
+import { durations, glide, paced } from "../ui/motion";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { browserChords, cells } from "../lib/traits";
@@ -63,9 +64,16 @@ export function Composer(props: {
   const placement = () => (props.docked ? "top" : "bottom");
 
   const images = () => props.attachments?.images ?? [];
-  const attach = (added: ImageAttachment[]) => added.length && props.attachments?.onChange([...images(), ...added]);
+  // Images coming and going glide the card's height rather than jumping it (`glide`: none under reduced motion).
+  const setImages = (next: ImageAttachment[]) => glide(() => props.attachments?.onChange(next));
+  const attach = (added: ImageAttachment[]) => added.length && setImages([...images(), ...added]);
   const empty = () => !props.draft.trim() && !images().length;
-  const send = (intent: SendIntent = "send") => !empty() && !props.disabled && props.onSend(intent);
+  /** Sends what is typed, if anything may go; says whether it went. */
+  const send = (intent: SendIntent = "send") => {
+    if (empty() || props.disabled) return false;
+    props.onSend(intent);
+    return true;
+  };
   const sendOther = () => send(props.busy ? otherIntent() : "send");
   const { stopping, stop } = holdStop(() => props.busy, () => props.onStop);
 
@@ -86,8 +94,21 @@ export function Composer(props: {
   // In use: its text has the focus, or had it until a press within the composer (a chip, the attach menu) took it.
   let pressedAt = Number.NEGATIVE_INFINITY;
   const engaged = signal(false);
-  const onFocus = () => (focused.set(true), engaged.set(true), composerFocused(true));
   const pressedJustNow = () => Date.now() - pressedAt < pressReach;
+  // Input axis: with a finger and no hardware keyboard, taking the focus raises the soft keyboard over the thread, so the
+  // text takes it only when asked: a press on the composer, the app's request (`focusAtEnd`, which `app/focus` calls),
+  // or its showing with the focus (`takeFocusOnShow`). A focus the platform hands on by itself (Android's, when a
+  // focused button that answered an approval goes away) is given back at once.
+  const madeAt = Date.now();
+  let askedAt = Number.NEGATIVE_INFINITY;
+  const asked = () => pressedJustNow() || Date.now() - askedAt < pressReach || Date.now() - madeAt < pressReach;
+  const unasked = () => coarse() && !hardwareKeyboard() && !asked();
+  const onFocus = () => {
+    if (unasked()) return field.blur();
+    focused.set(true);
+    engaged.set(true);
+    composerFocused(true);
+  };
   const onBlur = () => (focused.set(false), engaged.set(pressedJustNow()), composerFocused(false));
   // A soft keyboard put away (Android's Back) leaves the text focused but the composer done with, as a messenger's is;
   // raised again by a tap on the text, it is in use again.
@@ -98,6 +119,7 @@ export function Composer(props: {
   const dictation = createDictation({ text: () => props.draft, onText: (text) => props.onDraft(text) });
   const expanded = computed(() => !compact() || engaged() || !empty() || field.showsList() || dictation.listening());
   const focusAtEnd = () => {
+    askedAt = Date.now();
     field.focus();
     field.placeCaret("end");
   };
@@ -159,7 +181,7 @@ export function Composer(props: {
   const ending = () => (
     <View class="shrink-0 flex-row items-center gap-1">
       <DictationButton dictation={dictation} />
-      <SendControls busy={props.busy} empty={empty()} disabled={props.disabled} stoppable={!!props.onStop} stopping={stopping()} onStop={stop} onSend={() => send()} />
+      <SendControls busy={props.busy} empty={empty()} disabled={props.disabled} stoppable={!!props.onStop} stopping={stopping()} onStop={stop} onSend={() => send() && feedback.sent()} />
     </View>
   );
   return (
@@ -181,7 +203,7 @@ export function Composer(props: {
           </Overlay>
         </If>
         <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
-        <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
+        <AttachmentStrip images={images()} onRemove={(index) => setImages(images().filter((_, at) => at !== index))} />
         {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
         <View class={expanded() ? "" : "flex-row items-center gap-1 p-1"}>
           <If when={!expanded()}>

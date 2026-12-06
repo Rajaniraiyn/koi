@@ -65,6 +65,9 @@ export const blurs = !cells && os !== "linux" && !(os === "android" && major < 3
 export const masksBlur = blurs && os !== "windows";
 /** The window's own backdrop material behind the sidebar: macOS's sidebar material, Windows 11's Mica Alt. */
 export const windowMaterial = os === "macos" || os === "windows";
+/** Rounded surfaces take continuous corners, whose curvature eases into the edges, as Apple's own (macOS, iOS); the
+ * other OSes round circularly (`ui/scale.ts` `corners`). */
+export const continuousCorners = os === "macos" || os === "ios";
 
 // Conventions: how this OS does a thing every OS does. One table, so a screen asks "what is the back icon here" rather
 // than "is this iOS".
@@ -101,6 +104,16 @@ export interface Conventions {
   overflowIcon: "horizontal" | "vertical";
   /** The command that shows a file in its folder, by the file manager's name: Finder, Explorer, else the desktop's. */
   revealLabel: string;
+  /** How a window shows it has lost the focus (OS axis; the focus itself is state, `windowActive()` in
+   * ui/title-bar.tsx): macOS grays its title and its bars' glyphs, GNOME (libadwaita's backdrop) fades its header bar's
+   * content, Windows grays only the caption's title; phones and pages have no window of the app's to dim. */
+  inactiveWindow: "chrome" | "title" | "none";
+  /** How a settings page groups its rows (`settings/parts.tsx`): iOS's inset grouped cards, Material's full-bleed
+   * `plain` list, else Koi's own boxed groups (rows parted by hairlines), whose edge follows the OS: a fill without a
+   * border on macOS (`plates`, as its grouped forms), a hairline border elsewhere (`boxed`). */
+  settingsGroups: "inset" | "plain" | "plates" | "boxed";
+  /** Settings' window has a close button only, no minimize or zoom (macOS's settings windows). */
+  settingsCloseOnly: boolean;
 }
 
 const common: Conventions = {
@@ -117,16 +130,35 @@ const common: Conventions = {
   windowControls: systemWindows ? "system" : "none",
   overflowIcon: "horizontal",
   revealLabel: "Open Containing Folder",
+  inactiveWindow: "none",
+  settingsGroups: "boxed",
+  settingsCloseOnly: false,
 };
 
 export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
-    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive" },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical" },
-    macos: { backIcon: "chevron", trayIcon: "template", contextMenu: systemWindows ? "system" : "drawn", closeHides: true, windowControls: systemWindows ? "inset" : "none", revealLabel: "Show in Finder" },
-    windows: { dialogButtons: "primary-first", contextMenu: systemWindows ? "system" : "drawn", windowControls: systemWindows ? "flush" : "none", revealLabel: "Show in Explorer" },
-    linux: { overflowIcon: "vertical" },
+    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset" },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain" },
+    macos: {
+      backIcon: "chevron",
+      trayIcon: "template",
+      contextMenu: systemWindows ? "system" : "drawn",
+      closeHides: true,
+      windowControls: systemWindows ? "inset" : "none",
+      revealLabel: "Show in Finder",
+      inactiveWindow: systemWindows ? "chrome" : "none",
+      settingsGroups: "plates",
+      settingsCloseOnly: true,
+    },
+    windows: {
+      dialogButtons: "primary-first",
+      contextMenu: systemWindows ? "system" : "drawn",
+      windowControls: systemWindows ? "flush" : "none",
+      revealLabel: "Show in Explorer",
+      inactiveWindow: systemWindows ? "title" : "none",
+    },
+    linux: { overflowIcon: "vertical", inactiveWindow: systemWindows ? "chrome" : "none" },
     default: {},
   }),
 };

@@ -1,13 +1,16 @@
-// Koi's role tokens, as two layers over theme.json (which holds the desktop's with a pointer, so the built-in theme is
+// Koi's role tokens, as three layers over theme.json (which holds the desktop's with a pointer, so the built-in theme is
 // what a desktop shows):
 // - the OS family's (`traits.family`): its type scale, its bars and the touch sizes it names; fixed for the run;
+// - the OS's (`traits.os`, under the family's): where one desktop OS's own design language differs from the family's
+//   (its type, its corners, its hairline, its font and its selection); fixed for the run;
 // - the input's (`input.pointer()`): target sizes, hit slop, indents and swatches, dense for a mouse, trackpad or pen,
 //   the family's touch sizes for a finger; they change as the input does, so a touch laptop gets touch targets after
 //   a touch and a phone with a mouse gets dense rows.
 // Lengths are points. Classes read them as `h-(--control)`, `text-(length:--text-body) leading-(--leading-body)`
 // (`src/ui/type.ts`, `src/ui/scale.ts`), so they follow a change natively.
 import type { Pointer } from "../lib/input";
-import type { Family } from "../lib/traits";
+import type { Family, Os } from "../lib/traits";
+import type { Mode } from "./palettes";
 import type { SizeClass } from "nsh";
 
 /** The type roles, each a size and its line height. */
@@ -163,6 +166,63 @@ export const familyTokens: Record<Family, FamilyTokens> = {
     "text-prose": 16,
     "text-code": 13,
   },
+};
+
+/** What one OS sets over its family's tokens: lengths (`FamilyTokens`' type roles, the radii, the hairline), the app's
+ * font, and colors by mode. */
+export interface OsTokens {
+  lengths?: Partial<FamilyTokens> & Partial<Record<"radius" | "radius-control" | "radius-pane" | "hairline", number>>;
+  font?: string;
+  colors?: Record<Mode, { selected: string }>;
+}
+
+/** A selection tinted with the theme's accent (nsh reports no system accent, so Koi's own stands in for it), at
+ * `strength` percent in each mode. A window without the focus keeps theme.json's neutral `selected-inactive`, as the
+ * system's lists turn gray. */
+const tinted = (strength: Record<Mode, number>): OsTokens["colors"] => ({
+  light: { selected: `color-mix(in srgb, var(--primary) ${strength.light}%, transparent)` },
+  dark: { selected: `color-mix(in srgb, var(--primary) ${strength.dark}%, transparent)` },
+});
+
+/**
+ * The desktop OSes' own tokens (OS axis). Only what differs from theme.json and the family's scale is here; phones keep
+ * their family's, and Linux is one neutral baseline across GNOME, KDE and tiling desktops (the system's UI font,
+ * theme.json's neutral selection and radii), not any one desktop's look.
+ * - macOS, Apple's HIG ("Typography", macOS built-in text styles): Body 13/16, Headline 13/16, Subheadline 11/14,
+ *   Title 3 15/20, Title 2 17/22, Title 1 22/26; hairlines one device pixel on a Retina screen (half a point; nsh draws
+ *   at least a pixel on a 1x screen, docs/layout.md); continuous corners (`traits.continuousCorners`); the selection
+ *   tinted with the accent while the window is key, gray when it is not (AppKit's emphasized and unemphasized
+ *   selection).
+ * - Windows, Fluent 2 ("Typography": Body 14/20, Caption 12/16, as the family's already; "Geometry", Windows 11's
+ *   corners): Segoe UI Variable; 4 points round in-page controls (buttons, list backplates), 8 round top-level surfaces
+ *   (windows, flyouts, dialogs, cards); the selection tinted with the accent, as File Explorer's, gray without the focus.
+ * - Linux: 6-point controls in 10- and 12-point surfaces (theme.json's), the rest the family's.
+ */
+export const osTokens: Partial<Record<Os, OsTokens>> = {
+  macos: {
+    lengths: {
+      "text-body": 13,
+      "leading-body": 16,
+      "text-label": 13,
+      "leading-label": 16,
+      "text-meta": 11,
+      "leading-meta": 14,
+      "text-title": 15,
+      "leading-title": 20,
+      "text-headline": 17,
+      "leading-headline": 22,
+      "text-display": 22,
+      "leading-display": 26,
+      hairline: 0.5,
+    },
+    colors: tinted({ light: 18, dark: 28 }),
+  },
+  windows: {
+    lengths: { "radius-control": 4, radius: 8, "radius-pane": 8 },
+    font: "Segoe UI Variable Text, Segoe UI",
+    colors: tinted({ light: 14, dark: 22 }),
+  },
+  linux: { lengths: { "radius-control": 6 } },
 };
 
 /** A mouse, trackpad or pen: the desktops' dense scale on every OS. */

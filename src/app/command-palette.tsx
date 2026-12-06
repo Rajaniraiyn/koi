@@ -1,5 +1,6 @@
 // The command palette (Mod+K): one field over every session, workspace and applicable command;
 // Mod+Shift+P opens it on the commands alone. Recently used commands come first.
+import { press } from "../ui/states";
 import { computed, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -89,7 +90,7 @@ export function CommandPalette() {
     void row.run();
   };
   return (
-    <Dialog open={open()} onClose={close} class="mx-auto mt-16 w-full max-w-150 shrink overflow-hidden rounded-(--radius)" accessibilityLabel="Command palette">
+    <Dialog open={open()} onClose={close} motion="instant" class="mx-auto mt-16 w-full max-w-150 shrink overflow-hidden rounded-(--radius)" accessibilityLabel="Command palette">
       <Command
         items={rows().map((row) => ({ id: row.id, label: row.title, keywords: [...(row.keywords ?? []), ...(row.detail ? [row.detail] : [])], group: row.group, shortcut: row.shortcut }))}
         query={query()}
@@ -103,10 +104,10 @@ export function CommandPalette() {
         separator={false}
         searchPrefix={<Icon icon={Search} size={iconSize.inline} class="text-muted-foreground" />}
         searchSuffix={<If when={page()}>{(at) => <Text class="rounded-(--radius-control) bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{at().title}</Text>}</If>}
-        searchBarClass="flex-row items-center gap-2 border-b border-border px-4"
+        searchBarClass="flex-row items-center gap-2 border-b-(length:--hairline) border-border px-4"
         searchClass={`${coarse() ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
         listClass="max-h-96 px-2 py-2"
-        itemClass={`group ${controlHeight} justify-center rounded-(--radius-control) px-2 focus:bg-accent`}
+        itemClass={`group ${controlHeight} justify-center rounded-(--radius-control) px-2 focus:bg-accent ${press.fill()}`}
         // A terminal draws rows from the list's edge, so an inset heading would sit a cell right of them.
         groupClass={cells ? "pt-1" : "px-2 pt-2 pb-1"}
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}

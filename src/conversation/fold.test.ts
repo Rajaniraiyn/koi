@@ -119,3 +119,16 @@ test("the turn's files count distinct paths of finished edits and sum their line
   // Each edit turns one line into two: one removed, two added.
   expect(files).toEqual({ count: 2, added: 6, removed: 3 });
 });
+
+test("while the reader is up in the live turn its words stay where they are; back at the end, or done, they fold", () => {
+  const first = foldTurn("t", [reply(text("Let me look."), bash("1", "input-available"))], { live: true, showReasoning: true });
+  expect(shape(first.sections[0])).toEqual([["1"], "r:text:0"]);
+  const parts = [text("Let me look."), bash("1"), text("Found it.", "streaming")];
+  const held = foldTurn("t", [reply(...parts)], { live: true, hold: true, showReasoning: true }, first);
+  expect(shape(held.sections[0])).toEqual([["1"], "r:text:0", "r:text:2"]);
+  // Still held as more words come.
+  const still = foldTurn("t", [reply(...parts.slice(0, 2), text("Found it. More."))], { live: true, hold: true, showReasoning: true }, held);
+  expect(shape(still.sections[0])).toEqual([["1"], "r:text:0", "r:text:2"]);
+  expect(shape(foldTurn("t", [reply(...parts)], { live: true, hold: false, showReasoning: true }, held).sections[0])).toEqual([["r:text:0", "1"], "r:text:2"]);
+  expect(shape(foldTurn("t", [reply(...parts)], { live: false, hold: true, showReasoning: true }, held).sections[0])).toEqual([["r:text:0", "1"], "r:text:2"]);
+});

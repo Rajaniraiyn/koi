@@ -10,13 +10,16 @@ const aboveKeyboard = (): ViewStyle => {
 };
 
 /** `class` places, sizes and shapes it (its look is its material's): a centered form by default. `kind`: `sheet` floats a
- * decision over the app; `card`, a solid pane of its own (settings). */
-export const Dialog = (props: { open: boolean; onClose: () => void; kind?: "sheet" | "card"; class?: string; style?: ViewStyle; accessibilityLabel?: string; children: JSX.Element }) => (
+ * decision over the app; `card`, a solid pane of its own (settings).
+ * `motion`: a dialog a press opens fades in with its scrim, centred (a modal has no trigger to grow from), and fades
+ * away; one a shortcut toggles many times a day (the command palette) is `instant`, as Raycast's is (Emil Kowalski:
+ * never animate what the keyboard does). nsh shows both at once under reduced motion. */
+export const Dialog = (props: { open: boolean; onClose: () => void; kind?: "sheet" | "card"; motion?: "fade" | "instant"; class?: string; style?: ViewStyle; accessibilityLabel?: string; children: JSX.Element }) => (
   <Base
     open={props.open}
     onOpenChange={({ open }) => !open && props.onClose()}
     presentation="formSheet"
-    animation="none"
+    animation={props.motion === "instant" ? "none" : "fade"}
     backdropClass="bg-scrim"
     accessibilityLabel={props.accessibilityLabel}
     style={{ ...material(props.kind ?? "sheet").style, ...props.style, ...aboveKeyboard() }}

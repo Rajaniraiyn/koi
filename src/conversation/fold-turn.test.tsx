@@ -39,6 +39,22 @@ test("while it works the steps fold under a working line; the approval and the w
   expect(app.shows("text:Now the tests, which need to run a command.")).toBe(false);
 });
 
+test("a call's row keeps its place sideways from its approval card to the log it folds into", async () => {
+  const app = await start();
+  const call = "role:button[bun test config]";
+  const asked = app.layout(call);
+  await app.press("role:button[Allow]");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.press(summary);
+  await app.waitFor("role:button[Read src/config.ts]");
+  const logged = app.layout(call);
+  const read = app.layout("role:button[Read src/config.ts]");
+  if (!asked || !logged || !read) throw new Error("no layout");
+  // The card reaches into the margin as far as its padding: only its hairline is left between.
+  expect(Math.abs(asked.x - logged.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(asked.x - read.x)).toBeLessThanOrEqual(1);
+});
+
 test("a finished turn opens into its steps, one plan among them, and closes again; its footer says what it changed and used", async () => {
   const app = await finished();
   // The footer: the file it changed, and what it used.

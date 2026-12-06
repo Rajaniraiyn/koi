@@ -7,13 +7,13 @@ import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
 import { hosts } from "../sync/machines";
 import { askToNotify } from "../app/notify";
+import { offersSounds, playClip } from "../app/feedback";
 import { agentIcons } from "../ui/brand-icons";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
-import { iconSize } from "../ui/scale";
-import { Spinner } from "../ui/spinner";
-import { ChoiceRow, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
-import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey } from "./preferences";
+import { iconSize, tiny } from "../ui/scale";
+import { ChoiceRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
+import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey, setSounds, sounds } from "./preferences";
 import { defaultModelOf, modelCatalog, type CatalogModel } from "../composer/models";
 
 const needsDesktop = "Agents run on a desktop; connect to one under Devices.";
@@ -52,6 +52,10 @@ export function General() {
       <Section title="Notifications" detail="Only for sessions you are not looking at.">
         <SwitchRow label="Notify when a session finishes" detail="A session finished, or stopped with an error." checked={notifyOn().finished} onChange={(finished) => (setNotifyOn({ finished }), finished && void askToNotify())} />
         <SwitchRow label="Notify when a session needs approval" detail="A session waits for you to allow a tool." checked={notifyOn().approval} onChange={(approval) => (setNotifyOn({ approval }), approval && void askToNotify())} />
+        {/* Settings: opt-in. Switched on, it plays the clip once, so the user hears how loud it is. */}
+        <If when={offersSounds()}>
+          <SwitchRow label="Play sounds" detail="A quiet sound for the events above while Koi is in the background." checked={sounds()} onChange={(on) => (setSounds(on), on && playClip("finished"))} />
+        </If>
       </Section>
     </>
   );
@@ -87,7 +91,7 @@ function MachineDefaults(props: { host: Host }) {
       <Each of={agentIds}>
         {(agent) => (
           <>
-            <View class="flex-row items-center gap-2 border-t border-line px-(--space-inset) pt-2.5 pb-0.5">
+            <View class="flex-row items-center gap-2 border-t-(length:--hairline) border-line px-(--space-inset) pt-2.5 pb-0.5">
               <Icon icon={agentIcons[agent()]} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-muted-foreground">{agents[agent()].label}</Text>
             </View>
@@ -113,7 +117,7 @@ function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: str
   const chosen = () => props.models?.find((model) => model.id === props.value)?.label;
   const label = `${agents[props.agent].label} default model`;
   return (
-    <If when={props.models} else={<Spinner size={iconSize.inline} class="text-faint" />}>
+    <Loaded value={props.models} label={`Loading ${label}s`}>
       {(models) => (
         <Menu
           refocus={false}
@@ -128,7 +132,7 @@ function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: str
           trigger={<MenuTrigger label={chosen() ?? own() ?? "…"} accessibilityLabel={label} chevron />}
         />
       )}
-    </If>
+    </Loaded>
   );
 }
 
@@ -167,9 +171,13 @@ function AgentHealth(props: { host: Host; agent: Agent }) {
 }
 
 const Mark = (props: { loading: boolean; on?: boolean; off: string }) => (
-  <If when={!props.loading} else={<Spinner size={iconSize.inline} class="text-faint" />}>
-    <View accessibilityLabel={props.on ? "Yes" : "No"} class={`size-2 rounded-full ${props.on === undefined ? "bg-faint" : props.on ? "bg-up" : props.off}`} />
-  </If>
+  <Loaded value={!props.loading} label="Checking">
+    {() => (
+      <View class={`${tiny} items-center justify-center`}>
+        <View accessibilityLabel={props.on ? "Yes" : "No"} class={`size-2 rounded-full ${props.on === undefined ? "bg-faint" : props.on ? "bg-up" : props.off}`} />
+      </View>
+    )}
+  </Loaded>
 );
 
 function AgentDefaults(props: { host: Host; agent: Agent }) {

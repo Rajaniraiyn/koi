@@ -18,7 +18,8 @@
 //   page's content). A page pushed over it keeps its own back swipe (NavStack's), a horizontal scroll inside the page
 //   keeps its own drags, and a mouse drags to select text: the drawer has the sessions button for those.
 // - Open, it closes with a swipe toward the leading edge, Back (Android's predictive back moves it as the finger
-//   goes), Escape, or choosing a session.
+//   goes), Escape, or choosing a session. A keystroke (Escape, Mod+B) shows or shuts it at once: nothing a key does
+//   waits on motion.
 // - At the shell's page with a session shown, Android's Back opens it (the way up from a session to the sessions), the
 //   back gesture drawing it out as the finger goes; the page pushed over it pops instead, as NavStack does.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
@@ -28,16 +29,16 @@ import { BackHandler } from "nsh/mobile";
 import type { JSX } from "nsh/jsx-runtime";
 import { coarse } from "../lib/input";
 import { blurFilter, blurs, blurShader, shaderBlurs } from "../ui/material";
+import { structural } from "../ui/motion";
 import { stacked } from "../ui/space";
-import { atHome, closeDrawer, drawerOpen } from "./nav";
+import { atHome, closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "./nav";
 
 /** How far the drawer's content travels, and the finger with it, of the width (ChatGPT's: about two fifths). */
 const reach = 0.42;
 /** How far ahead a flick carries the drawer when it decides open or shut (seconds of its release velocity). */
 const projection = 0.2;
-/** Structural motion: critically damped, so it settles without overshoot (from a flick, in about 300 ms, as ChatGPT's
- * drawer does). Shared with the panels' page. */
-export const drawerSpring = { stiffness: 420, damping: 42, mass: 1 };
+/** The drawer settles on the app's structural spring (`motion.ts`), as the panels' page does. */
+export const drawerSpring = structural;
 
 /**
  * The page's blur, as steps of the progress: each a backdrop blur of `radius` (in full blurs), whole from `to` of the
@@ -96,16 +97,21 @@ export function SessionsDrawer(props: {
   };
   // The target it is moving to, so a settle from a drag is not restarted without its velocity.
   let target = 0;
-  const moveTo = (to: number, velocity?: number) => {
+  // At once under reduced motion, or for a keystroke's change (`atOnce`).
+  const moveTo = (to: number, velocity?: number, atOnce = false) => {
     target = to;
     if (to > 0) show();
     const settled = () => target === 0 && out.set(false);
-    if (reduceMotion()) (x.set(to), settled());
+    if (atOnce || reduceMotion()) (x.set(to), settled());
     else void x.spring(to, { ...drawerSpring, velocity }).then(settled);
   };
   effect(() => {
     const to = drawerOpen() ? travel() : 0;
-    untracked(() => to !== target && moveTo(to));
+    untracked(() => {
+      const keyed = drawerKeyed();
+      drawerKeyed.set(false);
+      if (to !== target) moveTo(to, undefined, keyed);
+    });
   });
   const release = (e: PanEvent) => {
     const at = Math.max(0, Math.min(e.value?.x ?? 0, travel()));
@@ -124,7 +130,7 @@ export function SessionsDrawer(props: {
           else if (phase === "cancel") moveTo(travel());
         }),
       );
-      cleanup(keymap.bind("escape", closeDrawer, { when: "always" }));
+      cleanup(keymap.bind("escape", escapeDrawer, { when: "always" }));
       return;
     }
     if (!props.backOpens()) return;

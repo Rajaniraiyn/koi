@@ -7,12 +7,12 @@ import { queries } from "../host/queries";
 import { followLink, folderOf, nameOf, normalize, openExternally } from "../app/links";
 import { display } from "../settings/preferences";
 import { Button, IconButton } from "../ui/button";
-import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
 import { definePanel, messagesIn, type Where } from "./kind";
-import { PanelBar, prose, State } from "./parts";
+import { PanelBar, prose, State, Waiting } from "./parts";
+import { showsWait, waitPhase } from "../app/feedback";
 import { Segmented } from "../ui/segmented";
 import { changesOf } from "../conversation/file-changes";
 import { resolvePath, shortPath } from "../conversation/scope";
@@ -63,6 +63,9 @@ function FilePanel(props: Where & { panel: FileData }) {
     const error = file.error();
     return error === undefined ? undefined : messageOf(error);
   };
+  // Content and state: the file shows once read, and a placeholder that was drawn is held (`waits.hold`).
+  const phase = waitPhase(() => !file() && !failure());
+  const ready = () => (showsWait(phase()) ? undefined : file());
 
   return (
     <View class="flex-1 bg-background">
@@ -87,9 +90,9 @@ function FilePanel(props: Where & { panel: FileData }) {
         <IconButton kind="chip" icon={RotateCw} label="Reload" onPress={file.refetch} />
       </PanelBar>
       <If
-        when={file()}
+        when={ready()}
         else={
-          <If when={failure()} else={<State title="Opening…"><Spinner label="Opening" /></State>}>
+          <If when={failure()} else={<Waiting phase={phase()} title="Opening…" slow={`Still reading it from ${props.host.name}…`} onRetry={file.refetch} />}>
             {(message) => (
               <State icon={TriangleAlert} title={`Couldn't open ${nameOf(path())}`} detail={message()}>
                 <Button label="Try again" onPress={file.refetch} />

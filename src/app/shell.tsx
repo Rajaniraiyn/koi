@@ -155,6 +155,9 @@ const SettingsWindow = () => (
     restoreBounds
     titleBar={hiddenTitleBar()}
     backdrop={windowMaterial ? "sidebar" : undefined}
+    // OS axis: macOS's settings windows close, but neither minimize nor zoom.
+    minimizable={!conventions.settingsCloseOnly}
+    maximizable={!conventions.settingsCloseOnly}
   >
     <Settings />
   </Window>

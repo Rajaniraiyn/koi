@@ -5,14 +5,14 @@ import { MonitorSmartphone, Plus, PanelLeft, Search as Magnifier, Settings, Squa
 import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../sync/machines";
 import { keys } from "../app/keys";
-import { drawer, openSettings, pairingDialog, search, settingsOpen, toggleSidebar } from "../app/nav";
+import { drawer, openSettings, pairingDialog, pressSidebar, search, settingsOpen } from "../app/nav";
 import { focusComposer } from "../app/focus";
 import { Button, IconButton } from "../ui/button";
 import { SearchField } from "../ui/input";
 import { Shortcut } from "../ui/shortcut";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
-import { TitleBar } from "../ui/title-bar";
+import { inactive, TitleBar } from "../ui/title-bar";
 import { type } from "../ui/type";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { conventions } from "../lib/traits";
@@ -81,12 +81,13 @@ function Search() {
 /** Has no fill of its own: beside the session it shows the window's, in the stacked layout's drawer the page's blur.
  * `children` replace the machine list (previews). */
 export function Sidebar(props: { children?: JSX.Element }) {
+  const dim = inactive("title");
   return (
     <View class="flex-1">
       <TitleBar>
         {/* Space axis: the drawer is a stacked page's header and takes the family's title size; the sidebar beside the
             content is a pane's and takes the label's. */}
-        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() ? type.title : type.label}`}>Koi</Text>
+        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() ? type.title : type.label} ${dim()}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
           <If when={hasSessions() && !searchOpen() && !search()}>
             <IconButton kind="bar" icon={Magnifier} label="Search" onPress={() => searchOpen.set(true)} />
@@ -94,7 +95,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
           <IconButton kind="bar" icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
           {/* Docked beside the session it hides; the stacked layout's drawer closes by its swipe, Back, Escape or the page. */}
           <If when={!drawer()}>
-            <IconButton kind="bar" icon={PanelLeft} label="Hide sidebar" shortcut={keys.sidebar} onPress={toggleSidebar} />
+            <IconButton kind="bar" icon={PanelLeft} label="Hide sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
           </If>
         </Toolbar>
       </TitleBar>
@@ -109,7 +110,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
       ) : (
         <Machines />
       )}
-      <View class={`border-t border-sidebar-border ${list.inset} py-2`}>
+      <View class={`border-t-(length:--hairline) border-sidebar-border ${list.inset} py-2`}>
         <Row
           label="Settings"
           mark={<Icon icon={Settings} size={iconSize.inline} class="text-muted-foreground" />}

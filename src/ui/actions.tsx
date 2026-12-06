@@ -22,16 +22,17 @@
 import { context, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 import { Button, ContextMenu as BaseContextMenu, Menu as BaseMenu, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
 import { Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
-import { Haptics } from "nsh/mobile";
 import { Icon } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { coarse } from "../lib/input";
-import { cells, conventions, haptics } from "../lib/traits";
+import { cells, conventions } from "../lib/traits";
+import { feedback } from "../app/feedback";
 import { material } from "./material";
 import { controlHeight, iconSize, row } from "./scale";
 import { BottomSheet } from "./sheet";
 import { stacked } from "./space";
-import { hover } from "./states";
+import { hover, press } from "./states";
+import { popupMotion, type PopupSide } from "./motion";
 
 export type Action<Id extends string = string> = {
   id: Id;
@@ -91,8 +92,12 @@ export const sheeted = () => coarse() && stacked();
 
 /** The drawn menu's popup, of the popover material. Read in a binding: the material's blur reads the theme's tokens,
  * which a module's top level runs before (a `blur(NaNpx)` there). */
-const menuPopupClass = () => `min-w-48 max-w-80 rounded-(--radius) p-1 ${material("popover").class}`;
-const menuPopupStyle = () => material("popover").style;
+export const menuPopupClass = (side: PopupSide) => `min-w-48 max-w-80 rounded-(--radius) p-1 ${material("popover").class} ${popupMotion(side).class}`;
+export const menuPopupStyle = () => material("popover").style;
+
+/** The side a drawn menu went on (`onPosition`), so it grows out of where it was opened (its trigger, or the
+ * pointer for a context menu) and goes back there (`popupMotion`). */
+const menuSide = (initial: PopupSide = "bottom") => signal<PopupSide>(initial);
 
 /** A pointer's menu lists the quick actions as its first group. */
 const pointerGroups = <Id extends string>(props: Pick<ActionsProps<Id>, "groups" | "quick">): readonly ActionGroup<Id>[] =>
@@ -154,7 +159,7 @@ export function MenuRows<Id extends string>(props: { groups: readonly ActionGrou
                 checked={action().checked}
                 role={action().checked === undefined ? undefined : "menuitemradio"}
                 accessibilityLabel={action().accessibilityLabel ?? action().label}
-                class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 checked:bg-selected ${hover("hover:bg-accent data-destructive:hover:bg-down-tint")} focus:bg-accent data-destructive:focus:bg-down-tint disabled:opacity-40`}
+                class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 checked:bg-selected ${hover("hover:bg-accent data-destructive:hover:bg-down-tint")} focus:bg-accent data-destructive:focus:bg-down-tint ${press.fill()} disabled:opacity-40`}
               >
                 <If when={action().icon}>
                   {(icon) => <Icon icon={icon()} size={iconSize.control} class="text-muted-foreground group-data-destructive:text-destructive" />}
@@ -182,7 +187,7 @@ function SheetRow<Id extends string>(props: { action: Action<Id>; onSelect: (id:
       role={props.action.checked === undefined ? undefined : "menuitemradio"}
       accessibilityState={props.action.checked === undefined ? undefined : { checked: props.action.checked }}
       accessibilityLabel={props.action.accessibilityLabel ?? props.action.label}
-      class={`group ${row} flex-row items-center gap-3 px-4 py-2 checked:bg-selected active:bg-selected disabled:opacity-40`}
+      class={`group ${row} flex-row items-center gap-3 px-4 py-2 checked:bg-selected ${press.fill()} disabled:opacity-40`}
     >
       <If when={props.action.icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class={props.action.destructive ? "text-destructive" : "text-muted-foreground"} />}</If>
       <View class="min-w-0 flex-1">
@@ -214,7 +219,7 @@ export function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "on
                   onPress={() => choose(action().id)}
                   disabled={action().disabled}
                   accessibilityLabel={action().accessibilityLabel ?? action().label}
-                  class="flex-1 items-center gap-1.5 rounded-(--radius-pane) bg-raised px-2 py-3 active:bg-selected disabled:opacity-40"
+                  class={`flex-1 items-center gap-1.5 rounded-(--radius-pane) bg-raised px-2 py-3 ${press.fill()} ${press.give} disabled:opacity-40`}
                 >
                   <If when={action().icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class={action().destructive ? "text-destructive" : "text-foreground"} />}</If>
                   <Text class={`line-clamp-1 text-xs ${action().destructive ? "text-destructive" : "text-foreground"}`}>{action().label}</Text>
@@ -247,8 +252,6 @@ export function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "on
   );
 }
 
-const buzz = () => haptics && Haptics.impact("medium");
-
 /**
  * The actions on an item: a right click opens them anchored at the pointer; a long press (with a haptic) opens the sheet
  * in a compact room (`sheeted()`), else the drawn menu at the finger, as iPadOS and Android tablets do. Keyboard users
@@ -257,6 +260,7 @@ const buzz = () => haptics && Haptics.impact("medium");
 export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?: boolean; children: JSX.Element }) {
   const menu = signal(false);
   const sheet = signal(false);
+  const side = menuSide();
   let item: ViewRef | undefined;
   const off = () => props.disabled || !hasActions(props);
   const choose = (id: Id) => {
@@ -278,13 +282,16 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
         onOpenChange={({ open, reason }) => {
           // A held finger: never the system's popup. In a compact room the sheet, else the drawn menu at the finger.
           if (open && reason === "longPress") {
-            buzz();
+            feedback.longPressed();
             if (sheeted()) return sheet.set(true);
           }
           menu.set(open);
         }}
         margin={8}
-        popupClass={menuPopupClass()}
+        onPosition={({ placement }) => side.set(placement)}
+        popupClass={menuPopupClass(side())}
+        popupStartingClass={popupMotion(side()).starting}
+        popupEndingClass={popupMotion(side()).ending}
         popupStyle={menuPopupStyle()}
         trigger={trigger}
       >
@@ -310,6 +317,7 @@ export function ActionsMenu<Id extends string>(
 ) {
   const menu = signal(false);
   const sheet = signal(false);
+  const side = menuSide(props.placement);
   let chosen: Id | undefined;
   let anchor: ViewRef | undefined;
   const choose = (id: Id) => {
@@ -331,7 +339,10 @@ export function ActionsMenu<Id extends string>(
           trigger={props.trigger}
           placement={props.placement}
           offset={6}
-          popupClass={menuPopupClass()}
+          onPosition={({ placement }) => side.set(placement)}
+          popupClass={menuPopupClass(side())}
+          popupStartingClass={popupMotion(side()).starting}
+          popupEndingClass={popupMotion(side()).ending}
           popupStyle={menuPopupStyle()}
         >
           <MenuRows groups={pointerGroups(props)} onSelect={choose} />

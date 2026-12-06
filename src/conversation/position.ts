@@ -6,6 +6,10 @@ import { stacked } from "../ui/space";
 
 /** Pixels from the end within which the list keeps following a growing reply. */
 export const follow = 48;
+/** Screens from the end, and turns from the one being read, within which a jump glides; farther it lands at once, as a
+ * long animated scroll through rows not yet measured is slow to watch and lands short. */
+const nearScreens = 2;
+const nearTurns = 3;
 
 type Place = { index: number; offset: number } | "end";
 const places = new Map<string, Place>();
@@ -17,11 +21,15 @@ export const railed = hover;
 export function conversationPosition(options: { key: string; turns: () => number }) {
   let list: ListRef | undefined;
   const away = signal(false);
+  // Within `follow` of the end: the list follows a growing reply.
+  const following = signal(true);
   const left = keepsPlace() ? places.get(options.key) : undefined;
   const resume = () => (typeof left === "object" && left.index < options.turns() ? left : undefined);
   const reading = signal(untracked(() => resume()?.index ?? options.turns() - 1));
   const animated = () => !reduceMotion();
-  const toEnd = () => list?.scrollToEnd({ animated: animated() });
+  // Where the last scroll left the list: how far its end is, in screens.
+  let screensFromEnd = 0;
+  const toEnd = () => list?.scrollToEnd({ animated: animated() && screensFromEnd <= nearScreens });
   /**
    * How many turns there were when a prompt was sent whose turn is not in yet. Its turn comes later than the scroll
    * to the end that sending starts (a mirror's a round trip later), maybe while that scroll still runs, short of the
@@ -48,6 +56,7 @@ export function conversationPosition(options: { key: string; turns: () => number
   };
   return {
     away,
+    following,
     reading,
     resume,
     ref(node: ListRef) {
@@ -57,7 +66,9 @@ export function conversationPosition(options: { key: string; turns: () => number
     },
     onScroll({ offset, contentSize, size }: { offset: { y: number }; contentSize: { height: number }; size: { height: number } }) {
       const fromEnd = contentSize.height - offset.y - size.height;
+      screensFromEnd = size.height > 0 ? fromEnd / size.height : 0;
       away.set(fromEnd > size.height);
+      following.set(fromEnd <= follow);
       measure(fromEnd <= follow);
     },
     toEnd,
@@ -69,7 +80,8 @@ export function conversationPosition(options: { key: string; turns: () => number
       if (!went && awaited === before) awaited = undefined;
       return went;
     },
-    jump: (index: number) => list?.scrollToIndex({ index, animated: animated() }),
+    /** Goes to turn `index`: gliding when it is near and `glide` (a press), at once for a step (a key, a wheel notch). */
+    jump: (index: number, glide: boolean) => list?.scrollToIndex({ index, animated: glide && animated() && Math.abs(index - reading()) <= nearTurns }),
     /** Puts turn `index`'s top in view at once, as its steps close under the reader. */
     reveal: (index: number) => list?.scrollToIndex({ index, animated: false }),
   };

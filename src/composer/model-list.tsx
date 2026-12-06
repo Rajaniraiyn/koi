@@ -8,17 +8,17 @@
 // The chosen row is filled, never ticked (`picker.tsx`).
 import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
-import { Haptics } from "nsh/mobile";
 import { ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
 import { type Agent, agentIds, agents } from "../host";
-import { cells, haptics } from "../lib/traits";
+import { cells } from "../lib/traits";
+import { feedback } from "../app/feedback";
 import { openSettings } from "../app/nav";
 import { agentIcons } from "../ui/brand-icons";
 import { ChoiceRow, ChoiceSection, QuietRow } from "../ui/picker";
 import { Tip } from "../ui/button";
 import { Glyph, Icon } from "../ui/glyph";
 import { controlHeight, iconSize } from "../ui/scale";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
 import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, toggleFavorite } from "./models";
 
@@ -26,15 +26,16 @@ type Entry = { agent: Agent; model: CatalogModel };
 
 /** Why an agent cannot run, under its header, with what fixes it. */
 function AgentIssue(props: { agent: Agent; text: string; onCheckAgain: () => void }) {
-  const action = `${controlHeight} items-center justify-center rounded-(--radius-control) px-3 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`;
+  // Read in the bindings, so the wash and the press follow the input.
+  const action = () => `${controlHeight} items-center justify-center rounded-(--radius-control) px-3 ${hover("hover:bg-hover")} ${press.fill()} ${press.give} ${focusRing}`;
   return (
     <View accessibilityLiveRegion="polite" class="gap-1 px-3 pb-1">
       <Text class={`${type.body} text-muted-foreground`}>{props.text}</Text>
       <View class="-mx-3 flex-row">
-        <Button accessibilityLabel="Check again" onPress={props.onCheckAgain} class={action}>
+        <Button accessibilityLabel="Check again" onPress={props.onCheckAgain} class={action()}>
           <Text class={`${type.label} font-medium text-foreground`}>Check again</Text>
         </Button>
-        <Button accessibilityLabel="Open Settings" onPress={() => openSettings(props.agent)} class={action}>
+        <Button accessibilityLabel="Open Settings" onPress={() => openSettings(props.agent)} class={action()}>
           <Text class={`${type.label} font-medium text-foreground`}>Open Settings</Text>
         </Button>
       </View>
@@ -69,7 +70,7 @@ export function ModelSections(props: {
         choice={{ id: key, label: row.entry.model.label, detail: row.detail ?? row.entry.model.description, disabled: locked(row.entry.agent) }}
         checked={row.entry.agent === props.agent && row.entry.model.id === props.chosen}
         onPress={() => !locked(row.entry.agent) && props.onChange(row.entry.agent, row.entry.model.id)}
-        onLongPress={() => (toggleFavorite(key), haptics && void Haptics.impact("light"))}
+        onLongPress={() => (toggleFavorite(key), feedback.longPressed())}
       />
     );
   };
@@ -128,7 +129,7 @@ type Tab = Agent | "favorites";
 function AgentRail(props: { tab: Tab; searching: boolean; locked: (agent: Agent) => boolean; onPick: (tab: Tab) => void }) {
   const tabs = (): Tab[] => [...(favorites().length ? (["favorites"] as const) : []), ...agentIds];
   return (
-    <ToggleGroup axis="vertical" class={`gap-1 border-r border-border bg-muted/40 py-2 ${cells ? "items-stretch px-1" : "w-12 items-center"}`}>
+    <ToggleGroup axis="vertical" class={`gap-1 border-r-(length:--hairline) border-border bg-muted/40 py-2 ${cells ? "items-stretch px-1" : "w-12 items-center"}`}>
       <Each of={tabs()} key={(each) => each}>
         {(each) => {
           const look = (): { label: string; icon: string; disabled: boolean } => {
@@ -142,7 +143,7 @@ function AgentRail(props: { tab: Tab; searching: boolean; locked: (agent: Agent)
                 disabled={look().disabled}
                 onChange={() => props.onPick(each())}
                 accessibilityLabel={look().disabled ? `${look().label}: ${lockedReason}` : look().label}
-                class={`min-h-8 min-w-8 items-center justify-center rounded-(--radius-control) text-muted-foreground ${hover("hover:bg-hover")} focus-visible:bg-hover aria-pressed:bg-selected aria-pressed:text-foreground disabled:opacity-40 ${cells ? "px-1" : ""}`}
+                class={`min-h-8 min-w-8 items-center justify-center rounded-(--radius-control) text-muted-foreground ${hover("hover:bg-hover")} focus-visible:bg-hover ${press.fill()} ${press.give} aria-pressed:bg-selected aria-pressed:text-foreground disabled:opacity-40 ${cells ? "px-1" : ""}`}
               >
                 <If when={cells} else={<Icon icon={look().icon} size={iconSize.control} />}>
                   <Text class="text-sm text-muted-foreground">{look().label}</Text>
@@ -249,7 +250,7 @@ export function ModelBrowser(props: {
         separator={false}
         class="min-w-0 flex-1"
         searchPrefix={<Icon icon={Search} size={iconSize.inline} class="text-muted-foreground" />}
-        searchBarClass="flex-row items-center gap-2 border-b border-border px-3"
+        searchBarClass="flex-row items-center gap-2 border-b-(length:--hairline) border-border px-3"
         searchClass="min-h-10 flex-1 text-sm text-foreground"
         listClass="flex-1 p-1"
         itemClass="group min-h-8 justify-center rounded-(--radius-control) px-2 checked:bg-selected focus:bg-accent disabled:opacity-40"
@@ -257,7 +258,7 @@ export function ModelBrowser(props: {
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         footer={
           <If when={props.lockedAgent && searching()}>
-            <Text class="border-t border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
+            <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
           </If>
         }
         empty={
@@ -290,7 +291,7 @@ export function ModelBrowser(props: {
                 onPress={() => toggleFavorite(key)}
                 // Input: a pointer reveals the star on the row's hover or focus; a finger always sees it, so it is never an
                 // invisible target. A favorite (pressed) shows either way: `aria-pressed:` outranks the hidden rest.
-                class={`size-6 items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover opacity-0 group-focus:opacity-100 group-hover:opacity-100")} aria-pressed:opacity-100`}
+                class={`size-6 items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover opacity-0 group-focus:opacity-100 group-hover:opacity-100")} ${press.fill()} ${press.give} aria-pressed:opacity-100`}
               >
                 <Icon icon={Star} size={iconSize.mark} class={favorite() ? "text-warn" : "text-muted-foreground"} />
               </Button>

@@ -9,10 +9,10 @@ import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay,
 import type { JSX } from "nsh/jsx-runtime";
 import { BackHandler } from "nsh/mobile";
 import { ArrowLeft, ChevronLeft, Plus, X } from "nsh-icon-lucide";
-import { drawerSpring } from "../app/sessions-drawer";
 import { coarse } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { IconButton } from "../ui/button";
+import { structural } from "../ui/motion";
 import { bar } from "../ui/scale";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 
@@ -67,7 +67,7 @@ export function PhonePanels(props: {
     target = to;
     if (to === 0) out.set(true);
     if (reduceMotion()) x.set(to);
-    else await x.spring(to, { ...drawerSpring, velocity });
+    else await x.spring(to, { ...structural, velocity });
     if (target > 0) out.set(false);
   };
   effect(() => {
@@ -128,9 +128,10 @@ export function PhonePanels(props: {
           pan={{ x }}
           panActivation={{ ...swipe, direction: "right" }}
           onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
-          class="absolute inset-0 bg-background pt-[env(safe-area-inset-top)] shadow-2xl"
-          // A class has no `max()` of the keyboard and the safe area: the bottom stays here.
-          style={{ translate: [offset(), 0], paddingBottom: keyboardFrame().height || safeArea().bottom }}
+          class="absolute inset-0 bg-background shadow-2xl"
+          // A class has no `max()` of the keyboard and the safe area: the bottom stays here. The top too: in an overlay
+          // Android's host resolves `env(safe-area-inset-top)` to nothing, so the header went under the status bar.
+          style={{ translate: [offset(), 0], paddingTop: safeArea().top, paddingBottom: keyboardFrame().height || safeArea().bottom }}
         >
           <Header panels={page.panels()} shown={page.shown()} title={props.title} icon={props.icon} onBack={back} onShow={page.show} onNew={props.onNew} onClose={close} />
           <View class="min-h-0 flex-1">
@@ -175,7 +176,7 @@ function Header(props: {
   return (
     // As tall as every header (`--bar`), the system's over the conversation among them: Material's top app bar,
     // UIKit's navigation bar. The page under it already starts below the status bar.
-    <View role="toolbar" accessibilityLabel="Panel" class={`${bar} flex-row items-center gap-(--bar-gap) border-b border-line px-(--bar-inset)`}>
+    <View role="toolbar" accessibilityLabel="Panel" class={`${bar} flex-row items-center gap-(--bar-gap) border-b-(length:--hairline) border-line px-(--bar-inset)`}>
       <IconButton icon={conventions.backIcon === "chevron" ? ChevronLeft : ArrowLeft} label="Back" onPress={props.onBack} />
       <View class={`min-w-0 flex-1 flex-row ${conventions.titleAlign === "center" ? "justify-center" : ""}`}>
         <Menu

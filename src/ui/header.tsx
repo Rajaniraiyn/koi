@@ -23,10 +23,10 @@ export function Header(props: { title: string; onBack?: () => void; left?: JSX.E
   );
   // Platform class: in a window of the app's own the header is the window's bar.
   return systemWindows ? (
-    <TitleBar class="border-b border-line">{row()}</TitleBar>
+    <TitleBar class="border-b-(length:--hairline) border-line">{row()}</TitleBar>
   ) : (
     // The border sits under the row, as the title bar's does, so the row is exactly a header's height.
-    <View class="border-b border-line">
+    <View class="border-b-(length:--hairline) border-line">
       <View testID="bar" class={`${bar} flex-row items-center gap-(--bar-gap) px-(--bar-inset)`}>
         {row()}
       </View>

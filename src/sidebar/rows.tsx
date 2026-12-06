@@ -10,7 +10,7 @@
 // - Acting on a line is `Actions`: a right click's menu with a pointer, a long press's sheet with a finger. No swipes:
 //   a sideways swipe in the phone's drawer is the drawer's own (it closes it), and Android's lists of conversations
 //   take a held finger, not a swipe, for their actions. Delete asks first.
-import { cleanup, LayoutAnimation, reduceMotion, signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
 import { Icon } from "../ui/glyph";
 import { FolderPlus, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
@@ -22,6 +22,7 @@ import { ago, fullTime } from "../ui/age";
 import { Button, IconButton, Tip } from "../ui/button";
 import { Actions } from "../ui/actions";
 import { groupsOf } from "../ui/menu";
+import { glide } from "../ui/motion";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
@@ -42,11 +43,9 @@ const shownAtFirst = 6;
 /** The machines listed now, for "No sessions match". */
 export const listed = signal<Host[]>([]);
 
-/** Folds or unfolds a heading's lines; the lines below glide to their new place (the user's own change). */
-function fold(key: string) {
-  if (!reduceMotion()) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-  toggleCollapsed(key);
-}
+/** Folds or unfolds a heading's lines; the lines below glide to their new place on the structural spring the window's
+ * layout moves on, the folded lines fading where they stood (the user's own change). */
+const fold = (key: string) => glide(() => toggleCollapsed(key));
 
 /** The most urgent state among `sessions`, for a folded heading. */
 const mostUrgent = (host: Host, sessions: readonly SessionInfo[]): SessionState => urgency.find((state) => sessions.some((session) => stateOf(host, session) === state)) ?? "idle";
@@ -67,7 +66,7 @@ function Folded(props: { state: SessionState; count: number }) {
 
 export function SideEmpty(props: { icon: string; title: string; text: string; action?: JSX.Element }) {
   return (
-    <View class={`items-start gap-1 ${list.radius} border border-dashed border-sidebar-border p-3`}>
+    <View class={`items-start gap-1 ${list.radius} border-(length:--hairline) border-dashed border-sidebar-border p-3`}>
       <Icon icon={props.icon} size={iconSize.control} class="text-faint" />
       <Text class={`pt-1 ${type.body} font-medium text-sidebar-foreground`}>{props.title}</Text>
       <Text class={`${type.meta} text-muted-foreground`}>{props.text}</Text>

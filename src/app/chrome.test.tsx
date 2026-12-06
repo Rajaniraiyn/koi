@@ -170,3 +170,90 @@ test("the tab shown in each group wears its island's surface and the others the 
   // The strip's Terminal behind its New tab, and the shown New tab and Changes.
   expect(filled).toEqual([false, true, true]);
 });
+
+/** The shell, docked, counting the layout glides it asks for (`LayoutAnimation.configureNext`). */
+async function counting(options: { reducedMotion?: boolean } = {}) {
+  const glides = { count: 0 };
+  const app = await open(preview, { platform: "linux", width: 1400, height: 800, ...options, modules: { nsh: { "LayoutAnimation.configureNext": () => void glides.count++ } } });
+  await app.waitFor("label:Prompt");
+  return { app, glides };
+}
+
+test("what a pointer asks of the layout glides: the sidebar's buttons, the secondary sidebar's toggle, Maximize, a tab's close", async () => {
+  const { app, glides } = await counting();
+  await app.press("label:Hide sidebar");
+  await app.waitFor("label:Show sidebar");
+  expect(glides.count).toBe(1);
+  await app.press("label:Show sidebar");
+  await app.waitFor("label:Hide sidebar");
+  expect(glides.count).toBe(2);
+  await app.press("label:Hide secondary sidebar");
+  await app.waitFor("label:Show secondary sidebar");
+  expect(glides.count).toBe(3);
+  await app.press("label:Show secondary sidebar");
+  await app.press("label:Open bottom panel");
+  await app.waitFor("text:Terminal");
+  const before = glides.count;
+  await app.press("label:Maximize >> nth=0");
+  await app.waitFor("label:Restore");
+  await app.press("label:Restore");
+  await app.press("label:Close Terminal");
+  await app.waitFor("text:Terminal", { state: "gone" });
+  expect(glides.count).toBe(before + 3);
+});
+
+test("a glide waits while a turn streams: it would animate the growing rows with the layout", async () => {
+  const { app, glides } = await counting();
+  await app.type("label:Prompt", "/wait");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Stop]");
+  await app.press("label:Hide sidebar");
+  await app.waitFor("label:Show sidebar");
+  expect(glides.count).toBe(0);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.press("label:Hide secondary sidebar");
+  await app.waitFor("label:Show secondary sidebar");
+  expect(glides.count).toBe(1);
+});
+
+test("under reduced motion the same presses change the layout at once", async () => {
+  const { app, glides } = await counting({ reducedMotion: true });
+  await app.press("label:Hide sidebar");
+  await app.waitFor("label:Show sidebar");
+  await app.press("label:Hide secondary sidebar");
+  await app.waitFor("label:Show secondary sidebar");
+  expect(glides.count).toBe(0);
+});
+
+test("the sidebar's edge snaps shut and open with a glide, and follows the pointer between without one", async () => {
+  const { app, glides } = await counting();
+  const width = app.layout("id:title-bar >> nth=0")?.width ?? 0;
+  await app.drag("label:Resize the sidebar", { x: 40, y: 0 });
+  expect(glides.count).toBe(0);
+  await app.drag("label:Resize the sidebar", { x: -(width + 40), y: 0 });
+  await app.waitFor("label:Show sidebar");
+  expect(glides.count).toBe(1);
+});
+
+test("Mod+B shows and hides the sidebar at once: a keystroke never waits on motion", async () => {
+  const glides = { count: 0 };
+  const app = await open("../../app.tsx", { platform: "linux", width: 1400, height: 800, modules: { nsh: { "LayoutAnimation.configureNext": () => void glides.count++ } } });
+  await app.waitFor("label:Hide sidebar");
+  await app.keyboard.press("mod+b");
+  await app.waitFor("label:Show sidebar");
+  await app.keyboard.press("mod+b");
+  await app.waitFor("label:Hide sidebar");
+  expect(glides.count).toBe(0);
+});
+
+for (const [platform, bar, title] of [["linux", 0.5, 1], ["macos", 0.5, 1], ["windows", 1, 0.5]] as const)
+  test(`${platform}: a window without the focus dims its chrome as the OS does, and comes back with it`, async () => {
+    const app = await docked(1400, 800, platform);
+    const opacity = () => ({ bar: app.viewStyle("id:bar >> nth=0")?.effectiveOpacity, title: app.viewStyle("text:Koi")?.opacity });
+    expect(opacity()).toEqual({ bar: 1, title: 1 });
+    await app.setLifecycle("inactive");
+    await app.waitUntil(() => opacity().bar === bar && opacity().title === title);
+    await app.setLifecycle("active");
+    await app.waitUntil(() => opacity().bar === 1 && opacity().title === 1);
+  });

@@ -13,7 +13,7 @@ import { Spinner } from "../ui/spinner";
 import { cardLook } from "./row";
 import { runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./runs";
 import { hover as hovers } from "../lib/input";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 
 const ends: Record<SubagentStatus, { icon: string; tone: string } | undefined> = {
   running: undefined,
@@ -48,7 +48,7 @@ function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; wor
         </View>
       </View>
       <If when={last().length} else={<Text class="text-xs text-muted-foreground">{props.run.info?.summary ?? "No steps yet"}</Text>}>
-        <View accessibilityLabel="Last steps" class="gap-1 border-l border-border pl-2">
+        <View accessibilityLabel="Last steps" class="gap-1 border-l-(length:--hairline) border-border pl-2">
           <Each of={last()} key="index">{(step) => <Text class="line-clamp-1 text-xs text-foreground/80">{step()}</Text>}</Each>
         </View>
       </If>
@@ -64,7 +64,7 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
     <Pressable
       onPress={props.onOpen}
       accessibilityLabel={`${facts().name}: ${subagentStates[facts().status]}`}
-      class={`${small} max-w-64 flex-row items-center gap-1.5 rounded-full px-2.5 ${material("bar").class} ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
+      class={`${small} max-w-64 flex-row items-center gap-1.5 rounded-full px-2.5 ${press.give} ${material("bar").class} ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
       style={material("bar").style}
     >
       <StatusMark status={facts().status} />

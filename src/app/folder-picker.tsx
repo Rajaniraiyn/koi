@@ -13,7 +13,7 @@ import { FolderPicker as SystemDialog } from "koi-folder-picker";
 import type { Host } from "../host";
 import { local } from "../sync/machines";
 import { Button, inDialogOrder, Tip } from "../ui/button";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 import { controlHeight, iconSize } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -203,7 +203,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
       onChange={({ pressed }) => (hidden.set(pressed), reload())}
       accessibilityLabel="Hidden folders"
       tooltip={<Tip label="Hidden folders" />}
-      class={`group ${controlHeight} min-w-(--control) items-center justify-center rounded-(--radius-control) border border-border ${hover("hover:bg-hover")} aria-pressed:bg-selected ${focusRing}`}
+      class={`group ${controlHeight} min-w-(--control) items-center justify-center rounded-(--radius-control) border-(length:--hairline) border-border ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-pressed:bg-selected ${focusRing}`}
     >
       <View class="group-aria-pressed:hidden"><Icon icon={EyeOff} size={iconSize.inline} class="text-muted-foreground" /></View>
       <View class="hidden group-aria-pressed:flex"><Icon icon={Eye} size={iconSize.inline} class="text-foreground" /></View>
@@ -231,7 +231,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         autoFocus={hardwareKeyboard()}
       />
       <View
-        class="min-h-48 flex-1 rounded-(--radius-control) border border-border"
+        class="min-h-48 flex-1 rounded-(--radius-control) border-(length:--hairline) border-border"
         onFocusIn={() => (unbindReturn = keymap.bind("enter", () => choose(), { forFocus: true, overFocused: true }))}
         onFocusOut={() => unbindReturn()}
       >
@@ -246,7 +246,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
           selected={selected()}
           onSelectedChange={({ selected: id }) => (selected.set(id), typed.set(id === "/" ? "/" : `${id}/`))}
           onAction={({ id }) => !noteKind(id) && choose(id)}
-          itemClass={`group rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${focusRing} ${cells ? "selected:font-bold selected:text-primary" : ""}`}
+          itemClass={`group rounded-(--radius-control) ${hover("hover:bg-hover")} ${press.fill()} selected:bg-selected ${focusRing} ${cells ? "selected:font-bold selected:text-primary" : ""}`}
           renderItem={cells ? undefined : row}
           accessibilityLabel="Folders"
         />

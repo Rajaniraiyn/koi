@@ -29,10 +29,10 @@ mount(() => (
       <Text class="text-sm text-foreground">{`Opened: ${said()}`}</Text>
     </View>
     <View class="flex-1 flex-row">
-      <View testID="wide" class="flex-1 border border-border">
+      <View testID="wide" class="flex-1 border-(length:--hairline) border-border">
         <If when={session()}>{(id) => <Launcher host={host} workspace="/work" session={id()} offers={offers()} onOpen={opened.set} />}</If>
       </View>
-      <View testID="narrow" class="w-80 border border-border">
+      <View testID="narrow" class="w-80 border-(length:--hairline) border-border">
         <Launcher host={host} workspace="/work" offers={offers()} onOpen={opened.set} />
       </View>
     </View>

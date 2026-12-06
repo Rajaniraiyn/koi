@@ -11,7 +11,7 @@ import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { hardwareKeyboard } from "../lib/input";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
-import { focusRing } from "../ui/states";
+import { focusRing, press } from "../ui/states";
 
 type TerminalData = { kind: "terminal"; id: string };
 
@@ -185,7 +185,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       />
       <If when={ended()}>
         {(state) => (
-          <View class={`${small} flex-row items-center gap-2 border-t border-border pl-3 pr-1`}>
+          <View class={`${small} flex-row items-center gap-2 border-t-(length:--hairline) border-border pl-3 pr-1`}>
             <If when={state().icon}>
               <Icon icon={TriangleAlert} size={iconSize.inline} class="text-destructive" />
             </If>
@@ -195,7 +195,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
         )}
       </If>
       <If when={!hardwareKeyboard()}>
-        <View class="flex-row items-center gap-1 border-t border-border bg-raised px-2 py-1">
+        <View class="flex-row items-center gap-1 border-t-(length:--hairline) border-border bg-raised px-2 py-1">
           <Each of={keys.slice(0, 2)} key={(each) => each.label}>
             {(each) => <Key label={each().label} onPress={() => press(each().data)} />}
           </Each>
@@ -225,7 +225,7 @@ function Key(props: { label: string; icon?: string; onPress: () => void }) {
     <Base
       onPress={props.onPress}
       accessibilityLabel={props.label}
-      class={`${small} ${keyWidth} items-center justify-center rounded-(--radius-control) px-2 active:bg-selected ${focusRing}`}
+      class={`${small} ${keyWidth} items-center justify-center rounded-(--radius-control) px-2 ${press.give} ${press.fill()} ${focusRing}`}
     >
       <If when={props.icon} else={<Text class="text-sm text-foreground">{props.label}</Text>}>
         {(icon) => <Icon icon={icon()} size={iconSize.control} class="text-foreground" />}

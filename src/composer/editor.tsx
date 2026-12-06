@@ -55,6 +55,8 @@ type Field = {
   showsList: () => boolean;
   listing: () => boolean;
   focus: () => void;
+  /** Gives the focus up (a phone's keyboard goes down with it). */
+  blur: () => void;
   setText: (text: string) => void;
   placeCaret: (at: Caret) => void;
   atStart: () => boolean;
@@ -94,6 +96,7 @@ function plainField(input: FieldInput): Field {
     showsList: () => false,
     listing: () => false,
     focus: () => node?.focus(),
+    blur: () => node?.blur(),
     setText: () => {},
     placeCaret: (at) => {
       const place = at === "start" ? 0 : input.draft.length;
@@ -199,6 +202,7 @@ function richField(input: FieldInput): Field {
     showsList: lists.shows,
     listing: lists.listed,
     focus: () => editor.focus(),
+    blur: () => editor.blur(),
     setText,
     placeCaret,
     atStart: () => caret().from === 1 && caret().to === 1,

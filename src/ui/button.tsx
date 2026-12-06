@@ -2,14 +2,21 @@ import { keymap, Text, View } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
 import { glyph, Icon } from "./glyph";
 import { Surface } from "./material";
-import { buttonHeight, control, iconSize, slopFor, smallHeight, tiny } from "./scale";
+import { paced } from "./motion";
+import { buttonHeight, control, corners, iconSize, slopFor, smallHeight, tiny } from "./scale";
 import { Shortcut } from "./shortcut";
-import { focusRing, hover } from "./states";
+import { focusRing, hover, press } from "./states";
 import { type } from "./type";
 import { conventions } from "../lib/traits";
 
+/**
+ * A control's hint. nsh times it (`Tooltip`): it waits 500 ms for a resting pointer, then the next trigger within 300 ms
+ * shows its own at once, so a toolbar reads as the pointer passes (Emil Kowalski's "skip the delay between
+ * neighbours"). It comes at once, without a fade, so passing along a toolbar never flickers (nsh's guides: "a continuous
+ * preview stays put"), and goes with a short fade (`endingClass`), as macOS's do; reduced motion takes it away at once.
+ */
 export const Tip = (props: { label: string; shortcut?: string; detail?: string }) => (
-  <Tooltip class="max-w-72">
+  <Tooltip class={`max-w-72 transition-opacity ${paced.quick} ease-out motion-reduce:transition-none`} endingClass="opacity-0">
     <Surface kind="tip" class="gap-0.5 rounded-(--radius-control) px-2 py-1">
       <View class="flex-row gap-2">
         <Text class="shrink text-xs text-popover-foreground">{props.label}</Text>
@@ -22,21 +29,22 @@ export const Tip = (props: { label: string; shortcut?: string; detail?: string }
 
 type Look = "primary" | "secondary" | "ghost" | "danger" | "plain";
 
-/** Each look's frame and ink. A function, read in the binding: the hover wash follows the input in use (Input axis), so
- * a touch laptop's tap does not leave one, and a mouse on a phone gets it. */
+/** Each look's frame and ink, and its press (`states.press`). A function, read in the binding: the hover wash and the
+ * settle follow the input in use (Input axis), so a touch laptop's tap does not leave one, and a mouse on a phone gets
+ * it. A filled look dims under the press; a framed or bare one takes the selection's fill. */
 const looks = (look: Look): readonly [frame: string, ink: string] => {
   switch (look) {
     case "primary":
-      return [`bg-primary ${hover("hover:opacity-90")}`, "text-primary-foreground"];
+      return [`bg-primary ${hover("hover:opacity-90")} ${press.dim()}`, "text-primary-foreground"];
     case "secondary":
-      return [`border border-border bg-field ${hover("hover:bg-hover")}`, "text-foreground"];
+      return [`border-(length:--hairline) border-border bg-field ${hover("hover:bg-hover")} ${press.fill()}`, "text-foreground"];
     case "ghost":
-      return [hover("hover:bg-hover"), "text-foreground"];
+      return [`${hover("hover:bg-hover")} ${press.fill()}`, "text-foreground"];
     case "danger":
-      return [`border border-destructive ${hover("hover:bg-down-tint")}`, "text-destructive"];
+      return [`border-(length:--hairline) border-destructive ${hover("hover:bg-down-tint")} ${press.dim()}`, "text-destructive"];
     case "plain":
       // A text action in a bar (iOS's Done): no frame of its own, the accent's ink.
-      return [hover("hover:bg-hover"), "text-primary"];
+      return [`${hover("hover:bg-hover")} ${press.fill()}`, "text-primary"];
   }
 };
 
@@ -70,11 +78,12 @@ export function Button(props: {
       accessibilityLabel={props.accessibilityLabel}
       hitSlop={slopFor(size().frame) || undefined}
       tooltip={props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
-      class={`${size().class} flex-row items-center justify-center rounded-(--radius-control) active:opacity-70 disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
+      class={`${size().class} flex-row items-center justify-center rounded-(--radius-control) ${corners} ${press.give} disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
     >
       <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.inline} class={look()[1]} />}</If>
-      {/* One line: a row of buttons wraps in a narrow room, never a button's label. */}
-      <Text class={`line-clamp-1 ${type.label} font-medium ${look()[1]}`}>{props.label}</Text>
+      {/* One line: a row of buttons wraps in a narrow room, never a button's label. Never selected with the text around
+          it either (a long press in a selectable view). */}
+      <Text class={`line-clamp-1 select-none ${type.label} font-medium ${look()[1]}`}>{props.label}</Text>
     </Base>
   );
 }
@@ -104,10 +113,10 @@ export function IconButton(props: { icon: string; label: string; onPress: () => 
       accessibilityState={props.selected === undefined ? undefined : { pressed: props.selected }}
       hitSlop={slopFor(kind().frame) || undefined}
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-      class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover")} active:bg-selected aria-pressed:bg-selected disabled:opacity-40 ${focusRing} ${props.class ?? ""}`}
+      class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${corners} ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-pressed:bg-selected disabled:opacity-40 ${focusRing} ${props.class ?? ""}`}
     >
       <If when={glyph(props.icon)} else={<Icon icon={props.icon} size={kind().icon()} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />}>
-        {(character) => <Text class="text-muted-foreground">{character()}</Text>}
+        {(character) => <Text class="select-none text-muted-foreground">{character()}</Text>}
       </If>
     </Base>
   );

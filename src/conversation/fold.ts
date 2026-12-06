@@ -129,10 +129,13 @@ function reuser(before: Fold | undefined) {
 
 /**
  * Folds the replies of the turn `turnKey`. `live` while it streams (its last section gets a tail); `showReasoning`
- * keeps thoughts. Sections with nothing to show are left out, save the live one: its summary says the agent works.
+ * keeps thoughts; `hold` while the reader is up in the live turn, off its end: words shown in `before` stay shown, as
+ * folding them would pull what they read from under them. They fold once the reader is back at the end or the turn ends.
+ * Sections with nothing to show are left out, save the live one: its summary says the agent works.
  */
-export function foldTurn(turnKey: string, replies: readonly AgentMessage[], options: { live: boolean; showReasoning: boolean }, before?: Fold): Fold {
+export function foldTurn(turnKey: string, replies: readonly AgentMessage[], options: { live: boolean; showReasoning: boolean; hold?: boolean }, before?: Fold): Fold {
   const reuse = reuser(before);
+  const held = options.live && options.hold && before ? new Set(before.sections.flatMap((section) => section.blocks.flatMap((block) => (block.kind === "shown" ? [block.item.key] : [])))) : undefined;
   const plan = planOf(replies);
   const all = sectionsOf(turnKey, replies, options.showReasoning);
   const sections = all.flatMap((raw, index): Section[] => {
@@ -147,7 +150,7 @@ export function foldTurn(turnKey: string, replies: readonly AgentMessage[], opti
     const last = entries.findLastIndex((entry) => entry.item.kind === "text");
     for (let at = last; at >= 0 && (entries[at].item.kind === "text" || stays[at]); at--) if (entries[at].item.kind === "text") entries[at].shown = true;
     entries.forEach((entry, at) => {
-      if (stays[at]) entry.shown = true;
+      if (stays[at] || (entry.item.kind === "text" && held?.has(entry.item.key))) entry.shown = true;
       // The words just before a call waiting for approval say what it is for.
       const next = entries[at + 1]?.item;
       if (entry.item.kind === "text" && next?.kind === "step" && isTool(next.step) && next.step.state === "approval-requested") entry.shown = true;

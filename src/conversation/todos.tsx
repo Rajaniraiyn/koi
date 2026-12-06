@@ -12,7 +12,7 @@ import { paced } from "../ui/motion";
 import { iconSize, small } from "../ui/scale";
 import { cells } from "../lib/traits";
 import { stacked } from "../ui/space";
-import { focusRing } from "../ui/states";
+import { focusRing, press } from "../ui/states";
 import { IconButton } from "../ui/button";
 
 type TodoStatus = "pending" | "in_progress" | "completed";
@@ -106,7 +106,7 @@ export function TodoCard(props: { host: Host; session: string }) {
           class={`mx-1 rounded-(--radius) ${material("bar").class}`}
           style={material("bar").style}
           content={
-            <View class="gap-2 border-t border-line px-3 pt-2 pb-3">
+            <View class="gap-2 border-t-(length:--hairline) border-line px-3 pt-2 pb-3">
               <If when={shown().explanation}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
               <TodoList todos={shown().todos} />
             </View>
@@ -117,7 +117,7 @@ export function TodoCard(props: { host: Host; session: string }) {
               onPress={toggle}
               accessibilityLabel={`Plan: ${summaryOf(shown().todos)}`}
               accessibilityState={{ expanded: open() }}
-              class={`${small} min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-3 active:opacity-70 ${focusRing}`}
+              class={`${small} min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-3 ${press.fill()} ${focusRing}`}
             >
               <Icon icon={ListTodo} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground tabular-nums">

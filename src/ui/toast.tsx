@@ -5,6 +5,7 @@ import { AlertCircle, Check } from "nsh-icon-lucide";
 import { sidebarDocked, sidebarWidth } from "../app/nav";
 import { Surface } from "./material";
 import { controlHeight, iconSize } from "./scale";
+import { paced } from "./motion";
 import { type } from "./type";
 import { conventions } from "../lib/traits";
 
@@ -85,7 +86,14 @@ export function Toasts() {
                   accessibilityLabel={text()}
                   onDismissRequest={() => (manager.dismiss(entry().id), tick())}
                   swipeDirection={snackbar ? "down" : "up"}
-                  class="w-full"
+                  // It comes from the edge it lives on and is swiped back to (Emil Kowalski: a toast enters and leaves
+                  // the same way, so the swipe feels like where it belongs), eased out over `paced.morph`; it leaves
+                  // faster, fading as it shrinks a little. The stack moves the others on nsh's critically damped
+                  // springs. Under the finger it follows 1:1 (`swipingClass`); reduced motion shows and hides it at once.
+                  class={`w-full transition ${paced.morph} ease-out motion-reduce:transition-none`}
+                  startingClass={snackbar ? "opacity-0 translate-y-4" : "opacity-0 -translate-y-4"}
+                  endingClass={`opacity-0 scale-95 ${paced.state}`}
+                  swipingClass="transition-none"
                 >
                   <Surface kind="popover" class={`${controlHeight} flex-row items-center gap-2 rounded-(--radius) px-(--space-inset) py-2`}>
                     <Icon icon={error() ? AlertCircle : Check} size={iconSize.inline} label={error() ? "Error" : undefined} class={error() ? "text-destructive" : "text-up"} />

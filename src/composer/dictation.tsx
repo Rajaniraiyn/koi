@@ -6,7 +6,7 @@ import { Icon } from "../ui/glyph";
 import { Mic } from "nsh-icon-lucide";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
-import { focusRing, hover } from "../ui/states";
+import { focusRing, hover, press } from "../ui/states";
 import { Tip } from "../ui/button";
 
 const available = signal(false);
@@ -57,9 +57,15 @@ export function DictationButton(props: { dictation: Dictation }) {
         accessibilityState={{ pressed: props.dictation.listening() }}
         onPress={props.dictation.toggle}
         tooltip={<Tip label={label()} />}
-        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} active:bg-selected aria-pressed:bg-primary`}
+        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-pressed:bg-primary`}
       >
-        <Icon icon={Mic} size={iconSize.control} class={`text-muted-foreground ${hover("group-hover:text-foreground")} group-aria-pressed:text-primary-foreground`} />
+        {/* Listening is live, so the mic breathes while it hears (nsh's guides: "something live" moves, and rests when it
+            stops); reduced motion holds it still. */}
+        <Icon
+          icon={Mic}
+          size={iconSize.control}
+          class={`text-muted-foreground ${hover("group-hover:text-foreground")} group-aria-pressed:text-primary-foreground ${props.dictation.listening() ? "animate-pulse motion-reduce:animate-none" : ""}`}
+        />
       </Button>
     </If>
   );

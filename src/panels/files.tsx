@@ -6,12 +6,13 @@ import type { FileEntry, FileMatch } from "../host";
 import { revealExternally } from "../app/links";
 import { Button, IconButton } from "../ui/button";
 import { ContextMenu, type MenuAction } from "../ui/menu";
-import { iconSize } from "../ui/scale";
+import { iconSize, tiny } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
-import { BarField, barInput, State } from "./parts";
+import { BarField, barInput, State, Waiting } from "./parts";
+import { showsWait, waitPhase } from "../app/feedback";
 import { coarse } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
 import { hover } from "../ui/states";
@@ -105,6 +106,10 @@ export function FilesPanel(props: PanelProps<FilesData>) {
     const listing = root();
     return listing && "failure" in listing ? listing.failure : undefined;
   };
+  // Content and state: the first listing's placeholder by the waiting thresholds.
+  const phase = waitPhase(() => !root());
+  const refreshPhase = waitPhase(refreshing);
+  const listed = () => !showsWait(phase()) && root() && !rootFailure();
   const searchFailure = () => {
     const filtered = matches();
     return filtered && "failure" in filtered ? filtered.failure : undefined;
@@ -168,15 +173,8 @@ export function FilesPanel(props: PanelProps<FilesData>) {
 
   return (
     <View accessibilityLabel="Files panel" class="flex-1 bg-background">
-      <View class="flex-row items-center gap-1 border-b border-border p-1">
-        <BarField
-          icon={Search}
-          trailing={
-            <If when={refreshing()}>
-              <Spinner label="Listing again" />
-            </If>
-          }
-        >
+      <View class="flex-row items-center gap-1 border-b-(length:--hairline) border-border p-1">
+        <BarField icon={Search}>
           <Input
             value={query()}
             onChange={({ value }) => query.set(value)}
@@ -188,12 +186,17 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             class={barInput}
           />
         </BarField>
-        <IconButton icon={RotateCw} label="Refresh" kind="chip" onPress={() => void refresh()} />
+        {/* Listing again shows in Refresh's own place, at its size, so nothing in the bar moves. */}
+        <If when={showsWait(refreshPhase())} else={<IconButton icon={RotateCw} label="Refresh" kind="chip" onPress={() => void refresh()} />}>
+          <View class={`${tiny} items-center justify-center`}>
+            <Spinner label="Listing again" />
+          </View>
+        </If>
       </View>
       <If
-        when={root() && !rootFailure()}
+        when={listed()}
         else={
-          <If when={rootFailure()} else={<State title="Listing files…"><Spinner label="Listing files" /></State>}>
+          <If when={rootFailure()} else={<Waiting phase={phase()} title="Listing files…" slow={`Still listing on ${props.host.name}…`} onRetry={() => void refresh()} />}>
             {(failure) => (
               <State icon={TriangleAlert} title="Couldn't list the files" detail={failure()}>
                 <Button label="Try again" onPress={() => void refresh()} />
@@ -207,6 +210,9 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             items={items()}
             expanded={expanded()}
             selected={selected()}
+            // A folder opening or closing moves the rows after it with nsh's native spring (none with reduced motion),
+            // so the eye follows where they went; the keyboard's arrows get it too, as Finder's and Explorer's trees do.
+            reveal
             onExpandedChange={({ expanded: next }) => expanded.set(next)}
             onExpand={({ id }) => {
               if (!listings()[id]) void list(id);

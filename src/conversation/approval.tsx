@@ -1,10 +1,12 @@
 // Approval bar. While shown, Mod+Return allows and Escape denies from anywhere in the window; the newest binding of a
 // key wins, so the composer's Mod+Return and the session's Escape yield (`approvalPending`). A focused text area
-// swallows Escape, so the composer forwards it (`denyPending`).
+// swallows Escape, so the composer forwards it (`denyPending`). A press answers with its haptic (`feedback.ts`); the
+// keys answer without one, as no finger is there.
 import { effect, keymap, signal, untracked } from "nsh";
 import { Toolbar } from "nsh/base";
 import type { ApprovalDecision } from "../host";
 import { Button, inDialogOrder } from "../ui/button";
+import { feedback } from "../app/feedback";
 
 export type Approve = (approvalId: string, decision: ApprovalDecision) => void;
 
@@ -39,7 +41,7 @@ export function ApprovalBar(props: { id: string; onApprove: Approve }) {
   return (
     <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">
       <Each of={answers} key={(answer) => answer.decision}>
-        {(answer) => <Button label={answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => props.onApprove(props.id, answer().decision)} />}
+        {(answer) => <Button label={answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => (props.onApprove(props.id, answer().decision), feedback.approvalAnswered(answer().decision))} />}
       </Each>
     </Toolbar>
   );

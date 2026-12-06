@@ -49,8 +49,10 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
     const each = shown().file?.changed ? countsOf(props.part) : undefined;
     return each && (each.added || each.removed) ? each : undefined;
   };
+  // A call asking for approval sits on a card that reaches into the thread's margin as far as its padding, so its row
+  // keeps the place it has without one: answering it takes the card away without moving the row sideways.
   return (
-    <View class={approval() ? `gap-2 rounded-(--radius) px-3 py-2 ${material("card").class}` : ""}>
+    <View class={approval() ? `-mx-2 gap-2 rounded-(--radius) p-2 ${material("card").class}` : ""}>
       <Row
         icon={shown().icon}
         title={shown().title}
