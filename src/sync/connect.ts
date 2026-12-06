@@ -5,6 +5,7 @@ import { Chat } from "../host/chat-state";
 import type { AgentMessage } from "../host/messages";
 import { Scrollback } from "../host/terminals";
 import { actionNames, remoteNames, type Event, type Pairing, type Remote, type StreamFrame } from "./protocol";
+import { connectionState } from "./connection";
 import { type Channel, caller, methods } from "./rpc";
 
 /** A host mirrored here: `connect`'s. */
@@ -17,19 +18,15 @@ export type Mirror = Host & {
   close(): void;
   /** Calls `listener` whenever its connection closes. */
   onClose(listener: () => void): void;
-  /** Takes up `channel` after a disconnect, with the token: its lists are sent again, every chat it shows resumes, in place, and the calls that waited go. */
-  reconnect(channel: Channel): Promise<void>;
+  /**
+   * Takes up `channel` after a disconnect, with `secret` (the token its first hello gave, unless the way there has a
+   * secret of its own: a far Koi's rendezvous secret, new each launch): its lists are sent again, every chat it shows
+   * resumes, in place, and the calls that waited go.
+   */
+  reconnect(channel: Channel, secret?: string): Promise<void>;
   /** Whoever reconnects it says whether it still tries (calls wait) or gave up (calls fail at once); while connected it changes nothing. */
   setRetrying(retrying: boolean): void;
 };
-
-/** Thrown by a call to a mirror that is offline: its owner gave up reconnecting. */
-export class OfflineError extends Error {
-  constructor(name: string) {
-    super(`${name} is offline`);
-    this.name = "OfflineError";
-  }
-}
 
 /**
  * A paired host on the other end of `channel`, mirrored here. Once the channel closes it is `reconnecting` and calls
@@ -52,25 +49,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
   /** The connection in use: the latest `attach`'s. */
   let current: { channel: Channel } & ReturnType<typeof caller<Remote, Event>>;
 
-  const connection = signal<Connection>("reconnecting");
-  /** The calls made while it reconnects: they go once it is back, and fail if it goes offline. */
-  const waiting = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
-  const settle = (next: Connection) => {
-    connection.set(next);
-    if (next === "reconnecting") return;
-    for (const each of waiting) {
-      if (next === "connected") each.resolve();
-      else each.reject(new OfflineError(name));
-    }
-    waiting.clear();
-  };
-  /** Resolves once a call can go: at once while connected, after the reconnect while reconnecting; fails while offline. */
-  const ready = () => {
-    const now = untracked(connection);
-    if (now === "connected") return Promise.resolve();
-    if (now === "offline") return Promise.reject(new OfflineError(name));
-    return new Promise<void>((resolve, reject) => void waiting.add({ resolve, reject }));
-  };
+  const { connection, settle, ready } = connectionState(() => name);
 
   /** Takes up the host's chat: its messages, then its running turn (replayed from its start, then live). Disconnected, the reconnect does. */
   const resume = (session: string) => void untracked(() => connection() === "connected" && chats.get(session)?.resumeStream());
@@ -137,8 +116,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
     },
   });
 
-  /** Pairs over `channel` (with a code, or the token) and mirrors the host through it. */
-  async function attach(channel: Channel, secret: string) {
+  /** Pairs over `channel` (with a code, or the token) and mirrors the host through it: the same Koi (`id`) once it was. */
+  async function attach(channel: Channel, secret: string, id?: string) {
     const rpc = caller<Remote, Event>(channel, remoteNames, heard, () => `Lost the connection to ${name}`);
     channel.onClose(() => {
       if (current?.channel !== channel || closed) return;
@@ -146,6 +125,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
       closeListeners.forEach((listener) => listener());
     });
     const hello = await rpc.remote.hello(secret);
+    if (id !== undefined && hello.id !== id) {
+      channel.close();
+      throw new Error(`${hello.name} answered in place of ${name}`);
+    }
     current = { channel, ...rpc };
     workspaces.set(hello.workspaces);
     sessions.set(hello.sessions);
@@ -162,6 +145,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
 
   return {
     ...methods<Actions>(actionNames, request),
+    id: hello.id,
     name: hello.name,
     home: hello.home,
     address: hello.address,
@@ -178,8 +162,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
       current.channel.close();
     },
     onClose: (listener) => void closeListeners.add(listener),
-    async reconnect(channel) {
-      await attach(channel, hello.token);
+    async reconnect(channel, secret = hello.token) {
+      await attach(channel, secret, hello.id);
       closed = false;
       for (const session of chats.keys()) resume(session);
       for (const id of terminals.keys()) followTerminal(id);

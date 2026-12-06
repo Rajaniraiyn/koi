@@ -4,20 +4,26 @@ import { isWithin } from "../host/files";
 import { answer, type Channel } from "./rpc";
 import { type Event, type Lists, type PairingFeed, refusal, type Remote, remoteNames } from "./protocol";
 
-/** Decides a hello: the device's lasting token, or none for a wrong secret. */
-export type Admit = (secret: string) => string | undefined;
+/**
+ * Decides a hello: the token the device reconnects with, or none for a wrong secret. `local`: the connection comes from
+ * this machine (a loopback address: another Koi here, or one reaching this over SSH), which may bring a secret only
+ * this machine's user can read.
+ */
+export type Admit = (secret: string, local: boolean) => string | undefined;
 
 /**
- * What `serve` tells a connection beyond the host's lists: the pairing code (`pairing`, for a connection from this
- * machine), or the host's address on the network (`address`, for one from another machine, `Host.address`).
+ * What `serve` knows of a connection and tells it beyond the host's lists: which Koi this is (`id`, the hello's: this
+ * install's, rather than the in-process host's own), whether the connection is from this machine (`local`, for
+ * `Admit`), the pairing code (`pairing`, for a connection from this machine), or the host's address on the network
+ * (`address`, for one from another machine, `Host.address`).
  */
-export type ServeOptions = { pairing?: PairingFeed; address?: string };
+export type ServeOptions = { id?: string; local?: boolean; pairing?: PairingFeed; address?: string };
 
 /**
  * Serves `host` on `channel` once its hello is admitted. A device reads files (`readFile`) only in the host's home
  * folder and its workspaces (`isWithin`); this machine's own app reads any its capabilities grant.
  */
-export function serve(host: LocalHost, channel: Channel, admit: Admit, { pairing, address }: ServeOptions = {}) {
+export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = host.id, local = false, pairing, address }: ServeOptions = {}) {
   const lists = (): Lists => ({ workspaces: host.workspaces(), sessions: host.sessions() });
   const stops = new Set<() => void>();
   /** The chats this connection resumed, each with the turn it follows, if one runs. */
@@ -34,7 +40,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { pairing
   const remote: Remote = {
     ...host,
     async hello(secret) {
-      const token = admit(secret);
+      const token = admit(secret, local);
       if (!token) throw new Error(refusal);
       paired = true;
       stops.add(
@@ -49,7 +55,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { pairing
         stops.add(pairing.observe(tellPairing));
         tellPairing();
       }
-      return { name: host.name, home: host.home, token, address, ...lists() };
+      return { id, name: host.name, home: host.home, token, address, ...lists() };
     },
     async readFile(path) {
       within(path);

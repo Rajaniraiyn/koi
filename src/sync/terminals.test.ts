@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { createHost, type TerminalEvent } from "../host";
+import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
 import { type Admit, connect, loopback, serve } from ".";
 import { echoHarnesses, until } from "./testing";
@@ -45,7 +46,7 @@ const record = () => {
 
 test("a host's terminal keeps its output for a subscriber that comes late, and says how it exited", async () => {
   const shells = fakeShells();
-  const host = createHost("desk", echoHarnesses, shells);
+  const host = createHost("desk", "desk", echoHarnesses, { ...localSystem(), spawnShell: shells.spawnShell });
   const id = await host.openTerminal("/work", 80, 24);
   expect(shells.made[0]).toMatchObject({ cwd: "/work", size: [80, 24] });
   shells.made[0].write("$ ls\r\n");
@@ -72,7 +73,7 @@ test("a host's terminal keeps its output for a subscriber that comes late, and s
 
 test("a paired device opens a terminal on the host, types in it, and sees it live", async () => {
   const shells = fakeShells();
-  const host = createHost("desk", echoHarnesses, shells);
+  const host = createHost("desk", "desk", echoHarnesses, { ...localSystem(), spawnShell: shells.spawnShell });
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "token");
@@ -102,7 +103,7 @@ test("a paired device opens a terminal on the host, types in it, and sees it liv
 
 test("a device that reconnects picks its terminal up where it left off", async () => {
   const shells = fakeShells();
-  const host = createHost("desk", echoHarnesses, shells);
+  const host = createHost("desk", "desk", echoHarnesses, { ...localSystem(), spawnShell: shells.spawnShell });
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "token");

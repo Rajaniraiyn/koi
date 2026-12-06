@@ -9,7 +9,7 @@ import { usageOf } from "../conversation/usage";
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 
 test("a finished turn's usage, cost, model and duration are in its reply's metadata, on the host, its mirrors and from history", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");

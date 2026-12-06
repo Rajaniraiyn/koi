@@ -11,7 +11,7 @@ const admit: Admit = (secret) => (secret === "424242" ? "token" : undefined);
 const prompts = (messages: AgentMessage[]) => messages.filter((message) => message.role === "user").map((message) => message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""));
 
 async function paired() {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -94,7 +94,7 @@ test("a steer to an agent that reads nothing mid-turn is queued, with why", asyn
     state: () => ({}),
     close() {},
   }), { builtinTools: { bash: claudeCodeTools.bash } });
-  const host = createHost("desk", { "claude-code": { harness: deaf }, codex: { harness: deaf } });
+  const host = createHost("desk", "desk", { "claude-code": { harness: deaf }, codex: { harness: deaf } });
   const id = await host.createSession("/work");
   await host.send(id, "first");
   await until(() => host.chat(id).status === "streaming" || host.chat(id).status === "submitted");

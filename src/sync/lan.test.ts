@@ -6,7 +6,7 @@ import { openChannel } from "./websocket";
 import { slowHarnesses } from "../harness/echo";
 import { echoHarnesses, until } from "./testing";
 
-const started = async (host = createHost("desk", echoHarnesses)) => {
+const started = async (host = createHost("desk", "desk", echoHarnesses)) => {
   const server = listen(host, 0);
   await until(() => server.pairing() !== undefined);
   const { address, code } = server.pairing() ?? { address: "", code: "" };
@@ -53,6 +53,15 @@ test("this machine's browser pairs with the code, sees the next one, and reconne
   (await connect(await openChannel(loopback), browser.token)).close();
 });
 
+test("another Koi on this machine (or one over SSH, arriving on loopback) comes in with the launch's local secret, never from the network", async () => {
+  const { address, loopback, secret, pairing, code } = await started();
+  const here = await connect(await openChannel(loopback), secret);
+  expect(here.token).toBe(secret); // nothing lasting: the next launch has another secret
+  expect(pairing()?.code).toBe(code); // no code used up
+  here.close();
+  if (!address.startsWith("localhost")) expect(await refusal(secret, `ws://${address}`)).toBe("Wrong or expired pairing code");
+});
+
 test("guessing codes renews the code", async () => {
   const { pairing, loopback, code } = await started();
   for (let i = 0; i < 10; i++) await refusal(`guess${i}`, loopback);
@@ -60,7 +69,7 @@ test("guessing codes renews the code", async () => {
 });
 
 test("a device that reconnects mid-turn, and one that opens the session mid-turn, both end with the host's chat", async () => {
-  const host = createHost("desk", slowHarnesses(60, 10));
+  const host = createHost("desk", "desk", slowHarnesses(60, 10));
   const { loopback, code } = await started(host);
   const browser = await connect(await openChannel(loopback), code);
   const id = await browser.createSession("/work");
@@ -77,6 +86,8 @@ test("a device that reconnects mid-turn, and one that opens the session mid-turn
   await until(() => host.chat(id).status === "ready" && chat.status === "ready" && opened.status === "ready");
   const final = JSON.stringify(host.chat(id).messages);
   await until(() => JSON.stringify(chat.messages) === final && JSON.stringify(opened.messages) === final);
+  // The lists tell the session's end apart from its chat: under load, a moment later.
+  await until(() => phone.sessions()[0]?.status === "ready");
   expect(phone.sessions()[0]).toMatchObject({ id, status: "ready" });
   browser.close();
   phone.close();

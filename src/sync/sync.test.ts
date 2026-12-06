@@ -12,7 +12,7 @@ const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "t
 const words = (messages: AgentMessage[]) => messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("|") ?? "";
 
 test("a paired device drives a host's session and mirrors its chat", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -41,14 +41,26 @@ test("a paired device drives a host's session and mirrors its chat", async () =>
 
 test("a device without the pairing code is refused", async () => {
   const [here, there] = loopback();
-  serve(createHost("desk"), here, admit);
+  serve(createHost("desk", "desk"), here, admit);
   let error = "";
   await connect(there, "000000").catch((reason) => (error = reason.message));
   expect(error).toBe("Wrong or expired pairing code");
 });
 
+test("a local secret is admitted only from this machine, and the hello names the install it serves", async () => {
+  const local: Admit = (secret, here) => (here && secret === "rendezvous" ? secret : undefined);
+  const host = createHost("this", "desk", echoHarnesses);
+  const reach = async (here: boolean) => {
+    const [near, far] = loopback();
+    serve(host, near, local, { id: "install", local: here });
+    return connect(far, "rendezvous").then((mirror) => (mirror.close(), mirror.id), (error: Error) => error.message);
+  };
+  expect(await reach(true)).toBe("install");
+  expect(await reach(false)).toBe("Wrong or expired pairing code");
+});
+
 test("a session takes another agent until its first message, and the next session starts with it", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -65,7 +77,7 @@ test("a session takes another agent until its first message, and the next sessio
 });
 
 test("a device sets a session's permission mode, allows for the session, and steers a running turn", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -98,7 +110,7 @@ test("a device sets a session's permission mode, allows for the session, and ste
 });
 
 test("each workspace remembers the agent, model and mode its sessions last used, for its new sessions", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -126,7 +138,7 @@ test("each workspace remembers the agent, model and mode its sessions last used,
 });
 
 test("a host reports each agent's health, asked once per launch", async () => {
-  const host = createHost("health-desk", echoHarnesses);
+  const host = createHost("health-desk", "health-desk", echoHarnesses);
   // This launch's answer, once it came, is what every later ask gets (until a refresh).
   const fresh = await host.health(false, true);
   expect(fresh.codex.installed).toBe(true);
@@ -134,7 +146,7 @@ test("a host reports each agent's health, asked once per launch", async () => {
 });
 
 test("the agent's own title replaces the first prompt's, on the host and its mirror", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -153,7 +165,7 @@ test("the agent's own title replaces the first prompt's, on the host and its mir
 });
 
 test("a view that throws while a turn streams cannot break the turn or strand a mirror", async () => {
-  const host = createHost("desk", slowHarnesses(30, 10));
+  const host = createHost("desk", "desk", slowHarnesses(30, 10));
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -175,7 +187,7 @@ test("a view that throws while a turn streams cannot break the turn or strand a 
 });
 
 test("a mirror that loses a chunk replays the turn", async () => {
-  const host = createHost("desk", slowHarnesses(30, 10));
+  const host = createHost("desk", "desk", slowHarnesses(30, 10));
   const [here, there] = loopback();
   let dropped = 0;
   // The host's side loses one chunk of the turn (a send that failed).
@@ -191,7 +203,7 @@ test("a mirror that loses a chunk replays the turn", async () => {
 });
 
 test("a mirror that reconnects mid-turn resumes its chats and catches up", async () => {
-  const host = createHost("desk", slowHarnesses(40, 10));
+  const host = createHost("desk", "desk", slowHarnesses(40, 10));
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -211,7 +223,7 @@ test("a mirror that reconnects mid-turn resumes its chats and catches up", async
 });
 
 test("every view of a turn counts from when the host started it", async () => {
-  const host = createHost("desk", slowHarnesses(30, 10));
+  const host = createHost("desk", "desk", slowHarnesses(30, 10));
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -232,7 +244,7 @@ test("every view of a turn counts from when the host started it", async () => {
 });
 
 test("a turn stopped on the host ends on its mirror too", async () => {
-  const host = createHost("desk", slowHarnesses(40, 10));
+  const host = createHost("desk", "desk", slowHarnesses(40, 10));
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -269,7 +281,7 @@ test("an agent that streams on after its turn's reader went away is not broken b
     state: () => ({}),
     close() {},
   }), { builtinTools: { bash: claudeCodeTools.bash } });
-  const host = createHost("desk", { "claude-code": { harness: late }, codex: { harness: late } });
+  const host = createHost("desk", "desk", { "claude-code": { harness: late }, codex: { harness: late } });
   const id = await host.createSession("/work");
   await host.send(id, "go");
   await until(() => words(host.chat(id).messages).includes("w3"));
@@ -280,7 +292,7 @@ test("an agent that streams on after its turn's reader went away is not broken b
 });
 
 test("a device reads files only in the host's home folder and workspaces, and learns the host's address", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit, { address: "192.168.1.5" });
   const remote = await connect(there, "424242");
@@ -292,7 +304,7 @@ test("a device reads files only in the host's home folder and workspaces, and le
 
 test("Retry from a device runs the failed turn again on the host: one user message there and on the mirror", async () => {
   const { harnesses } = failingOnce();
-  const host = createHost("desk", harnesses);
+  const host = createHost("desk", "desk", harnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");

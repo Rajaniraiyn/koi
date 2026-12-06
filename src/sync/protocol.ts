@@ -6,8 +6,11 @@ import type { Actions, SessionInfo, TerminalEvent } from "../host";
 import type { AgentMessage } from "../host/messages";
 
 export type Lists = { workspaces: string[]; sessions: SessionInfo[] };
-/** `address`: where the device reaches the host on the network (`Host.address`), when it is on another machine. */
-export type Hello = Lists & { name: string; home: string; token: string; address?: string };
+/**
+ * `id`: which Koi it is, however it was reached (`Host.id`); `address`: where the device reaches the host on the
+ * network (`Host.address`), when it is on another machine.
+ */
+export type Hello = Lists & { id: string; name: string; home: string; token: string; address?: string };
 
 /** What a host answers: its actions, and the protocol's own. */
 export type Remote = Actions & {

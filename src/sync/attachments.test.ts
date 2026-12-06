@@ -7,7 +7,7 @@ const admit: Admit = (secret) => (secret === "424242" ? "token" : undefined);
 const image = { mediaType: "image/png", data: "iVBORw0KGgo=", name: "cat.png" };
 
 test("a device's images go with its prompt to the host's agent, and come back in the chat", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
@@ -23,7 +23,7 @@ test("a device's images go with its prompt to the host's agent, and come back in
 });
 
 test("a host refuses images past the limits", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const id = await host.createSession("/work");
   const refused = (images: (typeof image)[]) => host.send(id, "hi", images).then(() => "", (error) => error.message);
   expect(await refused(Array(5).fill(image))).toBe("A prompt takes at most 4 images");

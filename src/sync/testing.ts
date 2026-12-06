@@ -2,7 +2,10 @@
 import { signal } from "nsh";
 import { expect } from "nsh/test";
 import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
-import type { Pairing, PairingStore } from "./paired";
+import type { LocalHost } from "../host";
+import type { ChildStream } from "../native/child";
+import { type Admit, type Channel, serve } from ".";
+import type { Machine, MachineStore } from "./machine";
 export { echoHarnesses } from "../harness/echo";
 
 /**
@@ -40,13 +43,71 @@ export const until = async (check: () => boolean) => {
   expect(check()).toBe(true);
 };
 
-/** Pairings kept in memory: `saved` is every list set; the kept ones load at once, or when `load` is called with `later`. */
-export function memoryStore(kept: Pairing[] = [], later = false) {
-  const value = signal<Pairing[]>([]);
-  const saved: Pairing[][] = [];
+/** A list kept in memory: `saved` is every list set; the kept one loads at once, or when `load` is called with `later`. */
+function memoryList<T>(kept: T[], later: boolean) {
+  const value = signal<T[]>([]);
+  const saved: T[][] = [];
   let load = () => {};
   const loaded = new Promise<void>((resolve) => (load = () => (value.set(kept), resolve())));
   if (!later) load();
-  const store: PairingStore = Object.assign(() => value(), { set: (next: Pairing[]) => (value.set(next), void saved.push(next)), loaded });
+  const store = Object.assign(() => value(), { set: (next: T[]) => (value.set(next), void saved.push(next)), loaded });
   return { store, saved, load };
+}
+
+/** Machines kept in memory (the registry's store). */
+export const memoryMachines = (kept: Machine[] = [], later = false): ReturnType<typeof memoryList<Machine>> & { store: MachineStore } => memoryList(kept, later);
+
+/**
+ * A byte stream to a Koi serving `host` in line mode, as `ssh -W` to its koi-lan would be: what is written is split
+ * into lines, the first the greeting (`greeting()`), the rest messages to `serve`; what it sends comes back as lines.
+ * The connection is this machine's own (`local`), as one through SSH arrives on the far loopback. `exit` ends the stream.
+ */
+export function lineStream(host: LocalHost, admit: Admit, id = host.id) {
+  const stdout = new Set<(line: string) => void>();
+  const exits = new Set<(code: number | null) => void>();
+  const messages = new Set<(text: string) => void>();
+  const closes = new Set<() => void>();
+  let buffer = "";
+  let greeting: string | undefined;
+  let exited = false;
+  const exit = () => {
+    if (exited) return;
+    exited = true;
+    queueMicrotask(() => {
+      exits.forEach((listener) => listener(null));
+      closes.forEach((listener) => listener());
+    });
+  };
+  const far: Channel = {
+    send: (text) => void (exited || queueMicrotask(() => text.split("\n").forEach((line) => stdout.forEach((listener) => listener(line))))),
+    onMessage: (listener) => void messages.add(listener),
+    onClose: (listener) => void closes.add(listener),
+    close: exit,
+  };
+  serve(host, far, admit, { id, local: true });
+  const stream: ChildStream = {
+    onLine(which, listener) {
+      if (which !== "stdout") return () => {};
+      stdout.add(listener);
+      return () => stdout.delete(listener);
+    },
+    onExit(listener) {
+      if (exited) return listener(null), () => {};
+      exits.add(listener);
+      return () => exits.delete(listener);
+    },
+    write(text) {
+      if (exited) return;
+      buffer += text;
+      for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        if (greeting === undefined) greeting = line;
+        else queueMicrotask(() => messages.forEach((listener) => listener(line)));
+      }
+    },
+    end() {},
+    kill: exit,
+  };
+  return { stream, greeting: () => greeting, exit };
 }
