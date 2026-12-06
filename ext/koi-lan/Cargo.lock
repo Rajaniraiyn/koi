@@ -733,6 +733,8 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "nsh-core",
+ "serde",
+ "serde_json",
  "tungstenite",
 ]
 
