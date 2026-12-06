@@ -33,6 +33,18 @@ pub struct FileMatch {
     pub indices: Vec<u32>,
 }
 
+/// A file or folder in a folder of the workspace, as the index has it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Entry {
+    /// Its name in the folder.
+    pub name: String,
+    /// Whether it is a folder (one with files the index has: git keeps no empty folders).
+    pub folder: bool,
+    /// A file's change as git sees it, as one letter: `M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed,
+    /// otherwise changed `M` too; a folder's its files' one kind of change, or `M` for mixed ones. None: unchanged, or no git repository.
+    pub status: Option<String>,
+}
+
 /// The workspaces' indexes.
 #[class]
 pub struct Finder;
@@ -53,17 +65,9 @@ impl Finder {
         if !sys.os.is_desktop() {
             return Err(unavailable());
         }
-        let root = sys
-            .access
-            .authorize_file_with_paths(std::path::Path::new(&workspace), &sys.data_dir.clone().unwrap_or_default(), &sys.paths, false)
-            .map_err(|_| JsError::access_denied(format!("`{workspace}` is not granted by capabilities.fs.read"), "fs", workspace))?;
+        let root = authorize(&sys, &workspace)?;
         let data_dir = sys.data_dir.clone();
-        // The first query of a workspace waits for its walk: off the JS thread.
-        let (sender, answer) = async_channel::bounded(1);
-        std::thread::spawn(move || {
-            let _ = sender.send_blocking(desktop::find(&root, data_dir.as_deref(), &query, limit as usize));
-        });
-        answer.recv().await.map_err(|_| JsError::Error("the search stopped".into()))?
+        off_thread(move || desktop::find(&root, data_dir.as_deref(), &query, limit as usize)).await
     }
 
     /// Finds nothing: there are no workspaces here.
@@ -71,6 +75,43 @@ impl Finder {
     pub async fn find(_workspace: String, _query: String, _limit: u32) -> Result<Vec<FileMatch>, JsError> {
         Err(unavailable())
     }
+
+    /// What is in the folder `dir` of `workspace` (its path from there, `""` for the workspace itself) as the index
+    /// has it, git's ignored files left out, hidden ones in: folders first, then files, each by name. Throws as
+    /// `find` does.
+    #[cfg(desktop)]
+    pub async fn list(sys: System, workspace: String, dir: String) -> Result<Vec<Entry>, JsError> {
+        if !sys.os.is_desktop() {
+            return Err(unavailable());
+        }
+        let root = authorize(&sys, &workspace)?;
+        let data_dir = sys.data_dir.clone();
+        off_thread(move || desktop::list(&root, data_dir.as_deref(), &dir)).await
+    }
+
+    /// Lists nothing: there are no workspaces here.
+    #[cfg(not(desktop))]
+    pub async fn list(_workspace: String, _dir: String) -> Result<Vec<Entry>, JsError> {
+        Err(unavailable())
+    }
+}
+
+/// `workspace` as a folder the app may read.
+#[cfg(desktop)]
+fn authorize(sys: &System, workspace: &str) -> Result<std::path::PathBuf, JsError> {
+    sys.access
+        .authorize_file_with_paths(std::path::Path::new(workspace), &sys.data_dir.clone().unwrap_or_default(), &sys.paths, false)
+        .map_err(|_| JsError::access_denied(format!("`{workspace}` is not granted by capabilities.fs.read"), "fs", workspace.to_owned()))
+}
+
+/// `work`'s result, run on a thread of its own: a workspace's first query waits for its walk.
+#[cfg(desktop)]
+async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, JsError> + Send + 'static) -> Result<T, JsError> {
+    let (sender, answer) = async_channel::bounded(1);
+    std::thread::spawn(move || {
+        let _ = sender.send_blocking(work());
+    });
+    answer.recv().await.map_err(|_| JsError::Error("the search stopped".into()))?
 }
 
 fn unavailable() -> JsError {
@@ -103,24 +144,29 @@ pub fn utf16_indices(text: &str, ranges: &[(u32, u32)]) -> Vec<u32> {
 
 #[cfg(desktop)]
 mod desktop {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::path::{Path, PathBuf};
     use std::sync::{LazyLock, Mutex, OnceLock};
     use std::time::Duration;
 
     use fff_search::file_picker::FilePicker;
     use fff_search::frecency::FrecencyTracker;
-    use fff_search::{FFFMode, FilePickerOptions, FuzzySearchOptions, PaginationArgs, QueryParser, SharedFilePicker, SharedFrecency};
+    use fff_search::{FFFMode, FileItem, FilePickerOptions, FuzzySearchOptions, PaginationArgs, QueryParser, SharedFilePicker, SharedFrecency};
     use nsh_core::prelude::*;
 
-    use super::{FileMatch, is_hidden, utf16_indices, wants_hidden};
+    use super::{Entry, FileMatch, is_hidden, utf16_indices, wants_hidden};
 
     /// How long a workspace's first query waits for its walk; after it, what
     /// was walked so far is searched.
     const WALK: Duration = Duration::from_secs(3);
+    /// How long a workspace's first listing waits: a folder half walked would
+    /// show as if it held less.
+    const LIST_WALK: Duration = Duration::from_secs(30);
 
     /// Each workspace's index, by its folder.
     static INDEXES: LazyLock<Mutex<HashMap<PathBuf, SharedFilePicker>>> = LazyLock::new(Default::default);
+    /// The workspaces listed already (`list`).
+    static LISTED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Default::default);
     /// The files' recent changes, kept in the app's data folder; none without one.
     static FRECENCY: OnceLock<SharedFrecency> = OnceLock::new();
 
@@ -158,6 +204,61 @@ mod desktop {
             }
         }
         Ok(matches)
+    }
+
+    pub fn list(root: &Path, data_dir: Option<&Path>, dir: &str) -> Result<Vec<Entry>, JsError> {
+        let index = index(root, data_dir)?;
+        index.wait_for_scan(LIST_WALK);
+        // fff reads git's statuses after its walk, on a thread of its own: the first listing reads them itself, so
+        // its letters are there from the start. Then fff's watcher keeps them current.
+        let first = LISTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(root.to_owned());
+        if first {
+            let _ = index.refresh_git_status(frecency(data_dir));
+        }
+        let guard = index.read().map_err(failed)?;
+        let Some(picker) = guard.as_ref() else { return Ok(Vec::new()) };
+        let prefix = match dir.trim_matches('/') {
+            "" => String::new(),
+            dir => format!("{dir}/"),
+        };
+        // By name: a folder's entry, and whether anything in it changed.
+        let mut entries: HashMap<String, Entry> = HashMap::new();
+        for item in picker.get_files().iter().chain(picker.get_overflow_files()).filter(|item| !item.is_deleted()) {
+            let path = item.relative_path(picker);
+            let Some(rest) = path.strip_prefix(&prefix) else { continue };
+            let status = letter(item);
+            match rest.split_once('/') {
+                Some((folder, _)) => {
+                    let entry = entries.entry(folder.to_owned()).or_insert_with(|| Entry { name: folder.to_owned(), folder: true, status: None });
+                    // One kind of change throughout (a new folder's files all untracked) is the folder's; mixed, it changed.
+                    entry.status = match (entry.status.take(), status) {
+                        (None, status) => status.map(Into::into),
+                        (Some(was), Some(now)) if was != now => Some("M".into()),
+                        (was, _) => was,
+                    };
+                }
+                None => {
+                    entries.insert(rest.to_owned(), Entry { name: rest.to_owned(), folder: false, status: status.map(Into::into) });
+                }
+            }
+        }
+        let mut entries: Vec<Entry> = entries.into_values().collect();
+        entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
+        Ok(entries)
+    }
+
+    /// A file's change as one letter (`Entry::status`); none when it is unchanged or ignored.
+    fn letter(item: &FileItem) -> Option<&'static str> {
+        match fff_search::git::format_git_status_opt(item.git_status) {
+            Some("untracked") => Some("U"),
+            Some("modified" | "staged_modified") => Some("M"),
+            Some("deleted" | "staged_deleted") => Some("D"),
+            Some("renamed") => Some("R"),
+            Some("staged_new") => Some("A"),
+            Some(_) => None,
+            // What it does not name (a conflict, a changed type) is a change too.
+            None => Some("M"),
+        }
     }
 
     /// The index of `root`, started (walking, then watching) on its first query.
@@ -222,7 +323,7 @@ mod tests {
         use std::process::Command;
         use std::time::{Duration, Instant};
 
-        use super::super::desktop::{find, index};
+        use super::super::desktop::{find, index, list};
 
         /// A git repository with a few files, an ignored folder and a hidden one.
         fn workspace(name: &str) -> PathBuf {
@@ -265,6 +366,19 @@ mod tests {
             assert_eq!(paths(&root, "readmw")[0], "README.md");
             // A single character is in the name.
             assert_eq!(paths(&root, "l"), ["src/lib.rs"]);
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
+        fn lists_a_folder_as_git_sees_it() {
+            let root = workspace("list");
+            let top: Vec<(String, bool, Option<String>)> = list(&root, None, "").unwrap().into_iter().map(|entry| (entry.name, entry.folder, entry.status)).collect();
+            // Folders first, ignored target/ left out, hidden ones in; everything untracked in a repository with no commit.
+            let names: Vec<&str> = top.iter().map(|(name, _, _)| name.as_str()).collect();
+            assert_eq!(names, [".github", "src", ".gitignore", "README.md"], "{top:?}");
+            assert!(top.iter().all(|(_, _, status)| status.as_deref() == Some("U")), "{top:?}");
+            let src: Vec<String> = list(&root, None, "src").unwrap().into_iter().map(|entry| entry.name).collect();
+            assert_eq!(src, ["lib.rs", "main.rs"]);
             std::fs::remove_dir_all(root).unwrap();
         }
 

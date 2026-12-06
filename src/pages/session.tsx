@@ -14,7 +14,7 @@
 // for after it (src/components/queue.tsx). A prompt sent while the agent works
 // steers its turn or is queued, as the user's follow-up setting says (Alt+Return
 // does the other).
-import { effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+import { computed, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
@@ -154,7 +154,12 @@ export function Conversation(props: { host: Host; id: string }) {
   });
 
   // The prompts sent before, oldest first: Up in the composer recalls them, as a shell's history.
-  const history = () => chat().messages.flatMap((message) => (message.role === "user" ? [textOf(message)] : []));
+  // Kept while the prompts are the same: a new array at each streamed word would rebind the composer's keys each time.
+  let prompts: string[] = [];
+  const history = computed(() => {
+    const next = chat().messages.flatMap((message) => (message.role === "user" ? [textOf(message)] : []));
+    return next.length === prompts.length && next.every((text, index) => text === prompts[index]) ? prompts : (prompts = next);
+  });
 
   // Sending: the prompt leaves the composer only once the host took it. While the machine reconnects it waits; when
   // it fails (offline, refused) the text and images stay, and why shows over the composer.
@@ -208,7 +213,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const modelName = () => modelNameIn(catalog());
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
   /** A link pressed in a reply: resolved against the session's workspace (`links.ts`). */
-  const followIn = (url: string) => void followLink(props.host, props.id, url);
+  const followIn = (url: string) => void followLink(props.host, info()?.workspace ?? props.host.home, url);
   const folder = () => folderName(info()?.workspace ?? "");
   const images = () => attachmentsOf(props.host, props.id);
   const setImages = (next: ImageAttachment[]) => setAttachments(props.host, props.id, next);

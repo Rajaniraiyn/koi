@@ -13,7 +13,9 @@
 //
 // The text area is nsh's RichEditor: `/` starting the prompt opens the
 // agent's commands, skills and built-ins, `@` the workspace's files (and
-// Claude's subagents), each filtered as one types (`suggestions.tsx`); a file
+// Claude's subagents), each filtered as one types (`suggestions.tsx`): with a
+// pointer and room, a popover at the caret; narrow, a part of the card. What
+// is still coming, matches nothing or fails says so in the list; a file
 // or subagent taken is a chip in the text, deleted as one character, and is
 // sent as the agent reads it (`mentions.ts`); `code` between backticks takes
 // the code font. The draft stays plain text (`@path`), so drafts, history and
@@ -33,7 +35,7 @@
 // stop go unheard, for `stopGrace`), so a second press cannot land on the Send
 // that takes its place. The keyboard's focus in the text area draws the card's
 // border a step stronger: visible, without the accent shouting.
-import { cleanup, effect, type InputRef, keymap, Overlay, platform, signal, Text, token, View, type ViewRef } from "nsh";
+import { cleanup, computed, effect, type InputRef, keymap, Overlay, platform, signal, Text, token, View, type ViewRef } from "nsh";
 import {
   Button,
   Code,
@@ -71,7 +73,7 @@ import { Tip } from "../ui/icon-button";
 import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
 import { acceptImages, type ImageAttachment } from "../attachments";
-import { type Agent, type FileMatch, type Host, imageLimits, type SlashCommand } from "../host";
+import { type Agent, agents, type FileMatch, type Host, imageLimits, type SlashCommand } from "../host";
 import { Spinner } from "../ui/spinner";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { DictationButton } from "./dictation";
@@ -99,14 +101,17 @@ export type SendIntent = "send" | "steer" | "queue";
 
 /** What `/` and `@` offer: the session agent's commands, skills and subagents, and the files of its workspace. */
 export type ComposerSuggestions = {
+  /** The agent's name, as the list's notes say it ("No commands from Claude Code"); its commands are asked once per name. */
+  agent: string;
   commands: () => Promise<SlashCommand[]>;
   files: (query: string) => Promise<FileMatch[]>;
 };
 
 /** What `agent` offers after `/` and the files after `@`, in `workspace` on `host`: a session's composer and a draft's alike. */
 export const suggestionsFor = (host: Host, agent: Agent, workspace: string): ComposerSuggestions => ({
+  agent: agents[agent].label,
   commands: () => host.slashCommands(agent, workspace),
-  files: (query) => host.findFiles(workspace, query, 30),
+  files: (query) => host.findFiles(workspace, query, fileLimit),
 });
 
 export function Composer(props: {
@@ -136,6 +141,8 @@ export function Composer(props: {
   /** The card's width; 0 until it is laid out, when a touch screen starts compact. */
   const width = signal(0);
   const compact = () => (width() ? width() < compactWidth : touch);
+  /** The `/` and `@` list floats at the caret with a pointer and room; else it is part of the card. */
+  const floatingList = () => !touch && !compact();
   /** Stop was pressed (or Escape): it holds, off, until the turn ends. */
   const stopping = signal(false);
   let unheard: ReturnType<typeof setTimeout> | undefined;
@@ -203,6 +210,8 @@ export function Composer(props: {
   // Its keys, while the text area has the focus. Mod+Return comes before the text area's own line break. While a
   // tool call waits for approval its keys (Mod+Return allows, Escape denies) are the ones bound: these stand aside.
   // While `/` or `@` lists, Escape closes the list and Up and Down move in it.
+  /** Whether there are prompts to recall: read once, so a new history array (each streamed word) does not rebind the keys. */
+  const recallable = computed(() => !!props.history?.length);
   effect(() => {
     if (!focused()) return;
     const unbind: (() => void)[] = [];
@@ -215,7 +224,7 @@ export function Composer(props: {
       // The text area would keep Escape from the approval's binding: deny from here.
       unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));
     }
-    if (!images().length && props.history?.length && !listing) {
+    if (!images().length && recallable() && !listing) {
       if (field.atStart()) unbind.push(field.bindKey("up", () => recall(-1)));
       if (field.atEnd() && walking() !== null) unbind.push(field.bindKey("down", () => recall(1)));
     }
@@ -234,17 +243,26 @@ export function Composer(props: {
       // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur.
       style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
     >
-      {/* On touch screens the list sits in the card, over the text and so over the keyboard; with a pointer it floats
-          along the card's edge, as wide as the card (T3 Code's command menu), never past it over the sidebar. */}
-      <If when={field.listing()}>
-        <If when={!touch} else={field.list()}>
-          <Overlay anchor={card} placement={props.docked ? "top" : "bottom"} align="start" offset={6} margin={8} style={{ width: width() }}>
-            {field.list()}
-          </Overlay>
-        </If>
+      {/* With a pointer and room, the list floats at the caret over the conversation, as a desktop's completions do:
+          above it under the conversation, below it in a draft, on the other side when that one has no room. Narrow
+          (a phone, a squeezed pane), it is part of the card: rows over the text, so over a touch keyboard, growing the
+          card upward; a draft's, which sits higher, under the text. */}
+      <If when={field.showsList() && floatingList()}>
+        <Overlay
+          anchor={field.listAnchor() ?? card}
+          placement={props.docked ? "top" : "bottom"}
+          align="start"
+          offset={4}
+          margin={8}
+          style={{ width: token("completion-width") }}
+        >
+          {field.list(true)}
+        </Overlay>
       </If>
+      <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
       <AttachmentStrip images={images()} onRemove={(index) => props.attachments?.onChange(images().filter((_, at) => at !== index))} />
       <View class="px-4 pt-3.5 pb-2">{field.view({ placeholder: placeholder(), onFocus, onBlur })}</View>
+      <If when={field.showsList() && !floatingList() && !props.docked}>{field.list(false)}</If>
       <View class="flex-row items-center gap-1 px-2 pb-2">
         <ModelPicker
           catalog={props.model.catalog}
@@ -301,9 +319,13 @@ type Caret = "start" | "end";
 /** The text area, as the composer drives it: the rich editor, or a terminal's plain field. */
 type Field = {
   view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void }) => JSX.Element;
-  /** The list of `/` or `@`, while `listing`. */
-  list: () => JSX.Element;
-  /** A list is open: its keys are the list's. */
+  /** The list of `/` or `@`, while `showsList`: floating at the caret, or part of the card. */
+  list: (floating: boolean) => JSX.Element;
+  /** Where the list's trigger (`/`, `@`) is on the page, to float the list at; none before the editor is measured. */
+  listAnchor: () => { origin: { x: number; y: number }; size: { width: number; height: number } } | undefined;
+  /** The list shows: rows, or only a note (searching, nothing found, a failure). */
+  showsList: () => boolean;
+  /** A list with rows is open: its keys are the list's. */
   listing: () => boolean;
   focus: () => void;
   setText: (text: string) => void;
@@ -347,6 +369,8 @@ function plainField(props: ComposerProps): Field {
       />
     ),
     list: () => undefined,
+    listAnchor: () => undefined,
+    showsList: () => false,
     listing: () => false,
     focus: () => input?.focus(),
     setText: () => {},
@@ -418,47 +442,88 @@ function richField(
   // The lists.
   const listing = signal<Listing>();
   const items = signal<Suggestion[]>([]);
+  /** A quiet line under the rows, or alone: what is still coming, that nothing matched, or why nothing could. */
+  const note = signal<string>();
   const highlighted = signal(0);
   /** What a row inserts, by the row's id. */
   let picks = new Map<string, () => void>();
-  let commands: Promise<SlashCommand[]> | undefined;
-  const commandList = () => (commands ??= props.suggestions?.commands().catch(() => []) ?? Promise.resolve([]));
+  /** The agent's commands, asked once per agent (a draft's agent can change); a failure is asked again next time. */
+  let commands: { agent: string; list: Promise<SlashCommand[]> } | undefined;
+  const commandList = (suggestions: ComposerSuggestions) => {
+    if (commands?.agent !== suggestions.agent) {
+      const list = suggestions.commands();
+      const asked = { agent: suggestions.agent, list };
+      commands = asked;
+      list.catch(() => commands === asked && (commands = undefined));
+    }
+    return commands.list;
+  };
   /** The query the rows are for, so an answer for an older one is dropped. */
   let asked = "";
-  const show = (query: string, rows: { item: Suggestion; pick: () => void }[], done: boolean) => {
+  /** The files' search running now, which the next waits for. */
+  let searching: Promise<unknown> = Promise.resolve();
+  const show = (query: string, rows: { item: Suggestion; pick: () => void }[], done: boolean, said?: string) => {
     if (asked !== query) return;
     picks = new Map(rows.map(({ item, pick }) => [item.id, pick]));
     items.set(rows.map(({ item }) => item));
+    note.set(said);
     highlighted.set(0);
     // Nothing to take: Return goes on to send or break the line. While rows may still come it waits.
     if (done || rows.length) editor.run(setSuggestionOpen(rows.length > 0, listing()?.kind));
   };
   const list = (now: Listing) => {
+    const suggestions = props.suggestions;
     const query = `${now.kind}:${now.query}`;
-    if (asked === query) return;
+    if (asked === query || !suggestions) return;
     asked = query;
     const replace = (content: Parameters<typeof insertContent>[0]) => editor.run(chain([deleteRange({ from: now.range.from, to: now.range.to }), insertContent(content)]));
     const mention = (chip: Mention) => () => replace([{ type: "mention", attrs: chip }, { type: "text", text: " " }]);
+    const agent = suggestions.agent;
+    const commandsOrFailure = commandList(suggestions).then(
+      (all): { all: SlashCommand[]; failure?: string } => ({ all }),
+      (error: unknown) => ({ all: [], failure: `Couldn't list ${agent}'s commands: ${reason(error)}` }),
+    );
     if (now.kind === "slash") {
-      void commandList().then((all) => {
-        const rows = ranked(all.filter((each) => each.kind !== "agent"), now.query, (each) => each.name).map(({ value, indices }) => ({
+      // The first time, the agent's CLI starts to answer: a moment.
+      if (!items().length) note.set(`Asking ${agent} for its commands…`);
+      void commandsOrFailure.then(({ all, failure }) => {
+        const offered = all.filter((each) => each.kind !== "agent");
+        const rows = ranked(offered, now.query, (each) => each.name).map(({ value, indices }) => ({
           item: { id: `${value.kind}:${value.name}`, kind: value.kind, label: `/${value.name}`, labelIndices: indices.map((at) => at + 1), detail: value.description, hint: value.argumentHint },
           pick: () => editor.run(replaceSuggestion(`/${value.name} `, "slash")),
         }));
-        show(query, rows, true);
+        show(query, rows, true, failure ?? (!offered.length ? `No commands from ${agent}` : !rows.length ? `No commands match /${now.query}` : undefined));
       });
       return;
     }
-    // Claude's subagents first, as `@agent-name`; then the files, as the host's index ranks them.
-    const agents = commandList().then((all) =>
+    // Claude's subagents first, as `@agent-name`; then the files, as the host's index ranks them. Each shows as it
+    // comes: the files never wait for the agent's CLI to list its subagents, nor the subagents for a workspace's
+    // first walk.
+    const agentRows = commandsOrFailure.then(({ all }) =>
       ranked(all.filter((each) => each.kind === "agent"), now.query, (each) => each.name).map(({ value, indices }) => ({
         item: { id: `agent:${value.name}`, kind: "agent" as const, label: value.name, labelIndices: indices, detail: value.description },
         pick: mention({ kind: "agent", path: value.name }),
       })),
     );
-    const files = (props.suggestions?.files(now.query) ?? Promise.resolve([])).catch((): FileMatch[] => []).then((found) => found.slice(0, fileLimit).map((match) => fileRow(match, mention)));
-    void agents.then((rows) => show(query, rows, false));
-    void Promise.all([agents, files]).then(([first, rest]) => show(query, [...first, ...rest], true));
+    // One search at a time, the latest query's: typing fast (or over the network) skips the queries typed past.
+    const turn = searching.catch(() => {}).then(() => (asked === query ? suggestions.files(now.query) : undefined));
+    searching = turn;
+    const fileRows = turn.then(
+      (found): { rows: ReturnType<typeof fileRow>[]; failure?: string } => ({ rows: (found ?? []).slice(0, fileLimit).map((match) => fileRow(match, mention)) }),
+      (error: unknown) => ({ rows: [], failure: `Couldn't search files: ${reason(error)}` }),
+    );
+    let first: Awaited<typeof agentRows> | undefined;
+    let rest: Awaited<typeof fileRows> | undefined;
+    const update = () => {
+      const rows = [...(first ?? []), ...(rest?.rows ?? [])];
+      const done = Boolean(first && rest);
+      const said = rest?.failure ?? (!rest ? "Searching files…" : !rows.length && done ? (now.query ? `No files match ${now.query}` : "No files") : undefined);
+      // Until the files come, rows shown for the query before stay rather than blink away.
+      if (rows.length || rest || !items().length) show(query, rows, done, said);
+    };
+    if (!items().length) note.set("Searching files…");
+    void agentRows.then((rows) => ((first = rows), update()));
+    void fileRows.then((found) => ((rest = found), update()));
   };
   const choose = (index: number) => {
     const item = items()[index];
@@ -466,6 +531,7 @@ function richField(
     editor.focus();
   };
   const listed = () => Boolean(listing() && items().length);
+  const showsList = () => Boolean(listing() && (items().length || note()));
 
   // What the editor did: the draft, its size, and the lists of `/` and `@` with the keys they took.
   const seenKeys = { slash: 0, mention: 0 };
@@ -489,7 +555,12 @@ function richField(
     }
     listing.set(now);
     if (now) list(now);
-    else asked = "";
+    else if (asked) {
+      // Closed: the next list starts empty, saying what it waits for, rather than showing this one's rows.
+      asked = "";
+      items.set([]);
+      note.set(undefined);
+    }
   };
   const press = (key: string | null | undefined) => {
     const count = items().length;
@@ -522,7 +593,14 @@ function richField(
         class="min-h-12 max-h-52 text-base text-foreground"
       />
     ),
-    list: () => <SuggestionList items={items()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating={!touch} />,
+    list: (floating) => <SuggestionList items={items()} note={note()} highlighted={highlighted()} onChoose={choose} label={listLabel()} floating={floating} />,
+    listAnchor: () => {
+      const from = listing()?.range.from;
+      // A list the text just left (a sent prompt cleared) has a trigger past its end for a moment.
+      const box = from === undefined || from > size() ? undefined : editor.pageCoordsAtPos(from);
+      return isBox(box) ? { origin: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } } : undefined;
+    },
+    showsList,
     listing: listed,
     focus: () => editor.focus(),
     setText,
@@ -540,6 +618,14 @@ function richField(
     },
   };
 }
+
+/** Whether `value` is a box as the editor measures one (`pageCoordsAtPos`). */
+function isBox(value: unknown): value is { x: number; y: number; width: number; height: number } {
+  return typeof value === "object" && value !== null && "x" in value && "y" in value && "width" in value && "height" in value;
+}
+
+/** Why a search failed, in a few words: the error's message (a mirror's says why its host refused). */
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, "");
 
 /** The keys a list takes from the text while it shows a row. */
 const listKeys = ["ArrowUp", "ArrowDown", "Enter", "Tab"];

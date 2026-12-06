@@ -5,6 +5,8 @@
 // says what each send asked for and with what text, as Claude Code gets it
 // and as the Codex adapter writes it. An app chord (Mod+K) counts its
 // presses, and a note editor of its own keeps its keys while it has the focus.
+// Last, a narrow draft's composer whose agent lists no commands and whose
+// workspace can't be searched.
 import { mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../ui/app-keys";
@@ -14,8 +16,9 @@ import { Composer, type ComposerSuggestions, type SendIntent } from "./composer"
 import { codexMentions } from "../harness/mentions";
 import { fuzzyMatch } from "./mentions";
 
-const files = ["src/main.ts", "src/components/composer.tsx", "docs/read me.md", "README.md"];
+const files = ["src/main.ts", "src/components/composer.tsx", "docs/read me.md", "README.md", ...Array.from({ length: 12 }, (_, at) => `notes/note-${at + 1}.md`)];
 const suggestions: ComposerSuggestions = {
+  agent: "Claude Code",
   commands: async () => [
     { name: "review", description: "Review the changes", argumentHint: "[focus]", kind: "command" },
     { name: "compact", description: "Compact the conversation", kind: "builtin" },
@@ -61,6 +64,33 @@ function Card(props: { name: string; width: number }) {
   );
 }
 
+/** An agent with no commands, over a workspace that can't be searched: the list says so. */
+const troubled: ComposerSuggestions = {
+  agent: "Codex",
+  commands: async () => [],
+  files: async () => {
+    throw new Error("The home folder and the file system's root are too large to search.");
+  },
+};
+
+/** A draft's composer (not docked), narrow: its list is part of the card, under the text. */
+function Troubled() {
+  const draft = signal("");
+  return (
+    <View style={{ width: 360 }} accessibilityLabel="Troubled">
+      <Composer
+        draft={draft()}
+        onDraft={draft.set}
+        onSend={() => {}}
+        busy={false}
+        model={{ catalog, agent: "codex", model: undefined, onChange: () => {} }}
+        docked={false}
+        suggestions={troubled}
+      />
+    </View>
+  );
+}
+
 function Mentions() {
   const draft = signal("");
   const sent = signal("");
@@ -97,5 +127,6 @@ mount(() => (
     <RichEditor editor={notes} accessibilityLabel="Notes" class="h-10 text-foreground" />
     <Card name="Wide" width={640} />
     <Card name="Narrow" width={360} />
+    <Troubled />
   </View>
 ));

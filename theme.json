@@ -21,6 +21,7 @@
       "sidebar-min": "224px",
       "sidebar-max": "440px",
       "drawer-width": "288px",
+      "completion-width": "400px",
       "pane-inset": "8px",
       "blur-bar": "14px"
     },

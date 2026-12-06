@@ -16,7 +16,7 @@ import {
   type PermissionMode,
   type SlashCommand,
 } from "../harness";
-import { type FileMatch, findFiles } from "../find";
+import { type FileEntry, type FileMatch, findFiles, listFiles } from "../find";
 import { type Pty, spawnShell } from "../terminal/pty";
 import { Chat, type ChatView } from "./chat-state";
 import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
@@ -30,7 +30,7 @@ export const agents = {
 };
 export type Agent = keyof typeof agents;
 export const agentIds = ["claude-code", "codex"] as const satisfies Agent[];
-export type { ApprovalDecision, FileMatch, Health, HarnessModel, PermissionMode, SlashCommand };
+export type { ApprovalDecision, FileEntry, FileMatch, Health, HarnessModel, PermissionMode, SlashCommand };
 export type { ChangedFile, Changes, FileContent } from "./files";
 export type { TerminalEvent } from "./terminals";
 
@@ -149,8 +149,11 @@ export type Actions = {
   /** Answers a tool approval: `allow` this call, `allow-session` like calls for the rest of the session, or `deny` (`true`/`false`: allow/deny). */
   approve(session: string, approvalId: string, decision: ApprovalDecision | boolean): Promise<void>;
   stop(session: string): Promise<void>;
-  /** The models `agent` offers on this machine. */
-  models(agent: Agent): Promise<HarnessModel[]>;
+  /**
+   * The models `agent` offers on this machine, asked once per launch: until the agent answers, the list it gave the
+   * last launch (kept on the machine), if any; with `fresh`, this launch's, waiting for it.
+   */
+  models(agent: Agent, fresh?: boolean): Promise<HarnessModel[]>;
   /** Sets the model of the session's next turns (null: the agent's default). */
   setModel(session: string, model: string | null): Promise<void>;
   /** Sets the session's permission mode (an id of its agent's), at once where the agent allows it. */
@@ -161,8 +164,11 @@ export type Actions = {
   defaults(): Promise<WorkspaceDefaults & { lastUsed: boolean }>;
   /** Changes the machine's `defaults`. */
   setDefaults(change: DefaultsChange): Promise<void>;
-  /** Whether each agent's CLI is installed and signed in; cached, asked again with `refresh`. */
-  health(refresh?: boolean): Promise<Record<Agent, Health>>;
+  /**
+   * Whether each agent's CLI is installed and signed in: checked once per launch, again with `refresh` (waiting for
+   * it). Until the check answers, what the last launch's said (kept on the machine), if any; with `fresh`, this one's.
+   */
+  health(refresh?: boolean, fresh?: boolean): Promise<Record<Agent, Health>>;
   /** The file at `path` on this machine: its text (`fileLimits`), an image's bytes, or that it is binary or too large; fails for a folder or a missing file. */
   readFile(path: string): Promise<FileContent>;
   /** `workspace`'s uncommitted changes as git sees them (untracked files as added), or that it is no git repository. */
@@ -176,6 +182,8 @@ export type Actions = {
   closeTerminal(id: string): Promise<void>;
   /** The files in `workspace` whose paths match `query`, best first (at most `limit`): the composer's `@` mentions. */
   findFiles(workspace: string, query: string, limit?: number): Promise<FileMatch[]>;
+  /** What is in the folder `dir` of `workspace` (its path from there, `""` for the workspace) as git sees it, ignored files left out, with each file's change: the files panel's tree. */
+  listFiles(workspace: string, dir: string): Promise<FileEntry[]>;
   /** What `agent` offers after `/` in `workspace` (`SlashCommand`), asked once per agent and workspace: a draft's composer has no session yet. */
   slashCommands(agent: Agent, workspace: string): Promise<SlashCommand[]>;
 };
@@ -231,7 +239,10 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     sessions.update((list) => list.map((info) => (info.id === id ? { ...info, ...change } : info)));
     listsChanged();
   };
-  const modelLists = new Map<Agent, Promise<HarnessModel[]>>();
+  /** What the last launch learned (`models`, `health`), kept in Storage under `key`: shown while this launch asks again. */
+  const recall = <T>(key: string) => Storage.getItem(key).then((saved): T | undefined => (saved ? JSON.parse(saved) : undefined), () => undefined);
+  /** Per agent, this launch's models: asked once (again after a failure), `answered` once they came. */
+  const modelLists = new Map<Agent, { listed: Promise<HarnessModel[]>; answered: boolean }>();
   const commandLists = new Map<string, Promise<SlashCommand[]>>();
   /** Each session's queue, with the images its prompts carry. */
   const queues = new Map<string, { id: string; text: string; images: ImageAttachment[]; note?: string }[]>();
@@ -274,7 +285,8 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     void Storage.setItem("agent", session.agent);
     void Storage.setItem("workspace-defaults", JSON.stringify(used));
   };
-  let checked: Promise<Record<Agent, Health>> | undefined;
+  /** This launch's last health check, `answered` once it came. */
+  let checked: { health: Promise<Record<Agent, Health>>; answered: boolean } | undefined;
   const info = (id: string) => sessions().find((session) => session.id === id);
   const open = (id: string) => {
     const entry = chats.get(id);
@@ -429,11 +441,18 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       held.add(id);
       await open(id).chat.stop();
     },
-    models(agent) {
-      const listed = modelLists.get(agent) ?? harnesses[agent].harness.models(sandboxSession);
-      modelLists.set(agent, listed);
-      listed.catch(() => modelLists.delete(agent)); // ask again next time
-      return listed;
+    models(agent, fresh) {
+      let asked = modelLists.get(agent);
+      if (!asked) {
+        const asking = { listed: harnesses[agent].harness.models(sandboxSession), answered: false };
+        modelLists.set(agent, (asked = asking));
+        asking.listed.then(
+          (models) => ((asking.answered = true), void Storage.setItem(`models:${agent}`, JSON.stringify(models))),
+          () => modelLists.delete(agent), // ask again next time
+        );
+      }
+      const { listed, answered } = asked;
+      return fresh || answered ? listed : recall<HarnessModel[]>(`models:${agent}`).then((saved) => saved ?? listed);
     },
     async setModel(id, model) {
       setInfo(id, { model: model ?? undefined });
@@ -470,13 +489,16 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       chosen = { agent: change.agent === undefined ? chosen.agent : (change.agent ?? undefined), agents };
       await Storage.setItem("defaults", JSON.stringify(chosen));
     },
-    health(refresh) {
+    health(refresh, fresh) {
       if (refresh || !checked) {
         const asking = (agent: Agent) =>
           harnesses[agent].harness.health(sandboxSession).catch((error): Health => ({ installed: false, message: error instanceof Error ? error.message : String(error) }));
-        checked = Promise.all([asking("claude-code"), asking("codex")]).then(([claude, codex]) => ({ "claude-code": claude, codex }));
+        const check = { health: Promise.all([asking("claude-code"), asking("codex")]).then(([claude, codex]) => ({ "claude-code": claude, codex })), answered: false };
+        check.health.then((health) => ((check.answered = true), void Storage.setItem("health", JSON.stringify(health))));
+        checked = check;
       }
-      return checked;
+      const { health, answered } = checked;
+      return refresh || fresh || answered ? health : recall<Record<Agent, Health>>("health").then((saved) => saved ?? health);
     },
     readFile: readFileContent,
     changes: workspaceChanges,
@@ -491,6 +513,7 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       shells.close(id);
     },
     findFiles: (workspace, query, limit) => findFiles(workspace, query, limit),
+    listFiles,
     slashCommands(agent, workspace) {
       const key = `${agent}\n${workspace}`;
       const listed = commandLists.get(key) ?? harnesses[agent].harness.commands(sandboxSession, workspace);

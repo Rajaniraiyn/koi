@@ -6,7 +6,7 @@
 import { LanServer } from "koi-lan";
 import { effect, lifecycle, network, platform, signal, Storage, UrlScheme, untracked, wakeCount } from "nsh";
 import { homedir } from "os";
-import { createHost, type Host } from "./host";
+import { agentIds, createHost, type Host } from "./host";
 import { pairingDialog } from "./nav";
 import { connect, type Mirror } from "./sync";
 import { backoff, maxAttempts, pairedMachines, type Remote } from "./sync/paired";
@@ -27,6 +27,13 @@ export const alreadyRunning = runningElsewhere == null ? undefined : runningElse
 
 /** This machine's agents, unless another Koi here hosts them. */
 export const local = runsAgents && !alreadyRunning ? createHost(`${homedir().split("/").pop()} on ${platform.name}`) : undefined;
+// What every composer asks first, asked as the app starts rather than once one shows: each agent's models, and its
+// health (Codex's app-server takes a second or two after it starts to read its account). Until they answer, composers
+// show what the last launch learned.
+if (local) {
+  void local.health(false, true);
+  for (const agent of agentIds) local.models(agent, true).catch(() => {});
+}
 
 /** The page's address on the web (the app runs in a frame of its own: `location` is not the page's). */
 const page = platform.os === "web" ? URL.parse(UrlScheme.url() ?? "") : null;

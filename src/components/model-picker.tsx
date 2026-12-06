@@ -50,12 +50,25 @@ export function catalogOf(models: HarnessModel[]): CatalogModel[] {
   });
 }
 
-/** The host's models, per agent: one source for every composer. */
+/** Every agent's models on `host`, as the picker lists them; `fresh`: this launch's answers, not the last launch's (`Host.models`). */
+async function catalogFrom(host: Host, fresh?: boolean) {
+  const lists = await Promise.all(agentIds.map((agent) => host.models(agent, fresh).catch(() => [])));
+  return Object.fromEntries(agentIds.map((agent, index) => [agent, catalogOf(lists[index])])) as ModelCatalog;
+}
+
+/**
+ * The host's models, per agent: one source for every composer. At launch the lists the agents gave the last launch
+ * show at once, and this launch's replace them once the agents answer (an updated CLI adds or drops models).
+ */
 export function modelCatalog(host: Accessor<Host>) {
-  return resource(host, async (each) => {
-    const lists = await Promise.all(agentIds.map((agent) => each.models(agent).catch(() => [])));
-    return Object.fromEntries(agentIds.map((agent, index) => [agent, catalogOf(lists[index])])) as ModelCatalog;
+  const catalog = resource(host, (each, { signal }) => {
+    const first = catalogFrom(each);
+    void first.then(() => catalogFrom(each, true)).then((fresh) => {
+      if (!signal.aborted && JSON.stringify(fresh) !== JSON.stringify(catalog())) catalog.mutate(fresh);
+    });
+    return first;
   });
+  return catalog;
 }
 
 /** Why an agent cannot run on `machine` now, as the composer says it; none while it is ready (or not checked yet). */
@@ -74,7 +87,12 @@ export type AgentIssues = { issues: Partial<Record<Agent, string>>; onCheckAgain
  * cannot run, and `check`, which asks the machine again (and lists its models again).
  */
 export function agentHealth(host: Accessor<Host>, catalog: { refetch(): void }) {
-  const health = resource(host, (each, { refetching }) => each.health(refetching).catch(() => undefined));
+  const health = resource(host, (each, { refetching, signal }) => {
+    const first = each.health(refetching).catch(() => undefined);
+    // At launch what the last launch's check said (`Host.health`), then this launch's, once it answers.
+    if (!refetching) void first.then(() => each.health(false, true)).then((fresh) => signal.aborted || health.mutate(fresh), () => {});
+    return first;
+  });
   const issues = () => {
     const known = health();
     return Object.fromEntries(agentIds.flatMap((agent) => {

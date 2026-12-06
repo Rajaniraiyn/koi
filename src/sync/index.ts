@@ -51,7 +51,7 @@ type Event =
   | ({ event: "terminal"; id: string } & TerminalEvent)
   | ({ event: "stream" } & StreamFrame);
 
-const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSession", "createScratchSession", "removeSession", "send", "queue", "editQueued", "moveQueued", "unqueue", "approve", "stop", "models", "setModel", "setAgent", "setPermissionMode", "workspaceDefaults", "defaults", "setDefaults", "health", "readFile", "changes", "openTerminal", "writeTerminal", "resizeTerminal", "closeTerminal", "findFiles", "slashCommands"] as const satisfies (keyof Actions)[];
+const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSession", "createScratchSession", "removeSession", "send", "queue", "editQueued", "moveQueued", "unqueue", "approve", "stop", "models", "setModel", "setAgent", "setPermissionMode", "workspaceDefaults", "defaults", "setDefaults", "health", "readFile", "changes", "openTerminal", "writeTerminal", "resizeTerminal", "closeTerminal", "findFiles", "listFiles", "slashCommands"] as const satisfies (keyof Actions)[];
 
 /** Decides a hello: the device's lasting token, or none for a wrong secret. */
 export type Admit = (secret: string) => string | undefined;
@@ -82,6 +82,8 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { pairing
   /** The terminals this connection follows, each with its unsubscribe. */
   const terminals = new Map<string, () => void>();
   let paired = false;
+  /** What a device may read and list: the host's home folder and its workspaces. */
+  const roots = () => [host.home, ...host.workspaces(), ...host.sessions().map((session) => session.workspace)];
 
   async function forward(reader: ReadableStreamDefaultReader<UIMessageChunk>, requestId: string) {
     let sequence = 0;
@@ -110,9 +112,12 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { pairing
       return { name: host.name, home: host.home, token, address, ...lists() };
     },
     async readFile(path) {
-      const roots = [host.home, ...host.workspaces(), ...host.sessions().map((session) => session.workspace)];
-      if (!isWithin(path, roots)) throw new Error(`${path} is outside ${host.name}'s home folder and workspaces`);
+      if (!isWithin(path, roots())) throw new Error(`${path} is outside ${host.name}'s home folder and workspaces`);
       return host.readFile(path);
+    },
+    async listFiles(workspace, dir) {
+      if (!isWithin(workspace, roots())) throw new Error(`${workspace} is outside ${host.name}'s home folder and workspaces`);
+      return host.listFiles(workspace, dir);
     },
     async resume(session, requestId) {
       const { messages, stream } = host.resume(session);

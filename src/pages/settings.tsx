@@ -827,7 +827,9 @@ function AgentHealth(props: { host: Host; agent: Agent; refreshes: () => number 
   const loading = signal(false);
   const load = (refresh: boolean) => {
     loading.set(true);
-    props.host.health(refresh).then(health.set, () => {}).finally(() => loading.set(false));
+    const asked = props.host.health(refresh).then(health.set, () => {}).finally(() => loading.set(false));
+    // At launch what the last launch's check said, then this launch's, once it answers.
+    if (!refresh) void asked.then(() => props.host.health(false, true)).then(health.set, () => {});
   };
   // At first what the host knows; asked again with each Check again.
   effect(() => {
@@ -962,8 +964,8 @@ const composerKeys: { label: string; keys: string[] }[] = [
 const paletteKeys: { label: string; keys: string[] }[] = [
   { label: "Command palette", keys: [keys.palette] },
   { label: "Commands", keys: [keys.commands] },
-  { label: "Toggle panel", keys: [keys.panel] },
-  { label: "Toggle terminal", keys: [keys.terminal] },
+  { label: "Toggle side panel", keys: [keys.panel] },
+  { label: "Toggle bottom panel", keys: [keys.terminal] },
   { label: "Show changes", keys: [keys.changes] },
 ];
 
