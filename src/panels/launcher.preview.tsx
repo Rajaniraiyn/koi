@@ -11,7 +11,7 @@ import type { Panel } from "./index";
 import { offers } from "./kinds";
 import { Launcher } from "./launcher";
 
-const host = createHost("studio", echoHarnesses);
+const host = createHost("studio", "studio", echoHarnesses);
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const opened = signal<Panel>();

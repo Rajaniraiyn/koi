@@ -49,7 +49,7 @@ const answers: Record<string, Changes> = {
   "/work/clean": { repo: true, patch: "", files: [] },
 };
 const host = {
-  ...createHost("studio", echoHarnesses),
+  ...createHost("studio", "studio", echoHarnesses),
   async changes(workspace: string) {
     asked.update((count) => count + 1);
     return answers[workspace] ?? { repo: false };

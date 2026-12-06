@@ -6,7 +6,7 @@ import { createHost, type Host } from "../host";
 import { connect, loopback, serve } from "../sync";
 import { Conversation } from "./conversation";
 
-const host = createHost("preview", slowHarnesses(400, 25));
+const host = createHost("preview", "preview", slowHarnesses(400, 25));
 const [here, there] = loopback();
 serve(host, here, () => "token");
 const desk = signal<string>();

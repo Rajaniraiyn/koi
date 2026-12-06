@@ -18,7 +18,7 @@ test("a failed tool's error is a short message, never its data", () => {
 });
 
 test("a call the user denied ends as the SDK's denied call, not as a failed one", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const id = await host.createSession("/work");
   const chat = host.chat(id);
   await host.send(id, "hi");
@@ -30,7 +30,7 @@ test("a call the user denied ends as the SDK's denied call, not as a failed one"
 });
 
 test("a subagent's steps are the reply's parts under its call, and its run a data part kept whole", async () => {
-  const host = createHost("desk", echoHarnesses);
+  const host = createHost("desk", "desk", echoHarnesses);
   const id = await host.createSession("/work");
   const chat = host.chat(id);
   await host.send(id, "/agents");
@@ -77,7 +77,7 @@ test("a part about a call or a text the reply never started cannot end the turn 
     state: () => ({}),
     close() {},
   }));
-  const host = createHost("desk", { "claude-code": { harness: stray }, codex: { harness: stray } });
+  const host = createHost("desk", "desk", { "claude-code": { harness: stray }, codex: { harness: stray } });
   const id = await host.createSession("/work");
   const chat = host.chat(id);
   await host.send(id, "go");
@@ -154,7 +154,7 @@ test("a turn whose harness fails mid-turn ends with its error, as one that errs 
 
 test("after a turn errs, the next message starts a turn of its own rather than steering the dead one", async () => {
   const { harness, turns, steers } = failing((emit) => emit({ type: "error", error: new Error("The agent crashed") }));
-  const host = createHost("desk", { "claude-code": { harness }, codex: { harness } });
+  const host = createHost("desk", "desk", { "claude-code": { harness }, codex: { harness } });
   const id = await host.createSession("/work");
   const chat = host.chat(id);
   await host.send(id, "first");

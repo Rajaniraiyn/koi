@@ -6,7 +6,7 @@ import { createHost } from "../host";
 import { BrowserPanel, type BrowserData } from "./browser";
 import { keyOf, openPanelIn, panelActions, panelTitle } from "./index";
 
-const host = createHost("preview", echoHarnesses);
+const host = createHost("preview", "preview", echoHarnesses);
 const panel: BrowserData = { kind: "browser", url: "localhost:3000", id: "b1" };
 const session = signal<string>();
 host.createSession("/work").then((id) => {

@@ -7,7 +7,7 @@ import { createHost } from "../host";
 import { type Channel, connect, loopback, type Mirror, serve } from "../sync";
 import { Conversation } from "./conversation";
 
-const host = createHost("desk", echoHarnesses);
+const host = createHost("desk", "desk", echoHarnesses);
 let server: Channel | undefined;
 const link = () => {
   const [here, there] = loopback();

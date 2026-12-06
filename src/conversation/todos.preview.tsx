@@ -10,7 +10,7 @@ import { PlanPanel } from "../panels/plan";
 import { setFollowUp } from "../settings/preferences";
 
 setFollowUp("queue");
-const host = createHost("preview", echoHarnesses);
+const host = createHost("preview", "preview", echoHarnesses);
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const plan = () => {

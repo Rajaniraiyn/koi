@@ -1,5 +1,7 @@
 import { expect, test } from "nsh/test";
-import { imageType, isWithin, patchFiles } from "./files";
+import { type Answer, fakeSystem, type Script } from "./testing";
+import { fileLimits, imageType, isWithin, patchFiles, readFileContent, workspaceChanges } from "./files";
+import { folders } from "./workspaces";
 
 /** `git diff HEAD` as `changes` runs it, in a repository with a deletion, a binary change, a rename and an edit. */
 const patch = `diff --git a/gone.txt b/gone.txt
@@ -57,4 +59,88 @@ test("a path is within a root once its .. are folded; a relative path never is",
   expect(isWithin("/home/meow/x", roots)).toBe(false);
   expect(isWithin("notes.md", roots)).toBe(false);
   expect(isWithin("C:\\Users\\me\\a.txt", ["c:/Users/me"])).toBe(true);
+});
+
+test("a file is read through the machine's sandbox: text, an image's bytes, binary, too large; a missing file or a folder fails", async () => {
+  const { system } = fakeSystem({
+    files: {
+      "/w/a.md": "# hi\n",
+      "/w/dot.png": new Uint8Array([1, 2, 3]),
+      "/w/blob.dat": new Uint8Array([104, 0, 105]),
+      "/w/huge.txt": new Uint8Array(fileLimits.text + 1).fill(97),
+      "/w/huge.png": new Uint8Array(fileLimits.image + 1),
+      "/w/src/b.ts": "b",
+    },
+  });
+  const read = (path: string) => readFileContent(system.sandbox, path);
+  expect(await read("/w/a.md")).toEqual({ kind: "text", text: "# hi\n", size: 5 });
+  expect(await read("/w/dot.png")).toEqual({ kind: "image", mediaType: "image/png", data: "AQID", size: 3 });
+  expect(await read("/w/blob.dat")).toEqual({ kind: "binary", size: 3 });
+  expect(await read("/w/huge.txt")).toEqual({ kind: "too-large", size: fileLimits.text + 1, limit: fileLimits.text });
+  expect(await read("/w/huge.png")).toEqual({ kind: "too-large", size: fileLimits.image + 1, limit: fileLimits.image });
+  await expect(read("/w/none.txt")).rejects.toThrow("/w/none.txt doesn't exist");
+  await expect(read("/w/src")).rejects.toThrow("/w/src is a folder");
+});
+
+test("the folders of a machine are what its sandbox lists, hidden ones only when asked for", async () => {
+  const { system } = fakeSystem({ files: { "/w/zed/a": "", "/w/app/b": "", "/w/.git/HEAD": "", "/w/file.txt": "" } });
+  expect(await folders(system.sandbox, "/w")).toEqual(["app", "zed"]);
+  expect(await folders(system.sandbox, "/w", true)).toEqual([".git", "app", "zed"]);
+  await expect(folders(system.sandbox, "/nowhere")).rejects.toThrow("/nowhere doesn't exist");
+});
+
+/** A script for git on a repository in `/w`: each subcommand's answer, and what it was asked. */
+function gitScript(answers: { inside?: Answer; head?: Answer; diff?: Answer; untracked?: Answer }): Script {
+  return (argv) => {
+    if (argv[0] !== "git") return undefined;
+    const args = argv.slice(3);
+    if (args[0] === "rev-parse" && args[1] === "--is-inside-work-tree") return answers.inside ?? { stdout: "true\n" };
+    if (args[0] === "rev-parse") return answers.head ?? { stdout: "abc\n" };
+    if (args.includes("diff")) return answers.diff ?? { stdout: "" };
+    if (args[0] === "ls-files") return answers.untracked ?? { stdout: "" };
+    return undefined;
+  };
+}
+
+test("changes are git's diff against HEAD, run from the home folder, with the untracked files as added", async () => {
+  const diff = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-x\n+y\n";
+  const { system, ran } = fakeSystem({
+    files: { "/w/new.txt": "one\ntwo", "/w/pic.dat": new Uint8Array([0, 1]) },
+    script: gitScript({ diff: { stdout: diff }, untracked: { stdout: "new.txt\0pic.dat\0sub/\0" } }),
+  });
+  const changes = await workspaceChanges(system, "/w");
+  expect(changes.repo && changes.files.map(({ path, status, added, binary }) => [path, status, added, binary])).toEqual([
+    ["a.ts", "modified", 1, false],
+    ["new.txt", "added", 2, false],
+    ["pic.dat", "added", 0, true],
+  ]);
+  expect(changes.repo && changes.patch).toContain("+two\n\\ No newline at end of file\n");
+  expect(ran.every(({ argv, cwd }) => argv.slice(0, 3).join(" ") === "git -C /w" && cwd === system.home)).toBe(true);
+  expect(ran.find(({ argv }) => argv.includes("diff"))?.argv.at(-1)).toBe("HEAD");
+});
+
+test("a repository with no commit compares with the empty tree; a folder that is no repository has no changes", async () => {
+  const young = fakeSystem({ script: gitScript({ head: { exitCode: 1 } }) });
+  expect((await workspaceChanges(young.system, "/w")).repo).toBe(true);
+  expect(young.ran.find(({ argv }) => argv.includes("diff"))?.argv.at(-1)).toBe("4b825dc642cb6eb9a060e54bf8d69288fbee4904");
+  const plain = fakeSystem({ script: gitScript({ inside: { exitCode: 128, stderr: "fatal: not a git repository\n" } }) });
+  expect(await workspaceChanges(plain.system, "/w")).toEqual({ repo: false });
+});
+
+test("changes say so when git is missing, a local sandbox's ENOENT or a remote shell's 127", async () => {
+  const local = fakeSystem({
+    script: () => {
+      throw Object.assign(new Error("spawn git ENOENT"), { code: "ENOENT" });
+    },
+  });
+  await expect(workspaceChanges(local.system, "/w")).rejects.toThrow("Git isn't installed on this machine");
+  const remote = fakeSystem();
+  await expect(workspaceChanges(remote.system, "/w")).rejects.toThrow("Git isn't installed on this machine");
+});
+
+test("changes say so when they are too large to show, and git's own failure is its message", async () => {
+  const big = fakeSystem({ script: gitScript({ diff: { stdout: "+".repeat(8 * 1024 * 1024 + 1) } }) });
+  await expect(workspaceChanges(big.system, "/w")).rejects.toThrow("The changes are too large to show");
+  const broken = fakeSystem({ script: gitScript({ diff: { exitCode: 129, stderr: "fatal: bad revision\n" } }) });
+  await expect(workspaceChanges(broken.system, "/w")).rejects.toThrow("fatal: bad revision");
 });

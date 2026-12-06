@@ -71,12 +71,25 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
       ),
     deleteFile: ({ path }) => fs.unlink(at(path)).then(() => true, () => false),
     spawn,
-    async run(options) {
+    async run({ maxOutputLength, ...options }) {
       const child = await spawn(options);
-      const [stdout, stderr, { exitCode }] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.wait()]);
-      return { exitCode, stdout, stderr };
+      const [stdout, stderr, { exitCode }] = await Promise.all([collect(child.stdout, maxOutputLength), collect(child.stderr, maxOutputLength), child.wait()]);
+      if (maxOutputLength === undefined) return { exitCode, stdout: stdout.text, stderr: stderr.text };
+      return { exitCode, stdout: stdout.text, stderr: stderr.text, stdoutLength: stdout.length, stderrLength: stderr.length };
     },
   } satisfies SandboxSession;
+}
+
+/** A process's output as text, the first `max` UTF-16 units of it (all, with none); the rest is read and dropped, and `length` is all of it. */
+async function collect(output: ReadableStream<Uint8Array>, max?: number) {
+  let text = "";
+  let length = 0;
+  for await (const chunk of output.pipeThrough(new TextDecoderStream())) {
+    length += chunk.length;
+    if (max === undefined) text += chunk;
+    else if (text.length < max) text += chunk.slice(0, max - text.length);
+  }
+  return { text, length };
 }
 
 /** A sandbox process's output as lines: one per chunk from this sandbox, split here for any other. */

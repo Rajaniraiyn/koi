@@ -36,7 +36,7 @@ const talk = defineHarness("talk", () => ({
   close() {},
 }), { models: async () => [{ id: "talk", label: "Talk" }] });
 
-const host = createHost("desk", { "claude-code": { harness: talk }, codex: { harness: talk } });
+const host = createHost("desk", "desk", { "claude-code": { harness: talk }, codex: { harness: talk } });
 host.addWorkspace("/work");
 chooseTarget({ host, path: "/work" });
 

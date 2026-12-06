@@ -56,7 +56,7 @@ test("a phone lists Settings' pages and pushes each over the list", async () => 
 });
 
 test("a machine's defaults start the sessions of workspaces that remember nothing", async () => {
-  const host = createHost("test", echoHarnesses);
+  const host = createHost("test", "test", echoHarnesses);
   await host.setDefaults({ agent: "codex", agents: { codex: { model: "gpt-x", permissionMode: "plan" } } });
   const fresh = await host.workspaceDefaults("/fresh");
   expect(fresh.agent).toBe("codex");

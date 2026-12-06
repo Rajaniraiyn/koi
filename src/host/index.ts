@@ -4,14 +4,10 @@
 // `createHost` only composes the pieces, each with one job: `sessions` (the registry of chats), `prompts` (what a sent
 // prompt becomes: a turn, a steer, a queue place), `defaults` (what new sessions start with), `catalog` (what the
 // agents say of themselves), `workspaces`, `terminals` and `files`.
-import { mkdir } from "fs/promises";
 import type { Accessor } from "nsh";
-import { homedir } from "os";
-import { createNshSandbox } from "../harness";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
-import { createFinder, type FileEntry, type FileMatch } from "../native/find";
-import { spawnShell } from "../native/pty";
-import type { Pty } from "../native/pty";
+import type { FileEntry, FileMatch } from "../native/find";
+import type { Pairing } from "../sync/protocol";
 import { type Agent, agents, type Harnesses } from "./agents";
 import { createCatalog } from "./catalog";
 import type { ChatView } from "./chat-state";
@@ -22,6 +18,7 @@ import { type ImageAttachment } from "./images";
 import { createPrompts } from "./prompts";
 import { createSessions, type SessionInfo } from "./sessions";
 import { hostStorage } from "./storage";
+import { localSystem, type System } from "./system";
 import { type TerminalEvent, terminals } from "./terminals";
 import { createWorkspaces, folders, scratchPath } from "./workspaces";
 
@@ -111,6 +108,8 @@ export type Actions = {
 };
 
 export type Host = Actions & {
+  /** Which machine it is, whatever it is called: what this device keys what it keeps of the host by. */
+  id: string;
   name: string;
   home: string;
   /**
@@ -128,6 +127,8 @@ export type Host = Actions & {
    * and last how it exited (`{ exit }`); a closed or unknown terminal's at once. Returns the unsubscribe.
    */
   terminalOutput(id: string, listener: (event: TerminalEvent) => void): () => void;
+  /** A mirror of this machine's own Koi (its browser, a second Koi here): how devices pair with it now. */
+  pairing?(): Pairing | undefined;
   /** A remote host's connection. */
   connected?: Accessor<boolean>;
   /** A remote host's connection: up, being retried (calls wait), or given up on (calls fail at once). */
@@ -140,12 +141,13 @@ export type Host = Actions & {
 /** Where a remote host's connection is: `reconnecting` while its retries last, `offline` once they ran out. */
 export type Connection = "connected" | "reconnecting" | "offline";
 
-/** `system.spawnShell`: how the host starts its terminals' shells (tests give their own). */
-export function createHost(name: string, harnesses: Harnesses = agents, system: { spawnShell(cwd: string, cols: number, rows: number): Promise<Pty> } = { spawnShell }) {
-  const home = homedir();
-  // One sandbox for the machine: Codex's app-server, started once, serves every workspace.
-  const sandbox = createNshSandbox({ workDir: home });
-  const storage = hostStorage(name);
+/**
+ * The host of the machine `system` is (this one's by default), known as `id` (what its state is kept under) and shown
+ * as `name`.
+ */
+export function createHost(id: string, name: string, harnesses: Harnesses = agents, system: System = localSystem()) {
+  const { home, sandbox } = system;
+  const storage = hostStorage(id, name);
   const events = createEvents();
   const defaults = createDefaults(storage, (agent) => harnesses[agent].harness.permissionModes);
   const catalog = createCatalog(storage, harnesses, sandbox);
@@ -153,16 +155,20 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
   const sessions = createSessions(harnesses, sandbox, events, defaults);
   const prompts = createPrompts(sessions);
   const shells = terminals(system.spawnShell);
-  const finder = createFinder();
+  // A turn ended: its workspace's files may have changed, which a system that does not watch them reads again.
+  sessions.onEnd((id) => {
+    const session = sessions.info(id);
+    if (session) system.filesChanged(session.workspace);
+  });
 
   const actions: Actions = {
-    folders,
+    folders: (path, hidden) => folders(sandbox, path, hidden),
     async addWorkspace(path) {
       workspaces.add(path);
     },
     async removeWorkspace(path) {
       workspaces.remove(path);
-      finder.close(path);
+      system.closeFiles(path);
     },
     async createSession(workspace) {
       await defaults.loaded;
@@ -170,7 +176,7 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
     },
     async createScratchSession() {
       const path = scratchPath(home);
-      await mkdir(path, { recursive: true });
+      await system.makeFolder(path);
       return actions.createSession(path);
     },
     async setAgent(id, agent) {
@@ -210,8 +216,8 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
       defaults.change(change);
     },
     health: catalog.health,
-    readFile: readFileContent,
-    changes: workspaceChanges,
+    readFile: (path) => readFileContent(sandbox, path),
+    changes: (workspace) => workspaceChanges(system, workspace),
     openTerminal: shells.open,
     async writeTerminal(id, data) {
       shells.write(id, data);
@@ -222,13 +228,14 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
     async closeTerminal(id) {
       shells.close(id);
     },
-    findFiles: finder.find,
-    listFiles: finder.list,
+    findFiles: system.findFiles,
+    listFiles: system.listFiles,
     slashCommands: catalog.slashCommands,
   };
 
   return {
     ...actions,
+    id,
     name,
     home,
     workspaces: workspaces.list,

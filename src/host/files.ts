@@ -1,6 +1,7 @@
 // What a host shows of its machine's files: one file's contents (`readFile`),
 // and a workspace's uncommitted changes as git sees them (`changes`), a patch
-// that `DiffView` draws with a list of its files. Git runs as T3 Code runs it
+// that `DiffView` draws with a list of its files. Both go through the machine's `System` (its sandbox: files read and
+// git run there), so they are the same for this machine and another. Git runs as T3 Code runs it
 // for its diff panel (renames found, no external diff or textconv, `a/` and
 // `b/` prefixes whatever the user's config), against `HEAD`, or the empty tree
 // in a repository with no commit yet. `git diff` leaves out untracked files,
@@ -8,9 +9,9 @@
 // environment of the app's choosing, so each untracked file is written here as
 // git would show a new file.
 import type { DiffFileStatus } from "nsh/base";
-import { readFile as read, stat } from "fs/promises";
-import { homedir } from "os";
-import { run } from "process";
+import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import { joinCommand } from "../harness/sandbox";
+import type { System } from "./system";
 
 /** A file's contents as `readFile` gives them: text, an image's bytes, or why it shows neither. */
 export type FileContent =
@@ -46,17 +47,20 @@ function base64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-/** The file at `path`: its text, an image's bytes, or that it is binary or too large to show. */
-export async function readFileContent(path: string): Promise<FileContent> {
-  const info = await stat(path).catch(() => {
-    throw new Error(`${path} doesn't exist`);
-  });
-  if (info.isDirectory()) throw new Error(`${path} is a folder`);
+/**
+ * The file at `path` on the machine of `sandbox`: its text, an image's bytes, or that it is binary or too large to
+ * show. An image is base64'd here, on the caller's thread: `fileLimits.image` bounds that work.
+ */
+export async function readFileContent(sandbox: SandboxSession, path: string): Promise<FileContent> {
+  const info = await sandbox.stat({ path });
+  if (!info) throw new Error(`${path} doesn't exist`);
+  if (info.type === "directory") throw new Error(`${path} is a folder`);
   const { size } = info;
   const mediaType = imageType(path);
   const limit = mediaType ? fileLimits.image : fileLimits.text;
   if (size > limit) return { kind: "too-large", size, limit };
-  const bytes = await read(path);
+  const bytes = await sandbox.readBinaryFile({ path });
+  if (!bytes) throw new Error(`${path} doesn't exist`);
   if (mediaType) return { kind: "image", mediaType, data: base64(bytes), size };
   if (isBinary(bytes)) return { kind: "binary", size };
   return { kind: "text", text: new TextDecoder().decode(bytes), size };
@@ -107,41 +111,59 @@ const diffArgs = [
 /** The untracked files shown at most, and the size of each that shows its lines. */
 const untrackedLimits = { files: 300, bytes: 256 * 1024 };
 
-/** Runs git in `workspace` (from the home folder: nsh runs programs only in folders the app may write). */
-async function git(workspace: string, args: string[]) {
-  return run("git", ["-C", workspace, ...args], { cwd: homedir(), timeoutMs: 20_000 }).catch((error: unknown) => {
-    const code = typeof error === "object" && error && "code" in error ? error.code : undefined;
-    if (code === "ENOENT") throw new Error("Git isn't installed on this machine");
-    if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("The changes are too large to show");
-    throw error;
-  });
+/** The most output of a git command shown, and how long one may take. */
+const gitLimits = { bytes: 8 * 1024 * 1024, timeoutMs: 20_000 };
+
+/** What git answered: its exit code and output, whole. */
+type GitResult = { code: number; stdout: string; stderr: string };
+
+/** Runs git in `workspace`, from the machine's home folder (a sandbox runs programs only where the app may write). */
+async function git({ sandbox, home }: Pick<System, "sandbox" | "home">, workspace: string, args: string[]): Promise<GitResult> {
+  const missing = new Error("Git isn't installed on this machine");
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), gitLimits.timeoutMs);
+  try {
+    const result = await sandbox
+      .run({ command: joinCommand(["git", "-C", workspace, ...args]), workingDirectory: home, abortSignal: timeout.signal, maxOutputLength: gitLimits.bytes })
+      .then(undefined, (error: unknown) => {
+        // A local sandbox cannot start a program that is not there; a remote shell answers 127 (below).
+        throw typeof error === "object" && error && "code" in error && error.code === "ENOENT" ? missing : error;
+      });
+    if (timeout.signal.aborted) throw new Error("Git took too long");
+    if (result.exitCode === 127) throw missing;
+    if ((result.stdoutLength ?? result.stdout.length) > gitLimits.bytes) throw new Error("The changes are too large to show");
+    return { code: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** `workspace`'s uncommitted changes, staged or not, and its untracked files as added. */
-export async function workspaceChanges(workspace: string): Promise<Changes> {
-  const inside = await git(workspace, ["rev-parse", "--is-inside-work-tree"]);
+export async function workspaceChanges(system: Pick<System, "sandbox" | "home">, workspace: string): Promise<Changes> {
+  const inside = await git(system, workspace, ["rev-parse", "--is-inside-work-tree"]);
   if (inside.code !== 0 || inside.stdout.trim() !== "true") return { repo: false };
-  const head = await git(workspace, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  const head = await git(system, workspace, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   const [tracked, untracked] = await Promise.all([
-    git(workspace, [...diffArgs, head.code === 0 ? "HEAD" : emptyTree]),
-    git(workspace, ["ls-files", "--others", "--exclude-standard", "-z"]),
+    git(system, workspace, [...diffArgs, head.code === 0 ? "HEAD" : emptyTree]),
+    git(system, workspace, ["ls-files", "--others", "--exclude-standard", "-z"]),
   ]);
   if (tracked.code !== 0) throw new Error(tracked.stderr.trim() || "git diff failed");
-  const paths = untracked.code === 0 ? untracked.stdout.split("\0").filter((path) => path && !path.endsWith("/")) : [];
+  // `-z` ends every path with a NUL: what follows the last one is nothing (or the newline a sandbox's line reader adds).
+  const paths = untracked.code === 0 ? untracked.stdout.split("\0").slice(0, -1).filter((path) => path && !path.endsWith("/")) : [];
   const shown = paths.slice(0, untrackedLimits.files);
-  const added = await Promise.all(shown.map((path) => untrackedPatch(workspace, path)));
+  const added = await Promise.all(shown.map((path) => untrackedPatch(system.sandbox, workspace, path)));
   const patch = tracked.stdout + added.join("");
   return { repo: true, patch, files: patchFiles(patch), omitted: paths.length - shown.length || undefined };
 }
 
 /** An untracked file as `git diff` shows a new one: every line added, or binary (too large to show is said so too). */
-async function untrackedPatch(workspace: string, path: string) {
+async function untrackedPatch(sandbox: SandboxSession, workspace: string, path: string) {
   const header = `diff --git a/${path} b/${path}\nnew file mode 100644\n`;
   const binary = `${header}Binary files /dev/null and b/${path} differ\n`;
   const file = `${workspace}/${path}`;
-  const size = await stat(file).then((info) => info.size, () => 0);
-  if (size > untrackedLimits.bytes) return binary;
-  const bytes = await read(file).catch(() => new Uint8Array());
+  const info = await sandbox.stat({ path: file });
+  if (info && info.size > untrackedLimits.bytes) return binary;
+  const bytes = (await sandbox.readBinaryFile({ path: file })) ?? new Uint8Array();
   if (isBinary(bytes)) return binary;
   const text = new TextDecoder().decode(bytes);
   if (!text) return header;

@@ -7,6 +7,7 @@ import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
+import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
 import { keyOf, openPanelIn, type Panel, panelActions, panelsIn, panelTitle, setPanelsIn } from "./index";
 import { TerminalPanel } from "./terminal";
@@ -50,7 +51,7 @@ async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty
   };
 }
 
-const host = createHost("preview", echoHarnesses, { spawnShell: madeUpShell });
+const host = createHost("preview", "preview", echoHarnesses, { ...localSystem(), spawnShell: madeUpShell });
 const panel: Panel = { kind: "terminal", id: "t1" };
 const session = signal<string>();
 const hidden = signal(false);

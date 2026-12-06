@@ -4,7 +4,7 @@ import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { Conversation } from "./conversation";
 
-const host = createHost("preview", echoHarnesses);
+const host = createHost("preview", "preview", echoHarnesses);
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 mount(() => (

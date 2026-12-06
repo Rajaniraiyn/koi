@@ -30,7 +30,7 @@ const tree: Record<string, FileEntry[]> = {
 const paths = Object.entries(tree).flatMap(([dir, entries]) => entries.filter((entry) => !entry.folder).map((entry) => (dir ? `${dir}/${entry.name}` : entry.name)));
 const listed = signal<string[]>([]);
 const host = {
-  ...createHost("studio", echoHarnesses),
+  ...createHost("studio", "studio", echoHarnesses),
   async listFiles(at: string, dir: string) {
     listed.update((all) => [...all, dir || "/"]);
     if (at !== workspace || dir === "secret") throw new Error("Permission denied");

@@ -11,6 +11,7 @@ import { CommandPalette } from "../app/command-palette";
 import { Workspace } from "../app/workspace";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
+import { localSystem } from "../host/system";
 import { openSession } from "../app/nav";
 import type { Pty } from "../native/pty";
 import { PanelDock } from "./dock";
@@ -28,7 +29,7 @@ async function echoShell(): Promise<Pty> {
   };
 }
 
-const host = createHost("preview", echoHarnesses, { spawnShell: echoShell });
+const host = createHost("preview", "preview", echoHarnesses, { ...localSystem(), spawnShell: echoShell });
 let session: string | undefined;
 const sessions: Record<string, string> = {};
 host.createSession("/work").then((id) => {

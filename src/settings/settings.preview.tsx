@@ -10,7 +10,7 @@ import { settingsOpen, settingsSection } from "../app/nav";
 import { Settings } from "./settings";
 import { phone } from "../lib/platform";
 
-createHost("preview", echoHarnesses);
+createHost("preview", "preview", echoHarnesses);
 settingsSection.set("appearance");
 settingsOpen.set(true);
 mount(() => (

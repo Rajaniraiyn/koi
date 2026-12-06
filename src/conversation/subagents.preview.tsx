@@ -7,7 +7,7 @@ import { Conversation } from "./conversation";
 import { panelsIn, requested } from "../panels";
 import { SubagentPanel } from "../panels/subagent";
 
-const host = createHost("preview", echoHarnesses);
+const host = createHost("preview", "preview", echoHarnesses);
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const subagent = () => {

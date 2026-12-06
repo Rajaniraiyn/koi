@@ -10,7 +10,7 @@ import { Conversation } from "./conversation";
 const saved = (await Storage.getItem("flood"))?.split(",").map(Number) ?? [];
 const [words = 3000, pace = 10, every = 150, fileLines = 400] = saved;
 const harness = flood(words, pace, every, fileLines);
-const host = createHost("preview", { "claude-code": { harness }, codex: { harness } });
+const host = createHost("preview", "preview", { "claude-code": { harness }, codex: { harness } });
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 
