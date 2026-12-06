@@ -3,18 +3,21 @@
 // writes it. `small` fits inside a sidebar row. A terminal draws no icons: it
 // draws the key actions' glyphs (New session's +, the sidebar's, Settings',
 // a menu's, Close's: `glyph.tsx`) and the others' names, so the square only sets the least width.
-import { keymap, Text } from "nsh";
+import { keymap, Text, View } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { focusRing } from "./focus-ring";
 import { glyph } from "./glyph";
 import { control, iconSize, tiny } from "./scale";
 
-/** The app's tooltip: a control's name and, when it has one, its shortcut. */
-export const Tip = (props: { label: string; shortcut?: string }) => (
-  <Tooltip class="flex-row gap-2 rounded-(--radius-control) border border-border bg-popover px-2 py-1 shadow-sm">
-    <Text class="text-xs text-popover-foreground">{props.label}</Text>
-    <If when={props.shortcut}>{(shortcut) => <Text class="text-xs text-faint">{keymap.label(shortcut())}</Text>}</If>
+/** The app's tooltip: a control's name and, when it has one, its shortcut; `detail` under them says what the choice shown does. */
+export const Tip = (props: { label: string; shortcut?: string; detail?: string }) => (
+  <Tooltip class="max-w-72 gap-0.5 rounded-(--radius-control) border border-border bg-popover px-2 py-1 shadow-sm">
+    <View class="flex-row gap-2">
+      <Text class="shrink text-xs text-popover-foreground">{props.label}</Text>
+      <If when={props.shortcut}>{(shortcut) => <Text class="text-xs text-faint">{keymap.label(shortcut())}</Text>}</If>
+    </View>
+    <If when={props.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
   </Tooltip>
 );
 

@@ -9,6 +9,7 @@ import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
 import { Icon } from "nsh-icon";
 import { Mic } from "nsh-icon-lucide";
+import { focusRing } from "../ui/focus-ring";
 import { Tip } from "../ui/icon-button";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
@@ -49,7 +50,7 @@ export function DictationButton(props: { text: string; onText: (text: string) =>
         accessibilityLabel={listening() ? "Stop dictation" : "Dictate"}
         onPress={() => (listening() ? stop() : start())}
         tooltip={<Tip label={listening() ? "Stop dictation" : "Dictate"} />}
-        class={`group ${control} items-center justify-center rounded-(--radius-control) ${listening() ? "bg-primary" : "hover:bg-hover active:bg-selected"}`}
+        class={`group ${control} items-center justify-center rounded-(--radius-control) ${focusRing} ${listening() ? "bg-primary" : "hover:bg-hover active:bg-selected"}`}
       >
         <Icon icon={Mic} size={iconSize.base} class={listening() ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"} />
       </Button>

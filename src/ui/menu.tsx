@@ -157,13 +157,17 @@ export const ContextMenu = <Id extends string>(props: Props<Id> & { children: JS
   );
 };
 
-/** What opens a menu or popover: an icon, an optional label and a chevron, quiet until hovered. */
-export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: string; accessibilityLabel: string; chevron?: boolean; children?: JSX.Element }) => (
+/**
+ * What opens a menu or popover: an icon, an optional label and a chevron, quiet until hovered. `tooltip` names it (and
+ * its shortcut) on the desktops, where a pointer rests on it; touch screens read `accessibilityLabel`.
+ */
+export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: string; accessibilityLabel: string; chevron?: boolean; tooltip?: JSX.Element; class?: string; children?: JSX.Element }) => (
   <View
     role="button"
     accessibilityLabel={props.accessibilityLabel}
+    tooltip={props.tooltip}
     desktop={{ windowDrag: false }}
-    class={`group ${control} min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected ${focusRing}`}
+    class={`group ${control} min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected ${focusRing} ${props.class ?? ""}`}
   >
     <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.small} class={props.iconClass ?? "text-muted-foreground group-hover:text-foreground"} />}</If>
     <If when={props.label}>{(label) => <Text class="line-clamp-1 shrink text-sm font-medium text-foreground">{label()}</Text>}</If>

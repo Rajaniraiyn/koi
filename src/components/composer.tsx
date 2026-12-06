@@ -13,6 +13,14 @@
 // (and never clears what is typed); Up at the very start of the text recalls
 // the prompts sent before and Down at its very end walks back, as a shell's
 // history and T3 Code's do, while no images wait. Pasted images attach.
+//
+// Narrow (a phone, a pane squeezed by panels: the card's own width, not the
+// window's), the footer keeps the model's name and shows the permission mode
+// as its icon alone, named in its tooltip and to screen readers. A pressed Stop
+// holds, off and saying "Stopping…", until the turn has ended (or, should the
+// stop go unheard, for `stopGrace`), so a second press cannot land on the Send
+// that takes its place. The keyboard's focus in
+// the text area draws the card's border in the theme's ring color.
 import { cleanup, effect, type InputRef, keymap, platform, signal, Text, token, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -20,6 +28,7 @@ import { ArrowUp } from "nsh-icon-lucide";
 import { composerFocused, registerComposer, takeFocusOnShow } from "../focus";
 import { touch } from "../nav";
 import { sendKey } from "../settings";
+import { focusRing } from "../ui/focus-ring";
 import { Tip } from "../ui/icon-button";
 import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
@@ -34,6 +43,10 @@ import { approvalKeys, approvalPending, denyPending } from "./tool";
 
 /** The text area: two lines at first, growing to this, then scrolling. */
 const lines = { min: 48, max: 208 };
+/** The card's width, in points, under which its footer is compact (T3 Code's is 620, with more controls in it). */
+const compactWidth = 480;
+/** How long a pressed Stop holds while the turn goes on, before it can be pressed again (T3 Code's pending stop). */
+const stopGrace = 5000;
 /** Focuses the composer: Mod+L, or on the web (whose browser keeps Mod+L for its address bar) Alt+L, as `keys` does. */
 export const focusKey = platform.os === "web" ? "alt+l" : "mod+l";
 
@@ -50,15 +63,31 @@ export function Composer(props: {
   /** The prompts sent before, oldest first: Up and Down walk them. */
   history?: readonly string[];
   /** The session's model picker. */
-  model: Omit<ModelPickerProps, "placement">;
+  model: Omit<ModelPickerProps, "placement" | "compact">;
   /** The session's permission mode picker, next to the model picker. */
-  permission?: Omit<Parameters<typeof PermissionPicker>[0], "placement">;
+  permission?: Omit<Parameters<typeof PermissionPicker>[0], "placement" | "compact">;
   /** Docked under the messages: the model picker opens upward. */
   docked: boolean;
   /** The images going with the next prompt (none: the composer takes no images). */
   attachments?: { images: ImageAttachment[]; onChange: (images: ImageAttachment[]) => void };
 }) {
   const height = signal(lines.min);
+  /** The card's width; 0 until it is laid out, when a touch screen starts compact. */
+  const width = signal(0);
+  const compact = () => (width() ? width() < compactWidth : touch);
+  /** Stop was pressed (or Escape): it holds, off, until the turn ends. */
+  const stopping = signal(false);
+  let unheard: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(unheard));
+  effect(() => {
+    if (!props.busy) (stopping.set(false), clearTimeout(unheard));
+  });
+  const stop = () => {
+    if (!props.onStop || stopping()) return;
+    stopping.set(true);
+    unheard = setTimeout(() => stopping.set(false), stopGrace);
+    props.onStop();
+  };
   const images = () => props.attachments?.images ?? [];
   const empty = () => !props.draft.trim() && !images().length;
   const send = () => !empty() && !props.disabled && props.onSend();
@@ -116,8 +145,7 @@ export function Composer(props: {
     if (!approvalPending()) {
       unbind.push(keymap.bind("mod+enter", send, { when: "always", overFocused: true }));
       // Escape stops a running turn; idle, it does nothing (what is typed stays).
-      const stop = props.busy ? props.onStop : undefined;
-      if (stop) unbind.push(keymap.bind("escape", stop, { when: "always" }));
+      if (props.busy && props.onStop) unbind.push(keymap.bind("escape", stop, { when: "always" }));
     } else {
       // The text area would keep Escape from the approval's binding: deny from here.
       unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));
@@ -133,7 +161,8 @@ export function Composer(props: {
   const takesImages = () => Boolean(props.attachments) && platform.idiom !== "terminal";
   return (
     <View
-      class={`rounded-(--radius-pane) border border-border shadow-sm ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+      class={`rounded-(--radius-pane) border shadow-sm ${focused() && !touch ? "border-ring" : "border-border"} ${props.docked && blurs ? "bg-card/80" : "bg-card"}`}
       ios={{ backdropMaterial: "regular" }}
       // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur.
       style={props.docked && blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
@@ -176,8 +205,11 @@ export function Composer(props: {
           onChange={props.model.onChange}
           agentIssues={props.model.agentIssues}
           placement={props.docked ? "top" : "bottom"}
+          compact={compact()}
         />
-        <If when={props.permission}>{(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={props.docked ? "top" : "bottom"} />}</If>
+        <If when={props.permission}>
+          {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={props.docked ? "top" : "bottom"} compact={compact()} />}
+        </If>
         <View class="flex-1" />
         <If when={props.attachments}>
           <AttachButton count={images().length} onAttach={attach} />
@@ -186,7 +218,14 @@ export function Composer(props: {
         {/* While the agent works, Stop stays; a typed prompt can still be sent, and steers the running turn. */}
         <View class="flex-row items-center gap-1.5">
           <If when={props.busy && props.onStop}>
-            <Button accessibilityLabel="Stop" onPress={() => props.onStop?.()} tooltip={<Tip label="Stop" shortcut="escape" />} class="size-8 items-center justify-center rounded-full bg-foreground hover:opacity-90 active:opacity-75">
+            <Button
+              accessibilityLabel="Stop"
+              accessibilityState={{ busy: stopping() }}
+              disabled={stopping()}
+              onPress={stop}
+              tooltip={<Tip label={stopping() ? "Stopping…" : "Stop"} shortcut={stopping() ? undefined : "escape"} />}
+              class={`size-8 items-center justify-center rounded-full bg-foreground hover:opacity-90 active:opacity-75 disabled:opacity-40 ${focusRing}`}
+            >
               <View class="size-2.5 rounded-xs bg-background" />
             </Button>
           </If>
@@ -196,7 +235,7 @@ export function Composer(props: {
               disabled={empty() || props.disabled}
               onPress={send}
               tooltip={<Tip label={props.busy ? "Steer the running turn" : "Send"} shortcut={sendKey()} />}
-              class="size-8 items-center justify-center rounded-full bg-primary hover:opacity-90 active:opacity-75 disabled:bg-selected"
+              class={`size-8 items-center justify-center rounded-full bg-primary hover:opacity-90 active:opacity-75 disabled:bg-selected ${focusRing}`}
             >
               <Icon icon={ArrowUp} size={iconSize.base} class={empty() || props.disabled ? "text-muted-foreground" : "text-primary-foreground"} />
             </Button>
@@ -212,6 +251,24 @@ export type NoticeAction = { label: string; onPress: () => void };
 /** A line over the composer: what keeps a prompt from going as it should, and what to do about it. `waiting`: it will go once it can. */
 export type Notice = { text: string; tone?: "error" | "waiting"; actions?: NoticeAction[] };
 
+/**
+ * The notices over the composer, as T3 Code's banner stack: each its own line, in the order given (the machine's
+ * connection first, then what needs the user, so lines never trade places as they come and go); the same text twice
+ * shows once.
+ */
+export function ComposerNotices(props: { notices: readonly (Notice | undefined)[] }) {
+  const shown = () => props.notices.filter((notice, at, all): notice is Notice => Boolean(notice) && all.findIndex((other) => other?.text === notice?.text) === at);
+  return (
+    <If when={shown().length}>
+      <View class="gap-0.5">
+        <Each of={shown()} key={(notice) => notice.text}>
+          {(notice) => <ComposerNotice notice={notice()} />}
+        </Each>
+      </View>
+    </If>
+  );
+}
+
 export function ComposerNotice(props: { notice: Notice }) {
   return (
     <View accessibilityLiveRegion="polite" class="min-h-7 flex-row flex-wrap items-center gap-x-1.5 px-1">
@@ -223,7 +280,7 @@ export function ComposerNotice(props: { notice: Notice }) {
         {(action) => (
           <>
             <Text class="text-sm text-faint">·</Text>
-            <Button accessibilityLabel={action().label} onPress={action().onPress} class="rounded-(--radius-control) hover:opacity-80 active:opacity-60">
+            <Button accessibilityLabel={action().label} onPress={action().onPress} class={`rounded-(--radius-control) hover:opacity-80 active:opacity-60 ${focusRing}`}>
               <Text class="text-sm font-medium text-foreground">{action().label}</Text>
             </Button>
           </>

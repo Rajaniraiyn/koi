@@ -53,3 +53,25 @@ test("a session's transcript goes to the share sheet", async () => {
   expect(shared.text).toContain("echo: Hello");
   expect(shared.text).toContain("- bash: `ls`");
 });
+
+test("a narrow composer shows its permission mode as the icon alone, named in its label and tooltip", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "macos", width: 760, height: 700 });
+  await app.waitFor("label:Wide >> label:Permission mode: Default");
+  expect(app.shows("label:Wide >> text:Default")).toBe(true);
+  expect(app.shows("label:Narrow >> label:Permission mode: Default")).toBe(true);
+  expect(app.shows("label:Narrow >> text:Default")).toBe(false);
+  await app.hover("label:Narrow >> label:Permission mode: Default");
+  await app.waitFor("text:Standard behavior: prompts for dangerous operations.");
+});
+
+test("a pressed Stop holds, off, until the turn has ended, so it is asked once", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "macos", width: 760, height: 700 });
+  await app.press("label:Wide >> role:button[Stop]");
+  await app.waitFor("text:Wide: 1 stop asked");
+  expect(app.enabled("label:Wide >> role:button[Stop]")).toBe(false);
+  await expect(app.press("label:Wide >> role:button[Stop]")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+  await app.press("End turn Wide");
+  await app.waitFor("label:Wide >> role:button[Stop]", { state: "gone" });
+  expect(app.shows("label:Wide >> role:button[Send]")).toBe(true);
+  expect(app.shows("text:Wide: 1 stop asked")).toBe(true);
+});

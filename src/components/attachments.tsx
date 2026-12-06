@@ -12,7 +12,8 @@ import { acceptImages, cameraAvailable, canPickImages, type ImageAttachment, ima
 import { imageLimits } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { touch } from "../nav";
-import { IconButton } from "../ui/icon-button";
+import { IconButton, Tip } from "../ui/icon-button";
+import { focusRing } from "../ui/focus-ring";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
@@ -53,7 +54,8 @@ export function AttachButton(props: { count: number; onAttach: Add; disabled?: b
 export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (index: number) => void }) {
   return (
     <If when={props.images.length}>
-      <View class="flex-row flex-wrap gap-2 px-3 pt-3">
+      {/* In line with the prompt's text under them. */}
+      <View class="flex-row flex-wrap gap-2 px-4 pt-3">
         <Each of={props.images}>
           {(image, index) => (
             <View class="size-14">
@@ -62,7 +64,8 @@ export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (i
                 accessibilityLabel={`Remove ${image().name ?? "image"}`}
                 onPress={() => props.onRemove(index())}
                 hitSlop={6}
-                class="absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover hover:bg-accent active:bg-selected"
+                tooltip={<Tip label="Remove image" detail={image().name} />}
+                class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover hover:bg-accent active:bg-selected ${focusRing}`}
               >
                 <Icon icon={X} size={iconSize.tiny} class="text-muted-foreground" />
               </Button>

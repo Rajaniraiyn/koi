@@ -22,3 +22,10 @@ test("on Android the model picker is a sheet of every agent's models, and choosi
   await app.waitFor("label:Models", { state: "gone" });
   await app.waitFor("text:Sonnet 5.5");
 });
+
+test("on the desktops the model picker's trigger names the model and Mod+Shift+M in its tooltip", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "macos", width: 760, height: 700 });
+  await app.hover("label:Wide >> role:button[Model]");
+  await app.waitFor("text:Model: Opus 4.7");
+  await app.waitFor("text:⇧⌘M");
+});

@@ -140,6 +140,8 @@ export type ModelPickerProps = {
   placement?: "top" | "bottom";
   /** The agents that cannot run on the machine: said in place of their models. */
   agentIssues?: AgentIssues;
+  /** A narrow composer: the trigger takes less of its row, the model's name cut short. */
+  compact?: boolean;
 };
 
 export function ModelPicker(props: ModelPickerProps) {
@@ -152,7 +154,18 @@ export function ModelPicker(props: ModelPickerProps) {
     if (found && !locked(found.agent)) (open.set(false), props.onChange(found.agent, found.model.id));
   };
   if (presentation === "popover") keymap.bind("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
-  const trigger = () => <MenuTrigger icon={agentIcons[props.agent]} iconClass="text-foreground" label={chosen()?.label ?? "Model"} accessibilityLabel="Model" chevron />;
+  const trigger = () => (
+    <MenuTrigger
+      icon={agentIcons[props.agent]}
+      iconClass="text-foreground"
+      label={chosen()?.label ?? "Model"}
+      accessibilityLabel="Model"
+      // Its name and Mod+Shift+M where a pointer rests on it and the key is bound (the popover's desktops and web).
+      tooltip={presentation === "popover" ? <Tip label={`Model: ${chosen()?.label ?? agents[props.agent].label}`} shortcut="mod+shift+m" /> : undefined}
+      class={props.compact ? "max-w-44" : undefined}
+      chevron
+    />
+  );
   const content = (catalog: ModelCatalog, grouped?: boolean) => (
     <Content catalog={catalog} agent={props.agent} chosen={chosenId()} lockedAgent={props.lockedAgent} grouped={grouped} agentIssues={props.agentIssues} onChange={(agent, model) => (open.set(false), props.onChange(agent, model))} onClose={() => open.set(false)} />
   );
