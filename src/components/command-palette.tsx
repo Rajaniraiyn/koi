@@ -16,12 +16,16 @@ import {
   Bot,
   Copy,
   Cpu,
+  FileDiff,
   Folder,
   FolderPlus,
+  Globe,
   Link,
   MessageSquare,
   MessageSquareDashed,
+  PanelBottom,
   PanelLeft,
+  PanelRight,
   QrCode,
   Search,
   Settings,
@@ -30,6 +34,7 @@ import {
   ShieldCheck,
   Square,
   SquarePen,
+  SquareTerminal,
   Trash2,
   X,
 } from "nsh-icon-lucide";
@@ -38,6 +43,7 @@ import { Dialog } from "../ui/dialog";
 import { controlHeight, iconSize } from "../ui/scale";
 import { addWorkspace, copyPath, deleteSession, folderName, newSession, startIn, startScratch, StateMark, stateOf, type SessionState } from "../pages/home";
 import { hosts, pairing, servingMachine } from "../machines";
+import { newPanelId, openInShown, toggleDock } from "../panels";
 import { closeSession, openSession, openSettings, pairingDialog, picking, shown, toggleSidebar, touch } from "../nav";
 import { ago, fullTime } from "../ui/age";
 import { Tip } from "../ui/icon-button";
@@ -156,6 +162,10 @@ export const keys = {
   settings: web ? "alt+," : "mod+,",
   palette: "mod+k",
   commands: web ? "alt+shift+p" : "mod+shift+p",
+  // T3 Code's: its right panel, its terminal drawer and its diff. A browser keeps Mod+J (downloads) and Mod+D (a bookmark).
+  panel: "mod+alt+b",
+  terminal: web ? "alt+j" : "mod+j",
+  changes: web ? "alt+shift+d" : "mod+d",
 };
 
 /** The app's global commands, with their keystrokes. */
@@ -187,6 +197,11 @@ export function sessionCommands(): Entry[] {
     ...(busy ? [{ id: "stop", title: "Stop the agent", icon: Square, group, keywords: ["cancel", "interrupt"], run: () => host.stop(session.id) }] : []),
     ...(scratch ? [] : [{ id: "copy-path", title: "Copy workspace path", detail: session.workspace, icon: Copy, group, keywords: ["clipboard", "folder"], run: () => copyPath(session.workspace) }]),
     { id: "share", title: "Share transcript", icon: Share, group, keywords: ["export", "markdown", "send"], run: () => shareSession(host, session).catch((error) => notify(error instanceof Error ? error.message : String(error), { tone: "error" })) },
+    { id: "panel", title: "Toggle panel", icon: PanelRight, group, keywords: ["dock", "side", "right", "hide", "show"], shortcut: keys.panel, run: () => toggleDock("right") },
+    { id: "terminal", title: "Toggle terminal", icon: PanelBottom, group, keywords: ["dock", "bottom", "shell", "hide", "show"], shortcut: keys.terminal, run: () => toggleDock("bottom") },
+    { id: "changes", title: "Show changes", icon: FileDiff, group, keywords: ["diff", "git", "review"], shortcut: keys.changes, run: () => openInShown({ kind: "changes" }) },
+    { id: "new-terminal", title: "New terminal", icon: SquareTerminal, group, keywords: ["shell", "console"], run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
+    { id: "browser", title: "Open browser", icon: Globe, group, keywords: ["web", "preview", "page", "localhost"], run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
     { id: "close", title: "Close session", icon: X, group, run: () => closeSession(host, session.id) },
     { id: "delete", title: "Delete session…", icon: Trash2, group, keywords: ["remove"], run: () => deleteSession(host, session) },
   ];
@@ -298,3 +313,8 @@ export function CommandPalette() {
 
 keymap.bind(keys.palette, togglePalette);
 keymap.bind(keys.commands, showCommands);
+// The panels' shortcuts act on the session shown (`panels/index.ts`), as its commands above; none is in `commands`, so
+// app.tsx's menu bar and keymap do not bind them again.
+keymap.bind(keys.panel, () => toggleDock("right"));
+keymap.bind(keys.terminal, () => toggleDock("bottom"));
+keymap.bind(keys.changes, () => openInShown({ kind: "changes" }));

@@ -10,7 +10,7 @@ import { cleanup, PanResponder, platform, Text, View } from "nsh";
 import { NavPage, NavStack, Sheet } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Head } from "nsh/web";
-import { PanelLeft, SquarePen } from "nsh-icon-lucide";
+import { PanelLeft, PanelRight, SquarePen } from "nsh-icon-lucide";
 import { isAvailable as hasWindows, type MenuItem, Window } from "nsh/desktop";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import "../address";
@@ -23,6 +23,7 @@ import { closeDrawer, drawer, dragSidebar, drawerOpen, island, narrow, phone, pi
 import { watchSessions } from "../notify";
 import { draftTarget, folderName, newSession, runSessionAction, sessionActions, Sidebar } from "../pages/home";
 import { compactWidth, Settings, settingsTitle } from "../pages/settings";
+import { keysIn, panelsOf, toggleDock } from "../panels";
 import { waitingCount } from "../presence";
 import { settingsOpen } from "../settings";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
@@ -68,6 +69,14 @@ function subtitle() {
   return `${path === scratchPath(host.home) ? "No workspace" : folderName(path)} · ${host.name}`;
 }
 
+/** The dock a phone's Panels button presents: the right one's drawer, or the terminals' sheet when only they are open; none without panels. */
+function panelSide() {
+  const here = current();
+  const layout = here && panelsOf(here.host, here.session.id).layout;
+  if (keysIn(layout?.right?.layout).length) return "right";
+  return keysIn(layout?.bottom?.layout).length ? "bottom" : undefined;
+}
+
 /**
  * A phone's first page, as chat apps open: the session shown, or a new session's draft, under a bar with the sessions
  * (the drawer; on iOS also a swipe from the leading edge, on Android Back) and New session; on iOS the system's bar
@@ -77,6 +86,19 @@ function PhoneHome() {
   const title = () => current()?.session.title ?? "New session";
   const sessions = () => <IconButton icon={PanelLeft} label="Sessions" onPress={openDrawer} />;
   const add = () => <IconButton icon={SquarePen} label="New session" onPress={newPrompt} />;
+  /** The session's panels (a file, the changes a link opened), once it has some: their drawer or sheet over the conversation. */
+  const showPanels = () => {
+    const side = panelSide();
+    if (side) toggleDock(side);
+  };
+  const right = () => (
+    <View class="flex-row items-center">
+      <If when={panelSide()}>
+        <IconButton icon={PanelRight} label="Panels" onPress={showPanels} />
+      </If>
+      {add()}
+    </View>
+  );
   const titleView = () => (
     <View class={platform.os === "ios" ? "items-center" : "items-start"}>
       <Text class="line-clamp-1 text-base font-semibold text-foreground">{title()}</Text>
@@ -87,6 +109,7 @@ function PhoneHome() {
     const here = current();
     return [
       { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newPrompt },
+      ...(panelSide() ? [{ key: "panels", symbol: "sidebar.right", label: "Panels", onPress: showPanels }] : []),
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: actionMenu(here.host, here.session) }] : []),
     ];
   };
@@ -107,9 +130,9 @@ function PhoneHome() {
       title={title()}
       headerTitle={titleView()}
       headerLeft={sessions()}
-      headerRight={add()}
+      headerRight={right()}
       ios={{ headerLeftSymbol: "sidebar.left", headerRightItems: rightItems() }}
-      header={<Header title={title()} left={sessions()} right={add()} />}
+      header={<Header title={title()} left={sessions()} right={right()} />}
     >
       <Workspace />
       <If when={platform.os === "ios"}>

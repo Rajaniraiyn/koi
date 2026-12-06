@@ -2,12 +2,14 @@
 // Code and noop show threads, under a bar drawn in the window's title bar (the
 // session's title, its workspace and machine). With nothing open it is never
 // empty: it is the draft of a new session in the workspace worked in last,
-// made when its first prompt is sent; with no workspace yet, T3's hero.
+// made when its first prompt is sent; with no workspace yet, T3's hero. A
+// session's pane is its dock (`panels/dock.tsx`): the conversation, and the
+// panels beside and under it, which the bar's toggles show and hide.
 import { keyboardFrame, keymap, platform, resource, signal, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Server, SquarePen } from "nsh-icon-lucide";
+import { Ellipsis, Folder, FolderOpen, FolderPlus, Laptop, Link, MessageSquareDashed, MonitorSmartphone, PanelBottom, PanelBottomClose, PanelLeftOpen, PanelRight, PanelRightClose, Server, SquarePen } from "nsh-icon-lucide";
 import { type Agent, agentIds, type Host, permissionModesOf, scratchPath } from "../host";
 import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
 import { draftOf, setDraft } from "../drafts";
@@ -17,6 +19,8 @@ import { island, openSession, openSettings, pairingDialog, phone, shown, sidebar
 import { TitleBar } from "../ui/title-bar";
 import { addWorkspace, chooseTarget, draftTarget, folderName, newSession, runSessionAction, sessionActions, startScratch, StateMark, stateOf, type Target } from "../pages/home";
 import { Conversation } from "../pages/session";
+import { PanelDock } from "../panels/dock";
+import { dockShown, toggleDock } from "../panels";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Menu, MenuTrigger } from "../ui/menu";
@@ -75,6 +79,23 @@ function SessionBar(props: { host: Host; id: string }) {
         <Text class="line-clamp-1 min-w-0 shrink text-sm font-semibold text-foreground">{info()?.title ?? "Session"}</Text>
         <If when={info()}>{(session) => <Breadcrumb host={props.host} path={session().workspace} scratch={session().workspace === scratchPath(props.host.home)} />}</If>
       </View>
+      {/* The docks' toggles, as T3 Code's header and VS Code's title bar: lit while their dock shows. */}
+      <Toolbar accessibilityLabel="Panels" class="items-center gap-0.5">
+        <IconButton
+          icon={dockShown("bottom") ? PanelBottomClose : PanelBottom}
+          label={dockShown("bottom") ? "Hide terminal" : "Show terminal"}
+          shortcut={keys.terminal}
+          onPress={() => toggleDock("bottom")}
+          class={dockShown("bottom") ? "bg-selected" : ""}
+        />
+        <IconButton
+          icon={dockShown("right") ? PanelRightClose : PanelRight}
+          label={dockShown("right") ? "Hide panel" : "Show panel"}
+          shortcut={keys.panel}
+          onPress={() => toggleDock("right")}
+          class={dockShown("right") ? "bg-selected" : ""}
+        />
+      </Toolbar>
       <Menu
         items={sessionActions}
         onSelect={(id) => {
@@ -284,7 +305,7 @@ export function Workspace() {
         {(session) => (
           <View class="flex-1">
             {session() ? <SessionBar host={session().host} id={session().id} /> : null}
-            {session() ? <Conversation host={session().host} id={session().id} /> : null}
+            {session() ? <PanelDock host={session().host} session={session().id} conversation={() => <Conversation host={session().host} id={session().id} />} /> : null}
           </View>
         )}
       </If>

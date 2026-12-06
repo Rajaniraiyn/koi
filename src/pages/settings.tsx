@@ -19,6 +19,7 @@ import { QrCode } from "../components/qr-code";
 import { type CatalogModel, defaultModelOf, modelCatalog } from "../components/model-picker";
 import { PermissionPicker } from "../components/permission-picker";
 import { commands, keys } from "../components/command-palette";
+import { turnKeys } from "../components/turn-rail";
 import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
 import { hosts, local, machines, type Machine, pairing, reconnect, servingMachine, webStatus } from "../machines";
 import { currentWindow, isAvailable as hasWindows } from "nsh/desktop";
@@ -703,10 +704,14 @@ const composerKeys: { label: string; keys: string[] }[] = [
   { label: "Focus the composer", keys: ["mod+l"] },
   { label: "Previous and next prompt", keys: ["up", "down"] },
   { label: "Choose a model", keys: ["mod+shift+m"] },
+  { label: "Previous and next message", keys: [turnKeys.previous, turnKeys.next] },
 ];
 const paletteKeys: { label: string; keys: string[] }[] = [
   { label: "Command palette", keys: [keys.palette] },
   { label: "Commands", keys: [keys.commands] },
+  { label: "Toggle panel", keys: [keys.panel] },
+  { label: "Toggle terminal", keys: [keys.terminal] },
+  { label: "Show changes", keys: [keys.changes] },
 ];
 
 const Keys = (props: { keys: string[] }) => (

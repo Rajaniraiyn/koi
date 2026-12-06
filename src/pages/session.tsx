@@ -7,6 +7,9 @@
 // where it was left (at its end, or at the turn being read); phones open at the
 // end. Phones keep the composer above the keyboard, and dragging the
 // conversation puts the keyboard away (interactively on iOS, as Messages does).
+// On desktops and the web a rail of the turns runs down the conversation's left
+// (src/components/turn-rail.tsx), following the turn read and jumping to one;
+// the subagents at work show over the composer (src/components/subagents.tsx).
 import { effect, keyboardFrame, List, type ListRef, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, NavPage, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -15,13 +18,18 @@ import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachme
 import { ImageDrop, MessageImages } from "../components/attachments";
 import { Composer, ComposerNotice, connectionNotice, type Notice } from "../components/composer";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../components/model-picker";
+import { SubagentBar } from "../components/subagents";
+import { ToolScope } from "../components/tool";
+import { TurnRail } from "../components/turn-rail";
 import { type Segment, segments, TurnUsage, Work, Working } from "../components/work";
 import { draftOf, setDraft } from "../drafts";
 import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
-import type { AgentMessage } from "../host/messages";
+import { type AgentMessage, parentOf } from "../host/messages";
 import { followLink } from "../links";
 import { phone, sidebar } from "../nav";
 import { Header } from "../ui/header";
+import { focusRing } from "../ui/focus-ring";
+import { terminal } from "../ui/glyph";
 import { blurs, floats, ProgressiveBlur } from "../ui/progressive-blur";
 import { iconSize, small } from "../ui/scale";
 
@@ -51,7 +59,8 @@ export function turnsOf(messages: AgentMessage[]): Turn[] {
   return turns;
 }
 
-const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n").trim();
+/** A message's own words: not a subagent's, whose steps sit in it marked with their parent tool call. */
+const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" && !parentOf(part) ? [part.text] : [])).join("\n\n").trim();
 
 /** A prompt's images as they were sent: its `file` parts' `data:` URLs back as attachments. */
 const imagesOf = (message: AgentMessage): ImageAttachment[] =>
@@ -82,6 +91,8 @@ type Position = { index: number; offset: number } | "end";
 const positions = new Map<string, Position>();
 /** Desktops and the web reopen a session where it was left; phones at its end, as chat apps do. */
 const keepsPosition = !phone;
+/** The turn rail is for a pointer: desktops, tablets and the web, not phones nor a terminal. */
+const railed = !phone && !terminal;
 
 /** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
@@ -111,17 +122,24 @@ export function Conversation(props: { host: Host; id: string }) {
   const dock = signal(0);
   const under = () => (floating() ? dock() + reach : 0);
   const toEnd = () => list?.scrollToEnd({ animated: !reduceMotion() });
+  const jump = (index: number) => list?.scrollToIndex({ index, animated: !reduceMotion() });
 
   // Where it was left: kept as it scrolls, and opened there (a turn that still exists; else the end).
   const positionKey = `${props.host.name}\n${props.id}`;
   const left = keepsPosition ? positions.get(positionKey) : undefined;
   const resume = () => (typeof left === "object" && left.index < turns().length ? left : undefined);
+  /** The turn being read (the rail's lit tick): the first row on screen, or at the end the last turn. */
+  const reading = signal(untracked(() => resume()?.index ?? turns().length - 1));
+  // The first row on screen, measured as the list scrolls: where it was left, and the turn the rail lights.
   let measuring = 0;
-  const keepPosition = (atEnd: boolean) => {
+  const measure = (atEnd: boolean) => {
+    if (!keepsPosition && !railed) return;
     const asked = ++measuring;
-    if (atEnd) return positions.set(positionKey, "end");
+    if (atEnd && keepsPosition) positions.set(positionKey, "end");
     void list?.measureScrollPosition().then((position) => {
-      if (position && asked === measuring) positions.set(positionKey, position);
+      if (!position || asked !== measuring) return;
+      reading.set(atEnd ? untracked(turns).length - 1 : position.index);
+      if (keepsPosition && !atEnd) positions.set(positionKey, position);
     });
   };
   /** The software keyboard's height over the window (phones), which the composer stays above. */
@@ -196,13 +214,14 @@ export function Conversation(props: { host: Host; id: string }) {
   const modelName = () => modelNameIn(catalog());
   const approve: Approve = (approvalId, approved) => props.host.approve(props.id, approvalId, approved);
   /** A link pressed in a reply: resolved against the session's workspace (`links.ts`). */
-  const followIn = (url: string) => void followLink(props.host, info()?.workspace ?? props.host.home, url);
+  const followIn = (url: string) => void followLink(props.host, props.id, url);
   const folder = () => info()?.workspace.split(/[\\/]/).filter(Boolean).pop() ?? "";
   const images = () => attachmentsOf(props.host, props.id);
   const setImages = (next: ImageAttachment[]) => setAttachments(props.host, props.id, next);
   return (
     <ImageDrop count={images().length} onAttach={(added) => setImages([...images(), ...added])} class="flex-1">
       <If when={started()}>
+        <ToolScope.Provider value={{ host: props.host, session: props.id }}>
         <List
           ref={(node) => {
             list = node;
@@ -218,7 +237,7 @@ export function Conversation(props: { host: Host; id: string }) {
           onScroll={({ offset, contentSize, size }) => {
             const fromEnd = contentSize.height - offset.y - size.height;
             away.set(fromEnd > size.height);
-            if (keepsPosition) keepPosition(fromEnd <= follow);
+            measure(fromEnd <= follow);
           }}
           scrollEventThrottle={50}
           keyboardDismissMode={keyboardDismissMode}
@@ -244,6 +263,13 @@ export function Conversation(props: { host: Host; id: string }) {
             </View>
           )}
         </List>
+        </ToolScope.Provider>
+      </If>
+      {/* Down the conversation's left, clear of the composer's column; at the end of a reply's turn, the last turn is read. */}
+      <If when={railed && started()}>
+        <View class="absolute top-0 left-0 justify-center" style={{ bottom: under(), pointerEvents: "box-none" }}>
+          <TurnRail turns={turns().map((turn) => ({ key: turn.key, text: textOf(turn.messages[0]) }))} current={reading()} onJump={jump} />
+        </View>
       </If>
       {/* Over the home indicator; with the keyboard up, over the keyboard (whose height takes the inset's place). */}
       <View
@@ -262,7 +288,7 @@ export function Conversation(props: { host: Host; id: string }) {
               onPress={toEnd}
               // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur, where the platform blurs.
               style={blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
-              class={`${small} flex-row items-center gap-1.5 rounded-full border border-border px-3 shadow-sm hover:bg-accent active:bg-selected ${blurs ? "bg-popover/80" : "bg-popover"}`}
+              class={`${small} flex-row items-center gap-1.5 rounded-full border border-border px-3 shadow-sm hover:bg-accent active:bg-selected ${focusRing} ${blurs ? "bg-popover/80" : "bg-popover"}`}
             >
               <Icon icon={ArrowDown} size={iconSize.small} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">Scroll to end</Text>
@@ -276,6 +302,7 @@ export function Conversation(props: { host: Host; id: string }) {
               <If when={folder()}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
             </View>
           </If>
+          <SubagentBar host={props.host} session={props.id} />
           <If when={notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
           <Composer
             draft={draft()}
@@ -341,7 +368,7 @@ function FailedTurn(props: { message: string; onRetry: () => void; retrying: boo
         accessibilityLabel="Retry"
         disabled={props.retrying}
         onPress={props.onRetry}
-        class={`${small} items-center justify-center rounded-(--radius-control) border border-border bg-field px-3 hover:bg-hover active:opacity-70 disabled:opacity-40`}
+        class={`${small} items-center justify-center rounded-(--radius-control) border border-border bg-field px-3 hover:bg-hover active:opacity-70 disabled:opacity-40 ${focusRing}`}
       >
         <Text class="text-sm font-medium text-foreground">Retry</Text>
       </Button>
@@ -358,15 +385,37 @@ export function untaken(message: AgentMessage) {
 const stepsOf = (segment: Segment) => (segment.kind === "work" ? segment.steps : null);
 const steerOf = (segment: Segment) => (segment.kind === "steer" ? segment.text : null);
 
-/** Markdown in T3 Code's reading size: body at 14pt, code in quiet bordered boxes. */
+/**
+ * Markdown in T3 Code's reading size and rhythm: body at 14pt, relaxed; blocks 10 apart (its 0.65rem), a heading set
+ * off from what is above it more than from what it heads; lists hung on muted markers, a quote on a line at its side,
+ * tables on hairlines with a tinted header, code in quiet bordered boxes, links in the info color without an underline.
+ */
 const prose = {
-  root: "text-sm leading-relaxed text-foreground",
-  heading1: "text-xl font-semibold",
-  heading2: "text-lg font-semibold",
-  heading3: "text-base font-semibold",
-  code: "rounded-sm bg-muted px-1 font-mono text-xs",
-  codeBlock: "overflow-hidden rounded-lg border border-border bg-card",
+  root: "gap-2.5 text-sm leading-relaxed text-foreground",
+  heading: "mt-2.5 font-semibold leading-snug first:mt-0",
+  heading1: "text-xl",
+  heading2: "text-lg",
+  heading3: "text-base",
+  heading4: "text-sm",
+  heading5: "text-sm",
+  heading6: "text-sm text-muted-foreground",
+  list: "gap-1",
+  listItem: "gap-1",
+  listItemContent: "gap-1",
+  listMarker: "text-muted-foreground tabular-nums",
+  blockquote: "gap-2 border-l-2 border-input pl-3 text-muted-foreground",
+  code: "rounded-sm bg-muted px-1 py-px font-mono text-[0.857em]",
+  codeBlock: "overflow-hidden rounded-(--radius) border border-line bg-card",
+  codeBlockHeader: "gap-0.5 p-1",
   codeBlockCode: "font-mono text-xs leading-normal",
+  link: "text-info no-underline",
+  table: "gap-1",
+  tableGrid: "overflow-hidden rounded-(--radius-control) border-line",
+  tableRow: "border-line",
+  tableCell: "border-line px-3 py-1.5",
+  tableHeaderCell: "bg-muted font-semibold",
+  rule: "my-2 border-line",
+  footnotes: "mt-2 border-t border-line pt-3 text-xs text-muted-foreground",
 };
 
 /** A message's words, as Markdown, streaming while the agent writes. */
