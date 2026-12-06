@@ -1,0 +1,15 @@
+[package]
+name = "koi-pty"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.8.1"
+async-channel = "2"
+
+# The desktops' pseudo-terminals (openpty, ConPTY); elsewhere nothing spawns.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+portable-pty = "0.9"

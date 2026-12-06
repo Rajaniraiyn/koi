@@ -1,0 +1,77 @@
+// The user's shell on this machine, in a pseudo-terminal (`koi-pty`): its
+// output and exit as listeners, its input, size and end as calls. The host
+// runs one per terminal panel and carries it to clients, here or over the
+// network; only desktops run shells (`canSpawn`).
+import { Pty as Shell } from "koi-pty";
+
+/** A running shell. */
+export type Pty = {
+  /** Types `data` (keys, pastes, the terminal's answers). */
+  write(data: string): void;
+  /** The terminal's size in cells changed. */
+  resize(cols: number, rows: number): void;
+  /** Ends the shell, as closing its terminal does; `onExit` follows. */
+  kill(): void;
+  /** Calls `listener` with its output, whole characters at a time (what came before the first listener, at once); returns the unsubscribe. */
+  onData(listener: (data: string) => void): () => void;
+  /** Calls `listener` once it ended, with its exit status (`null`: a signal ended it), at once if it has; returns the unsubscribe. */
+  onExit(listener: (code: number | null) => void): () => void;
+};
+
+/** Whether this machine runs shells: macOS, Windows and Linux. */
+export const canSpawn: boolean = Shell.available();
+
+/** Starts the user's login shell in `cwd`, `cols` × `rows` cells. Rejects where shells do not run (`canSpawn`), when the app's capabilities grant neither the shell nor `cwd` (`ERR_ACCESS_DENIED`), or when it does not start. */
+export async function spawnShell(cwd: string, cols: number, rows: number): Promise<Pty> {
+  const shell = new Shell(cwd, cols, rows);
+  const dataListeners = new Set<(data: string) => void>();
+  const exitListeners = new Set<(code: number | null) => void>();
+  // Output before anyone listens (the prompt, printed as the shell starts) waits for the first listener.
+  let unread = "";
+  let exit: { code: number | null } | undefined;
+
+  void (async () => {
+    for (let event = await shell.next(); event; event = await shell.next()) {
+      if (event.data) {
+        if (dataListeners.size) for (const listener of dataListeners) listener(event.data);
+        else unread += event.data;
+      }
+      if (event.exited) {
+        exit = { code: event.code ?? null };
+        for (const listener of exitListeners) listener(exit.code);
+        exitListeners.clear();
+        shell.dispose();
+        return;
+      }
+    }
+  })();
+
+  return {
+    write(data) {
+      if (!exit) shell.write(data);
+    },
+    resize(cols, rows) {
+      if (!exit) shell.resize(cols, rows);
+    },
+    kill() {
+      if (!exit) shell.kill();
+    },
+    onData(listener) {
+      dataListeners.add(listener);
+      if (unread) {
+        const data = unread;
+        unread = "";
+        listener(data);
+      }
+      return () => dataListeners.delete(listener);
+    },
+    onExit(listener) {
+      if (exit) {
+        listener(exit.code);
+        return () => {};
+      }
+      exitListeners.add(listener);
+      return () => exitListeners.delete(listener);
+    },
+  };
+}

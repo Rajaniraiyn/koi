@@ -16,9 +16,21 @@
       "execute": [
         "claude",
         "codex",
+        "git",
         "gio",
         "open",
-        "explorer"
+        "explorer",
+        "sh",
+        "bash",
+        "zsh",
+        "fish",
+        "nu",
+        "dash",
+        "ksh",
+        "tcsh",
+        "pwsh",
+        "powershell",
+        "cmd"
       ],
       "env": [
         "DISPLAY",
@@ -26,7 +38,23 @@
         "XDG_RUNTIME_DIR",
         "XDG_CURRENT_DESKTOP",
         "XDG_DATA_DIRS",
-        "DBUS_SESSION_BUS_ADDRESS"
+        "DBUS_SESSION_BUS_ADDRESS",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "SSH_AUTH_SOCK",
+        "USERNAME",
+        "ComSpec",
+        "PATHEXT",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "ProgramData",
+        "ProgramFiles",
+        "SystemDrive",
+        "windir",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "PSModulePath"
       ]
     },
     "fs": {
@@ -39,6 +67,11 @@
     },
     "homeDir": true,
     "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "webview": {
       "hosts": [
         "*"
       ]
@@ -63,6 +96,9 @@
     },
     "koi-folder-picker": {
       "path": "ext/koi-folder-picker"
+    },
+    "koi-pty": {
+      "path": "ext/koi-pty"
     },
     "nsh-icon": "^0.2.4",
     "nsh-icon-lucide": "^0.2.4",
