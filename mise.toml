@@ -3,6 +3,7 @@ idiomatic_version_file_enable_tools = ["bun"] # bun's version from package.json'
 
 [env]
 NSH_HOME = "{{ env.HOME }}/.local/share/nsh"
+DO_NOT_TRACK = "1"
 
 [plugins]
 android-sdk = "./.mise/plugins/android-sdk"
@@ -10,11 +11,13 @@ android-sdk = "./.mise/plugins/android-sdk"
 [tools]
 "github:longbridge/nsh" = "0.8.1"
 rust = { version = "latest", profile = "minimal" } # nsh builds ext/'s Rust into the app's host
+# The skills CLI (skills-lock.json), on first use. npm CLIs start with `#!/usr/bin/env node`: Bun under that name runs them.
+"npm:skills" = { version = "latest", lazy = true, lazy_bins = ["skills"] }
+"github:oven-sh/bun" = { version = "latest", bin = "node", lazy = true, lazy_bins = ["node"] }
 
 [tasks]
 check = ["bun check", "nsh check"]
 test = "nsh test"
-skills = "bunx --bun skills@1.10.1" # skills-lock.json's skills: `mise skills install`
 adb = { tools = { android-sdk = "35" }, run = "adb" } # `mise adb pair <ip:port>`, `mise adb connect <ip:port>`
 
 # `dev [target]` and `package <target>` run nsh with the toolchain the target needs, installed on its first run.
