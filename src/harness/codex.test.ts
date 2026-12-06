@@ -251,6 +251,69 @@ test("a stopped Codex turn ends at once and what Codex still sends of it is drop
   expect(second.at(-1)).toMatchObject({ finishReason: { unified: "error", raw: "failed" } });
 });
 
+/** A server whose turns hang until told: `steer` answers each `turn/steer` (the turn's id with its steer's), `turn/interrupt` is answered, never followed by news. */
+function steerServer(steer: (message: Message, send: (message: Message) => void) => void) {
+  let turns = 0;
+  return (message: Message, send: (message: Message) => void) => {
+    const threadId = "th1";
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: threadId, name: null }, model: "gpt-x" } });
+    if (message.method === "turn/interrupt") send({ id: message.id, result: {} });
+    if (message.method === "turn/start") {
+      const turnId = `tu${++turns}`;
+      send({ id: message.id, result: { turn: { id: turnId } } });
+      if (message.params.input[0].text === "finish") send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed", error: null } } });
+    }
+    if (message.method === "turn/steer") steer(message, send);
+  };
+}
+
+const settled = (promise: PromiseLike<void>) =>
+  Promise.race([Promise.resolve(promise).then(() => "taken", () => "refused"), new Promise<string>((resolve) => setTimeout(() => resolve("pending"), 50))]);
+
+test("a steer Codex refuses, or a stopped turn never read, is refused (back to the user); a completed turn takes in a steer it accepted", async () => {
+  const { sandbox } = fakeAppServer(
+    steerServer((message, send) => {
+      if (message.params.input[0].text === "refuse") send({ id: message.id, error: { message: "no active turn" } });
+      else send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
+    }),
+  );
+  const session = await createCodex().doStart(start(sandbox));
+  const prompt = (text: string, abortSignal?: AbortSignal) => session.doPromptTurn({ prompt: text, tools: [], skills: [], abortSignal, emit: () => {} });
+
+  // Codex answers an error: not delivered.
+  const first = await prompt("one");
+  expect(await settled(first.submitUserMessage?.("refuse") ?? Promise.resolve())).toBe("refused");
+
+  // Accepted, never reported, then the turn is stopped: Codex drops it, so it is refused (not left hanging).
+  const stop = new AbortController();
+  const second = await prompt("two", stop.signal);
+  const unread = second.submitUserMessage?.("late") ?? Promise.resolve();
+  expect(await settled(unread)).toBe("pending");
+  stop.abort();
+  expect(await settled(unread)).toBe("refused");
+  await second.done;
+
+  // A steer sent to the stopped turn is refused at once, and the next turn does not resolve the stale ones.
+  expect(await settled(second.submitUserMessage?.("after") ?? Promise.resolve())).toBe("refused");
+  await (await prompt("finish")).done;
+  expect(await settled(unread)).toBe("refused");
+
+  // A completed turn took in the steer it accepted but never reported.
+  const completing = fakeAppServer(
+    steerServer((message, send) => {
+      send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: message.params.expectedTurnId, status: "completed", error: null } } });
+    }),
+  );
+  const other = await createCodex().doStart(start(completing.sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const third = await other.doPromptTurn({ prompt: "three", tools: [], skills: [], emit: (part) => parts.push(part) });
+  expect(await settled(third.submitUserMessage?.("more") ?? Promise.resolve())).toBe("taken");
+  await third.done;
+  expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+});
+
 /** A server that runs every turn to its end at once, its threads numbered; `saved` says whether `thread/resume` finds one. */
 function finishingServer(saved: (threadId: string) => boolean) {
   let threads = 0;

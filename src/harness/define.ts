@@ -264,10 +264,17 @@ export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
       steers.get(id)?.taken();
       steers.delete(id);
     },
+    /** The agent could not take in the steer `id` (it refused it): it goes back to the user. */
+    refuse(id: string, error: Error) {
+      steers.get(id)?.refused(error);
+      steers.delete(id);
+    },
     /** How many steers the agent has not taken in yet. */
     get unread() {
       return steers.size;
     },
+    /** The steers the agent has not taken in yet, by id. */
+    unreadIds: () => [...steers.keys()],
     /**
      * How to stop the agent's turn once the host stops it (at once, if it already has), told which steers the agent
      * had not read: refused here, but perhaps still held by the agent.

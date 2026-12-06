@@ -78,4 +78,13 @@ test("an adapter's turn refuses the steers the agent has not taken in when it en
   const late = outcome(failing.steer("d"));
   failing.fail(new Error("gone"));
   expect(await late).toBe("refused");
+
+  // A steer the agent refuses is refused alone, and the rest stay unread.
+  const refusing = adapterTurn({ prompt: "", tools: [], skills: [], emit: () => {} });
+  const [no, kept] = [outcome(refusing.steer("e")), refusing.steer("f")];
+  refusing.refuse("e", new Error("no"));
+  expect(await no).toBe("refused");
+  expect(refusing.unreadIds()).toEqual(["f"]);
+  refusing.took("f");
+  await kept;
 });

@@ -214,8 +214,6 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       const children = new Map<string, Child>();
       /** Spawn calls whose agent's thread is not known yet, oldest first. */
       const spawning: string[] = [];
-      /** Steers Codex accepted and has not reported taking in, by their `clientUserMessageId`. */
-      const steers = new Map<string, () => void>();
       let mode: CodexMode = start.permissionMode ? specModes[start.permissionMode] : "auto";
 
       /**
@@ -258,7 +256,6 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         spawning.length = 0;
         streaming.clear();
         approvals.clear();
-        steers.clear();
         stopped.clear();
         const running = turn;
         turn = undefined;
@@ -354,8 +351,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             return;
           case "item/started": {
             const { item } = message.params;
-            const steer = item.type === "userMessage" && item.clientId;
-            if (steer) (steers.get(steer)?.(), steers.delete(steer));
+            if (item.type === "userMessage" && item.clientId) turn?.run.took(item.clientId);
             if (item.type === "collabAgentToolCall") return collab(codex, item, false, emit);
             return started(item, emit);
           }
@@ -404,9 +400,9 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             turn = undefined;
             const finish = () => run.finish({ unified, raw: status }, usage && toUsage(usage), { codex: metadata });
             // A completed turn took in every steer Codex accepted: one it did not report joins the reply before its end.
-            if (!steers.size || status !== "completed") return (steers.clear(), finish());
-            steers.forEach((taken) => taken());
-            steers.clear();
+            const unreported = status === "completed" ? run.unreadIds() : [];
+            if (!unreported.length) return finish();
+            unreported.forEach((steer) => run.took(steer));
             setTimeout(finish);
             return;
           }
@@ -512,14 +508,15 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             if (id !== undefined) codex.respond(id, { decision });
           },
           // Steering: adds the message to the running turn, which takes it in at its next step (its `userMessage` item).
+          // One Codex refuses was not delivered: it goes back to the user. One the turn's end finds unread is refused too
+          // (Codex drops its pending steers with a stopped turn).
           submitUserMessage: async (text: string) => {
             const clientUserMessageId = crypto.randomUUID();
-            const taken = new Promise<void>((resolve) => steers.set(clientUserMessageId, resolve));
-            await codex.request("turn/steer", { threadId, expectedTurnId: started.id, clientUserMessageId, input: toInput(text) }).catch((error) => {
-              steers.delete(clientUserMessageId);
-              throw error;
-            });
-            await taken;
+            const taken = current.run.steer(clientUserMessageId);
+            const sent = current.run.ended
+              ? undefined
+              : codex.request("turn/steer", { threadId, expectedTurnId: started.id, clientUserMessageId, input: toInput(text) }).catch((error) => current.run.refuse(clientUserMessageId, error));
+            await Promise.all([taken, sent]);
           },
           submitToolResult: noHostTools,
         };
