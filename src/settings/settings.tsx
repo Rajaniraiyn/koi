@@ -1,181 +1,212 @@
-import { keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+// Settings: its pages listed beside the page shown, in a window of its own where the OS opens windows (`Settings`), or
+// pushed over the shell elsewhere (`SettingsPage`, a route of `pages`): beside each other where there is room, the
+// list alone and each page pushed over it where the room is stacked. Which pages show follows the input (Keyboard,
+// while a hardware keyboard types), and how they group their rows follows the OS (`parts.tsx`).
+import { computed, keymap, safeArea, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { NavPage } from "nsh/base";
-import { currentWindow, isAvailable as hasWindows } from "nsh/desktop";
-import { Icon } from "nsh-icon";
-import { ChevronRight, Info, Keyboard, MonitorSmartphone, Palette, Settings2, X } from "nsh-icon-lucide";
+import { currentWindow } from "nsh/desktop";
+import { Icon } from "../ui/glyph";
+import { Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { sidebar } from "../app/nav";
+import { closeSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
 import { agentIds, agents } from "../host";
-import { ios, material, phone, touch } from "../lib/platform";
+import { hardwareKeyboard } from "../lib/input";
+import { conventions, windowMaterial } from "../lib/traits";
 import { agentIcons } from "../ui/brand-icons";
+import { Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
 import { iconSize } from "../ui/scale";
+import { short, stacked } from "../ui/space";
 import { TitleBar } from "../ui/title-bar";
-import { Appearance } from "./appearance";
+import { Appearance, AppearancePreview } from "./appearance";
 import { General, Provider } from "./general";
-import { settingsOpen, type SettingsSection, settingsSection } from "../app/nav";
+import { LinkRow, pageClass, pageEdge, pageContent, pageLead, Section } from "./parts";
 import { About, Devices, Shortcuts } from "./system";
-import { IconButton, Tip } from "../ui/button";
 
-const close = () => settingsOpen.set(false);
+type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element; pinned?: () => JSX.Element };
 
-type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element };
-
-const settingsPages: Page[][] = [
-  [
-    { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General },
-    { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance },
-    ...(touch ? [] : [{ id: "keyboard" as const, label: "Keyboard", icon: Keyboard, about: "Koi's shortcuts, as this keyboard writes them.", body: Shortcuts }]),
-  ],
-  agentIds.map((agent) => ({
-    id: agent,
-    label: agents[agent].label,
-    icon: agentIcons[agent],
-    about: `Whether ${agents[agent].label} is ready on each machine, and what its new sessions start with.`,
-    body: () => <Provider agent={agent} />,
-  })),
-  [
-    { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
-    { id: "about", label: "About", icon: Info, about: "", body: About },
-  ],
+const general: Page = { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General };
+const appearance: Page = { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance, pinned: AppearancePreview };
+const keyboard: Page = { id: "keyboard", label: "Keyboard", icon: Keyboard, about: "Koi's shortcuts, as this keyboard writes them.", body: Shortcuts };
+const providers: Page[] = agentIds.map((agent) => ({
+  id: agent,
+  label: agents[agent].label,
+  icon: agentIcons[agent],
+  about: `Whether ${agents[agent].label} is ready on each machine, and what its new sessions start with.`,
+  body: () => <Provider agent={agent} />,
+}));
+const system: Page[] = [
+  { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
+  { id: "about", label: "About", icon: Info, about: "", body: About },
 ];
-const groupTitles = ["", "Providers", ""];
-const pageOf = (id: SettingsSection) => settingsPages.flat().find((page) => page.id === id) ?? settingsPages[0][0];
+
+/** The pages in their groups, titled; Keyboard while a hardware keyboard types. */
+const groups = computed(() => [
+  { title: "", pages: [general, appearance, ...(hardwareKeyboard() ? [keyboard] : [])] },
+  { title: "Providers", pages: providers },
+  { title: "", pages: system },
+]);
+const everyPage = [general, appearance, keyboard, ...providers, ...system];
+const pageOf = (id: SettingsSection) => everyPage.find((page) => page.id === id) ?? general;
+/** What a page pins above its scrolling options. */
+const pinned = (id: SettingsSection) => {
+  const part = pageOf(id).pinned;
+  return part ? <View class="z-10 border-b border-line bg-background shadow-sm">{untracked(part)}</View> : null;
+};
 /** Untracked, so the page is built again only when the page changes. */
 const body = (id: SettingsSection) => untracked(pageOf(id).body);
 
 /** The open page's name, which titles Settings' window. */
 export const settingsTitle = () => pageOf(settingsSection()).label;
-/** Below this width the pane lists its pages as icons (only a dialog gets this narrow). */
+/** Below this width the list of pages shows as icons (a small window). */
 export const compactWidth = 640;
 
-const PageAbout = (props: { id: SettingsSection; class?: string }) => (
-  <If when={pageOf(props.id).about}>{(about) => <Text class={`text-sm text-muted-foreground ${props.class ?? ""}`}>{about()}</Text>}</If>
+/** The page's description: lined up with its sections' titles on a page of its own (`inset`), under the page title
+ * beside the list. */
+const PageAbout = (props: { id: SettingsSection; inset?: string }) => (
+  <If when={pageOf(props.id).about}>
+    {(about) => (
+      <View class={props.inset ?? ""}>
+        <Text class="text-sm text-muted-foreground">{about()}</Text>
+      </View>
+    )}
+  </If>
 );
 
-/** On a phone, the list of pages; `section` shows one page from the start, for the route that pushes it. */
-export function Settings(props: { section?: SettingsSection }) {
-  return phone ? <PhoneSettings section={props.section} /> : <DesktopSettings />;
+/** Settings' window: its pages listed beside the page shown. */
+export function Settings() {
+  return <Panes window />;
 }
 
-function DesktopSettings() {
-  const width = signal(1000);
-  const compact = () => width() < compactWidth;
-  // Escape in a text field focuses the page's row; a second one closes. Of two bindings of a key the newest that may
-  // fire runs, so outside a field it is `close`.
-  const pageRows = new Map<SettingsSection, ViewRef>();
-  keymap.bind(
-    "escape",
-    () => {
-      const row = pageRows.get(settingsSection());
-      if (row) row.focus();
-      else close();
-    },
-    { when: "always" },
-  );
-  keymap.bind("escape", close, { when: "notEditing" });
-  const window = hasWindows ? currentWindow() : undefined;
+/** A route of Settings: the page `section` names, else the list of pages, beside the page shown where there is room. */
+export function SettingsPage(props: { section?: SettingsSection }) {
+  const title = () => (props.section ? pageOf(props.section).label : "Settings");
+  const open = (section: SettingsSection) => {
+    settingsSection.set(section);
+    pages.push({ name: "settings", section });
+  };
   return (
-    <View class={`flex-1 ${window ? `flex-row ${material ? "bg-transparent" : "bg-sidebar"}` : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      {/* A dialog has no title bar: its own header and close. */}
-      <If when={!window}>
-        <Header title="Settings" right={<IconButton icon={X} label="Close settings" shortcut="escape" onPress={close} />} />
-      </If>
-      <View class="flex-1 flex-row">
-        <View class={`shrink-0 ${window ? "" : "border-r border-line"} ${compact() ? "w-14" : "w-56"}`}>
-          <If when={window}>
-            <TitleBar>{null}</TitleBar>
-          </If>
-          <Scroll class="flex-1 bg-transparent" contentClass="gap-4 p-2">
-            <Each of={settingsPages}>
-              {(group, index) => (
-                <View class="gap-0.5">
-                  <If when={groupTitles[index()] && !compact()}>
-                    <Text class="px-2.5 pb-1 text-xs font-medium text-faint">{groupTitles[index()]}</Text>
-                  </If>
-                  <Each of={group()}>
-                    {(page) => (
-                      <View tooltip={compact() ? <Tip label={page().label} /> : undefined}>
-                        <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
-                          <Icon icon={page().icon} size={iconSize.base} class="text-muted-foreground group-selected:text-foreground" />
-                          <If when={!compact()}>
-                            <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
-                          </If>
-                        </SidebarRow>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              )}
-            </Each>
-          </Scroll>
-        </View>
-        <View class={`flex-1 bg-background ${window ? "border-l border-line" : ""}`}>
-          <If when={window}>
-            <TitleBar class="border-b border-line">
-              <Text role="header" class="line-clamp-1 flex-1 pl-2 text-sm font-semibold text-foreground">{settingsTitle()}</Text>
-            </TitleBar>
-          </If>
-          <Scroll class="flex-1" contentClass="items-center px-8 pb-12">
-            <View class={`w-full max-w-155 gap-8 ${window ? "pt-6" : "pt-8"}`}>
-              <View class="gap-1">
-                {/* The title bar names the page in a window; a dialog names it here. */}
-                <If when={!window}>
-                  <Text role="header" class="text-xl font-semibold tracking-tight text-foreground">{settingsTitle()}</Text>
-                </If>
-                <PageAbout id={settingsSection()} />
-              </View>
-              {body(settingsSection())}
-            </View>
-          </Scroll>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-function PhoneSettings(props: { section?: SettingsSection }) {
-  const title = props.section ? pageOf(props.section).label : "Settings";
-  return (
-    <NavPage title={title} headerLargeTitle={ios && !props.section} headerClass={systemHeader} header={<Header title={title} onBack={() => (props.section ? sidebar.pop() : close())} />} class="bg-background">
-      <If when={props.section} else={<PageList onOpen={(section) => sidebar.push({ name: "settings", section })} />}>
+    <NavPage
+      title={title()}
+      headerVisible={stacked()}
+      headerLargeTitle={conventions.largeTitles && !props.section && !short()}
+      headerClass={systemHeader}
+      header={stacked() ? <Header title={title()} onBack={() => pages.pop()} /> : undefined}
+      class={pageClass}
+    >
+      <If when={props.section} else={<If when={stacked()} else={<Beside title={title()} />}>{<PageList onOpen={open} />}</If>}>
         {(id) => (
-          <Scroll class="flex-1" contentClass="gap-8 px-4 pt-4 pb-12">
-            <PageAbout id={id()} class="px-1" />
-            {body(id())}
-          </Scroll>
+          <>
+            {pinned(id())}
+            <Scroll class={`flex-1 ${pageClass} ${pageEdge}`} contentClass={pageContent}>
+              <PageAbout id={id()} inset={pageLead} />
+              {body(id())}
+            </Scroll>
+          </>
         )}
       </If>
     </NavPage>
   );
 }
 
+/** Beside each other (a phone on its side, a tablet): Koi's own bar over both, as the shell's in the same room, at the
+ * scale's height rather than the system header's, and the panes clear of the safe area (a camera cutout's side). */
+function Beside(props: { title: string }) {
+  return (
+    <View class="flex-1" style={{ paddingTop: safeArea().top, paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
+      <Header title={props.title} onBack={() => pages.pop()} />
+      <Panes />
+    </View>
+  );
+}
+
+/** The list of pages alone (stacked): each opens over it. */
 function PageList(props: { onOpen: (id: SettingsSection) => void }) {
   return (
-    <Scroll class="flex-1" contentClass="gap-6 px-4 pt-4 pb-12">
-      <Each of={settingsPages}>
-        {(group, index) => (
-          <View class="gap-2">
-            <If when={groupTitles[index()]}>
-              <Text role="header" class="px-4 text-xs font-medium text-muted-foreground">{groupTitles[index()]}</Text>
-            </If>
-            <View class="overflow-hidden rounded-(--radius) border border-border bg-card px-1 py-1">
-              <Each of={group()}>
-                {(page) => (
-                  <SidebarRow onPress={() => props.onOpen(page().id)} accessibilityLabel={page().label}>
-                    <View class="size-7 items-center justify-center rounded-md bg-muted">
-                      <Icon icon={page().icon} size={iconSize.base} class="text-foreground" />
-                    </View>
-                    <Text class="flex-1 text-base text-foreground">{page().label}</Text>
-                    <Icon icon={ChevronRight} size={iconSize.base} class="text-faint" />
-                  </SidebarRow>
-                )}
-              </Each>
-            </View>
-          </View>
+    <Scroll class={`flex-1 ${pageClass} ${pageEdge}`} contentClass={pageContent}>
+      <Each of={groups()}>
+        {(group) => (
+          <Section title={group().title || undefined}>
+            <Each of={group().pages}>{(page) => <LinkRow label={page().label} icon={page().icon} onPress={() => props.onOpen(page().id)} />}</Each>
+          </Section>
         )}
       </Each>
     </Scroll>
+  );
+}
+
+/** The list of pages beside the page shown (`settingsSection`): a window's (`window`, with its title bars and Escape to
+ * close), or a pushed page's where there is room, whose header the page's. */
+function Panes(props: { window?: boolean }) {
+  const width = signal(1000);
+  const iconsOnly = () => width() < compactWidth;
+  const pageRows = new Map<SettingsSection, ViewRef>();
+  if (props.window) {
+    // Escape in a text field focuses the page's row; a second one closes. Of two bindings of a key the newest that may
+    // fire runs, so outside a field it is `closeSettings`.
+    keymap.bind(
+      "escape",
+      () => {
+        const row = pageRows.get(settingsSection());
+        if (row) row.focus();
+        else closeSettings();
+      },
+      { when: "always" },
+    );
+    keymap.bind("escape", closeSettings, { when: "notEditing" });
+  }
+  const window = props.window ? currentWindow() : undefined;
+  return (
+    <View class={`flex-1 flex-row ${window ? (windowMaterial ? "bg-transparent" : "bg-sidebar") : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <View class={`shrink-0 ${window ? "" : "border-r border-line"} ${iconsOnly() ? "w-14" : "w-56"}`}>
+        <If when={window}>
+          <TitleBar>{null}</TitleBar>
+        </If>
+        <Scroll class="flex-1 bg-transparent" contentClass="gap-(--space-gap) p-2">
+          <Each of={groups()}>
+            {(group) => (
+              <View class="gap-0.5">
+                <If when={group().title && !iconsOnly()}>
+                  <Text class="px-2.5 pb-1 text-xs font-medium text-faint">{group().title}</Text>
+                </If>
+                <Each of={group().pages}>
+                  {(page) => (
+                    <View tooltip={iconsOnly() ? <Tip label={page().label} /> : undefined}>
+                      <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
+                        <Icon icon={page().icon} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
+                        <If when={!iconsOnly()}>
+                          <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
+                        </If>
+                      </SidebarRow>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </View>
+      <View class={`flex-1 ${window ? "border-l border-line bg-background" : pageClass}`}>
+        <If when={window}>
+          <TitleBar class="border-b border-line">
+            <Text role="header" class="line-clamp-1 flex-1 pl-2 text-sm font-semibold text-foreground">{settingsTitle()}</Text>
+          </TitleBar>
+        </If>
+        {pinned(settingsSection())}
+        <Scroll class="flex-1" contentClass="items-center px-(--space-section) pb-(--space-section)">
+          <View class="w-full max-w-155 gap-(--space-section) pt-(--space-section)">
+            <View class="gap-1">
+              {/* The title bar names the page in a window; a pushed page names it here, under its own header. */}
+              <If when={!window}>
+                <Text role="header" class="text-xl font-semibold tracking-tight text-foreground">{settingsTitle()}</Text>
+              </If>
+              <PageAbout id={settingsSection()} />
+            </View>
+            {body(settingsSection())}
+          </View>
+        </Scroll>
+      </View>
+    </View>
   );
 }

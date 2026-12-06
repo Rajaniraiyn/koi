@@ -1,12 +1,12 @@
 // Wires the machines this app drives: this machine first (in-process, or another Koi here that holds the instance lock), then the kept ones.
 import { LanServer } from "koi-lan";
-import { effect, lifecycle, network, platform, signal, UrlScheme, untracked, wakeCount } from "nsh";
+import { effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } from "nsh";
 import { homedir } from "os";
 import { pairingDialog } from "../app/nav";
 import { createHost, type Host } from "../host";
 import { thisHost } from "../host/storage";
 import { messageOf } from "../lib/errors";
-import { runsAgents, web } from "../lib/platform";
+import { deviceName, hostsAgents, inPage } from "../lib/traits";
 import { sshTargets as configuredTargets } from "../ssh/config";
 import { koiRoute, probeKoi, sshTransport } from "../ssh/transport";
 import { notify } from "../ui/toast";
@@ -16,11 +16,11 @@ import { defaultPort, listen } from "./server";
 import { koiTransport, lanRoute } from "./transports";
 
 // Only machines that run agents have a home folder (a phone has none).
-const thisName = () => `${homedir().split("/").pop()} on ${platform.name}`;
+const thisName = () => `${homedir().split("/").pop()} on ${deviceName}`;
 
-const anotherHere = runsAgents && LanServer.running(process.dataDir) !== null;
+const anotherHere = hostsAgents && LanServer.running(process.dataDir) !== null;
 
-export const local = runsAgents && !anotherHere ? createHost(thisHost, thisName()) : undefined;
+export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName()) : undefined;
 
 const own = local ? listen(local) : undefined;
 
@@ -34,7 +34,7 @@ function withAnotherHere(store: MachineStore): MachineStore {
 }
 
 // On the web the app runs in its own frame, so `location` is not the page's.
-const page = web ? `${URL.parse(UrlScheme.url() ?? "")?.hostname || "localhost"}:${defaultPort}` : undefined;
+const page = inPage ? `${URL.parse(UrlScheme.url() ?? "")?.hostname || "localhost"}:${defaultPort}` : undefined;
 const kept = page ? webMachineStore(page) : machineStore();
 
 const registry = createRegistry({
@@ -115,7 +115,7 @@ export const signIn = (machine: Pick<MachineEntry, "id">): Promise<Host> => regi
 
 /** For a Koi that forgot this device: opens the Add machine dialog at its address (on the web, the page's code prompt). */
 export function pairMachineAgain(machine: Pick<MachineEntry, "kind" | "where">) {
-  if (machine.kind === "koi" && machine.where && !web)
+  if (machine.kind === "koi" && machine.where && !inPage)
     pairingLinkFailure.set({ address: machine.where, code: "", error: "That machine no longer knows this device. Enter the code it shows to pair again." });
   pairingDialog.set("connect");
 }

@@ -2,14 +2,15 @@
 // open it as a panel (src/panels/plan.tsx); phones expand in place since a sheet would cover the conversation.
 import { reduceMotion, signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
-import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, ListTodo, PanelRight, X } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { type AgentMessage, type AgentPart, parentOf } from "../host/messages";
 import { openPanel } from "../panels";
-import { Glyph } from "../ui/glyph";
+import { Glyph, Icon } from "../ui/glyph";
+import { material } from "../ui/material";
 import { iconSize, small } from "../ui/scale";
-import { phone, terminal } from "../lib/platform";
+import { cells } from "../lib/traits";
+import { stacked } from "../ui/space";
 import { focusRing } from "../ui/states";
 import { IconButton } from "../ui/button";
 
@@ -72,7 +73,7 @@ export function TodoList(props: { todos: Todo[] }) {
       <Each of={props.todos} key="index">
         {(todo) => (
           <View accessibilityLabel={`${said[todo().status]}: ${todo().text}`} class="flex-row items-start gap-2">
-            <Icon icon={marks[todo().status]} size={iconSize.small} class={`mt-0.5 ${eased()} ${todo().status === "in_progress" ? "text-primary" : todo().status === "completed" ? "text-up" : "text-faint"}`} />
+            <Icon icon={marks[todo().status]} size={iconSize.inline} class={`mt-0.5 ${eased()} ${todo().status === "in_progress" ? "text-primary" : todo().status === "completed" ? "text-up" : "text-faint"}`} />
             <Text class={`shrink text-sm ${eased()} ${todo().status === "completed" ? "text-muted-foreground line-through" : todo().status === "in_progress" ? "font-medium text-foreground" : "text-foreground/80"}`}>
               {todo().text}
             </Text>
@@ -101,7 +102,8 @@ export function TodoCard(props: { host: Host; session: string }) {
           reveal
           open={open()}
           accessibilityLabel="Plan"
-          class="mx-1 rounded-(--radius) border border-border bg-card"
+          class={`mx-1 rounded-(--radius) ${material("bar").class}`}
+          style={material("bar").style}
           content={
             <View class="gap-2 border-t border-line px-3 pt-2 pb-3">
               <If when={shown().explanation}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
@@ -116,17 +118,17 @@ export function TodoCard(props: { host: Host; session: string }) {
               accessibilityState={{ expanded: open() }}
               class={`${small} min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-3 active:opacity-70 ${focusRing}`}
             >
-              <Icon icon={ListTodo} size={iconSize.small} class="text-muted-foreground" />
+              <Icon icon={ListTodo} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground tabular-nums">
                 {progressOf(shown().todos).done} of {shown().todos.length}
               </Text>
               <Text class="line-clamp-1 shrink text-xs text-muted-foreground">{progressOf(shown().todos).current?.text ?? "Done"}</Text>
-              <Glyph icon={open() ? ChevronUp : ChevronDown} size={iconSize.tiny} class="ml-auto text-faint" />
+              <Glyph icon={open() ? ChevronUp : ChevronDown} role="mark" class="ml-auto text-faint" />
             </Pressable>
-            <If when={!phone && !terminal}>
-              <IconButton small icon={PanelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
+            <If when={!stacked() && !cells}>
+              <IconButton kind="chip" icon={PanelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
             </If>
-            <IconButton small icon={X} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />
+            <IconButton kind="chip" icon={X} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />
           </View>
         </Collapsible>
       )}

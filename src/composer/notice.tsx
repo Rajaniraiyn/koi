@@ -12,7 +12,7 @@ export function ComposerNotice(props: { notice: Notice }) {
   return (
     <View accessibilityLiveRegion="polite" class="min-h-7 flex-row flex-wrap items-center gap-x-1.5 px-1">
       <If when={props.notice.tone === "waiting"}>
-        <Spinner size={iconSize.small} />
+        <Spinner size={iconSize.inline} />
       </If>
       <Text class={`shrink text-sm ${props.notice.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}>{props.notice.text}</Text>
       <Each of={props.notice.actions ?? []} key={(action) => action.label}>

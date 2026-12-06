@@ -1,9 +1,12 @@
-import { effect, keymap, resource, signal, Text, untracked, View } from "nsh";
+import { keymap, Text, View } from "nsh";
+import { Icon } from "../ui/glyph";
 import { RotateCw } from "nsh-icon-lucide";
 import { PermissionPicker } from "../composer/permission-picker";
-import { type Agent, agentIds, agents, type DefaultsChange, type Health, type Host, permissionModesOf } from "../host";
-import { touch } from "../lib/platform";
+import { type Agent, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
+import { queries } from "../host/queries";
+import { hardwareKeyboard } from "../lib/input";
 import { hosts } from "../sync/machines";
+import { askToNotify } from "../app/notify";
 import { agentIcons } from "../ui/brand-icons";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
@@ -22,8 +25,8 @@ export function General() {
         <PerMachine empty={needsDesktop} each={MachineDefaults} />
       </Section>
       <Section title="Composer">
-        {/* Touch keyboards' Return adds a line: Send is the button. */}
-        <If when={!touch}>
+        {/* A soft keyboard's Return adds a line: Send is the button. */}
+        <If when={hardwareKeyboard()}>
           <ChoiceRow
             label="Send with"
             detail={`${keymap.label(sendKey() === "enter" ? "shift+enter" : "enter")} adds a line`}
@@ -37,7 +40,7 @@ export function General() {
         </If>
         <ChoiceRow
           label="Follow-ups"
-          detail={`${followUp() === "steer" ? "A prompt sent while the agent works joins its turn" : "A prompt sent while the agent works waits for its turn to end"}.${touch ? "" : ` ${keymap.label("alt+enter")} does the other.`}`}
+          detail={`${followUp() === "steer" ? "A prompt sent while the agent works joins its turn" : "A prompt sent while the agent works waits for its turn to end"}.${hardwareKeyboard() ? ` ${keymap.label("alt+enter")} does the other.` : ""}`}
           options={[
             { id: "steer", label: "Steer" },
             { id: "queue", label: "Queue" },
@@ -47,18 +50,20 @@ export function General() {
         />
       </Section>
       <Section title="Notifications" detail="Only for sessions you are not looking at.">
-        <SwitchRow label="Notify when a session finishes" detail="A session finished, or stopped with an error." checked={notifyOn().finished} onChange={(finished) => setNotifyOn({ finished })} />
-        <SwitchRow label="Notify when a session needs approval" detail="A session waits for you to allow a tool." checked={notifyOn().approval} onChange={(approval) => setNotifyOn({ approval })} />
+        <SwitchRow label="Notify when a session finishes" detail="A session finished, or stopped with an error." checked={notifyOn().finished} onChange={(finished) => (setNotifyOn({ finished }), finished && void askToNotify())} />
+        <SwitchRow label="Notify when a session needs approval" detail="A session waits for you to allow a tool." checked={notifyOn().approval} onChange={(approval) => (setNotifyOn({ approval }), approval && void askToNotify())} />
       </Section>
     </>
   );
 }
 
 function machineDefaults(host: Host) {
-  const defaults = resource(() => host, (each) => each.defaults());
+  const defaults = queries.defaults(host);
   const change = async (next: DefaultsChange) => {
     await host.setDefaults(next);
-    defaults.refetch();
+    // A workspace that remembers nothing starts with these.
+    queries.defaults.invalidate(host);
+    queries.workspaceDefaults.invalidate(host);
   };
   return { defaults, change };
 }
@@ -81,14 +86,18 @@ function MachineDefaults(props: { host: Host }) {
       />
       <Each of={agentIds}>
         {(agent) => (
-          <Row label={agents[agent()].label} icon={agentIcons[agent()]}>
-            <View class="flex-row items-center gap-1">
-              <Text class="text-xs text-faint">Model</Text>
-              <ModelChoice agent={agent()} models={catalog()?.[agent()]} value={defaults()?.agents[agent()].model} onChange={(model) => void change({ agents: { [agent()]: { model } } })} />
-              <Text class="ml-2 text-xs text-faint">Mode</Text>
-              <ModePicker agent={agent()} value={defaults()?.agents[agent()].permissionMode} onChange={(permissionMode) => void change({ agents: { [agent()]: { permissionMode } } })} />
+          <>
+            <View class="flex-row items-center gap-2 border-t border-line px-(--space-inset) pt-2.5 pb-0.5">
+              <Icon icon={agentIcons[agent()]} size={iconSize.inline} class="text-muted-foreground" />
+              <Text class="text-xs font-medium text-muted-foreground">{agents[agent()].label}</Text>
             </View>
-          </Row>
+            <Row dense label="Model">
+              <ModelChoice agent={agent()} models={catalog()?.[agent()]} value={defaults()?.agents[agent()].model} onChange={(model) => void change({ agents: { [agent()]: { model } } })} />
+            </Row>
+            <Row dense label="Mode">
+              <ModePicker agent={agent()} value={defaults()?.agents[agent()].permissionMode} onChange={(permissionMode) => void change({ agents: { [agent()]: { permissionMode } } })} />
+            </Row>
+          </>
         )}
       </Each>
     </>
@@ -104,7 +113,7 @@ function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: str
   const chosen = () => props.models?.find((model) => model.id === props.value)?.label;
   const label = `${agents[props.agent].label} default model`;
   return (
-    <If when={props.models} else={<Spinner size={iconSize.small} class="text-faint" />}>
+    <If when={props.models} else={<Spinner size={iconSize.inline} class="text-faint" />}>
       {(models) => (
         <Menu
           refocus={false}
@@ -124,14 +133,13 @@ function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: str
 }
 
 export function Provider(props: { agent: Agent }) {
-  const refreshes = signal(0);
   return (
     <>
       <Section
         title="Status"
-        action={hosts().length ? <Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={() => refreshes.update((n) => n + 1)} /> : undefined}
+        action={hosts().length ? <Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={() => queries.health.refetch()} /> : undefined}
       >
-        <PerMachine empty={needsDesktop} each={(part) => <AgentHealth host={part.host} agent={props.agent} refreshes={refreshes} />} />
+        <PerMachine empty={needsDesktop} each={(part) => <AgentHealth host={part.host} agent={props.agent} />} />
       </Section>
       <Section title="New sessions" detail="Where a workspace has no sessions with this agent yet.">
         <PerMachine empty="Add a machine under Devices." each={(part) => <AgentDefaults host={part.host} agent={props.agent} />} />
@@ -140,19 +148,9 @@ export function Provider(props: { agent: Agent }) {
   );
 }
 
-function AgentHealth(props: { host: Host; agent: Agent; refreshes: () => number }) {
-  const health = signal<Record<Agent, Health>>();
-  const loading = signal(false);
-  const load = (refresh: boolean) => {
-    loading.set(true);
-    const asked = props.host.health(refresh).then(health.set, () => {}).finally(() => loading.set(false));
-    // At launch show the last launch's check, then this launch's once it answers.
-    if (!refresh) void asked.then(() => props.host.health(false, true)).then(health.set, () => {});
-  };
-  effect(() => {
-    const refresh = props.refreshes() > 0;
-    untracked(() => load(refresh));
-  });
+function AgentHealth(props: { host: Host; agent: Agent }) {
+  const health = queries.health(() => [props.host]);
+  const loading = () => health.loading();
   const state = () => health()?.[props.agent];
   return (
     <>
@@ -169,7 +167,7 @@ function AgentHealth(props: { host: Host; agent: Agent; refreshes: () => number 
 }
 
 const Mark = (props: { loading: boolean; on?: boolean; off: string }) => (
-  <If when={!props.loading} else={<Spinner size={iconSize.small} class="text-faint" />}>
+  <If when={!props.loading} else={<Spinner size={iconSize.inline} class="text-faint" />}>
     <View accessibilityLabel={props.on ? "Yes" : "No"} class={`size-2 rounded-full ${props.on === undefined ? "bg-faint" : props.on ? "bg-up" : props.off}`} />
   </If>
 );

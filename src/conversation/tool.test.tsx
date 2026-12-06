@@ -9,6 +9,8 @@ const run = async (prompt: string) => {
   await app.type("label:Prompt", prompt);
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Stop]", { state: "gone" });
+  // The calls fold into the turn's summary: open it.
+  await app.press("role:button[/^Worked/]");
   return app;
 };
 /** No text shows a result's data: no serialized JSON, no `[object Object]`. */
@@ -17,7 +19,6 @@ const noData = (texts: string[]) => expect(texts.filter((text) => /^\s*[{[]"|\[o
 test("a command that exits non-zero shows its output in the terminal, its exit code a quiet status", async () => {
   const app = await run("/exit");
   // Both agents' failed commands: their exit codes, no error, no data.
-  await app.press("text:Ran 3 commands");
   await app.waitFor("text:Exit 2 >> nth=1");
   expect(app.shows("text:Exit 1")).toBe(true);
   expect(app.shows("text:Failed")).toBe(false);
@@ -33,13 +34,19 @@ test("every other kind of call shows its result in its own view, and an error on
   const app = await run("/tools");
   // A failed edit and MCP call stand alone, their messages without the CLI's tags.
   await app.waitFor("text:String to replace not found in file.");
-  await app.waitFor("text:MCP error -32000: Connection closed");
-  // The plans are to-do lists.
-  expect(app.shows("label:To-dos >> nth=1")).toBe(true);
-  expect(app.shows("text:Fixing the bug")).toBe(true);
+  await app.waitFor("text:Connection closed");
+  // The failed edit changed nothing: it opens its file, with no diff to view and no line counts.
+  expect(app.shows("role:button[Open]")).toBe(true);
+  expect(app.shows("role:button[View diff]")).toBe(false);
+  expect(app.shows("text:+1")).toBe(false);
+  // The plans are one row, the latest plan, a to-do list once opened; the one before it is gone.
+  expect(app.count("role:button[Plan]")).toBe(1);
+  await app.press("role:button[Plan]");
+  await app.waitFor("label:To-dos");
+  expect(app.count("label:To-dos")).toBe(1);
   expect(app.shows("text:Ship it")).toBe(true);
-  // The rest fold into a group: open it, then each call.
-  await app.press("text:Searched the code 2 times and searched the web 2 times");
+  expect(app.shows("text:Fixing the bug")).toBe(false);
+  // The rest are rows of their own: open each.
   await app.waitFor("text:No matches");
   await app.press("role:button[Search “TODO”]");
   await app.waitFor("text:src/a.ts\nsrc/b.ts");
@@ -64,4 +71,22 @@ test("a change counts the lines it adds and removes", () => {
   expect(resolvePath("/etc/hosts", "/work")).toBe("/etc/hosts");
   expect(shortPath("/work/src/a.ts", "/work/")).toBe("src/a.ts");
   expect(shortPath("/workshop/a.ts", "/work")).toBe("/workshop/a.ts");
+});
+
+test("on a narrow phone a turn's summary and its rows' titles stay one line, cut short inside the padding", async () => {
+  const app = await open("./session.preview.tsx", { platform: "android", width: 300 });
+  await app.waitFor("label:Prompt");
+  await app.type("label:Prompt", "/tools");
+  await app.press("role:button[Send]");
+  const summary = "role:button[/^Worked/]";
+  await app.waitFor(summary);
+  await app.press(summary);
+  await app.waitFor("text:Search the web: nsh terminal");
+  // The thread's padding is 16 on each side.
+  for (const title of ["text:/^Worked/", "text:Search the web: nsh terminal", "text:Fetch https://example.com", "text:Search “TODO”"]) {
+    const box = app.layout(title);
+    if (!box) throw new Error(`no ${title}`);
+    expect([title, box.x + box.width <= 300 - 16]).toEqual([title, true]);
+    expect([title, box.height <= 24]).toEqual([title, true]);
+  }
 });

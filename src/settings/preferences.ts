@@ -1,10 +1,13 @@
 // Persisted settings: each signal is validated by a schema whose every field falls back to its own default (`.catch`).
-import { computed, effect, platform, setColorScheme, setTheme, type Theme } from "nsh";
+import { computed, effect, setColorScheme, setTheme, type SizeClass, type Theme } from "nsh";
 import { z } from "zod";
 import base from "../../theme.json";
+import { pointer, type Pointer } from "../lib/input";
 import { persisted } from "../lib/persisted";
-import { android, phone, terminal, touch } from "../lib/platform";
+import { stacked, windowClass } from "../ui/space";
+import { cells, family, likelyPointer, os } from "../lib/traits";
 import { accentOf, accents, type Mode, paletteOf, palettes } from "./palettes";
+import { asVars, compactTargets, familyTokens, roomTokens, targetTokens } from "./tokens";
 
 const oneOf = <T extends string | number>(allowed: readonly T[], fallback: T) => z.custom<T>((value) => allowed.some((each) => each === value)).catch(fallback);
 
@@ -64,13 +67,15 @@ const monoFonts: Record<string, { family: string; label: string }[]> = {
   ],
 };
 /** The system's font first (`""`); empty where there is no choice. */
-export const codeFonts: { family: string; label: string }[] = terminal || !monoFonts[platform.os] ? [] : [{ family: "", label: "System" }, ...monoFonts[platform.os]];
+export const codeFonts: { family: string; label: string }[] = cells || !monoFonts[os] ? [] : [{ family: "", label: "System" }, ...monoFonts[os]];
 /** Sizes offered in points, scaled by the system's text size. */
 export const proseSizes = [13, 14, 15, 16, 17];
 export const codeSizes = [11, 12, 13, 14, 15];
-export const typeChoices = !terminal;
-export const densityChoices = !terminal && !touch;
-export const paneChoices = !terminal && !phone;
+export const typeChoices = !cells;
+/** Offered where a pointer is the likely input; compact density applies only while one is in use (`themeOf`). */
+export const densityChoices = !cells && likelyPointer !== "touch";
+/** The main pane's inset and the conversation's width matter only side by side: a stacked page is the window. */
+export const paneChoices = () => !cells && !stacked();
 
 const lookSchema = z.object({
   scheme: z.enum(["system", "light", "dark"]).catch("system"),
@@ -82,8 +87,9 @@ const lookSchema = z.object({
     accents.map((accent) => accent.id),
     accents[0].id,
   ),
-  proseSize: oneOf(proseSizes, 14),
-  codeSize: oneOf(codeSizes, 12),
+  // The OS family's reading sizes (a fixed choice for the run, so a saved look never shifts under the input).
+  proseSize: oneOf(proseSizes, familyTokens[family]["text-prose"]),
+  codeSize: oneOf(codeSizes, familyTokens[family]["text-code"]),
   leading: z.enum(["comfortable", "compact"]).catch("comfortable"),
   /** The code font's family list; `""` is the system's monospaced font (`font-mono` unset). */
   codeFont: oneOf(
@@ -103,10 +109,6 @@ export type Corners = Look["corners"];
 const defaultLook = lookSchema.parse({});
 export const look = persisted("appearance", defaultLook, lookSchema);
 
-/** Material's 48dp touch target on Android, over theme.json's iOS 44pt. */
-const platformTokens: Record<string, string> = android ? { "control-touch": "48px" } : {};
-
-const compactTokens = { control: "28px", "control-sm": "24px", "control-xs": "20px" };
 const cornerTokens: Record<Corners, Record<string, string>> = {
   rounded: {},
   subtle: { radius: "6px", "radius-control": "5px", "radius-pane": "8px" },
@@ -114,7 +116,9 @@ const cornerTokens: Record<Corners, Record<string, string>> = {
 };
 const wideTokens = { "thread-width": "1040px", "content-width": "992px" };
 
-export function themeOf(chosen: Look): Theme {
+/** The theme for `chosen` with `input` in use: theme.json, the OS family's tokens, the input's targets and the window's
+ * width class (`room`), then the look. */
+export function themeOf(chosen: Look, input: Pointer = pointer(), room: SizeClass = windowClass().width): Theme {
   const accent = accentOf(chosen.accent);
   const palette = paletteOf(chosen.palette);
   const mode = (name: Mode) => ({
@@ -129,14 +133,13 @@ export function themeOf(chosen: Look): Theme {
     cssVars: {
       theme: {
         ...base.cssVars.theme,
-        ...platformTokens,
-        "text-prose": `${chosen.proseSize}px`,
-        "text-code": `${chosen.codeSize}px`,
+        ...asVars({ ...familyTokens[family], ...targetTokens(family, input), ...roomTokens(room, input) }),
+        ...asVars({ "text-prose": chosen.proseSize, "text-code": chosen.codeSize }),
         ...(chosen.codeFont ? { "font-mono": chosen.codeFont } : {}),
-        ...(chosen.density === "compact" && densityChoices ? compactTokens : {}),
+        ...(chosen.density === "compact" && !cells && input !== "touch" ? asVars(compactTargets) : {}),
         ...(chosen.width === "wide" ? wideTokens : {}),
         ...cornerTokens[chosen.corners],
-        ...(chosen.pane === "flush" && paneChoices ? { "pane-inset": "0px" } : {}),
+        ...(chosen.pane === "flush" && paneChoices() ? { "pane-inset": "0px" } : {}),
       },
       light: mode("light"),
       dark: mode("dark"),
@@ -144,14 +147,24 @@ export function themeOf(chosen: Look): Theme {
   };
 }
 
-/** Whether `chosen` is the built-in theme, which nsh keeps with `setTheme(null)`. */
-const isOwn = (chosen: Look) => !Object.keys(platformTokens).length && lookSchema.keyof().options.every((name) => name === "scheme" || chosen[name] === defaultLook[name]);
+type Vars = Theme["cssVars"]["theme"];
+const sameVars = (one: Vars = {}, other: Vars = {}) => Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([name, value]) => String(other[name]) === String(value));
 
-effect(() => {
-  const chosen = look();
-  setColorScheme(chosen.scheme);
-  setTheme(isOwn(chosen) ? null : themeOf(chosen));
-});
+/** Whether `theme`, made of `chosen`, is the built-in one, which nsh keeps with `setTheme(null)`: the default look (its
+ * colors are theme.json's) with theme.json's lengths, which a desktop shows with a pointer. */
+export const isOwn = (chosen: Look, theme: Theme) =>
+  lookSchema.keyof().options.every((name) => name === "scheme" || chosen[name] === defaultLook[name]) && sameVars(theme.cssVars.theme, base.cssVars.theme);
+
+effect(() => setColorScheme(look().scheme));
+// Once the entry module has mounted the app, which sets the built-in theme and drops one set before it; then again as
+// the look or the input changes: a finger's targets after a touch, a pointer's after the mouse moves.
+queueMicrotask(() =>
+  effect(() => {
+    const chosen = look();
+    const theme = themeOf(chosen, pointer(), windowClass().width);
+    setTheme(isOwn(chosen, theme) ? null : theme);
+  }),
+);
 
 /** A class, not a token: a multiple of the size grows with the system's text size, a length in points would not. */
 export const proseLeading = () => (look().leading === "compact" ? "leading-normal" : "leading-relaxed");

@@ -1,10 +1,12 @@
 import { cleanup, keyboardFrame, Overlay, safeArea, signal, Text, token, windowSize } from "nsh";
 import { Toast, ToastManager, ToastStack } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "./glyph";
 import { AlertCircle, Check } from "nsh-icon-lucide";
 import { sidebarDocked, sidebarWidth } from "../app/nav";
-import { iconSize } from "./scale";
-import { android, phone } from "../lib/platform";
+import { Surface } from "./material";
+import { controlHeight, iconSize } from "./scale";
+import { type } from "./type";
+import { conventions } from "../lib/traits";
 
 type Tone = "error";
 
@@ -34,14 +36,16 @@ export function notify(text: string, options?: { tone?: Tone }) {
   timer ??= setInterval(tick, 50);
 }
 
-// Android phones show a bottom snackbar; elsewhere a banner from the top.
-const snackbar = phone && android;
+// Where the OS shows notices from the bottom (Android's snackbar), they rise there; elsewhere a banner from the top.
+const snackbar = conventions.toast === "bottom";
 
-const composerHeight = () => 2 * token("control-touch") + 4 * token("pane-inset");
+/** The docked composer's resting height (its field and its controls' row, in the pane's margins), which a snackbar
+ * rises above; `--control` follows the input, so it is a finger's after a touch. */
+const composerHeight = () => 2 * token("control") + 4 * token("pane-inset");
 
 function pane() {
   const width = windowSize().width;
-  const left = !phone && sidebarDocked() ? sidebarWidth() : 0;
+  const left = sidebarDocked() ? sidebarWidth() : 0;
   return { left, width: width - left };
 }
 
@@ -81,10 +85,12 @@ export function Toasts() {
                   accessibilityLabel={text()}
                   onDismissRequest={() => (manager.dismiss(entry().id), tick())}
                   swipeDirection={snackbar ? "down" : "up"}
-                  class="flex-row items-center gap-2 rounded-(--radius) border border-border bg-popover px-3.5 py-2.5 shadow-lg"
+                  class="w-full"
                 >
-                  <Icon icon={error() ? AlertCircle : Check} size={iconSize.small} label={error() ? "Error" : undefined} class={error() ? "text-destructive" : "text-up"} />
-                  <Text class="shrink text-sm text-popover-foreground">{text()}</Text>
+                  <Surface kind="popover" class={`${controlHeight} flex-row items-center gap-2 rounded-(--radius) px-(--space-inset) py-2`}>
+                    <Icon icon={error() ? AlertCircle : Check} size={iconSize.inline} label={error() ? "Error" : undefined} class={error() ? "text-destructive" : "text-up"} />
+                    <Text class={`shrink ${type.label} text-popover-foreground`}>{text()}</Text>
+                  </Surface>
                 </Toast>
               );
             }}

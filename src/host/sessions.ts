@@ -160,10 +160,10 @@ export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, ev
     stop: (id: string) => open(id).chat.stop(),
     approve: (id: string, approvalId: string, decision: ApprovalDecision) => open(id).transport.approve(approvalId, decision),
     chat: (id: string): ChatView => open(id).chat,
-    /** The messages and the running turn's chunks from its start, for a mirror to resume from. */
+    /** The messages, the running turn's chunks from its start, and why the last turn failed, for a mirror to resume from. */
     resume(id: string) {
       const { chat, transport } = open(id);
-      return { messages: chat.messages, stream: transport.replay() };
+      return { messages: chat.messages, stream: transport.replay(), error: chat.error?.message };
     },
   };
 }

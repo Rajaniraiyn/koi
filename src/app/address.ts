@@ -1,14 +1,15 @@
-// The web address mirrors what the main pane shows, as the URL fragment
-// (`#/settings`, `#/<machine id>/<session>`), so back, forward, reload and shared links work.
-// Phones follow the session's fragment only; their Settings pages are a `NavStack`'s.
+// The web address mirrors what the app shows, as the URL fragment (`#/settings`, `#/<machine id>/<session>`), so back,
+// forward, reload and shared links work. Settings' pages are the app's stack's, which keeps the browser's history of
+// them itself: its address replaces the entry rather than adding one. An address the app already shows is not
+// followed again, so the stack's own history steps do not reset the page.
 import { effect, signal, UrlScheme, untracked } from "nsh";
 import { hostById } from "../sync/machines";
 import { openSession, openSettings, settingsOpen, shown } from "./nav";
 import { notify } from "../ui/toast";
-import { phone, web } from "../lib/platform";
+import { inPage } from "../lib/traits";
 
 const fragment = () => {
-  if (settingsOpen() && !phone) return "#/settings";
+  if (settingsOpen()) return "#/settings";
   const open = shown();
   return open ? `#/${encodeURIComponent(open.host.id)}/${encodeURIComponent(open.id)}` : "#/";
 };
@@ -32,6 +33,7 @@ effect(() => {
 
 /** Shows what `url`'s fragment names. */
 function follow(url: string) {
+  if (`#${url.split("#")[1] ?? "/"}` === untracked(fragment)) return;
   const [, first, second] = (url.split("#")[1] ?? "").split("/").map(decodeURIComponent);
   if (first === "settings") return settingsOpen() || openSettings();
   settingsOpen.set(false);
@@ -39,7 +41,7 @@ function follow(url: string) {
   wanted.set(first && second ? { machine: first, id: second } : undefined);
 }
 
-if (web) {
+if (inPage) {
   follow(UrlScheme.url() ?? "");
   UrlScheme.on("change", ({ url }) => follow(url));
   effect(() => {
@@ -47,6 +49,8 @@ if (web) {
     const url = UrlScheme.url() ?? "";
     // Something else opened meanwhile: the address follows it instead.
     if (wanted() && (shown() || settingsOpen())) untracked(() => wanted.set(undefined));
-    if (!wanted() && !url.endsWith(next)) untracked(() => UrlScheme.setUrl(base() + next, { history: url.includes("#") ? "push" : "replace" }));
+    // Settings' pages come and go with the stack's own entries.
+    const settings = next === "#/settings" || url.endsWith("#/settings");
+    if (!wanted() && !url.endsWith(next)) untracked(() => UrlScheme.setUrl(base() + next, { history: url.includes("#") && !settings ? "push" : "replace" }));
   });
 }

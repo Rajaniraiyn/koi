@@ -7,9 +7,9 @@ import type { HarnessModel, Health, SlashCommand } from "../harness";
 import { type Agent, agentIds, eachAgent, type Harnesses } from "./agents";
 import type { HostStorage } from "./storage";
 
-const modelsSchema = z.array(z.object({ id: z.string(), label: z.string(), description: z.string().optional(), isDefault: z.boolean().optional() }));
+export const modelsSchema = z.array(z.object({ id: z.string(), label: z.string(), description: z.string().optional(), isDefault: z.boolean().optional() }));
 const healthSchema = z.object({ installed: z.boolean(), version: z.string().optional(), signedIn: z.boolean().optional(), message: z.string() });
-const healthsSchema = z.object({ "claude-code": healthSchema, codex: healthSchema });
+export const healthsSchema = z.object({ "claude-code": healthSchema, codex: healthSchema });
 
 export function createCatalog(storage: HostStorage, harnesses: Harnesses, sandbox: SandboxSession) {
   const models = eachAgent((agent) => storage.remembered(`models:${agent}`, modelsSchema, (): Promise<HarnessModel[]> => harnesses[agent].harness.models(sandbox)));

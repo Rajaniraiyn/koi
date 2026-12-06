@@ -2,13 +2,12 @@
 // workspace rather than per session: another session of the same workspace finds its terminals, pages and files as
 // they were. A session's own panels (a subagent's work, a turn's changes) close when another session shows.
 // This module is the contract; `dock.tsx` draws the dock.
-import { type Signal, signal, untracked, windowSize } from "nsh";
+import { type Signal, signal, untracked } from "nsh";
 import type { DockAreaLayout } from "nsh/base";
 import type { Host } from "../host";
-import { phone } from "../lib/platform";
 import { newPanelId, type Where } from "./kind";
 import { closed, keyOf, type Panel, sessionBound, sideOf } from "./kinds";
-import { append, appendBeside, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, without } from "./layout";
+import { append, appendBeside, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, without } from "./layout";
 import { holdCenter } from "./workarounds";
 
 export type { Panel } from "./kinds";
@@ -24,12 +23,8 @@ type WorkspacePanels = { layout: DockAreaLayout; panels: Record<string, Panel>; 
 
 const initialLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [conversationKey] } });
 
-/** A new dock's size across its edge; on a phone the drawer leaves a strip of the conversation and the sheet takes most of the screen. */
-function dockSize(side: Side) {
-  const window = windowSize();
-  if (phone) return side === "right" ? Math.max(window.width - 48, 280) : Math.round(window.height * 0.6);
-  return side === "right" ? 440 : 260;
-}
+/** A new dock's size across its edge. */
+const dockSize = (side: Side) => (side === "right" ? 440 : 260);
 
 /** Each host object's number, so a machine and its mirror in one process keep their panels apart. */
 const hostIds = new WeakMap<Host, number>();
@@ -77,17 +72,18 @@ function update(host: Host, workspace: string, edit: (current: WorkspacePanels) 
 
 export const setPanelsIn = (host: Host, workspace: string, next: WorkspacePanels) => update(host, workspace, () => next);
 
-type PanelRequest = { host: Host; workspace: string; key: string; seq: number };
+type PanelRequest = { host: Host; workspace: string; key: string; seq: number; focus?: boolean };
 let seq = 0;
-/** The latest request to show a panel; `dock.tsx` shows it, presenting the drawer or sheet when compact. */
+/** The latest request to show a panel (and with `focus`, to give it the keyboard focus); `dock.tsx` shows it,
+ * presenting the drawer or sheet when compact and the page on a phone. */
 export const requested = signal<PanelRequest>();
-const request = (host: Host, workspace: string, key: string) => requested.set({ host, workspace, key, seq: ++seq });
+const request = (host: Host, workspace: string, key: string, focus?: boolean) => requested.set({ host, workspace, key, seq: ++seq, focus });
 
-/** Opens `panel` in the dock at `side`, or shows it where it is already open. */
-export function openPanelIn(host: Host, workspace: string, panel: Panel, side: Placement = sideOf(panel)) {
+/** Opens `panel` in the dock at `side`, or shows it where it is already open; with `focus`, it takes the keyboard focus. */
+export function openPanelIn(host: Host, workspace: string, panel: Panel, side: Placement = sideOf(panel), focus?: boolean) {
   const key = keyOf(panel);
   update(host, workspace, (current) => ({ ...current, layout: show(current.layout, key, side, dockSize), panels: { ...current.panels, [key]: panel } }));
-  request(host, workspace, key);
+  request(host, workspace, key, focus);
 }
 
 /** Opens `panel` in the session's workspace. */
@@ -153,19 +149,53 @@ function setPanelTitle(host: Host, workspace: string, key: string, title?: strin
   titles.update(({ [at]: _, ...rest }) => (title ? { ...rest, [at]: title } : rest));
 }
 
+/** How each panel shown takes the keyboard focus (`PanelProps.focusable`), by workspace and key, and the one asked to
+ * before its content showed, which takes it as it registers. */
+const focusers = new Map<string, () => void>();
+let pendingFocus: string | undefined;
+/** The panel with the keyboard focus inside it (`dock.tsx` follows it), by workspace and key. */
+let focusedAt: string | undefined;
+
+/** Gives the panel at `key` the keyboard focus, now or as soon as its content shows. */
+export function focusPanel(host: Host, workspace: string, key: string) {
+  const at = `${workspaceKey(host, workspace)}\n${key}`;
+  const focus = focusers.get(at);
+  pendingFocus = focus ? undefined : at;
+  focus?.();
+}
+
+/** The dock says the keyboard focus came into (`true`) or left the panel at `key`. */
+export function panelFocused(host: Host, workspace: string, key: string, now: boolean) {
+  const at = `${workspaceKey(host, workspace)}\n${key}`;
+  if (now) focusedAt = at;
+  else if (focusedAt === at) focusedAt = undefined;
+}
+const hasFocus = (host: Host, workspace: string, key: string) => focusedAt === `${workspaceKey(host, workspace)}\n${key}`;
+
 export const panelActions = (host: Host, workspace: string, key: string) => ({
   open: (panel: Panel) => openPanelIn(host, workspace, panel),
   replace: (panel: Panel) => replacePanel(host, workspace, key, panel),
   retitle: (title?: string) => setPanelTitle(host, workspace, key, title),
+  focusable: (focus: () => void) => {
+    const at = `${workspaceKey(host, workspace)}\n${key}`;
+    focusers.set(at, focus);
+    if (pendingFocus === at) {
+      pendingFocus = undefined;
+      focus();
+    }
+    return () => {
+      if (focusers.get(at) === focus) focusers.delete(at);
+    };
+  },
 });
 
-/** The dock on screen (set by `dock.tsx`). */
-export type DockControls = { host: Host; workspace: string; shown: (side: Side) => boolean; toggle: (side: Side) => void };
+/** The dock on screen (set by `dock.tsx`): whether the dock at a side shows and holds panels, and showing or hiding it. A phone's one page of panels is every side. */
+export type DockControls = { host: Host; workspace: string; shown: (side: Side) => boolean; holds: (side: Side) => boolean; toggle: (side: Side) => void };
 export const dockControls = signal<DockControls>();
 
 /** Shows or hides the dock at `side`; an empty one opens with the launcher. */
 export function toggleIn(dock: DockControls, side: Side) {
-  if (keysIn(regionIn(panelsIn(dock.host, dock.workspace).layout, side)).length) return dock.toggle(side);
+  if (dock.holds(side)) return dock.toggle(side);
   openPanelIn(dock.host, dock.workspace, { kind: "launcher", id: newPanelId() }, side);
 }
 
@@ -173,6 +203,27 @@ export function toggleIn(dock: DockControls, side: Side) {
 export function toggleDock(side: Side) {
   const dock = dockControls();
   if (dock) toggleIn(dock, side);
+}
+
+/**
+ * Mod+`, as VS Code's: a terminal in the bottom dock, focused. The one there already shows (the shown tab, else the
+ * first), else a new one joins the bottom dock's tabs (making the dock when it has none). With a terminal there
+ * focused already, the bottom dock hides instead.
+ */
+export function toggleTerminalIn(dock: DockControls) {
+  const { layout, panels } = untracked(() => panelsIn(dock.host, dock.workspace));
+  const bottom = regionIn(layout, "bottom");
+  const terminals = keysIn(bottom).filter((key) => panels[key]?.kind === "terminal");
+  if (untracked(() => dock.shown("bottom")) && terminals.some((key) => hasFocus(dock.host, dock.workspace, key))) return dock.toggle("bottom");
+  const front = bottom && groupsIn(bottom).flatMap((group) => group.panels[group.activeIndex ?? 0] ?? []);
+  const key = terminals.find((each) => front?.includes(each)) ?? terminals[0];
+  const panel: Panel = (key && panels[key]) || { kind: "terminal", id: newPanelId() };
+  openPanelIn(dock.host, dock.workspace, panel, "bottom", true);
+}
+
+export function toggleTerminal() {
+  const dock = dockControls();
+  if (dock) toggleTerminalIn(dock);
 }
 
 export function conversationPlace(): Placement | undefined {

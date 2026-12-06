@@ -1,31 +1,28 @@
 // Building blocks of a tool call's detail views and hover cards.
-import { token, Text, View } from "nsh";
-import { DiffView, Terminal, type TerminalRef, TextView } from "nsh/base";
+import { Scroll, token, Text, View } from "nsh";
+import { DiffView, TextView } from "nsh/base";
+import { type } from "../ui/type";
 import { display } from "../settings/preferences";
 import type { ToolPart } from "../host/messages";
 import { changesOf, Counts, type FileChange } from "./file-changes";
 
-/** Height fitting `lines` lines of `line` points each, capped at `most`. */
-const fit = (lines: number, line: number, most: number, pad = 16) => Math.min(most, Math.max(1, lines) * line + pad);
 const frame = "overflow-hidden rounded-(--radius) border border-border bg-card";
-// Rewritten on every resize so long lines rewrap to the current width.
+const diffFit = (lines: number) => Math.min(320, Math.max(1, lines) * 20 + 2);
 
+/** A command's output: one code block, its lines as text on the block's own inset, scrolling inside it past a height
+ * and sideways (or wrapping, by Appearance) rather than widening the row. */
 function Output(props: { text: string }) {
-  let view: TerminalRef | undefined;
-  const text = () => props.text.trimEnd().replace(/\r?\n/g, "\r\n");
+  const code = () => (
+    <View selectable class={display().wrapLines ? "" : "self-start"}>
+      <Text accessibilityLabel="Command output" class={`${type.code} font-mono text-foreground`}>{props.text.trimEnd()}</Text>
+    </View>
+  );
   return (
-    <Terminal
-      ref={(ref) => (view = ref)}
-      onResize={() => {
-        view?.reset();
-        view?.write(text());
-      }}
-      accessibilityLabel="Command output"
-      fontSize={token("text-code")}
-      cursorClass="opacity-0"
-      class={`${frame} px-2`}
-      style={{ height: fit(props.text.trimEnd().split("\n").length, 18, 240) }}
-    />
+    <View class={`max-h-60 ${frame}`}>
+      <Scroll contentClass="px-2.5 py-2">
+        <If when={display().wrapLines} else={<Scroll horizontal>{code()}</Scroll>}>{code()}</If>
+      </Scroll>
+    </View>
   );
 }
 export const shell = (text: string) => <Output text={text} />;
@@ -33,14 +30,14 @@ export const shell = (text: string) => <Output text={text} />;
 const count = (text?: string) => (text ? text.trimEnd().split("\n").length : 0);
 const diffLines = (change: FileChange) => count(change.patch) + count(change.oldValue) + count(change.newValue);
 export const Diff = (props: FileChange & { class?: string }) => (
-  <DiffView oldValue={props.oldValue} newValue={props.newValue} patch={props.patch} language={props.path} layout="unified" softWrap={display().wrapLines} fontSize={token("text-code")} class={props.class ?? frame} style={props.class ? undefined : { height: fit(diffLines(props), 20, 320, 2) }} />
+  <DiffView oldValue={props.oldValue} newValue={props.newValue} patch={props.patch} language={props.path} layout="unified" softWrap={display().wrapLines} fontSize={token("text-code")} class={props.class ?? frame} style={props.class ? undefined : { height: diffFit(diffLines(props)) }} />
 );
 
 export const diffs = (part: ToolPart) => <Each of={changesOf(part)}>{(change) => <Diff {...change()} />}</Each>;
 
 export const command = (text: string) => (
   <View selectable class={`${frame} px-2.5 py-2`}>
-    <Text accessibilityLabel="Command" class="font-mono text-xs text-foreground">{text}</Text>
+    <Text accessibilityLabel="Command" class={`${type.code} font-mono text-foreground`}>{text}</Text>
   </View>
 );
 export const lines = (items: string[]) => <Text class="text-sm text-foreground/80">{items.join("\n")}</Text>;
@@ -100,7 +97,7 @@ export const toolTitle = (name: string) => {
 };
 
 export const fileCard = (path: string, counts?: { added: number; removed: number }) => (
-  <View selectable class="gap-1">
+  <View class="gap-1">
     <Text class="font-mono text-xs text-popover-foreground">{path}</Text>
     <If when={counts}>{(counts) => <Counts {...counts()} />}</If>
   </View>

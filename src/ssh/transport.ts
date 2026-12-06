@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { createHost } from "../host";
 import { agents, type Harnesses } from "../host/agents";
-import { runsAgents } from "../lib/platform";
+import { hostsAgents } from "../lib/traits";
 import { linesChannel } from "../sync/lines";
 import type { ReachOptions, SshMachine, Transport } from "../sync/machine";
 import type { Channel } from "../sync/rpc";
@@ -117,7 +117,7 @@ export async function probeKoi(target: string, options: LinkOptions = {}): Promi
  */
 export function sshTransport({ ssh, harnesses = agents, controlDir }: { ssh?: SshCommand; harnesses?: Harnesses; controlDir?: string } = {}) {
   return {
-    available: runsAgents,
+    available: hostsAgents,
     async reach(machine, { signIn, retry }: ReachOptions & { retry?(): void } = {}) {
       const link = await linkTo(machine.target, { signIn, ssh, controlDir });
       const system = await sshSystem(link).catch((error) => {

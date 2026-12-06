@@ -1,9 +1,10 @@
 import { colorScheme, platform, Text, View } from "nsh";
 import { ColorPicker, ColorSwatch, TextView } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
 import base from "../../theme.json";
-import { phone, touch } from "../lib/platform";
+import { coarse } from "../lib/input";
+import { compact } from "../ui/space";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/states";
 import { iconSize } from "../ui/scale";
@@ -64,15 +65,17 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
   );
 }
 
+/** A window in miniature; a compact page shows less of it, so the three fit one row of a phone. */
 function SchemePreview(props: { scheme: Scheme }) {
+  const isCompact = compact();
   return (
     <View class="overflow-hidden rounded-md border border-border">
-      <View class="relative h-18 w-28 flex-row overflow-hidden">
+      <View class={`relative ${isCompact() ? "h-15 w-22" : "h-18 w-28"} flex-row overflow-hidden`}>
         <If when={props.scheme === "system"} else={<Miniature mode={props.scheme === "dark" ? "dark" : "light"} />}>
-          <View class="relative w-14 overflow-hidden">
+          <View class={`relative ${isCompact() ? "w-11" : "w-14"} overflow-hidden`}>
             <Miniature mode="light" />
           </View>
-          <View class="relative w-14 overflow-hidden">
+          <View class={`relative ${isCompact() ? "w-11" : "w-14"} overflow-hidden`}>
             <Miniature mode="dark" side="right" />
           </View>
         </If>
@@ -102,24 +105,42 @@ const sampleProse = () => ({
   codeBlock: "overflow-hidden rounded-(--radius) border border-line bg-card",
   codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
 });
+const sampleShort = "Resolve it from the test's own file:\n\n```ts\nconst config = load(\"config.json\");\n```";
 const sampleReply = [
   "The test reads `config.json` from the folder it runs in. Resolve it from the test's own file:",
   "```ts\nconst config = new URL(\"./config.json\", import.meta.url);\nexpect(await read(config)).toMatchObject({ retries: 3 });\n```",
 ].join("\n\n");
 
 function Sample() {
+  const isCompact = compact();
   return (
-    <View accessibilityLabel="Preview" class="gap-3 bg-background p-4">
-      <View class="items-end">
-        <View class="max-w-[85%] rounded-(--radius-pane) bg-secondary px-4 py-2.5">
-          <Text class={`text-(length:--text-prose) ${proseLeading()} text-secondary-foreground`}>Why does the config test fail in CI?</Text>
+    <View accessibilityLabel="Preview" class="gap-2 bg-card px-3 py-2.5">
+      <If when={!isCompact()}>
+        <View class="items-end">
+          <View class="max-w-[85%] rounded-(--radius-pane) bg-secondary px-4 py-2.5">
+            <Text class={`text-(length:--text-prose) ${proseLeading()} text-secondary-foreground`}>Why does the config test fail in CI?</Text>
+          </View>
         </View>
-      </View>
+      </If>
       <View class="flex-row items-center gap-1.5">
-        <Icon icon={display().expandTools ? ChevronDown : ChevronRight} size={iconSize.small} class="text-muted-foreground" />
+        <Icon icon={display().expandTools ? ChevronDown : ChevronRight} size={iconSize.inline} class="text-muted-foreground" />
         <Text class="text-sm text-muted-foreground">Ran bun test config</Text>
       </View>
-      <TextView markdown={sampleReply} classes={sampleProse()} codeBlockScrollbar={false} />
+      <TextView markdown={isCompact() ? sampleShort : sampleReply} classes={sampleProse()} codeBlockScrollbar={false} />
+    </View>
+  );
+}
+
+/** Appearance's preview, pinned above the options so each change shows as it is made. */
+export function AppearancePreview() {
+  return (
+    <View class="relative px-4 py-2">
+      <View class="overflow-hidden rounded-(--radius-pane) border border-border bg-card">
+        <Sample />
+      </View>
+      <View class="absolute top-3 right-5">
+        <Button variant="ghost" icon={RotateCcw} label="Reset" accessibilityLabel="Reset appearance" onPress={resetLook} />
+      </View>
     </View>
   );
 }
@@ -141,32 +162,28 @@ const times = {
 };
 
 export function Appearance() {
+  const isCompact = compact();
   return (
     <>
-      <Section title="Preview" action={<Button variant="ghost" icon={RotateCcw} label="Reset" accessibilityLabel="Reset appearance" onPress={resetLook} />}>
-        <View class="overflow-hidden rounded-(--radius)">
-          <Sample />
-        </View>
-      </Section>
       <Section title="Theme" detail={look().scheme === "system" ? "Follows your system's appearance." : undefined}>
         <View class="p-4">
-          <Tiles label="Theme" gap="gap-4" of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
+          <Tiles label="Theme" gap={isCompact() ? "gap-3" : "gap-4"} of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
         </View>
         <Row stacked label="Palette" detail={paletteOf(look().palette).detail}>
           <Tiles label="Palette" of={palettes} value={look().palette} onChange={(palette) => setLook({ palette })} picture={(each) => <PaletteSwatch palette={each()} />} />
         </Row>
-        <Row label="Accent" detail={`${accentOf(look().accent).label}: buttons, selection and focus rings.`}>
-          <ColorPicker value={accentOf(look().accent).color[colorScheme()]} class="flex-row flex-wrap justify-end gap-2">
+        <Row stacked="compact" label="Accent" detail={`${accentOf(look().accent).label}: buttons, selection and focus rings.`}>
+          <ColorPicker value={accentOf(look().accent).color[colorScheme()]} class={`flex-row flex-wrap ${isCompact() ? "gap-3" : "justify-end gap-2"}`}>
             <Each of={accents}>
               {(each) => (
                 <ColorSwatch
                   color={each().color[colorScheme()]}
                   accessibilityLabel={each().label}
                   onPress={() => setLook({ accent: each().id })}
-                  class={`group ${touch ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border ${focusRing}`}
+                  class={`group ${coarse() ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
-                    <Icon icon={Check} size={iconSize.small} class="text-primary-foreground" />
+                    <Icon icon={Check} size={iconSize.inline} class="text-primary-foreground" />
                   </View>
                 </ColorSwatch>
               )}
@@ -204,7 +221,7 @@ export function Appearance() {
               onChange={(density) => setLook({ density })}
             />
           </If>
-          <If when={paneChoices}>
+          <If when={paneChoices()}>
             <ChoiceRow
               label="Main pane"
               detail="Inset as an island on the window, or flush beside the sidebar, edge to edge."
@@ -227,7 +244,7 @@ export function Appearance() {
             value={look().corners}
             onChange={(corners) => setLook({ corners })}
           />
-          <If when={paneChoices}>
+          <If when={paneChoices()}>
             <ChoiceRow
               label="Conversation width"
               detail="How wide replies and the composer grow in a large window."
@@ -242,22 +259,19 @@ export function Appearance() {
         </Section>
       </If>
       <Section title="Conversation">
-        <SwitchRow label="Show tool calls opened" detail="A turn's commands, edits and searches, with their output." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
+        <SwitchRow label="Show steps opened" detail="A turn's commands, edits and searches, instead of a summary." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
         <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
         <SwitchRow label="Wrap long lines" detail="In diffs and files, rather than scrolling sideways." checked={display().wrapLines} onChange={(wrapLines) => setDisplay({ wrapLines })} />
-        {/* Phones show one column. */}
-        <If when={!phone}>
-          <ChoiceRow
-            label="Diff layout"
-            detail="Split where the panel is wide enough."
-            options={[
-              { id: "unified", label: "Unified" },
-              { id: "split", label: "Split" },
-            ]}
-            value={display().diffLayout}
-            onChange={(diffLayout) => setDisplay({ diffLayout })}
-          />
-        </If>
+        <ChoiceRow
+          label="Diff layout"
+          detail="Split where the panel is wide enough."
+          options={[
+            { id: "unified", label: "Unified" },
+            { id: "split", label: "Split" },
+          ]}
+          value={display().diffLayout}
+          onChange={(diffLayout) => setDisplay({ diffLayout })}
+        />
       </Section>
       <Section title="Sidebar">
         <ChoiceRow

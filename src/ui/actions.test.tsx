@@ -1,0 +1,107 @@
+import { expect, open, test } from "nsh/test";
+
+// The form follows the gesture and the OS's conventions, never the device: the same Linux window gives a finger the
+// sheet and a mouse the drawn menu; macOS's right click is the system's menu; Android's long press is the app's sheet.
+const linux = { platform: "linux", width: 900, height: 700 } as const;
+const sheet = "label:Fix the build";
+
+test("a long press with a finger opens the item's actions as the app's sheet: a heading, quick actions, then the groups", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "android" });
+  await app.longPress("label:Session row");
+  await app.waitFor(`${sheet} >> text:Rename`);
+  expect(app.shows(`${sheet} >> role:button[Pin]`)).toBe(true);
+  expect(app.shows(`${sheet} >> text:Delete`)).toBe(true);
+  // Not the system's popup menu.
+  expect(app.menu()).toBeNull();
+  await app.press(`${sheet} >> role:button[Delete]`);
+  await app.waitFor(sheet, { state: "gone" });
+  await app.waitFor("text:Chose: delete");
+});
+
+test("the item's sheet drags down to dismiss, and a hardware Escape closes it", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "android" });
+  await app.longPress("label:Session row");
+  await app.waitFor(`${sheet} >> text:Rename`);
+  await app.drag("label:Fix the build sheet height", { x: 0, y: 600 });
+  await app.waitFor(sheet, { state: "gone" });
+  await app.longPress("label:Session row");
+  await app.waitFor(`${sheet} >> text:Rename`);
+  await app.keyboard.press("escape");
+  await app.waitFor(sheet, { state: "gone" });
+  expect(app.shows("text:Chose: none")).toBe(true);
+});
+
+test("on Linux a right click with a mouse opens the drawn menu at the pointer, quick actions first; a long press there still gets the sheet", async () => {
+  const app = await open("./actions.preview.tsx", linux);
+  await app.rightClick("label:Session row");
+  await app.waitFor("role:menuitem[Rename]");
+  expect(app.menu()).toBeNull();
+  expect(app.shows(sheet)).toBe(false);
+  expect(app.shows("role:menuitem[Pin]")).toBe(true);
+  // Its shortcut shows at the end of its row.
+  expect(app.shows("text:Ctrl+C")).toBe(true);
+  await app.press("role:menuitem[Rename]");
+  await app.waitFor("text:Chose: rename");
+  await app.waitFor("role:menuitem[Rename]", { state: "gone" });
+  // A touch screen on the same laptop.
+  await app.longPress("label:Session row");
+  await app.waitFor(`${sheet} >> text:Rename`);
+});
+
+test("on macOS a right click opens the system's context menu, grouped by separators", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "macos", width: 900, height: 700 });
+  await app.rightClick("label:Session row");
+  expect(app.menu()?.map((entry) => entry.label).filter(Boolean)).toEqual(["Pin", "Copy", "Share", "Rename", "Delete"]);
+  await app.chooseMenuItem("Share");
+  await app.waitFor("text:Chose: share");
+});
+
+test("a menu button gives a mouse the anchored menu and a finger the sheet", async () => {
+  const app = await open("./actions.preview.tsx", linux);
+  // Headless presses are a finger's: the keyboard opens it with the mouse still the pointer in use.
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:menuitem[Rename]");
+  await app.press("role:menuitem[Copy]");
+  await app.waitFor("text:Chose: copy");
+  const phone = await open("./actions.preview.tsx", { platform: "android" });
+  await phone.press("role:button[More]");
+  await phone.waitFor("label:More >> text:Rename");
+  await phone.press("label:More >> role:button[Share]");
+  await phone.waitFor("text:Chose: share");
+});
+
+test("a short picker takes the model picker's surface: anchored by a wide room, a sheet with a grabber for a finger in a compact one; iOS's is the system's", async () => {
+  const app = await open("./actions.preview.tsx", linux);
+  await app.press("label:Mode: ask");
+  await app.waitFor("role:menuitemradio[Accept edits]");
+  // The chosen row is filled, not ticked; screen readers still hear it checked.
+  expect(app.accessibility("role:menuitemradio[Ask first]")?.checked).toBe("true");
+  expect(app.shows("label:Mode >> text:Mode")).toBe(true);
+  expect(app.shows("text:Edits files without asking.")).toBe(true);
+  expect(app.shows("text:Risky")).toBe(true);
+  // Anchored under its trigger.
+  const trigger = app.layout("label:Mode: ask");
+  const menu = app.layout("label:Mode");
+  expect(Boolean(trigger && menu && menu.y >= trigger.y + trigger.height)).toBe(true);
+  await app.press("role:menuitemradio[Accept edits]");
+  await app.waitFor("label:Mode: auto");
+  await app.waitFor("role:menuitemradio[Accept edits]", { state: "gone" });
+
+  const phone = await open("./actions.preview.tsx", { platform: "android" });
+  await phone.press("label:Mode: ask");
+  await phone.waitFor("label:Mode >> role:menuitemradio[Accept edits]");
+  // The sheet: a grabber to drag it by, no close button.
+  expect(phone.shows("label:Mode sheet height")).toBe(true);
+  expect(phone.shows("label:Mode >> role:button[Close]")).toBe(false);
+  await phone.drag("label:Mode sheet height", { x: 0, y: 600 });
+  await phone.waitFor("label:Mode >> role:menuitemradio[Accept edits]", { state: "gone" });
+  await phone.press("label:Mode: ask");
+  await phone.press("label:Mode >> role:menuitemradio[Accept edits]");
+  await phone.waitFor("label:Mode: auto");
+
+  const ios = await open("./actions.preview.tsx", { platform: "ios" });
+  // The system's button covers the trigger (it cannot be opened headless): no drawn menu is there.
+  await ios.waitFor("label:Mode: ask");
+  expect(ios.shows("role:menuitemradio[Accept edits]")).toBe(false);
+});

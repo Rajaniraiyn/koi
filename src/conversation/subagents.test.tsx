@@ -27,8 +27,9 @@ test("subagents show over the composer, ask for approval in the conversation, an
   expect(app.shows("text:The form posts to /api/login.")).toBe(true);
   await app.press("role:button[Allow] >> nth=0");
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  // The turn ended: no chips; the call says how its run went, the panel its report.
+  // The turn ended: no chips; its finished calls fold into its summary, where each says how its run went, the panel its report.
   expect(app.shows("label:Subagents")).toBe(false);
+  await app.press("role:button[/^Worked/]");
   await app.waitFor("text:The login API answers 401: the token is not sent.");
   expect(app.texts().some((text) => /^Done · 2 steps/.test(text))).toBe(true);
   // Resting on a file's row shows its full path, and Open opens it beside the conversation.

@@ -69,7 +69,7 @@ test("a file's link opens it beside the conversation, Markdown rendered with its
   const { app, opened } = await withLinks("See [the readme](README.md)");
   await app.press("id:desk >> text:the readme");
   await app.waitFor("id:desk >> text:/A native home for coding agents/");
-  await app.press("id:desk >> role:button[Source]");
+  await app.press("id:desk >> role:radio[Source]");
   await app.waitFor("id:desk >> text:/# Koi/");
   expect(opened).toEqual([]);
   expect(app.openedUrls()).toEqual([]);

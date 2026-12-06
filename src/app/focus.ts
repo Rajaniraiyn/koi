@@ -1,7 +1,7 @@
 // Composer focus: desktops, the web and terminals keep it in the composer; touch screens raise
 // the keyboard only when the user asks for a new prompt or keeps typing as a draft becomes its session.
 import type { InputRef } from "nsh";
-import { touch } from "../lib/platform";
+import { hardwareKeyboard } from "../lib/input";
 
 /** What the composer registers: its text area, focused with the caret at the end. */
 type Focusable = Pick<InputRef, "focus">;
@@ -29,7 +29,7 @@ export function composerFocused(now: boolean) {
 
 /** Back to the composer after a picker, menu or dialog closed (not on touch screens, where it would raise the keyboard). */
 export function focusComposer() {
-  if (!touch) composer?.focus();
+  if (hardwareKeyboard()) composer?.focus();
 }
 
 /** The user asked for a prompt: the composer that shows next (else the one shown) takes the focus, once, raising the keyboard on touch screens. */
@@ -49,7 +49,7 @@ export function keepComposerFocus() {
 
 /** Whether a composer mounting now takes the focus: always on desktops, once when asked on touch screens. */
 export function takeFocusOnShow() {
-  if (!requested) return !touch;
+  if (!requested) return hardwareKeyboard();
   requested = false;
   return true;
 }

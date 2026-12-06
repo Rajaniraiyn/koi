@@ -14,8 +14,13 @@ export type Look = { icon: string; title: string; status?: string; detail?: JSX.
 type ByType = { [P in ToolPart["type"]]: Extract<ToolPart, { type: P }> };
 type Views = { [P in keyof ByType]: (part: ByType[P], workspace?: string) => Look };
 
-function fileLook(icon: string, verb: string, path: string, workspace: string | undefined, changed: ToolPart | undefined, detail?: JSX.Element): Look {
+/** Only a call that went through changed its file: a failed or denied edit has no diff and no counts. */
+const succeeded = (part: ToolPart) => (part.state === "output-available" ? part : undefined);
+
+/** `edit` is the call when it edits the file (none for a read); it counts as a change once it succeeded. */
+function fileLook(icon: string, verb: string, path: string, workspace: string | undefined, edit: ToolPart | undefined, detail?: JSX.Element): Look {
   const full = resolvePath(path, workspace);
+  const changed = edit && succeeded(edit);
   return { icon, title: `${verb} ${shortPath(full, workspace)}`, detail, file: path ? { path: full, changed: !!changed } : undefined, card: path ? fileCard(full, changed && countsOf(changed)) : undefined };
 }
 
@@ -23,8 +28,8 @@ const views: Views = {
   "tool-bash"(part) {
     const title = part.input?.command ?? "";
     const card = title.length > 60 || title.includes("\n") ? commandCard(title) : undefined;
-    // Show the whole command so it is read before it is allowed.
-    if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: command(title) };
+    // Show the whole command so it is read before it is allowed; a short one is the title already.
+    if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: title.length > 40 || title.includes("\n") ? command(title) : undefined };
     if (part.state !== "output-available") return { icon: TerminalIcon, title, card };
     // A non-zero exit still ran: show its output, with the exit code as status.
     const { text, status } = ran(part.output);
@@ -73,13 +78,12 @@ const views: Views = {
   "tool-TodoWrite": (part) => ({
     icon: ListTodo,
     title: "Plan",
-    open: true,
     detail: <TodoList todos={(part.input?.todos ?? []).map((todo) => ({ text: (todo?.status === "in_progress" && todo.activeForm) || (todo?.content ?? ""), status: todo?.status ?? "pending" }))} />,
   }),
   "tool-update_plan"(part) {
     const steps = (part.input?.plan ?? []).map((step): Todo => ({ text: step?.step ?? "", status: step?.status === "inProgress" ? "in_progress" : (step?.status ?? "pending") }));
     const explanation = part.input?.explanation;
-    return { icon: ListTodo, title: "Plan", open: true, detail: <View class="gap-2">{explanation ? words(explanation) : undefined}<TodoList todos={steps} /></View> };
+    return { icon: ListTodo, title: "Plan", detail: <View class="gap-2">{explanation ? words(explanation) : undefined}<TodoList todos={steps} /></View> };
   },
   "tool-AskUserQuestion": (part) => ({
     icon: MessageCircleQuestion,
@@ -91,7 +95,7 @@ const views: Views = {
     const paths = (part.input?.changes ?? []).map((change) => change?.path ?? "");
     if (paths.length === 1) return fileLook(FilePen, "Edit", paths[0], workspace, part, diffs(part));
     const full = paths.map((path) => resolvePath(path, workspace));
-    return { icon: FilePen, title: `Edit ${full.map((path) => shortPath(path, workspace)).join(", ")}`, detail: diffs(part), card: fileCard(full.join("\n"), countsOf(part)) };
+    return { icon: FilePen, title: `Edit ${full.map((path) => shortPath(path, workspace)).join(", ")}`, detail: diffs(part), card: fileCard(full.join("\n"), succeeded(part) && countsOf(part)) };
   },
   "tool-spawnAgent"(part) {
     const said = part.input?.agentPath || part.input?.prompt?.split("\n", 1)[0] || "";

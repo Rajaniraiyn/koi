@@ -1,17 +1,19 @@
 import { Text, View } from "nsh";
 import { Button as Pressable, Collapsible, HoverCard } from "nsh/base";
-import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { Glyph } from "../ui/glyph";
+import { Glyph, Icon } from "../ui/glyph";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { pointer } from "../lib/platform";
+import { hover } from "../lib/input";
+import { material } from "../ui/material";
 import { focusRing } from "../ui/states";
 
 const statusTone = { failed: "text-destructive", waiting: "text-warn", none: "text-muted-foreground" };
-export const cardClass = "max-w-[28rem] gap-2 rounded-(--radius) border border-border bg-popover p-3 shadow-lg";
+/** The popup of a hover card: a popover's material, as wide as a card reads. The card is a pointer's preview of what a
+ * press (or Return) on its trigger opens, so touch and keyboard have their way in without it. */
+export const cardLook = () => ({ popupClass: `max-w-md gap-2 rounded-(--radius) p-3 ${material("popover").class}`, popupStyle: material("popover").style });
 
 /** A timeline line. `trailing` follows the status; `card` is the hover card (pointer devices); `menu` the context menu. */
 export function Row(props: {
@@ -37,18 +39,22 @@ export function Row(props: {
       accessibilityLabel={props.title}
       class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${props.detail ? `hover:bg-hover active:bg-selected ${focusRing}` : ""}`}
     >
-      <If when={!props.running} else={<Spinner size={iconSize.small} />}>
-        <Icon icon={props.icon} size={iconSize.small} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
+      <If when={!props.running} else={<Spinner size={iconSize.inline} />}>
+        <Icon icon={props.icon} size={iconSize.inline} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
       </If>
       <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${props.detail ? "group-hover:text-foreground" : ""}`}>{props.title}</Text>
       <If when={props.status}>{(status) => <Text class={`text-xs ${tone()}`}>{status()}</Text>}</If>
       {props.trailing}
       <If when={props.detail}>
-        <Glyph icon={props.open ? ChevronDown : ChevronRight} size={iconSize.tiny} class="text-muted-foreground" />
+        <Glyph icon={props.open ? ChevronDown : ChevronRight} role="mark" class="text-muted-foreground" />
       </If>
     </Pressable>
   );
-  const carded = () => (props.card && pointer ? <HoverCard trigger={line()} placement="bottom" align="start" offset={4} margin={8} popupClass={cardClass}>{props.card}</HoverCard> : line());
+  const carded = () => (
+    <If when={props.card && hover()} else={line()}>
+      <HoverCard trigger={line()} placement="bottom" align="start" offset={4} margin={8} {...cardLook()}>{props.card}</HoverCard>
+    </If>
+  );
   return (
     <Collapsible reveal open={!!props.open && !!props.detail} content={<View class="gap-2 pt-1 pb-2 pl-6">{props.detail}</View>}>
       <If when={props.menu} else={carded()}>

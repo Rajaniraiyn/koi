@@ -1,0 +1,110 @@
+import { expect, open, test } from "nsh/test";
+
+// The scripted turn (`fold.preview.tsx`): words, two reads, a failed edit and one that went through, three plan writes,
+// words before a command that waits for approval, then the answer.
+const summary = "role:button[/^(Worked|Working|Waiting)/]";
+const answer = "text:/^The loader now reads/";
+
+const start = async (options: { width?: number; platform?: "macos" | "android" } = {}) => {
+  const app = await open("./fold.preview.tsx", { platform: options.platform ?? "macos", width: options.width, height: 1000 });
+  await app.waitFor("label:Prompt");
+  await app.type("label:Prompt", "fix the config test");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Allow]");
+  return app;
+};
+const finished = async (options?: { width?: number; platform?: "macos" | "android" }) => {
+  const app = await start(options);
+  await app.press("role:button[Allow]");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.waitFor(answer);
+  return app;
+};
+
+test("while it works the steps fold under a working line; the approval and the words before it stay out", async () => {
+  const app = await start();
+  // Collapsed: the summary, the approval's call with its reason, no reads or plan.
+  await app.waitFor("role:button[/^Waiting for you · 4 steps · 1 failed$/]");
+  expect(app.accessibility(summary)?.expanded).toBe(false);
+  expect(app.accessibility(summary)?.busy).toBe(true);
+  expect(app.shows("text:Now the tests, which need to run a command.")).toBe(true);
+  expect(app.shows("text:bun test config")).toBe(true);
+  expect(app.shows("role:button[Read src/config.ts]")).toBe(false);
+  expect(app.shows("text:I'll look at the config loader first.")).toBe(false);
+  // Allowed, the call folds too, and the answer shows under the summary.
+  await app.keyboard.press("mod+enter");
+  await app.waitFor(answer);
+  await app.waitFor("role:button[/^Worked(?: for \\d+s)? · 5 steps · 1 failed$/]");
+  expect(app.shows("role:button[bun test config]")).toBe(false);
+  expect(app.shows("text:Now the tests, which need to run a command.")).toBe(false);
+});
+
+test("a finished turn opens into its steps, one plan among them, and closes again; its footer says what it changed and used", async () => {
+  const app = await finished();
+  // The footer: the file it changed, and what it used.
+  await app.waitFor("text:1 file changed");
+  expect(app.shows("text:/^12\\.4k tokens · \\$0\\.08/")).toBe(true);
+  await app.press(summary);
+  await app.waitFor("role:button[Read src/config.ts]");
+  expect(app.accessibility(summary)?.expanded).toBe(true);
+  // Interim words, the failed edit's message, the plan once (closed: the live plan is over the composer).
+  expect(app.shows("text:I'll look at the config loader first.")).toBe(true);
+  expect(app.shows("text:String to replace not found in file.")).toBe(true);
+  expect(app.count("role:button[Plan]")).toBe(1);
+  expect(app.shows("label:To-dos")).toBe(false);
+  await app.press("role:button[Plan]");
+  await app.waitFor("label:To-dos");
+  await app.press(summary);
+  await app.waitFor("role:button[Read src/config.ts]", { state: "gone" });
+  expect(app.accessibility(summary)?.expanded).toBe(false);
+});
+
+test("an opened turn stays open across a session switch, and a row's detail with it", async () => {
+  const app = await finished();
+  await app.press(summary);
+  await app.press("role:button[bun test config]");
+  await app.waitFor("label:Command output");
+  await app.press("role:button[Second]");
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[First]");
+  await app.waitFor("role:button[Read src/config.ts]");
+  expect(app.shows("label:Command output")).toBe(true);
+});
+
+test("a turn of words alone has no summary; Mod+Alt+E opens and closes the turn being read", async () => {
+  const app = await finished();
+  await app.type("label:Prompt", "/quick");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:/^Yes: the loader reads/");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  expect(app.count(summary)).toBe(1);
+  // The turn being read has no steps: the shortcut opens the nearest one above that has.
+  await app.keyboard.press("mod+alt+e");
+  await app.waitFor("role:button[Read src/config.ts]");
+  await app.keyboard.press("mod+alt+e");
+  await app.waitFor("role:button[Read src/config.ts]", { state: "gone" });
+});
+
+test("narrow or wide, the turn folds the same way", async () => {
+  for (const width of [390, 1400]) {
+    const app = await finished({ width });
+    expect([width, app.count(summary), app.shows(answer), app.shows("role:button[Read src/config.ts]")]).toEqual([width, 1, true, false]);
+    const box = app.layout(summary);
+    if (!box) throw new Error("no summary");
+    expect([width, box.x + box.width <= width - 16]).toEqual([width, true]);
+  }
+});
+
+test("a long log ends in Hide steps, which closes it", async () => {
+  const app = await open("./fold.preview.tsx", { platform: "macos", height: 1000 });
+  await app.waitFor("label:Prompt");
+  await app.type("label:Prompt", "/long");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:Read them all.");
+  await app.press("role:button[/^Worked(?: for \\d+s)? · 14 steps$/]");
+  await app.waitFor("role:button[Hide steps]");
+  await app.press("role:button[Hide steps]");
+  await app.waitFor("role:button[Read src/file0.ts]", { state: "gone" });
+  expect(app.accessibility(summary)?.expanded).toBe(false);
+  expect(app.shows("role:button[Hide steps]")).toBe(false);
+});

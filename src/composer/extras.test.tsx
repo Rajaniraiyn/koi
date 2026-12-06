@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "fs/promises";
+import { join } from "path";
 import { expect, open, test } from "nsh/test";
 
 /** A 1×1 PNG. */
@@ -22,6 +24,29 @@ test("picked images wait above the prompt, go with it to the agent and show in i
   await app.waitFor(`text:echo: [{"type":"text","text":"what is this"},{"type":"image","data":"${pngBase64}","mediaType":"image/png"}]`);
   await app.waitFor("label:cat.png");
   expect(app.shows("role:button[Remove cat.png]")).toBe(false);
+});
+
+test("a pasted image is read by its bytes: one with no type still attaches", async () => {
+  // Under the project's ignored build folder: what the test may write.
+  const dir = new URL("../../.nsh/test/paste", import.meta.url).pathname;
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "screenshot"), png);
+  const app = await open("../conversation/session.preview.tsx", { platform: "macos" });
+  await app.waitFor("text:What should we work on?");
+  await app.paste("label:Prompt", { files: [join(dir, "screenshot")] });
+  await app.waitFor("role:button[Remove screenshot]");
+});
+
+test("a sent image opens full screen from its bubble, and closes", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "macos" });
+  await app.waitFor("text:What should we work on?");
+  app.onPick(() => [{ name: "cat.png", type: "image/png", data: png }]);
+  await app.press("role:button[Attach images]");
+  await app.press("role:button[Send]");
+  await app.press("role:button[Open cat.png]");
+  await app.waitFor("role:button[Close image]");
+  await app.press("role:button[Close image]");
+  await app.waitFor("role:button[Close image]", { state: "gone" });
 });
 
 test("dictation writes what is said after what was typed, until stopped", async () => {
@@ -58,7 +83,9 @@ test("a narrow composer shows its permission mode as the icon alone, named in it
   const app = await open("./composer.preview.tsx", { platform: "macos", width: 760, height: 700 });
   await app.waitFor("label:Wide >> label:Permission mode: Default");
   expect(app.shows("label:Wide >> text:Default")).toBe(true);
-  expect(app.shows("label:Narrow >> label:Permission mode: Default")).toBe(true);
+  // A narrow composer rests as a pill: its chips come with the card, once it is in use.
+  await app.type("label:Narrow >> label:Prompt", "x");
+  await app.waitFor("label:Narrow >> label:Permission mode: Default");
   expect(app.shows("label:Narrow >> text:Default")).toBe(false);
   await app.hover("label:Narrow >> label:Permission mode: Default");
   await app.waitFor("text:Standard behavior: prompts for dangerous operations.");

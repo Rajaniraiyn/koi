@@ -37,7 +37,7 @@ export function SignInSheet(props: { machines?: () => MachineEntry[] }) {
       open={!!terminal()}
       onClose={() => dismissed.set(terminal())}
       accessibilityLabel="Sign in"
-      class="m-auto w-full max-w-2xl shrink gap-3 rounded-(--radius) border border-border bg-popover p-5 shadow-2xl"
+      class="m-auto w-full max-w-2xl shrink gap-3 rounded-(--radius) p-5"
     >
       <Text role="header" class="text-lg font-semibold text-foreground">{`Sign in to ${asking()?.name ?? ""}`}</Text>
       <Text class="text-sm text-muted-foreground">Answer ssh's question below: a password, a passphrase or whether to trust this host. What you type goes straight to ssh.</Text>

@@ -1,10 +1,11 @@
 // The `/` and `@` list: a row per command, skill, subagent or file, then a quiet note. Floating it is a popover at the caret; narrow, part of the card.
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { Bot, FileText, SquareSlash, Sparkles, SquareTerminal } from "nsh-icon-lucide";
 import type { SlashCommand } from "../host";
-import { iconSize } from "../ui/scale";
+import { Surface } from "../ui/material";
+import { iconSize, row } from "../ui/scale";
 import { focusRing } from "../ui/states";
 
 /** A row; `labelIndices` and `detailIndices` are the matched characters (UTF-16 offsets). */
@@ -29,17 +30,14 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
   const rows: { y: number; height: number }[] = [];
   const view = signal({ height: 0, offset: 0 });
   effect(() => {
-    const row = rows[props.highlighted];
+    const target = rows[props.highlighted];
     const { height, offset } = view();
-    if (!row || !height) return;
-    if (row.y < offset) scrollTo?.(row.y);
-    else if (row.y + row.height > offset + height) scrollTo?.(row.y + row.height - height);
+    if (!target || !height) return;
+    if (target.y < offset) scrollTo?.(target.y);
+    else if (target.y + target.height > offset + height) scrollTo?.(target.y + target.height - height);
   });
-  return (
-    <View
-      accessibilityLabel={props.label}
-      class={props.floating ? "rounded-(--radius) border border-border bg-popover p-1 shadow-lg" : "border-b border-border p-1"}
-    >
+  const content = (
+    <>
       <Scroll
         ref={(node) => (scrollTo = (y) => node.scrollTo({ y }))}
         class="max-h-72"
@@ -54,9 +52,9 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
               selected={index() === props.highlighted}
               onPress={() => props.onChoose(index())}
               onLayout={({ bounds }) => (rows[index()] = { y: bounds.origin.y, height: bounds.size.height })}
-              class={`min-h-8 flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 hover:bg-hover active:bg-selected selected:bg-selected ${focusRing}`}
+              class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 hover:bg-hover active:bg-selected selected:bg-selected ${focusRing}`}
             >
-              <Icon icon={icons[item().kind]} size={iconSize.small} class="text-muted-foreground" />
+              <Icon icon={icons[item().kind]} size={iconSize.inline} class="text-muted-foreground" />
               <Highlighted text={item().label} indices={item().labelIndices} class="shrink-0 text-sm text-foreground" />
               <If when={item().hint}>{(hint) => <Text class="shrink-0 font-mono text-xs text-faint">{hint()}</Text>}</If>
               <If when={item().detail}>
@@ -73,6 +71,16 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
           </Text>
         )}
       </If>
+    </>
+  );
+  // Floating, a popover of its own; narrow, a band of the composer's card.
+  return props.floating ? (
+    <Surface kind="popover" accessibilityLabel={props.label} class="rounded-(--radius) p-1">
+      {content}
+    </Surface>
+  ) : (
+    <View accessibilityLabel={props.label} class="border-b border-border p-1">
+      {content}
     </View>
   );
 }

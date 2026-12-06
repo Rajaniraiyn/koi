@@ -1,0 +1,66 @@
+import { expect, open, test } from "nsh/test";
+
+// The layout follows the room, not the device: a narrow desktop window and a phone share it, a wide phone gets the wide one.
+const preview = "./axes.preview.tsx";
+
+const shape = (app: Awaited<ReturnType<typeof open>>) => ({
+  sidebar: app.shows("id:sidebar"),
+  stacked: app.shows("stacked"),
+  main: app.layout("id:main"),
+  region: app.shows("region compact"),
+});
+
+test("a 390-point macOS window and a 390-point Android phone share the stacked layout", async () => {
+  const mac = await open(preview, { platform: "macos", width: 390, height: 844 });
+  await mac.waitFor("stacked");
+  const phone = await open(preview, { platform: "android", width: 390, height: 844 });
+  await phone.waitFor("stacked");
+  expect(shape(mac).sidebar).toBe(false);
+  expect(shape(phone).main?.x).toBe(shape(mac).main?.x);
+  expect(shape(phone).main?.width).toBe(shape(mac).main?.width);
+  expect(shape(phone).stacked).toBe(true);
+  expect(shape(phone).sidebar).toBe(false);
+});
+
+test("an 1100-point Android screen (unfolded, DeX) gets the wide layout, the sidebar beside the main pane", async () => {
+  const app = await open(preview, { platform: "android", width: 1100, height: 800 });
+  await app.waitFor("side by side");
+  const sidebar = app.layout("id:sidebar");
+  const main = app.layout("id:main");
+  if (!sidebar || !main) throw new Error("no layout");
+  expect(main.x).toBe(sidebar.x + sidebar.width);
+  expect(app.shows("tall")).toBe(true);
+});
+
+test("the layout follows the window live: unfold, fold, landscape", async () => {
+  const app = await open(preview, { platform: "android", width: 390, height: 844 });
+  await app.waitFor("stacked");
+  await app.setViewport(1100, 800);
+  await app.waitFor("side by side");
+  expect(app.shows("id:sidebar")).toBe(true);
+  await app.setViewport(390, 844);
+  await app.waitFor("stacked");
+  // A phone in landscape: wide enough for both panes, short of height.
+  await app.setViewport(844, 390);
+  await app.waitFor("side by side");
+  await app.waitFor("short");
+});
+
+test("near the threshold a resize settles: leaving compact takes a little more room than entering it", async () => {
+  const app = await open(preview, { platform: "macos", width: 590, height: 700 });
+  await app.waitFor("stacked");
+  await app.setViewport(610, 700);
+  expect(app.shows("stacked")).toBe(true);
+  await app.setViewport(640, 700);
+  await app.waitFor("side by side");
+  await app.setViewport(610, 700);
+  expect(app.shows("side by side")).toBe(true);
+});
+
+test("a Region gives what it holds its own room; outside one the window's applies", async () => {
+  const app = await open(preview, { platform: "macos", width: 1100, height: 800 });
+  await app.waitFor("side by side");
+  // The region is 288 points wide in a wide window: compact inside, regular outside.
+  await app.waitFor("region compact");
+  expect(app.texts().filter((text) => text === "region regular").length).toBe(1);
+});

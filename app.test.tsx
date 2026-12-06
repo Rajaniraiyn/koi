@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { type App, expect, open, test } from "nsh/test";
 import { until } from "./src/sync/testing";
 
 const desktop = { platform: "macos", width: 1100, height: 720 } as const;
@@ -13,6 +13,10 @@ const folderDialog = (path?: string) => ({
 });
 /** The sidebar's foot: the sidebar shows. */
 const sidebarShown = "role:button[Settings]";
+/** The stacked drawer, out or shut as it tells a screen reader: shut, it stays drawn at nothing while a finger can draw
+ * it out, so a drag shows it from its first move. */
+const drawer = "id:sessions-drawer";
+const drawerOut = (app: App) => app.accessibility(drawer)?.expanded === true;
 
 test("a desktop shows a pairing QR code and its one-use code, and no session yet", async () => {
   const app = await open("./app.tsx", desktop);
@@ -59,14 +63,14 @@ test("a workspace is added from the folder picker's tree where the system's dial
   expect(app.shows("text:/^Add a workspace on/")).toBe(false);
 });
 
-test("the command palette opens a workspace's draft, its label selected; macOS's menu bar runs Mod+B once", async () => {
+test("the command palette opens a workspace's draft; macOS's menu bar runs Mod+B once", async () => {
   const app = await open("./app.tsx", { ...desktop, modules: folderDialog("/tmp") });
   await app.press("role:button[Add workspace] >> nth=0");
   await app.waitFor("label:Collapse tmp");
   await app.keyboard.press("mod+k");
   await app.type("label:Search commands", "tmp");
   await app.press("label:Command palette >> text:New session in tmp");
-  await until(() => app.accessibility("label:Collapse tmp")?.selected === true);
+  await app.waitFor("label:Prompt");
   // On macOS the menu bar's item owns Mod+B: one press hides the sidebar (a second run would show it again).
   await app.keyboard.press("mod+b");
   await app.waitFor("label:Hide sidebar", { state: "gone" });
@@ -114,14 +118,16 @@ test("Settings opens in a window of its own from the sidebar's foot and from Mod
   await app.waitFor("text:New sessions");
 });
 
-test("a narrow window collapses the sidebar, which Mod+B lays over the session as a drawer", async () => {
-  const app = await open("./app.tsx", { platform: "linux", width: 700, height: 600 });
+test("a narrow window is stacked as a phone is: the sidebar is a drawer over the session, which Escape closes", async () => {
+  const app = await open("./app.tsx", { platform: "linux", width: 560, height: 600 });
   await app.waitFor("text:What should we work on?");
-  expect(app.shows(sidebarShown)).toBe(false);
-  await app.press("label:Show sidebar");
-  await app.waitFor("label:Close sidebar");
+  expect(drawerOut(app)).toBe(false);
+  await app.press("role:button[Sessions] >> nth=0");
+  await app.waitUntil(() => drawerOut(app));
+  // Stacked, the drawer has no toggle of its own: Escape, Back, its swipe or the page close it.
+  expect(app.shows("label:Hide sidebar")).toBe(false);
   await app.keyboard.press("escape");
-  await app.waitFor(sidebarShown, { state: "gone" });
+  await app.waitUntil(() => !drawerOut(app));
   // A half-screen tile (757 points) has room for it beside the session.
   await app.setViewport(757, 720);
   await app.waitFor("label:Hide sidebar");
@@ -130,9 +136,9 @@ test("a narrow window collapses the sidebar, which Mod+B lays over the session a
 test("a phone opens to a new session; its sessions and Settings are in a drawer from the leading edge", async () => {
   const app = await open("./app.tsx", { platform: "android", network: "live" });
   await app.waitFor("role:button[New session] >> nth=0");
-  expect(app.shows(sidebarShown)).toBe(false);
+  expect(drawerOut(app)).toBe(false);
   await app.press("role:button[Sessions] >> nth=0");
-  await app.waitFor(sidebarShown);
+  await app.waitUntil(() => drawerOut(app));
   await app.press("role:button[Settings]");
   await app.waitFor("label:Appearance");
 });

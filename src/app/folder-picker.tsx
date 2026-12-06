@@ -1,27 +1,33 @@
-// Picks a workspace folder on any machine: a sheet on touch screens, a dialog elsewhere. Folders are
-// a tree from `/` listed from the host on first expand; the typed path and the tree follow each
-// other (Tab completes, Return adds). `browseLocal` offers the system's dialog for this machine.
-import { effect, keymap, signal, Text, untracked, View } from "nsh";
+// Picks a workspace folder on any machine: a sheet for a finger in a compact room, a dialog elsewhere. Folders are a
+// tree from `/` listed from the host on first expand; the typed path and the tree follow each other (Tab completes,
+// Return adds). `browseLocal` offers the system's dialog for this machine.
+// One grid runs through it: the title, the path field, the hidden-folders toggle and the tree's rows share its edges,
+// and every row keeps a chevron's slot and an icon's slot, so names line up at each depth. The sheet keeps its actions
+// in its header (Add beside the title), so they show at its medium detent too; the dialog keeps them at its foot.
+import { effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { picking } from "./nav";
-import { Checkbox, Sheet, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
-import { Icon } from "nsh-icon";
-import { AlertCircle, Check, ChevronRight, Folder, FolderOpen } from "nsh-icon-lucide";
+import { Toggle, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
+import { Icon } from "../ui/glyph";
+import { AlertCircle, ChevronRight, Eye, EyeOff, Folder, FolderOpen } from "nsh-icon-lucide";
 import { FolderPicker as SystemDialog } from "koi-folder-picker";
 import type { Host } from "../host";
 import { local } from "../sync/machines";
-import { Button, inDialogOrder } from "../ui/button";
+import { Button, inDialogOrder, Tip } from "../ui/button";
 import { focusRing, hover } from "../ui/states";
 import { controlHeight, iconSize } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { sheeted } from "../ui/picker";
+import { BottomSheet } from "../ui/sheet";
+import { coarse } from "../lib/input";
+import { cells } from "../lib/traits";
 import { Spinner } from "../ui/spinner";
-import { terminal, touch } from "../lib/platform";
 import { messageOf } from "../lib/errors";
 
-const hasSystemDialog = (host: Host) => host === local && !terminal && SystemDialog.available();
+const hasSystemDialog = (host: Host) => host === local && !cells && SystemDialog.available();
 
-/** Whether this machine's own folders can be chosen in the system's dialog: a desktop, not a terminal or touch screen. */
-export const canBrowseLocal = () => !!local && hasSystemDialog(local) && !touch;
+/** Whether this machine's own folders can be chosen in the system's dialog: a desktop (a touch screen on it makes no difference), not a terminal. */
+export const canBrowseLocal = () => !!local && hasSystemDialog(local);
 
 /** Adds a folder of this machine, chosen in the system's dialog from `from` (else home), as a workspace; undefined when cancelled. Without such a dialog it opens the app's picker. */
 export async function browseLocal(from?: string): Promise<string | undefined> {
@@ -162,32 +168,55 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
   // Return adds while the tree has the focus.
   let unbindReturn = () => {};
 
+  // A row: its depth's indent, a chevron's slot, an icon's slot, then the name; a note (loading, failed, empty) leaves
+  // the chevron's slot empty, so its text lines up with the folders' names.
+  const slot = "w-5 items-center justify-center";
   const row = (entry: TreeEntry) => {
     const kind = noteKind(entry.id);
     return (
-      <View class={`${controlHeight} min-w-0 flex-1 flex-row items-center gap-1.5 pr-2`} style={{ paddingLeft: 8 + entry.depth * (touch ? 20 : 16) }}>
-        {kind ? (
-          <>
-            <View class="w-4" />
-            {kind === "loading" ? <Spinner size={iconSize.small} /> : kind === "failed" ? <Icon icon={AlertCircle} size={iconSize.small} class="text-destructive" /> : <View class="w-3.5" />}
-            <Text class={`line-clamp-1 flex-1 text-sm ${kind === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{entry.label}</Text>
-          </>
-        ) : (
-          <>
-            <Icon icon={ChevronRight} size={iconSize.small} class="text-faint group-aria-expanded:rotate-90" />
-            <View class="group-aria-expanded:hidden"><Icon icon={Folder} size={iconSize.base} class="text-muted-foreground" /></View>
-            <View class="hidden group-aria-expanded:flex"><Icon icon={FolderOpen} size={iconSize.base} class="text-muted-foreground" /></View>
-            <Text class="line-clamp-1 flex-1 text-sm text-foreground">{entry.label}</Text>
-            <If when={entry.id === home}><Text class="text-xs text-faint">Home</Text></If>
-          </>
-        )}
+      <View class={`${controlHeight} min-w-0 flex-1 flex-row items-center gap-1 pr-2`} style={{ paddingLeft: 4 + entry.depth * token("indent") }}>
+        <View class={slot}>{kind ? null : <Icon icon={ChevronRight} size={iconSize.inline} class="text-faint group-aria-expanded:rotate-90" />}</View>
+        <View class={slot}>
+          {kind === "loading" ? (
+            <Spinner size={iconSize.inline} />
+          ) : kind === "failed" ? (
+            <Icon icon={AlertCircle} size={iconSize.inline} class="text-destructive" />
+          ) : kind ? null : (
+            <>
+              <View class="group-aria-expanded:hidden"><Icon icon={Folder} size={iconSize.inline} class="text-muted-foreground" /></View>
+              <View class="hidden group-aria-expanded:flex"><Icon icon={FolderOpen} size={iconSize.inline} class="text-muted-foreground" /></View>
+            </>
+          )}
+        </View>
+        <Text class={`line-clamp-1 flex-1 pl-1 text-sm ${kind === "failed" ? "text-destructive" : kind ? "text-muted-foreground" : "text-foreground"}`}>{entry.label}</Text>
+        <If when={entry.id === home}><Text class="text-xs text-faint">Home</Text></If>
       </View>
     );
   };
 
+  // Decided as it opens, by the input and the room.
+  const asSheet = untracked(sheeted);
+  const canBrowse = () => hasSystemDialog(props.host);
+  const toggle = (
+    <Toggle
+      pressed={hidden()}
+      onChange={({ pressed }) => (hidden.set(pressed), reload())}
+      accessibilityLabel="Hidden folders"
+      tooltip={<Tip label="Hidden folders" />}
+      class={`group ${controlHeight} min-w-(--control) items-center justify-center rounded-(--radius-control) border border-border ${hover("hover:bg-hover")} aria-pressed:bg-selected ${focusRing}`}
+    >
+      <View class="group-aria-pressed:hidden"><Icon icon={EyeOff} size={iconSize.inline} class="text-muted-foreground" /></View>
+      <View class="hidden group-aria-pressed:flex"><Icon icon={Eye} size={iconSize.inline} class="text-foreground" /></View>
+    </Toggle>
+  );
+  const add = <Button variant="primary" label="Add" accessibilityLabel={`Add ${nameOf(chosen())}`} onPress={() => choose()} />;
   const body = (
     <>
-      <Text class="text-lg font-semibold text-foreground">{`Add a workspace on ${props.host.name}`}</Text>
+      <View class={`${controlHeight} flex-row items-center gap-3`}>
+        <Text role="header" class="line-clamp-1 flex-1 text-lg font-semibold text-foreground">{`Add a workspace on ${props.host.name}`}</Text>
+        {toggle}
+        {asSheet ? add : null}
+      </View>
       <Input
         value={typed()}
         onChange={({ value }) => (typed.set(value), reveal())}
@@ -198,7 +227,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         accessibilityLabel="Path"
         autoCapitalize="none"
         autoCorrect={false}
-        autoFocus={!touch}
+        autoFocus={!coarse()}
       />
       <View
         class="min-h-48 flex-1 rounded-(--radius-control) border border-border"
@@ -216,36 +245,25 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
           selected={selected()}
           onSelectedChange={({ selected: id }) => (selected.set(id), typed.set(id === "/" ? "/" : `${id}/`))}
           onAction={({ id }) => !noteKind(id) && choose(id)}
-          itemClass={`group rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${focusRing} ${terminal ? "selected:font-bold selected:text-primary" : ""}`}
-          renderItem={terminal ? undefined : row}
+          itemClass={`group rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${focusRing} ${cells ? "selected:font-bold selected:text-primary" : ""}`}
+          renderItem={cells ? undefined : row}
           accessibilityLabel="Folders"
         />
       </View>
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Checkbox
-          checked={hidden()}
-          onChange={({ checked }) => (hidden.set(checked), reload())}
-          class={`${controlHeight} flex-row items-center gap-2`}
-          indicatorClass="size-4 items-center justify-center rounded border border-input bg-field checked:border-primary checked:bg-primary"
-          indicator={<If when={hidden()}><Icon icon={Check} size={iconSize.tiny} class="text-primary-foreground" /></If>}
-        >
-          <Text class="text-sm text-muted-foreground">Hidden folders</Text>
-        </Checkbox>
-        <View class="flex-1" />
-        <If when={hasSystemDialog(props.host) && !touch}><Button label="Browse…" onPress={browse} /></If>
-        {inDialogOrder([
-          <Button label="Cancel" onPress={props.onClose} />,
-          <Button variant="primary" label="Add" accessibilityLabel={`Add ${nameOf(chosen())}`} onPress={() => choose()} />,
-        ])}
-      </View>
+      {asSheet ? null : (
+        <View class="flex-row items-center justify-end gap-2">
+          <If when={canBrowse()}><Button label="Browse…" onPress={browse} class="mr-auto" /></If>
+          {inDialogOrder([<Button label="Cancel" onPress={props.onClose} />, add])}
+        </View>
+      )}
     </>
   );
-  return touch ? (
-    <Sheet open onOpenChange={({ open }) => !open && props.onClose()} side="bottom" detents={["medium", "large"]} grabber grabberClass="self-center h-1 w-9 rounded-full bg-border" grabberAccessibilityLabel="Sheet height" popupClass="gap-3 rounded-t-(--radius-pane) bg-popover px-4 pt-2 pb-[env(safe-area-inset-bottom)]" backdropClass="bg-scrim" accessibilityLabel="Add a workspace">
-      {body}
-    </Sheet>
+  return asSheet ? (
+    <BottomSheet open onOpenChange={(open) => !open && props.onClose()} detents={["medium", "large"]} accessibilityLabel="Add a workspace">
+      <View class="flex-1 gap-3 px-4 pb-3">{body}</View>
+    </BottomSheet>
   ) : (
-    <Dialog open onClose={props.onClose} class="m-auto h-[70%] w-full max-w-lg gap-3 rounded-(--radius) border border-border bg-popover p-5 shadow-2xl" accessibilityLabel="Add a workspace">
+    <Dialog open onClose={props.onClose} class="m-auto h-[70%] w-full max-w-lg gap-3 rounded-(--radius) p-5" accessibilityLabel="Add a workspace">
       {body}
     </Dialog>
   );

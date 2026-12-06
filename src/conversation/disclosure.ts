@@ -1,0 +1,44 @@
+// What the user opened and closed in a session's conversation: a turn's steps, a row's detail. The conversation's list
+// reuses its cells for other turns and a session's view goes when another session shows, so this lives in data keyed
+// by session, then by id (a turn section's key, a call's id), in memory like the scroll places (`position.ts`). Only
+// explicit choices are kept; without one, the caller's default holds.
+import { cleanup, type Signal, signal } from "nsh";
+import { display } from "../settings/preferences";
+import type { ToolScope } from "./scope";
+
+type Scope = ReturnType<typeof ToolScope>;
+
+// One signal per session, so a toggle redraws only that session's rows.
+const sessions = new Map<string, Signal<Record<string, boolean>>>();
+const keyOf = (scope: Scope) => (scope ? `${scope.host.id}\n${scope.session}` : "");
+const choicesOf = (scope: Scope) => {
+  const key = keyOf(scope);
+  let found = sessions.get(key);
+  if (!found) sessions.set(key, (found = signal<Record<string, boolean>>({})));
+  return found;
+};
+
+/** The session's choices: `opened(id)` is the explicit one, if any; `choose` sets it. */
+export function disclosure(scope: Scope) {
+  const choices = choicesOf(scope);
+  return {
+    opened: (id: string): boolean | undefined => choices()[id],
+    choose: (id: string, open: boolean) => choices.update((all) => ({ ...all, [id]: open })),
+  };
+}
+
+/** Whether a turn section's steps are open: as chosen, else as Settings › Appearance says. */
+export const stepsOpen = (scope: Scope, section: string) => disclosure(scope).opened(section) ?? display().expandTools;
+
+// The shown conversation of each session flips the steps of the turn being read (`toggleSteps`).
+const togglers = new Map<string, () => void>();
+
+/** Lets `toggleSteps` reach this conversation's turn being read, until the caller's owner goes. */
+export function onToggleSteps(scope: Scope, toggle: () => void) {
+  const key = keyOf(scope);
+  togglers.set(key, toggle);
+  cleanup(() => togglers.get(key) === toggle && togglers.delete(key));
+}
+
+/** Opens or closes the steps of the turn being read in a session's shown conversation. */
+export const toggleSteps = (scope: Scope) => togglers.get(keyOf(scope))?.();

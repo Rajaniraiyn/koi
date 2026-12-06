@@ -1,7 +1,11 @@
-import { Text } from "nsh";
+// The composer's permission mode: a short flat choice (`Picker`), so the model picker's surface: a sheet for a finger
+// in a compact room, an anchored popover otherwise. Each mode shows its icon, name and what it allows; a mode that
+// gives up the agent's safeguards is tagged "Risky", its icon and tag in the destructive color, its name plain.
 import { Shield } from "nsh-icon-lucide";
 import type { PermissionMode } from "../host";
-import { Menu, MenuTrigger } from "../ui/menu";
+import { focusComposer } from "../app/focus";
+import { MenuTrigger } from "../ui/menu";
+import { Picker } from "../ui/picker";
 import { Tip } from "../ui/button";
 
 export function PermissionPicker(props: {
@@ -11,32 +15,34 @@ export function PermissionPicker(props: {
   placement?: "top" | "bottom";
   labeled?: boolean;
   compact?: boolean;
-  /** Whether the composer takes focus back on close (`Menu`'s `refocus`). */
+  /** Whether the composer takes focus back on close (default true). */
   refocus?: boolean;
 }) {
-  const chosen = () => props.modes.find((mode) => mode.id === props.value);
+  // None chosen: the agent's own default mode, with its icon and name, so Default reads the same everywhere.
+  const chosen = () => props.modes.find((mode) => mode.id === props.value) ?? props.modes.find((mode) => mode.isDefault) ?? props.modes[0];
   const label = () => chosen()?.label ?? "Default";
   return (
     <If when={props.modes.length}>
-      <Menu
+      <Picker
         placement={props.placement}
-        items={props.modes.map((mode) => ({ id: mode.id, label: mode.label, detail: mode.description, icon: mode.icon ?? Shield, destructive: mode.dangerous, checked: mode.id === props.value }))}
-        onSelect={props.onChange}
-        refocus={props.refocus}
+        value={chosen()?.id}
+        choices={props.modes.map((mode) => ({ id: mode.id, label: mode.label, detail: mode.description, icon: mode.icon ?? Shield, destructive: mode.dangerous, badge: mode.dangerous ? "Risky" : undefined }))}
+        onChange={props.onChange}
+        onClose={() => props.refocus !== false && focusComposer()}
         accessibilityLabel={`Permission mode: ${label()}`}
-        trigger={
+        title="Permission mode"
+        trigger={(open) => (
           <MenuTrigger
+            onPress={open}
             icon={chosen()?.icon ?? Shield}
             iconClass={chosen()?.dangerous ? "text-destructive" : undefined}
             accessibilityLabel={`Permission mode: ${label()}`}
             tooltip={<Tip label={`Permission mode: ${label()}`} detail={chosen()?.description} />}
-            chevron
-          >
-            <If when={props.labeled || !props.compact}>
-              <Text class="line-clamp-1 shrink text-sm font-medium text-foreground">{label()}</Text>
-            </If>
-          </MenuTrigger>
-        }
+            // Labelled, a chip: its icon inline with the name, then the disclosure mark; alone, an icon button's icon.
+            label={props.labeled || !props.compact ? label() : undefined}
+            chevron={props.labeled || !props.compact}
+          />
+        )}
       />
     </If>
   );

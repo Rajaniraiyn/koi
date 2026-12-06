@@ -1,5 +1,6 @@
 // What new sessions start with: what the workspace last used, else the machine's defaults (Settings), else the last used
-// agent and each agent's own model and default mode.
+// agent and each agent's own model and default mode. A dangerous mode (one that skips approvals) is not carried over
+// from a workspace's last session: a session starts in one only when the machine's defaults chose it.
 import { z } from "zod";
 import { type Agent, agentIds, eachAgent } from "./agents";
 import type { HostStorage } from "./storage";
@@ -26,9 +27,10 @@ export function createDefaults(storage: HostStorage, modesOf: (agent: Agent) => 
   const used = storage.persisted<Record<string, Choice>>("workspace-defaults", {}, z.record(z.string(), choiceSchema));
   const chosen = storage.persisted<Choice>("defaults", {}, choiceSchema);
 
-  const modeFor = (agent: Agent, mode?: string) => {
+  const modeFor = (agent: Agent, used?: string, machine?: string) => {
     const modes = modesOf(agent);
-    return (modes.find((each) => each.id === mode) ?? modes.find((each) => each.isDefault) ?? modes[0])?.id ?? "";
+    const kept = modes.find((each) => each.id === used && !each.dangerous) ?? modes.find((each) => each.id === machine);
+    return (kept ?? modes.find((each) => each.isDefault) ?? modes[0])?.id ?? "";
   };
   return {
     loaded: Promise.all([lastAgent.loaded, used.loaded, chosen.loaded]).then(() => {}),
@@ -40,7 +42,7 @@ export function createDefaults(storage: HostStorage, modesOf: (agent: Agent) => 
         agent,
         agents: eachAgent((id) => {
           const own = saved.agents?.[id];
-          return { model: own ? own.model : machine.agents?.[id]?.model, permissionMode: modeFor(id, own?.permissionMode ?? machine.agents?.[id]?.permissionMode) };
+          return { model: own ? own.model : machine.agents?.[id]?.model, permissionMode: modeFor(id, own?.permissionMode, machine.agents?.[id]?.permissionMode) };
         }),
       };
     },

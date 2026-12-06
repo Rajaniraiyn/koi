@@ -41,18 +41,24 @@ test("a workspace folds its sessions away, and the search field narrows them by 
   expect(inSidebar(app)).toBe(true);
   await app.press("label:Expand work");
   await app.waitFor("text:now");
+  // The search field opens from its icon in the sidebar's one top line.
+  expect(app.shows("label:Search sessions")).toBe(false);
+  await app.press("role:button[Search]");
   await app.type("label:Search sessions", "nothing like it");
   await app.waitFor("text:/No sessions match/");
   await app.press("label:Clear search");
   await app.waitUntil(() => inSidebar(app));
 });
 
-test("the draft's workspace is marked; with its last workspace removed, the machine says it has none and offers to add one", async () => {
+test("the draft adds no line and no fill to the sidebar; with its last workspace removed, the machine says it has none and offers to add one", async () => {
   const app = await open("./sidebar.preview.tsx", desktop);
   // No sessions yet: no search field.
   expect(app.shows("label:Search sessions")).toBe(false);
   await app.press("role:button[New session in work]");
-  await app.waitUntil(() => app.accessibility("label:Collapse work")?.selected === true);
+  await app.waitFor("label:Prompt");
+  // The main pane shows the draft; the sidebar stays quiet: its heading neither selected nor filled.
+  expect(app.accessibility("label:Collapse work")?.selected).toBeFalsy();
+  expect(app.viewStyle("id:sidebar-row >> nth=0")?.backgroundColor ?? null).toBeNull();
   app.onDialog(() => "Remove");
   await app.rightClick("label:Collapse work");
   await app.chooseMenuItem("Remove workspace");
@@ -61,7 +67,7 @@ test("the draft's workspace is marked; with its last workspace removed, the mach
   expect(app.shows("role:button[Add workspace on preview]")).toBe(false);
 });
 
-test("the sidebar's lines share one grid: one row height, the labels on one column, the marks on another", async () => {
+test("the sidebar's lines share one grid: one row height, the titles on their heading's edge, the meta trailing", async () => {
   const app = await open("./sidebar.preview.tsx", desktop);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
@@ -72,17 +78,31 @@ test("the sidebar's lines share one grid: one row height, the labels on one colu
     if (!layout) throw new Error(`${selector} is not on screen`);
     return layout;
   };
-  // A workspace's heading, a session's row, the search field and Settings: one height.
+  // A workspace's heading, a session's row, the search field and Settings: one height, on one leading edge.
   const heading = at("label:Collapse work");
   expect(at("label:Settings").height).toBe(heading.height);
-  expect(at("label:Search sessions").height).toBe(heading.height);
-  // The workspace's name, its session's title and the search field's text start on one line.
+  expect(at("label:Settings").x).toBe(heading.x);
+  // The workspace's name and its session's title start on one line, no lane before them.
   const column = at("text:work >> nth=0").x;
   expect(at("text:Hello >> nth=0").x).toBe(column);
-  expect(at("label:Search sessions").x).toBe(column);
-  expect(at("text:Settings >> nth=0").x).toBe(column);
-  // The session's state mark sits in the column before it, as wide as an icon.
+  // The session's state mark trails its title, inside the row.
   const mark = at("label:Needs approval >> nth=0");
-  expect(mark.x + mark.width).toBeLessThan(column);
-  expect(mark.x).toBeGreaterThan(heading.x);
+  expect(mark.x).toBeGreaterThan(column);
+  expect(mark.x + mark.width).toBeLessThanOrEqual(heading.x + heading.width);
+});
+
+test("a long press on a session row opens its actions in the app's sheet, titled by the session, never Android's popup menu", async () => {
+  const app = await open("./sidebar.preview.tsx", { platform: "android", width: 1000, height: 700 });
+  await app.press("role:button[New session in work]");
+  await app.type("label:Prompt", "Hello");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:now");
+  await app.longPress("text:now");
+  await app.waitFor("label:Hello >> text:Delete session…");
+  expect(app.menu()).toBeNull();
+  let asked = "";
+  app.onDialog((dialog) => ((asked = dialog.title ?? ""), "Delete"));
+  await app.press("label:Hello >> role:button[Delete session…]");
+  await app.waitUntil(() => asked === "Delete “Hello”?");
+  await app.waitFor(row, { state: "gone" });
 });

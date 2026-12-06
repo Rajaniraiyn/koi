@@ -1,40 +1,56 @@
+// The sidebar's lines: sessions, the workspace and machine headings over them, and free rows (Settings, a status).
+// No line has a fill at rest: the sidebar shows the window's material on the desktops and the page's blur in the phone's
+// drawer, and rows sit on either. Hover (a pointer's only), press and selection fill the row's own rounded shape.
 import { Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
+import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
+import { Glyph } from "./glyph";
+import { row } from "./scale";
 import { focusRing, hover } from "./states";
-import { terminal, touch } from "../lib/platform";
+import { type } from "./type";
+import { coarse } from "../lib/input";
+import { cells } from "../lib/traits";
 
+/** The list's geometry. The gaps follow the input: a finger's taller rows get a little more air between them. Read the
+ * getters in a binding (a JSX `class`). */
 export const list = {
   /** From the sidebar's edges to its rows, fields and cards. */
   inset: "px-(--pane-inset)",
-  /** Every line's least height (it grows with large text). */
-  height: touch ? "min-h-(--control-touch)" : "min-h-(--control-sm)",
+  /** Every line's least height: the `row` token, dense with a pointer, 44 or 48 for a finger; it grows with large text. */
+  height: row,
   radius: "rounded-(--radius-control)",
-  /** Inside a row, before its mark and after its last part. */
-  padding: terminal ? "pr-2" : "px-2",
+  /** Inside a row, before its first part and after its last. */
+  padding: cells ? "pr-2" : "px-2",
   /** Between a row's columns: its mark, its label, what trails it. */
   columns: "gap-2",
-  /** The mark column: an icon's width. */
-  mark: "w-(--icon) items-center justify-center",
-  /** Between a list's groups (workspaces). */
-  groups: "gap-3",
-  /** Between its sections (machines). */
-  sections: "gap-5",
+  /** The mark column: an inline icon's width (`iconSize.inline`). */
+  mark: "w-(--icon-sm) items-center justify-center",
+  /** Between the rows of one group, so each selection and hover keeps its own shape. */
+  get rows() {
+    return coarse() ? "gap-1" : "gap-0.5";
+  },
+  /** Between a list's groups (workspaces): the rhythm's gap. */
+  groups: "gap-(--space-gap)",
+  /** Between its sections (machines): the rhythm's section. */
+  sections: "gap-(--space-section)",
 };
 
+/** `item` a session or a free line; `group` a workspace's heading, quiet; `section` a machine's, the strongest. */
 type RowKind = "item" | "group" | "section";
 
 type RowProps = {
   label: string;
   kind?: RowKind;
-  /** Without one the mark column stays, empty, so labels line up. */
+  /** A leading icon in a column of an icon's width; without one the label starts at the row's edge. */
   mark?: JSX.Element;
   tone?: "strong" | "faint";
   selected?: boolean;
+  /** A heading that folds what it heads: a chevron follows its label. */
   expanded?: boolean;
-  /** After the label, inside the row's press. */
+  /** At the row's end, inside its press: the quiet meta (an age, a state, a count). */
   trailing?: JSX.Element;
-  /** A control at the row's end, outside its press; `states.revealed` hides it at rest. */
+  /** A control at the row's end, outside its press; `states.reveal()` hides it at rest under a pointer. */
   action?: JSX.Element;
   onPress?: () => void;
   accessibilityLabel?: string;
@@ -42,26 +58,34 @@ type RowProps = {
 };
 
 const labelClass = (props: RowProps) => {
-  if (props.kind === "section") return "text-xs font-semibold tracking-wide text-faint";
-  if (props.kind === "group") return `text-xs font-semibold ${props.selected ? "text-sidebar-foreground" : `text-muted-foreground ${hover("group-hover:text-sidebar-foreground")}`}`;
-  if (props.tone === "faint") return "text-sm text-faint";
-  return `text-sm ${props.tone === "strong" ? "font-medium text-sidebar-foreground" : props.selected ? "text-sidebar-foreground" : "text-sidebar-foreground/85"}`;
+  if (props.kind === "section") return `${type.label} font-semibold text-sidebar-foreground`;
+  if (props.kind === "group") return `${type.meta} font-medium text-muted-foreground ${hover("group-hover:text-sidebar-foreground")}`;
+  if (props.tone === "faint") return `${type.body} text-faint`;
+  if (props.tone === "strong") return `${type.body} font-medium text-sidebar-foreground`;
+  return `${type.body} ${props.selected ? "text-sidebar-foreground" : "text-sidebar-foreground/80"}`;
 };
 
 export function Row(props: RowProps) {
   const content = (
     <>
-      <If when={terminal}>
+      <If when={cells}>
         <Text class="font-bold text-primary">{props.selected ? "▌" : " "}</Text>
       </If>
-      <View class={list.mark}>{props.mark}</View>
-      <Text class={`line-clamp-1 flex-1 ${labelClass(props)}`}>{props.label}</Text>
+      <If when={props.mark}>
+        <View class={list.mark}>{props.mark}</View>
+      </If>
+      <View class="min-w-0 flex-1 flex-row items-center gap-1">
+        <Text class={`line-clamp-1 shrink ${labelClass(props)}`}>{props.label}</Text>
+        <If when={props.expanded !== undefined}>
+          <Glyph icon={props.expanded ? ChevronDown : ChevronRight} role="mark" class="text-faint" />
+        </If>
+      </View>
       {props.trailing}
     </>
   );
   const inner = `min-w-0 flex-1 self-stretch flex-row items-center ${list.columns} ${list.padding} ${list.radius}`;
   return (
-    <View ref={props.ref} class={`group ${list.height} min-w-0 flex-row items-center ${list.radius} ${props.selected ? "bg-selected" : hover("hover:bg-hover")}`}>
+    <View ref={props.ref} testID="sidebar-row" class={`group ${list.height} min-w-0 flex-row items-center ${list.radius} ${props.selected ? "bg-selected" : hover("hover:bg-hover")}`}>
       {props.onPress ? (
         <Button
           onPress={props.onPress}
@@ -94,7 +118,7 @@ export function SidebarRow(props: { selected?: boolean; onPress: () => void; acc
       accessibilityLabel={props.accessibilityLabel}
       class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} active:bg-selected selected:bg-selected ${focusRing}`}
     >
-      <If when={terminal}>
+      <If when={cells}>
         <Text class="font-bold text-primary">{props.selected ? "▌" : " "}</Text>
       </If>
       {props.children}

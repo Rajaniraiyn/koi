@@ -1,10 +1,10 @@
 import { cleanup, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { ArrowUp } from "nsh-icon-lucide";
 import { followUp, sendKey } from "../settings/preferences";
-import { iconSize } from "../ui/scale";
-import { touch } from "../lib/platform";
+import { iconSize, slopFor } from "../ui/scale";
+import { hardwareKeyboard } from "../lib/input";
 import { focusRing } from "../ui/states";
 import { Tip } from "../ui/button";
 
@@ -38,6 +38,9 @@ export function holdStop(busy: () => boolean, onStop: () => (() => void) | undef
   };
 }
 
+/** One round button: Stop while the agent works and nothing is typed, Send (steering the turn) once there is text. A round button a little smaller than a control, whose press reaches past it to a full target. */
+const round = "h-(--control-sm) w-(--control-sm)";
+
 export function SendControls(props: {
   busy: boolean;
   empty: boolean;
@@ -52,28 +55,32 @@ export function SendControls(props: {
   const otherLabel = () => (followUp() === "queue" ? "steers the running turn instead" : "queues it for when the turn ends");
   const off = () => props.empty || props.disabled;
   return (
-    <View class="flex-row items-center gap-1.5">
-      <If when={props.busy && props.stoppable}>
+    <View class="flex-row items-center">
+      <If
+        when={props.busy && props.stoppable && props.empty}
+        else={
+          <Button
+            accessibilityLabel={props.busy ? intentLabel() : "Send"}
+            disabled={off()}
+            onPress={props.onSend}
+            tooltip={<Tip label={props.busy ? intentLabel() : "Send"} shortcut={sendKey()} detail={props.busy && hardwareKeyboard() ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />}
+            hitSlop={slopFor("control-sm")}
+            class={`${round} items-center justify-center rounded-full bg-primary hover:opacity-90 active:opacity-75 disabled:bg-selected ${focusRing}`}
+          >
+            <Icon icon={ArrowUp} size={iconSize.control} class={off() ? "text-muted-foreground" : "text-primary-foreground"} />
+          </Button>
+        }
+      >
         <Button
           accessibilityLabel="Stop"
           accessibilityState={{ busy: props.stopping }}
           disabled={props.stopping}
           onPress={props.onStop}
           tooltip={<Tip label={props.stopping ? "Stopping…" : "Stop"} shortcut={props.stopping ? undefined : "escape"} />}
-          class={`size-8 items-center justify-center rounded-full bg-foreground hover:opacity-90 active:opacity-75 disabled:opacity-40 ${focusRing}`}
+          hitSlop={slopFor("control-sm")}
+          class={`${round} items-center justify-center rounded-full bg-foreground hover:opacity-90 active:opacity-75 disabled:opacity-40 ${focusRing}`}
         >
           <View class="size-2.5 rounded-xs bg-background" />
-        </Button>
-      </If>
-      <If when={!props.busy || !props.empty}>
-        <Button
-          accessibilityLabel={props.busy ? intentLabel() : "Send"}
-          disabled={off()}
-          onPress={props.onSend}
-          tooltip={<Tip label={props.busy ? intentLabel() : "Send"} shortcut={sendKey()} detail={props.busy && !touch ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />}
-          class={`size-8 items-center justify-center rounded-full bg-primary hover:opacity-90 active:opacity-75 disabled:bg-selected ${focusRing}`}
-        >
-          <Icon icon={ArrowUp} size={iconSize.base} class={off() ? "text-muted-foreground" : "text-primary-foreground"} />
         </Button>
       </If>
     </View>

@@ -50,12 +50,12 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
       return host.listFiles(workspace, dir);
     },
     async resume(session, requestId) {
-      const { messages, stream } = host.resume(session);
+      const { messages, stream, error } = host.resume(session);
       void following.get(session)?.cancel();
       const reader = stream?.getReader();
       following.set(session, reader);
       if (reader) void forward(reader, requestId);
-      return { messages, streaming: Boolean(reader) };
+      return { messages, streaming: Boolean(reader), error };
     },
     async followTerminal(id, from) {
       terminals.get(id)?.();

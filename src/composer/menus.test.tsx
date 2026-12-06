@@ -1,25 +1,125 @@
-import { expect, open, test } from "nsh/test";
+import { type App, expect, open, test } from "nsh/test";
 
-// iOS and Android system menus cannot be opened headless: these check what the app draws around them.
+/** In a compact room the composer rests as a pill without its chips: focusing its text grows it into the card. */
+const inUse = (app: App, scope = "") => app.press(`${scope}label:Prompt >> nth=0`);
 
-test("on iOS the model and permission pickers are the system's menus, not drawn popups", async () => {
-  const app = await open("../conversation/session.preview.tsx", { platform: "ios" });
-  await app.waitFor("label:Prompt");
-  expect(app.shows("role:button[Model]")).toBe(true);
-  expect(app.shows("label:Permission mode: Default")).toBe(true);
-  expect(app.shows("label:Search models")).toBe(false);
+// The model picker decides by room and input: a finger in a compact room gets the sheet sectioned by agent; a pointer,
+// a keyboard or room gets the T3 Code-style popover (an agent rail beside a searchable list), sized to the window.
+// The permission mode is a short one (a `Picker`) on the same surface. Either sheet has a grabber and no close button.
+
+test("on Android pressing the model chip opens the sheet of the agent's models, in a session and in a bare composer", async () => {
+  for (const entry of ["../conversation/session.preview.tsx", "./composer.preview.tsx"]) {
+    const app = await open(entry, { platform: "android" });
+    await inUse(app);
+    await app.waitFor("role:button[Model] >> nth=0");
+    await app.press("role:button[Model] >> nth=0");
+    await app.waitFor("label:Models >> text:Select model");
+    await app.waitFor("label:Models >> role:menuitemradio[Sonnet 5.5]");
+    // A finger has no search field to cover with its keyboard.
+    expect(app.shows("label:Search models")).toBe(false);
+  }
 });
 
-test("on Android the model picker is a sheet of every agent's models, and choosing one closes it", async () => {
+test("the model sheet: a section per agent, the session's first, older models folded behind one row, and choosing one closes it", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "android" });
-  await app.waitFor("label:Prompt");
+  await inUse(app);
   await app.press("role:button[Model]");
-  await app.waitFor("label:Models >> text:Claude Code");
-  await app.waitFor("label:Models >> text:Codex");
-  expect(app.shows("label:Search models")).toBe(true);
-  await app.press("label:Models >> text:Sonnet 5.5");
+  await app.waitFor("label:Models >> role:header[Claude Code]");
+  expect(app.shows("label:Models >> role:header[Codex]")).toBe(true);
+  // The session's agent comes first.
+  const claude = app.layout("label:Models >> role:header[Claude Code]");
+  const codex = app.layout("label:Models >> role:header[Codex]");
+  expect(Boolean(claude && codex && claude.y < codex.y)).toBe(true);
+  expect(app.shows("label:Models >> text:GPT-6.2-Sol")).toBe(true);
+  expect(app.shows("label:Models >> text:Opus 4.7")).toBe(false);
+  await app.press("label:Models >> role:button[Older Claude Code models]");
+  await app.waitFor("label:Models >> text:Opus 4.7");
+  await app.press("label:Models >> role:button[Hide older Claude Code models]");
+  await app.waitFor("label:Models >> text:Opus 4.7", { state: "gone" });
+  // No close button and no tick: the chosen row is filled, and checked for screen readers.
+  expect(app.shows("label:Models >> role:button[Close]")).toBe(false);
+  expect(app.accessibility("label:Models >> role:menuitemradio[Opus 5.5]")?.checked).toBe("true");
+  await app.press("label:Models >> role:menuitemradio[Sonnet 5.5]");
   await app.waitFor("label:Models", { state: "gone" });
-  await app.waitFor("text:Sonnet 5.5");
+  await app.waitFor("role:button[Model] >> text:Sonnet 5.5");
+});
+
+test("a finger favorites a model with a long press on its row; it then shows under Favorites", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "android" });
+  await inUse(app, "label:Narrow >> ");
+  await app.press("label:Narrow >> role:button[Model]");
+  await app.waitFor("label:Models >> role:menuitemradio[Sonnet 5.5]");
+  // A finger has no star to aim at.
+  expect(app.shows("label:Add Sonnet 5.5 to favorites")).toBe(false);
+  await app.longPress("label:Models >> role:menuitemradio[Sonnet 5.5]");
+  await app.waitFor("label:Models >> role:header[Favorites]");
+  expect(app.count("label:Models >> role:menuitemradio[Sonnet 5.5]")).toBe(2);
+});
+
+test("on a phone the permission mode is the model's sheet: each mode's name and what it allows, the risky one tagged, and the model chip keeps its model", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "android" });
+  await inUse(app);
+  await app.press("label:Permission mode: Default");
+  await app.waitFor("label:Permission mode >> role:menuitemradio[Bypass permissions]");
+  expect(app.shows("label:Permission mode sheet height")).toBe(true);
+  expect(app.accessibility("label:Permission mode >> role:menuitemradio[Default]")?.checked).toBe("true");
+  expect(app.shows("text:Bypasses all permission checks.")).toBe(true);
+  expect(app.shows("text:Risky")).toBe(true);
+  await app.press("label:Permission mode >> role:menuitemradio[Plan]");
+  await app.waitFor("label:Permission mode: Plan");
+  // The model chip kept its model through the change, never falling back to loading.
+  expect(app.shows("label:Loading models")).toBe(false);
+  expect(app.shows("role:button[Model] >> text:Opus 5.5")).toBe(true);
+  await app.press("label:Permission mode: Plan");
+  await app.press("label:Permission mode >> role:menuitemradio[Default]");
+  await app.waitFor("label:Permission mode: Default");
+  expect(app.shows("label:Loading models")).toBe(false);
+});
+
+test("with a pointer in a wide room the permission mode is an anchored popover, titled like the model's", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "linux", width: 900, height: 700 });
+  await app.hover("label:Wide >> label:Permission mode: Default");
+  await app.press("label:Wide >> label:Permission mode: Default");
+  await app.waitFor("label:Permission mode >> role:menuitemradio[Plan]");
+  expect(app.shows("label:Permission mode >> text:Permission mode")).toBe(true);
+  expect(app.shows("label:Permission mode sheet height")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Permission mode >> role:menuitemradio[Plan]", { state: "gone" });
+});
+
+test("on iOS the permission picker is the system's menu; the layered model picker is the app's sheet", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "ios" });
+  await app.waitFor("label:Prompt");
+  await inUse(app);
+  expect(app.shows("label:Permission mode: Default")).toBe(true);
+  await app.press("role:button[Model]");
+  await app.waitFor("label:Models >> text:Select model");
+});
+
+test("with a keyboard in a wide window the model picker is the popover: an agent rail, a search, dense rows, the chosen one filled", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "linux", width: 1000, height: 700 });
+  await app.waitFor("role:button[Model]");
+  await app.keyboard.press("mod+shift+m");
+  await app.waitFor("role:option[Sonnet 5.5]");
+  expect(app.shows("label:Search models")).toBe(true);
+  expect(app.shows("role:button[Codex]")).toBe(true);
+  expect(app.shows("label:Models sheet height")).toBe(false);
+  expect(app.accessibility("role:option[Opus 5.5]")?.checked).toBe("true");
+});
+
+test("in a short, narrow window the model popover shrinks to fit inside it, its list scrolling", async () => {
+  for (const size of [{ width: 420, height: 360 }, { width: 1000, height: 300 }]) {
+    const app = await open("../conversation/session.preview.tsx", { platform: "linux", ...size });
+    // A compact room's composer rests as a pill: focusing its text grows it into the card with its chips. Then the
+    // mouse is the input in use again.
+    await app.press("label:Prompt >> nth=0");
+    await app.waitFor("role:button[Model]");
+    await app.hover("role:button[Model]");
+    await app.keyboard.press("mod+shift+m");
+    await app.waitFor("role:option[Sonnet 5.5]");
+    const list = app.layout("label:Models >> nth=0");
+    expect(Boolean(list && list.y >= 0 && list.x >= 0 && list.y + list.height <= size.height && list.x + list.width <= size.width)).toBe(true);
+  }
 });
 
 test("on the desktops the model picker's trigger names the model and Mod+Shift+M in its tooltip", async () => {
@@ -27,4 +127,23 @@ test("on the desktops the model picker's trigger names the model and Mod+Shift+M
   await app.hover("label:Wide >> role:button[Model]");
   await app.waitFor("text:Model: Opus 4.7");
   await app.waitFor("text:⇧⌘M");
+});
+
+test("on a phone the model sheet is the topmost layer: a hardware Escape or a drag down closes it, and an approval under it still waits", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "android" });
+  await app.type("label:Prompt", "hi");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Allow]");
+  await app.press("role:button[Model]");
+  await app.waitFor("label:Models >> text:Sonnet 5.5");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Models", { state: "gone" });
+  expect(app.shows("role:button[Allow]")).toBe(true);
+  await app.press("role:button[Model]");
+  await app.waitFor("label:Models >> text:Sonnet 5.5");
+  // No close button: the grabber drags it away.
+  expect(app.shows("label:Models >> role:button[Close]")).toBe(false);
+  await app.drag("label:Models sheet height", { x: 0, y: 600 });
+  await app.waitFor("label:Models", { state: "gone" });
+  expect(app.shows("role:button[Allow]")).toBe(true);
 });

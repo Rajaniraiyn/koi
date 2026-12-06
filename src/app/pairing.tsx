@@ -8,7 +8,7 @@ import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { messageOf } from "../lib/errors";
-import { web } from "../lib/platform";
+import { inPage } from "../lib/traits";
 import { AddMachineDialog } from "./add-machine";
 import { pairingDialog } from "./nav";
 import { QrCode } from "./qr-code";
@@ -40,7 +40,7 @@ export function PairingCodeDialog() {
 export const ConnectDialog = () => (
   <>
     <AddMachineDialog />
-    <If when={web}>
+    <If when={inPage}>
       <BrowserPairing />
     </If>
   </>

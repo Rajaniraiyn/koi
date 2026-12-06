@@ -1,8 +1,8 @@
 import { keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { Icon } from "nsh-icon";
-import { phone } from "../lib/platform";
+import { Icon } from "../ui/glyph";
+import { hardwareKeyboard } from "../lib/input";
 import { Input } from "../ui/input";
 import { controlHeight, iconSize } from "../ui/scale";
 import type { PanelKind, Tile, Where } from "./kind";
@@ -18,7 +18,7 @@ export type Offer = Pick<PanelKind<Panel>, "kind" | "name" | "icon" | "tile" | "
 
 export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (panel: Panel) => void }) {
   const width = signal(0);
-  const columns = () => (phone || width() < gridWidth.two ? 1 : width() < gridWidth.three ? 2 : 3);
+  const columns = () => (width() < gridWidth.two ? 1 : width() < gridWidth.three ? 2 : 3);
   const tiles = () => props.offers.flatMap((offer) => (offer.tile && (offer.tile.offered?.(props) ?? true) ? [{ ...offer, tile: offer.tile }] : []));
   const sections = () => props.offers.flatMap((offer) => offer.suggest?.(props) ?? []).filter((section) => section.rows.length);
 
@@ -56,7 +56,9 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
     onFocusOut: () => focused === index && (focused = -1),
   });
   const rowAt = (section: number, index: number) => tiles().length + sections().slice(0, section).reduce((sum, each) => sum + each.rows.length, 0) + index;
-  const shortcut = (tile: Tile<Panel>) => (tile.shortcut ? keymap.label(keys[tile.shortcut]) : undefined);
+  // Touch screens have no keys to show.
+  // A keystroke means something only with a keyboard at hand: a phone's keyboard or a desktop's, not a finger's alone.
+  const shortcut = (tile: Tile<Panel>) => (tile.shortcut && hardwareKeyboard() ? keymap.label(keys[tile.shortcut]) : undefined);
 
   return (
     <Scroll accessibilityLabel="Launcher" class="flex-1 bg-background" contentClass="gap-5 p-4">
@@ -80,7 +82,7 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
                   >
                     <View class="flex-row items-center gap-2">
                       <View class="size-7 items-center justify-center rounded-(--radius-control) bg-muted">
-                        <Icon icon={offer().icon} size={iconSize.base} class="text-foreground" />
+                        <Icon icon={offer().icon} size={iconSize.control} class="text-foreground" />
                       </View>
                       <If when={columns() > 1}>
                         <View class="flex-1" />
@@ -102,7 +104,7 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
         <If when={asking()}>
           {(shown) => (
             <View class="flex-row items-center gap-2">
-              <Icon icon={shown().icon} size={iconSize.base} class="text-muted-foreground" />
+              <Icon icon={shown().icon} size={iconSize.control} class="text-muted-foreground" />
               <Input
                 ref={(node) => (field = node)}
                 value={typed()}
@@ -164,7 +166,7 @@ function Row(props: { ref: (node: ViewRef) => void; onFocusIn: () => void; onFoc
         onPress={props.onPress}
         class={`${controlHeight} flex-row items-center gap-2 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected ${focusRing}`}
       >
-        <Icon icon={props.icon} size={iconSize.small} class="text-muted-foreground" />
+        <Icon icon={props.icon} size={iconSize.inline} class="text-muted-foreground" />
         <Text class="line-clamp-1 shrink text-sm text-foreground">{props.title}</Text>
         <If when={props.detail}>{(detail) => <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{detail()}</Text>}</If>
       </Button>

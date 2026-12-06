@@ -1,7 +1,8 @@
-import { computed, signal, Text, View } from "nsh";
-import { display } from "../settings/preferences";
+import { computed, Text, View } from "nsh";
 import type { ToolPart } from "../host/messages";
 import { Approve, ApprovalBar } from "./approval";
+import { material } from "../ui/material";
+import { disclosure } from "./disclosure";
 import { Counts, countsOf } from "./file-changes";
 import { fileActions, withButtons } from "./file-actions";
 import { Row } from "./row";
@@ -22,27 +23,34 @@ const stateOf = (part: ToolPart) => (part.state === "approval-responded" && !par
 const isRunning = (part: ToolPart) =>
   part.state === "input-streaming" || part.state === "input-available" || (part.state === "approval-responded" && part.approval.approved);
 
-/** The id of the reply holding a call, which is the turn the changes panel shows. */
-const turnOf = (scope: ReturnType<typeof ToolScope>, toolCallId: string) =>
-  scope?.host.chat(scope.session).messages.findLast((message) => message.parts.some((part) => "toolCallId" in part && part.toolCallId === toolCallId))?.id;
+/** The turn holding a call, by its prompt's id (else the reply's), which the changes panel shows. */
+function turnOf(scope: ReturnType<typeof ToolScope>, toolCallId: string) {
+  const messages = scope?.host.chat(scope.session).messages ?? [];
+  const at = messages.findLastIndex((message) => message.parts.some((part) => "toolCallId" in part && part.toolCallId === toolCallId));
+  return at < 0 ? undefined : (messages.slice(0, at).findLast((message) => message.role === "user") ?? messages[at]).id;
+}
+
+/** A tool server's error without the protocol's wrapping: "MCP error -32000: Connection closed" reads "Connection closed". */
+const tidy = (text: string | undefined) => text?.replace(/^MCP error -?\d+:\s*/, "");
 
 export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
-  const error = () => (props.part.state === "output-error" ? props.part.errorText : undefined);
+  const error = () => (props.part.state === "output-error" ? tidy(props.part.errorText) : undefined);
   const denial = () => (props.part.state === "output-denied" ? props.part.approval.reason : undefined);
   const approval = () => (props.part.state === "approval-requested" ? props.part.approval.id : undefined);
-  const opened = signal<boolean>();
-  const open = () => approval() !== undefined || (opened() ?? (error() !== undefined || shown().open === true || display().expandTools));
+  // Kept by call id, so it survives the list reusing this row for another turn.
+  const choices = disclosure(scope);
+  const open = () => approval() !== undefined || (choices.opened(props.part.toolCallId) ?? (error() !== undefined || shown().open === true));
   // The workspace is read as a value so session list changes do not rebuild every row's look.
   const workspace = computed(() => workspaceIn(scope));
   const shown = computed(() => look(props.part, workspace()));
   const actions = computed(() => fileActions(scope, shown().file, () => turnOf(scope, props.part.toolCallId)));
   const counts = () => {
-    const each = shown().file?.changed && props.part.state !== "approval-requested" ? countsOf(props.part) : undefined;
+    const each = shown().file?.changed ? countsOf(props.part) : undefined;
     return each && (each.added || each.removed) ? each : undefined;
   };
   return (
-    <View class={approval() ? "gap-2 rounded-(--radius) border border-border bg-card px-3 py-2" : ""}>
+    <View class={approval() ? `gap-2 rounded-(--radius) px-3 py-2 ${material("card").class}` : ""}>
       <Row
         icon={shown().icon}
         title={shown().title}
@@ -52,11 +60,12 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
         waiting={props.part.state === "approval-requested"}
         running={isRunning(props.part)}
         trailing={<If when={counts()}>{(each) => <Counts {...each()} />}</If>}
-        detail={withButtons(shown().detail, shown().file?.changed ? actions() : undefined)}
+        // An edit's diff ends in its file's actions; View diff only once the edit went through (`fileActions`).
+        detail={withButtons(shown().detail, actions())}
         card={withButtons(shown().card, actions())}
         menu={actions()}
         open={open()}
-        onToggle={() => opened.set(!open())}
+        onToggle={() => choices.choose(props.part.toolCallId, !open())}
       />
       <If when={error()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-destructive">{text()}</Text>}</If>
       <If when={denial()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-muted-foreground">{text()}</Text>}</If>

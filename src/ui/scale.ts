@@ -1,21 +1,63 @@
+// Control geometry from the theme's target tokens, which follow the input in use (`src/settings/tokens.ts`): dense
+// for a mouse, trackpad or pen, the OS's touch sizes after a finger. The classes never change; the tokens under them do.
 import { token } from "nsh";
-import { touch } from "../lib/platform";
 
-export const control = touch ? "h-(--control-touch) min-w-(--control-touch)" : "h-(--control) min-w-(--control)";
-export const controlHeight = touch ? "min-h-(--control-touch)" : "min-h-(--control)";
-export const small = touch ? "h-(--control-sm-touch)" : "h-(--control-sm)";
-export const smallHeight = touch ? "min-h-(--control-sm-touch)" : "min-h-(--control-sm)";
+export const control = "h-(--control) min-w-(--control)";
+export const controlHeight = "min-h-(--control)";
+/** A drawn button's height (`--button`): under a finger's target, which its slop makes up (`slopFor("button")`). */
+export const buttonHeight = "min-h-(--button)";
+export const small = "h-(--control-sm)";
+export const smallHeight = "min-h-(--control-sm)";
 export const tiny = "h-(--control-xs) min-w-(--control-xs)";
+/** A list row; `rowLarge` one with a detail line. */
+export const row = "min-h-(--row)";
+export const rowLarge = "min-h-(--row-lg)";
+/** A bar over a page or panel, as tall as the scale's: `--bar`, `--bar-short` in a short room. */
+export const bar = "min-h-(--bar)";
+export const shortBar = "min-h-(--bar-short)";
+/** A bar's row: its controls `--bar-inset` from its edges and `--bar-gap` apart. */
+export const barRow = "flex-row items-center px-(--bar-inset) gap-(--bar-gap)";
 
-/** Icon sizes in points. */
+/** The spacing rhythm: from a page's or card's edge to its content, between related parts, between sections. */
+export const space = {
+  inset: "p-(--space-inset)",
+  insetX: "px-(--space-inset)",
+  insetY: "py-(--space-inset)",
+  gap: "gap-(--space-gap)",
+  section: "gap-(--space-section)",
+};
+
+/** Icon sizes in points, by role. Read them in a binding (a JSX prop). */
 export const iconSize = {
-  get base() {
-    return token("icon");
-  },
-  get small() {
-    return token("icon-sm");
-  },
-  get tiny() {
+  /** A disclosure mark beside meta text (a heading's chevron). */
+  get mark() {
     return token("icon-xs");
   },
+  /** Inline with body text: a row's mark, a field's, a button's beside its label. */
+  get inline() {
+    return token("icon-sm");
+  },
+  /** An icon button's. */
+  get control() {
+    return token("icon");
+  },
+  /** In a header or toolbar. */
+  get bar() {
+    return token("icon-bar");
+  },
+  /** An empty state's one picture. */
+  get hero() {
+    return token("icon-hero");
+  },
 };
+
+/** The icon roles `Glyph` takes. */
+export type IconRole = "mark" | "inline" | "control" | "bar" | "hero";
+
+type Frame = "control" | "button" | "control-sm" | "control-xs" | "row";
+
+/** The hit slop rule: a pressable drawn smaller than the input's least target (`--target`) takes presses that far past
+ * its frame, so a chip or segment keeps its look and still gets a full target on touch. Read it in a binding. */
+export const slopFor = (frame: Frame) => Math.max(0, (token("target") - token(frame)) / 2);
+/** A chip's (`control-xs`) slop. */
+export const hitSlop = () => token("hit-slop");

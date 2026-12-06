@@ -6,7 +6,7 @@ import templateIcon from "../assets/tray.svg";
 import colorIcon from "../assets/tray-color.svg";
 import type { Host, SessionInfo } from "../host";
 import { isUnread, settingsOpen } from "./nav";
-import { mac } from "../lib/platform";
+import { conventions } from "../lib/traits";
 
 /** The sessions waiting on you across `hosts`: an approval pending, or a turn that finished out of sight (reactive). */
 export const waitingCount = (hosts: Host[]) =>
@@ -38,7 +38,7 @@ export function hideMain() {
 }
 
 /** Whether closing the main window hides it instead of quitting: macOS only. */
-export const hidesOnClose = mac;
+export const hidesOnClose = conventions.closeHides;
 
 const plural = (count: number) => (count === 1 ? "1 session waits on you" : `${count} sessions wait on you`);
 
@@ -51,7 +51,7 @@ export function showPresence(hosts: Accessor<Host[]>) {
   const progress = computed(() => progressFor(hosts().flatMap((host) => host.sessions().flatMap((session) => activityOf(host, session) ?? []))));
   effect(() => Window.get("main")?.set({ progress: progress() }));
   Application.on("reopen", showMain);
-  const icon = mac ? templateIcon : colorIcon; // macOS draws an SVG as a template in the menu bar's color
+  const icon = conventions.trayIcon === "template" ? templateIcon : colorIcon; // macOS draws an SVG as a template in the menu bar's color
   const menu: MenuItem[] = [{ label: "Show Koi", onSelect: showMain }, { type: "separator" }, { role: "quit", label: "Quit Koi" }];
   effect(() => {
     const waiting = count();

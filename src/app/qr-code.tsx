@@ -1,10 +1,10 @@
 // Dark modules on white with a quiet zone whatever the theme; half-block characters in a terminal.
 import { Canvas, Text } from "nsh";
 import { encode, renderUnicodeCompact } from "uqr";
-import { terminal } from "../lib/platform";
+import { cells } from "../lib/traits";
 
 export function QrCode(props: { value: string; size: number; accessibilityLabel: string }) {
-  if (terminal) return <Text accessibilityLabel={props.accessibilityLabel}>{renderUnicodeCompact(props.value)}</Text>;
+  if (cells) return <Text accessibilityLabel={props.accessibilityLabel}>{renderUnicodeCompact(props.value)}</Text>;
   return (
     <Canvas
       class="rounded-(--radius)"

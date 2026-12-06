@@ -71,8 +71,9 @@ test("the current session's commands, its permission modes as a list of their ow
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("text:echo: Hello");
-  // The command asking to run shows in full before it is allowed.
-  expect(app.shows("label:Command")).toBe(true);
+  // The command asking to run shows in full before it is allowed: a short one is its row's title.
+  expect(app.shows("text:Needs approval")).toBe(true);
+  expect(app.shows("text:/^ls$/")).toBe(true);
   // Mod+N opens a draft beside it, in its workspace, and makes no session.
   await app.keyboard.press("mod+n");
   await app.waitFor("label:Prompt");

@@ -1,0 +1,195 @@
+// The stacked layout's panels: one full-height page over the conversation, as phones open a detail. It slides in from the
+// trailing edge over a dimmed conversation and goes back the way phones go back: its back button, Android's back
+// (following the predictive back gesture), or a swipe toward the trailing edge, tracked by the finger and settled
+// with the release's velocity, as the sessions drawer is from the other side. A swipe toward the leading edge over
+// the conversation brings it back while panels are open: sessions, conversation and panels lie left to right.
+// Its header names the panel shown, whose title is the menu of the open panels; every panel stays mounted, so a
+// terminal, a page or a scroll position is as it was left.
+import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
+import type { JSX } from "nsh/jsx-runtime";
+import { BackHandler } from "nsh/mobile";
+import { ArrowLeft, ChevronLeft, Plus, X } from "nsh-icon-lucide";
+import { drawerSpring } from "../app/sessions-drawer";
+import { coarse } from "../lib/input";
+import { conventions } from "../lib/traits";
+import { IconButton } from "../ui/button";
+import { headerHeight } from "../ui/title-bar";
+import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
+
+/** How far ahead a flick carries the page when it decides open or shut (seconds of its release velocity). */
+const projection = 0.2;
+/** How far the predictive back gesture moves the page before letting go, of its width. */
+const peek = 0.3;
+const swipe = { activeOffsetX: 12, failOffsetY: 12 } as const;
+
+/** The page's state, which the dock drives: the open panels, the one shown, whether the page is up. */
+export type PhonePage = ReturnType<typeof createPhonePage>;
+
+/** The page of `panels` (the open panels' keys, in the layout's order). */
+export function createPhonePage(panels: () => string[]) {
+  const open = signal(false);
+  /** The panels shown, the latest last: one closed gives its place to the one seen before it. */
+  const seen = signal<string[]>([]);
+  return {
+    panels,
+    shown: computed(() => seen().findLast((key) => panels().includes(key)) ?? panels().at(-1)),
+    open: () => open(),
+    setOpen: open.set,
+    /** Shows the panel at `key`, bringing the page up. */
+    show(key: string) {
+      seen.update((all) => [...all.filter((each) => each !== key && untracked(panels).includes(each)), key]);
+      open.set(true);
+    },
+  };
+}
+
+export function PhonePanels(props: {
+  page: PhonePage;
+  title: (key: string) => string;
+  icon: (key: string) => string;
+  content: (key: string) => JSX.Element;
+  onNew: () => void;
+  onClose: (key: string) => void;
+  children: JSX.Element;
+}) {
+  const page = props.page;
+
+  const width = () => windowSize().width;
+  // How far the page is from covering the screen, in points: 0 up, `width()` gone. Drags drive it on the UI thread.
+  const x = createAnimatedValue(untracked(width));
+  const offset = () => x.interpolate({ inputRange: [0, width()], outputRange: [0, width()], extrapolate: "clamp" });
+  const dim = () => x.interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
+
+  // Placed while it is up, moving or dragged; out of the layout at rest away, its panels still mounted.
+  const out = signal(false);
+  let target = untracked(width);
+  const moveTo = async (to: number, velocity?: number) => {
+    target = to;
+    if (to === 0) out.set(true);
+    if (reduceMotion()) x.set(to);
+    else await x.spring(to, { ...drawerSpring, velocity });
+    if (target > 0) out.set(false);
+  };
+  effect(() => {
+    const to = page.open() ? 0 : width();
+    untracked(() => to !== target && void moveTo(to));
+  });
+  // Nothing left to show (another session took its panels): the page goes.
+  effect(() => {
+    if (!page.panels().length) untracked(() => page.setOpen(false));
+  });
+
+  const release = (value: number | undefined, velocity: number) => {
+    const at = Math.max(0, Math.min(value ?? 0, width()));
+    x.set(at);
+    const open = at + velocity * projection < width() / 2;
+    void moveTo(open ? 0 : width(), velocity);
+    page.setOpen(open);
+  };
+  const back = () => page.setOpen(false);
+
+  // While the page is up Back takes it away, and Android's predictive back moves it as the finger goes; otherwise the
+  // listeners are gone, so the stack under it keeps its own.
+  effect(() => {
+    if (!page.open()) return;
+    cleanup(BackHandler.on("press", () => (back(), true)));
+    cleanup(
+      BackHandler.on("progress", ({ phase, progress }) => {
+        if (phase === "start" || phase === "move") x.set(progress * peek * width());
+        else if (phase === "cancel") void moveTo(0);
+      }),
+    );
+  });
+
+  const close = (key: string) => {
+    if (page.panels().length > 1) return props.onClose(key);
+    // The last one stays on the page while it goes.
+    void moveTo(width()).then(() => props.onClose(key));
+    back();
+  };
+
+  return (
+    <View class="flex-1">
+      <View
+        pan={page.panels().length && coarse() ? { x } : undefined}
+        panActivation={{ ...swipe, direction: "left" }}
+        onPanStart={() => out.set(true)}
+        onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
+        class="flex-1"
+      >
+        {props.children}
+      </View>
+      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: out() ? "flex" : "none" }}>
+        <View accessibilityElementsHidden class="absolute inset-0 bg-scrim" style={{ opacity: dim() }} />
+        <View
+          accessibilityLabel="Panels"
+          accessibilityElementsHidden={!page.open()}
+          importantForAccessibility={page.open() ? "yes" : "no-hide-descendants"}
+          pan={{ x }}
+          panActivation={{ ...swipe, direction: "right" }}
+          onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
+          class="absolute inset-0 bg-background shadow-2xl"
+          style={{ translate: [offset(), 0], paddingTop: safeArea().top, paddingBottom: keyboardFrame().height || safeArea().bottom }}
+        >
+          <Header panels={page.panels()} shown={page.shown()} title={props.title} icon={props.icon} onBack={back} onShow={page.show} onNew={props.onNew} onClose={close} />
+          <View class="min-h-0 flex-1">
+            <Each of={page.panels()}>
+              {(key) => (
+                <View class="absolute inset-0" style={{ display: key() === page.shown() ? "flex" : "none" }}>
+                  {props.content(key())}
+                </View>
+              )}
+            </Each>
+          </View>
+        </View>
+      </Overlay>
+    </View>
+  );
+}
+
+type Choice = "new" | "close" | `show:${string}`;
+
+/** Back, the panel's title as the menu of the open panels (and New panel, Close), and New panel. */
+function Header(props: {
+  panels: string[];
+  shown?: string;
+  title: (key: string) => string;
+  icon: (key: string) => string;
+  onBack: () => void;
+  onShow: (key: string) => void;
+  onNew: () => void;
+  onClose: (key: string) => void;
+}) {
+  const title = () => (props.shown ? props.title(props.shown) : "");
+  const items = (): MenuAction<Choice>[] => [
+    ...props.panels.map((key): MenuAction<Choice> => ({ id: `show:${key}`, label: props.title(key), icon: props.icon(key), checked: key === props.shown })),
+    { id: "new", label: "New panel", icon: Plus, symbol: "plus", separated: true },
+    { id: "close", label: `Close ${title()}`, icon: X, symbol: "xmark", destructive: true },
+  ];
+  const choose = (id: Choice) => {
+    if (id === "new") return props.onNew();
+    if (id !== "close") return props.onShow(id.slice("show:".length));
+    if (props.shown) props.onClose(props.shown);
+  };
+  return (
+    // As tall as every header (`headerHeight`), the system's over the conversation among them: Material's top app bar,
+    // UIKit's navigation bar. The page under it already starts below the status bar.
+    <View role="toolbar" accessibilityLabel="Panel" class="flex-row items-center gap-(--bar-gap) border-b border-line px-(--bar-inset)" style={{ minHeight: headerHeight() }}>
+      <IconButton icon={conventions.backIcon === "chevron" ? ChevronLeft : ArrowLeft} label="Back" onPress={props.onBack} />
+      <View class={`min-w-0 flex-1 flex-row ${conventions.titleAlign === "center" ? "justify-center" : ""}`}>
+        <Menu
+          items={items()}
+          onSelect={choose}
+          accessibilityLabel="Open panels"
+          refocus={false}
+          trigger={
+            <MenuTrigger accessibilityLabel="Open panels" chevron>
+              <Text class="line-clamp-1 shrink text-base font-semibold text-foreground">{title()}</Text>
+            </MenuTrigger>
+          }
+        />
+      </View>
+      <IconButton icon={Plus} label="New panel" onPress={props.onNew} />
+    </View>
+  );
+}

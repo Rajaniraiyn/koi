@@ -1,13 +1,13 @@
 // Add a machine: a Koi from its address and code (a failed pairing link opens it filled in), or an
 // SSH machine from `~/.ssh/config` or a typed `user@host`, used through the Koi there or its own
-// claude and codex. Only devices that run agents (`runsAgents`) reach SSH machines.
+// claude and codex. Only devices that run agents (`hostsAgents`) reach SSH machines.
 import { effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { Fish, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
-import { phone, runsAgents } from "../lib/platform";
-import { Segmented } from "../settings/parts";
+import { handheld, hostsAgents } from "../lib/traits";
+import { Segmented } from "../ui/segmented";
 import type { SshMode } from "../sync/machine";
 import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "../sync/machines";
 import { Button, inDialogOrder } from "../ui/button";
@@ -144,17 +144,17 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
   return (
     <Dialog open={pairingDialog() === "connect"} onClose={close} accessibilityLabel="Add a machine">
       <Text class="text-lg font-semibold text-foreground">Add a machine</Text>
-      <If when={runsAgents}>
+      <If when={hostsAgents}>
         <Segmented label="Way to add a machine" options={ways} value={way()} onChange={(id) => (way.set(id), error.set(""))} />
       </If>
       <If
         when={ssh()}
         else={
           <>
-            <Text class="text-sm text-muted-foreground">{phone ? "On that machine, Show pairing code gives its address and code. Or scan its QR code with this phone's camera." : "On that machine, Show pairing code gives its address and code."}</Text>
+            <Text class="text-sm text-muted-foreground">{handheld ? "On that machine, Show pairing code gives its address and code. Or scan its QR code with this phone's camera." : "On that machine, Show pairing code gives its address and code."}</Text>
             <Input
               value={address()}
-              onChange={({ value }) => address.set(value)}
+              onChange={({ value }) => (address.set(value), error.set(""))}
               onSubmit={connect}
               placeholder="Address (192.168.1.20:7650)"
               accessibilityLabel="Address"
@@ -164,7 +164,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
               returnKeyType="go"
               autoFocus={!address()}
             />
-            <Input value={code()} onChange={({ value }) => code.set(value)} onSubmit={connect} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus={Boolean(address())} />
+            <Input value={code()} onChange={({ value }) => (code.set(value), error.set(""))} onSubmit={connect} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus={Boolean(address())} />
           </>
         }
       >
@@ -176,7 +176,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
         </If>
         <Input
           value={target()}
-          onChange={({ value }) => (target.set(value), found.set(undefined))}
+          onChange={({ value }) => (target.set(value), found.set(undefined), error.set(""))}
           onSubmit={() => check(target())}
           placeholder="user@host"
           accessibilityLabel="SSH destination"

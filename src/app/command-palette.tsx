@@ -2,7 +2,7 @@
 // Mod+Shift+P opens it on the commands alone. Recently used commands come first.
 import { computed, Text, View } from "nsh";
 import { Command } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { Folder, FolderPlus, MessageSquare, MessageSquareDashed, Search } from "nsh-icon-lucide";
 import { z } from "zod";
 import { agents } from "../host";
@@ -15,7 +15,8 @@ import { ago, fullTime } from "../ui/age";
 import { Tip } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { controlHeight, iconSize } from "../ui/scale";
-import { terminal, touch } from "../lib/platform";
+import { coarse } from "../lib/input";
+import { cells } from "../lib/traits";
 import { allSessions, applies, type Command as AppCommand, registry, run } from "./commands";
 import { keys } from "./keys";
 import { openSession } from "./nav";
@@ -88,7 +89,7 @@ export function CommandPalette() {
     void row.run();
   };
   return (
-    <Dialog open={open()} onClose={close} class="mx-auto mt-16 w-full max-w-150 shrink overflow-hidden rounded-(--radius) border border-border bg-popover shadow-2xl" accessibilityLabel="Command palette">
+    <Dialog open={open()} onClose={close} class="mx-auto mt-16 w-full max-w-150 shrink overflow-hidden rounded-(--radius)" accessibilityLabel="Command palette">
       <Command
         items={rows().map((row) => ({ id: row.id, label: row.title, keywords: [...(row.keywords ?? []), ...(row.detail ? [row.detail] : [])], group: row.group, shortcut: row.shortcut }))}
         query={query()}
@@ -100,21 +101,21 @@ export function CommandPalette() {
         accessibilityLabel="Commands"
         searchAccessibilityLabel="Search commands"
         separator={false}
-        searchPrefix={<Icon icon={Search} size={iconSize.base} class="text-muted-foreground" />}
+        searchPrefix={<Icon icon={Search} size={iconSize.inline} class="text-muted-foreground" />}
         searchSuffix={<If when={page()}>{(at) => <Text class="rounded-(--radius-control) bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{at().title}</Text>}</If>}
         searchBarClass="flex-row items-center gap-2 border-b border-border px-4"
-        searchClass={`${touch ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
+        searchClass={`${coarse() ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
         listClass="max-h-96 px-2 py-2"
         itemClass={`group ${controlHeight} justify-center rounded-(--radius-control) px-2 focus:bg-accent`}
         // A terminal draws rows from the list's edge, so an inset heading would sit a cell right of them.
-        groupClass={terminal ? "pt-1" : "px-2 pt-2 pb-1"}
+        groupClass={cells ? "pt-1" : "px-2 pt-2 pb-1"}
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         renderItem={(entry) => {
           const row = () => byId().get(entry.id);
           return (
             <View class="w-full min-w-0 flex-row items-center gap-3">
               <View class="w-4 items-center">
-                <Icon icon={row()?.icon ?? MessageSquare} size={iconSize.base} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
+                <Icon icon={row()?.icon ?? MessageSquare} size={iconSize.inline} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
               </View>
               <View class="min-w-0 flex-1 flex-row items-baseline gap-2 overflow-hidden">
                 <Text class={`min-w-0 shrink line-clamp-1 text-sm ${row()?.danger ? "text-destructive" : "text-popover-foreground"}`}>{entry.label}</Text>

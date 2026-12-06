@@ -1,20 +1,22 @@
-// Maps AI SDK part types to timeline segments:
+// Maps AI SDK part types to timeline atoms, then segments:
 //   text                     -> `text`
 //   steering-message         -> `steer`
-//   tool-*, dynamic-tool,    -> steps of a `work` segment; consecutive steps fold into one group
+//   tool-*, dynamic-tool,    -> `step`s; in segments consecutive steps fold into one `work` group
 //   reasoning
 //   data-steer               -> `untaken` until a `steering-message` answers it
 //   data-subagent, data-file-change, file, source, step-start -> not drawn here
-// Segment keys come from the first part (call id, else position), so views stay stable while the reply grows.
+// Keys come from the part (call id, else position), so views stay stable while the reply grows. A turn's fold
+// (`fold.ts`) reads the atoms; the subagent panel reads the segments.
 import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import { parentOf, startsSubagent } from "../host/messages";
 
 export type Step = ToolPart | ReasoningUIPart;
-export type Segment =
-  | { key: string; kind: "text"; text: string; streaming: boolean; part: AgentPart }
-  | { key: string; kind: "work"; steps: Step[] }
-  | { key: string; kind: "steer"; text: string; part: AgentPart };
+export type Words = { key: string; kind: "text"; text: string; streaming: boolean; part: AgentPart };
+export type Steer = { key: string; kind: "steer"; text: string; part: AgentPart };
+/** `alone`: never grouped with its neighbours (see `standsAlone`). */
+export type Atom = Words | Steer | { key: string; kind: "step"; step: Step; alone: boolean };
+export type Segment = Words | Steer | { key: string; kind: "work"; steps: Step[] };
 
 export const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";
 
@@ -25,31 +27,33 @@ const standsAlone = (part: ToolPart) =>
   startsSubagent(part) ||
   part.state === "approval-requested" || part.state === "output-error" || part.type === "tool-TodoWrite" || part.type === "tool-update_plan" || part.type === "tool-AskUserQuestion";
 
-const workKey = (step: Step, index: number) => `work:${stepKey(step, index)}`;
+/** The main agent's parts as atoms, or with `parent` that subagent call's. A subagent's call awaiting approval is also the main agent's. */
+export function atoms(parts: readonly AgentPart[], parent?: string): Atom[] {
+  return parts.flatMap((part, index): Atom[] => {
+    if (parentOf(part) !== parent) return !parent && isToolUIPart(part) && part.state === "approval-requested" ? [{ key: part.toolCallId, kind: "step", step: part, alone: true }] : [];
+    if (isTextUIPart(part)) return part.text.trim() ? [{ key: `text:${index}`, kind: "text", text: part.text, streaming: part.state === "streaming", part }] : [];
+    if (part.type === "steering-message") return [{ key: `steer:${part.id}`, kind: "steer", text: part.parts.flatMap((each) => (each.type === "text" ? [each.text] : [])).join("\n"), part }];
+    if (isToolUIPart(part)) return [{ key: part.toolCallId, kind: "step", step: part, alone: standsAlone(part) }];
+    if (isReasoningUIPart(part) && part.text.trim()) return [{ key: `thought:${index}`, kind: "step", step: part, alone: false }];
+    return [];
+  });
+}
 
 function built(parts: readonly AgentPart[], parent?: string): Segment[] {
   const out: Segment[] = [];
   let group: Step[] | undefined;
-  parts.forEach((part, index) => {
-    if (parentOf(part) !== parent) {
-      // A subagent's call awaiting approval also shows among the main agent's steps.
-      if (parent || !isToolUIPart(part) || part.state !== "approval-requested") return;
+  for (const atom of atoms(parts, parent)) {
+    if (atom.kind !== "step") {
       group = undefined;
-      out.push({ key: workKey(part, index), kind: "work", steps: [part] });
-    } else if (isTextUIPart(part)) {
+      out.push(atom);
+    } else if (atom.alone) {
       group = undefined;
-      if (part.text.trim()) out.push({ key: `text:${index}`, kind: "text", text: part.text, streaming: part.state === "streaming", part });
-    } else if (part.type === "steering-message") {
-      group = undefined;
-      out.push({ key: `steer:${part.id}`, kind: "steer", text: part.parts.flatMap((each) => (each.type === "text" ? [each.text] : [])).join("\n"), part });
-    } else if (isToolUIPart(part) && standsAlone(part)) {
-      group = undefined;
-      out.push({ key: workKey(part, index), kind: "work", steps: [part] });
-    } else if (isToolUIPart(part) || (isReasoningUIPart(part) && part.text.trim())) {
-      if (!group) out.push({ key: workKey(part, index), kind: "work", steps: (group = []) });
-      group.push(part);
+      out.push({ key: `work:${atom.key}`, kind: "work", steps: [atom.step] });
+    } else {
+      if (!group) out.push({ key: `work:${atom.key}`, kind: "work", steps: (group = []) });
+      group.push(atom.step);
     }
-  });
+  }
   return out;
 }
 

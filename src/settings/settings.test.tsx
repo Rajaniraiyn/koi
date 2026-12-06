@@ -51,7 +51,7 @@ test("a phone lists Settings' pages and pushes each over the list", async () => 
   await app.press("label:Appearance");
   await app.waitFor("text:Accent");
   expect(app.shows("label:Keyboard")).toBe(false);
-  await app.press("text:Back");
+  await app.press("label:Back");
   await app.waitFor("label:Devices");
 });
 
@@ -99,7 +99,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   expect(Math.round(app.spanStyle(prompt).lineHeight ?? 0)).toBe(Math.round(14 * 1.625));
   await app.press("label:Slate");
   await app.waitUntil(() => saved().palette === "slate");
-  expect(app.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#fbfcfd/i);
+  expect(app.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#ffffff/i);
   await app.press("label:Reply text size");
   await app.press("label:16 pt");
   await app.waitUntil(() => app.spanStyle(prompt).fontSize === 16);
@@ -114,7 +114,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   // The next launch starts with them.
   const again = await open(preview, { ...desktop, storage: app.storage() });
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 16);
-  expect(again.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#fbfcfd/i);
+  expect(again.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#ffffff/i);
   // Reset gives back Koi's own.
   await again.press("label:Reset appearance");
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 14);
@@ -125,7 +125,7 @@ test("what the conversation and the sidebar show is kept with the preferences", 
   const app = await open(preview, desktop);
   await app.waitFor("text:Conversation");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
-  await app.press("label:Show tool calls opened");
+  await app.press("label:Show steps opened");
   await app.waitUntil(() => saved().expandTools === true);
   await app.press("label:Show reasoning");
   await app.waitUntil(() => saved().showReasoning === false);
@@ -142,18 +142,19 @@ test("each platform offers only what it can honour", async () => {
   const linux = await open(preview, { platform: "linux", width: 1100, height: 760 });
   await linux.waitFor("text:Density");
   expect(linux.shows("label:Code font")).toBe(false);
-  // A phone keeps its touch targets and its one column: no density, pane, width or diff layout, but its corners; iOS's code fonts are there.
+  // A stacked phone keeps its touch targets and its one column: no density, pane or width, but its corners and the
+  // diff layout (for a panel wide enough, turned); iOS's code fonts are there.
   const ios = await open(preview, { platform: "ios" });
   await ios.press("label:Appearance");
-  await ios.waitFor("label:Code font");
+  await ios.waitFor("text:Code font");
   expect(ios.shows("text:Density")).toBe(false);
-  expect(ios.shows("label:Corners")).toBe(true);
+  expect(ios.shows("text:Corners")).toBe(true);
   expect(ios.shows("label:Main pane") || ios.shows("label:Conversation width")).toBe(false);
-  expect(ios.shows("label:Diff layout")).toBe(false);
+  expect(ios.shows("text:Diff layout")).toBe(true);
   const android = await open(preview, { platform: "android" });
   await android.press("label:Appearance");
-  await android.waitFor("label:Reply text size");
-  expect(android.shows("label:Code font")).toBe(false);
+  await android.waitFor("text:Reply text size");
+  expect(android.shows("text:Code font")).toBe(false);
 });
 
 /** WCAG's contrast of two `#rrggbb` colors. */
@@ -206,4 +207,39 @@ test("kept settings of an older or newer Koi cost only their own unfit fields", 
   await app.press("label:Wrap long lines");
   await app.waitUntil(() => JSON.parse(app.storage().preferences ?? "{}").wrapLines === true);
   expect(JSON.parse(app.storage().preferences ?? "{}")).toMatchObject({ sendKey: "mod+enter", followUp: "steer", notifyOn: { finished: false, approval: true }, times: "off" });
+});
+
+test("on a 390-point phone Settings lines up: titles, rows and the page's description share one edge, and controls wrap under their labels", async () => {
+  for (const platform of ["ios", "android"] as const) {
+    const app = await open(preview, { platform, width: 390, height: 844 });
+    await app.press("label:Appearance");
+    await app.waitFor("text:Accent");
+    const edge = (selector: string) => app.layout(selector)?.x;
+    const lead = edge("text:How Koi looks on this device.");
+    expect(edge("text:Theme")).toBe(lead);
+    expect(edge("text:Accent")).toBe(lead);
+    // iOS's inset cards keep the page's margin; Android's list reaches the edges, its text 16 points in.
+    expect(lead).toBe(platform === "ios" ? 32 : 16);
+    // The three theme previews share a row.
+    const ys = ["text:System", "text:Light", "text:Dark"].map((each) => `label:Theme >> ${each}`).map((selector) => app.layout(selector)?.y);
+    expect(new Set(ys).size).toBe(1);
+    // A short choice is a row showing its value, which opens the picker; it keeps the row's width.
+    expect(app.layout("text:Line height")?.width ?? 0).toBeGreaterThan(100);
+    expect(Math.abs((app.layout("text:Relaxed")?.y ?? 0) - (app.layout("text:Line height")?.y ?? 99))).toBeLessThan(4);
+    // iOS opens its system menu, which the test cannot see.
+    if (platform === "android") {
+      await app.press("label:Line height: Relaxed");
+      await app.waitFor("label:Compact");
+    }
+  }
+});
+
+test("a desktop's Settings keeps the desktop's look: bordered cards, 14-point labels beside their controls", async () => {
+  const app = await open(preview, desktop);
+  await app.waitFor("text:Line height");
+  expect(app.spanStyle("text:Line height").fontSize).toBe(14);
+  const label = app.layout("text:Line height");
+  const control = app.layout("text:Relaxed");
+  if (!label || !control) throw new Error("no layout");
+  expect(control.y).toBe(label.y);
 });

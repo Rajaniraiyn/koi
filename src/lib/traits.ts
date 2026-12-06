@@ -1,0 +1,131 @@
+// What the platform is and offers, decided once: the only module that reads `platform`.
+// Koi decides on three separate axes and never on the device: the room it has (`src/ui/space.tsx`), the input in use
+// (`src/lib/input.ts`), and what this module holds: the renderer, the OS's real services and materials, and its
+// conventions. A phone can run a desktop session (DeX) and a laptop can have a touch screen, so nothing here says how
+// big a screen is or which input drives it.
+import { platform } from "nsh";
+
+export type Os = typeof platform.os;
+export const os: Os = platform.os;
+
+/**
+ * The OS family whose type scale and conventions apply (`src/settings/tokens.ts`): the desktops' (and a browser in
+ * the desktop idiom, and terminals), iOS's (Mac Catalyst included), Android's, or `touch`, a browser that reports a
+ * phone or tablet idiom and has no OS conventions of its own. It picks fonts and conventions, never target sizes:
+ * those follow the input in use.
+ */
+export type Family = "desktop" | "ios" | "android" | "touch";
+export const family: Family = platform.select<Family>({ ios: "ios", android: "android", mobile: "touch", default: "desktop" }) ?? "desktop";
+
+// The renderer.
+
+/** A terminal draws on a grid of character cells: no radii, blur, shadows or icon glyphs; keyboard first. */
+export const cells = platform.idiom === "terminal";
+
+// Services: what the platform really offers, not what a screen size suggests.
+
+/** The OS opens windows of the app's own (Settings in its own window, the last session reopened): the desktop OSes. */
+export const systemWindows = platform.desktop && os !== "web" && !cells;
+/** This machine runs agents and terminals of its own: the desktop OSes, in a window or a terminal. Phones, tablets and
+ * browsers drive other machines. */
+export const hostsAgents = platform.desktop && os !== "web";
+/** The app is a page in a browser: its URL, its tab title, its origin. */
+export const inPage = os === "web";
+/** The browser keeps Mod chords (Mod+N, Mod+L, …), so the app's take Alt instead. */
+export const browserChords = inPage;
+/** The OS has a menu bar the app fills (macOS). */
+export const menuBar = os === "macos";
+/** This device's name as the OS reports it, to label the machine the app runs on. */
+export const deviceName = platform.name;
+/** A phone's or tablet's OS (iOS, Android), whatever its window holds: it has a camera and drives other machines. */
+export const handheld = os === "ios" || os === "android";
+/** What opens a file and shows it in its folder here: Finder's `open`, Explorer, else the desktop's (`gio`). */
+export const fileManager: "finder" | "explorer" | "desktop" = os === "macos" ? "finder" : os === "windows" ? "explorer" : "desktop";
+/** Haptic feedback exists (iOS and Android; a touch laptop has none). */
+export const haptics = platform.select({ ios: true, android: true, default: false }) ?? false;
+
+// Materials: what surfaces can be made of here (`src/ui/material.tsx` draws them).
+
+const major = Number.parseInt(platform.version, 10) || 0;
+
+/** Liquid Glass draws: iOS 26 and macOS 26 and later. */
+export const glass = (os === "ios" || os === "macos") && major >= 26;
+/** The OS draws a surface of its own behind a view (macOS's NSVisualEffectView). */
+export const visualEffects = os === "macos";
+/** Surfaces are bounded by Material's elevation, not a hairline (Android). */
+export const elevation = os === "android";
+/** A backdrop blur draws: not in a terminal, not on Linux (GTK), not on Android before API 31. */
+export const blurs = !cells && os !== "linux" && !(os === "android" && major < 31);
+/** Backdrop blurs take a mask (a progressive blur from layers): not on Windows. */
+export const masksBlur = blurs && os !== "windows";
+/** The window's own backdrop material behind the sidebar: macOS's sidebar material, Windows 11's Mica Alt. */
+export const windowMaterial = os === "macos" || os === "windows";
+
+// Conventions: how this OS does a thing every OS does. One table, so a screen asks "what is the back icon here" rather
+// than "is this iOS".
+
+export interface Conventions {
+  /** The back button's glyph: iOS's chevron, Material's arrow. */
+  backIcon: "chevron" | "arrow";
+  /** A bar's title: centered on iOS (and macOS sheets), at the start elsewhere. */
+  titleAlign: "center" | "start";
+  /** A sheet's or panel's dismiss control: iOS's text "Done", a close icon elsewhere. */
+  dismiss: "done" | "close";
+  /** Pages open with a large title that shrinks as they scroll (iOS). */
+  largeTitles: boolean;
+  /** How a short choice (the model picker) is offered: the system's own menu (iOS), else the app's popover or sheet. */
+  picker: "system" | "drawn";
+  /** What a right click on an item opens: the OS's own context menu where it sits with the app (macOS, Windows), the
+   * app's drawn menu elsewhere (GTK's would not wear the app's theme). */
+  contextMenu: "system" | "drawn";
+  /** Where transient notices appear: Material's snackbar at the bottom, a banner from the top elsewhere. */
+  toast: "bottom" | "top";
+  /** A dialog's buttons: the primary last (macOS, iOS, GNOME, Android) or first (Windows). */
+  dialogButtons: "primary-last" | "primary-first";
+  /** The tray icon: macOS draws a template in the menu bar's color; others take the colored icon. */
+  trayIcon: "template" | "color";
+  /** Closing the main window hides it and the app keeps running (macOS). */
+  closeHides: boolean;
+  /** How dragging a list puts the soft keyboard away: following the finger (iOS, as Messages), at once (Android). */
+  keyboardDismiss?: "interactive" | "on-drag";
+  /** How the window's controls sit in the bar the app draws: macOS's traffic lights inset in it, Windows' caption
+   * buttons flush with its top right corner, the system's own elsewhere (GTK); none without system windows. */
+  windowControls: "inset" | "flush" | "system" | "none";
+  /** An overflow menu's icon: Material's and GNOME's vertical dots, Apple's and Windows' horizontal ones. */
+  overflowIcon: "horizontal" | "vertical";
+}
+
+const common: Conventions = {
+  backIcon: "arrow",
+  titleAlign: "start",
+  dismiss: "close",
+  largeTitles: false,
+  picker: "drawn",
+  contextMenu: "drawn",
+  toast: "top",
+  dialogButtons: "primary-last",
+  trayIcon: "color",
+  closeHides: false,
+  windowControls: systemWindows ? "system" : "none",
+  overflowIcon: "horizontal",
+};
+
+export const conventions: Conventions = {
+  ...common,
+  ...platform.select<Partial<Conventions>>({
+    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive" },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical" },
+    macos: { backIcon: "chevron", trayIcon: "template", contextMenu: "system", closeHides: true, windowControls: systemWindows ? "inset" : "none" },
+    windows: { dialogButtons: "primary-first", contextMenu: "system", windowControls: systemWindows ? "flush" : "none" },
+    linux: { overflowIcon: "vertical" },
+    default: {},
+  }),
+};
+
+/** The input this platform most likely starts with, before any event says otherwise (`src/lib/input.ts` follows the
+ * actual events from there): touch where the platform is not a desktop (phones, tablets, Mac Catalyst's iPad idiom),
+ * a mouse elsewhere. Mac Catalyst's Mac idiom drives a pointer. */
+export const likelyPointer: "touch" | "mouse" = !platform.desktop && platform.idiom !== "mac" ? "touch" : "mouse";
+/** Whether a hardware keyboard is the likely default: desktops and desktop-idiom browsers. */
+export const likelyKeyboard = platform.desktop;
+

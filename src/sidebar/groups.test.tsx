@@ -29,6 +29,7 @@ test("a workspace a search hides leaves no gap: the groups it shows are a group'
   // Newest first: Gamma's session, then Beta's heading, the step between two groups.
   const between = step("text:Fix gamma", "label:Collapse beta");
   expect(between).toBeGreaterThan(0);
+  await app.press("role:button[Search]");
   await app.type("label:Search sessions", "Fix");
   await app.waitFor("label:Collapse beta", { state: "gone" });
   expect(step("text:Fix gamma", "label:Collapse alpha")).toBe(between);

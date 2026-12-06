@@ -141,3 +141,65 @@ test("a list with nothing to take says why, quietly, and Return still breaks no 
   expect(list?.y).toBeGreaterThan(card?.y ?? 0);
   expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual((card?.y ?? 0) + (card?.height ?? 0));
 });
+
+test("on a touch screen the list is a band over the text with rows to tap, none highlighted, and Return stays the keyboard's", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "android", width: 760, height: 900 });
+  await app.waitFor("label:Mentions >> label:Prompt");
+  await app.type("label:Mentions >> label:Prompt", "see @code");
+  await app.waitFor("label:Files and subagents >> label:Subagent code-reviewer");
+  // Part of the docked card, over the text (the keyboard is under it), not a popover at the caret.
+  const card = app.layout("label:Mentions >> label:Prompt");
+  const list = app.layout("label:Files and subagents");
+  const row = app.layout("label:Subagent code-reviewer");
+  expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual(card?.y ?? 0);
+  expect(row?.height).toBeGreaterThanOrEqual(44);
+  expect(app.accessibility("label:Subagent code-reviewer")?.selected).toBe(false);
+  // A soft keyboard's Return breaks the line rather than taking a row.
+  await app.type("label:Mentions >> label:Prompt", "\n");
+  await app.waitFor("text:Draft: see @code\n");
+  await app.waitFor("label:Files and subagents", { state: "gone" });
+  await app.type("label:Mentions >> label:Prompt", "@code");
+  await app.press("label:Subagent code-reviewer");
+  await app.waitFor("text:Draft: see @code\n@agent-code-reviewer ");
+  // One Backspace takes the space, the next the whole chip.
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("backspace");
+  await app.waitFor("text:Draft: see @code\n");
+});
+
+test("in a compact room the composer rests as a pill and grows into a card while in use; a press on its chips keeps it one", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "android", width: 760, height: 900 });
+  await app.waitFor("label:Narrow >> label:Prompt");
+  const rest = app.layout("label:Narrow")?.height ?? 0;
+  // At rest: one row of attach, the placeholder, mic and stop or send; the chips wait for the card.
+  expect(app.shows("label:Narrow >> role:button[Model]")).toBe(false);
+  expect(app.shows("label:Narrow >> role:button[Stop]")).toBe(true);
+  // A press anywhere on the pill focuses its text, and it grows into the card with the chips under the text.
+  await app.press("label:Narrow >> label:Prompt");
+  await app.waitFor("label:Narrow >> role:button[Model]");
+  expect(app.layout("label:Narrow")?.height ?? 0).toBeGreaterThan(rest);
+  // A chip pressed takes the focus from the text, and the card stays for its sheet.
+  await app.press("label:Narrow >> role:button[Model]");
+  await app.waitFor("label:Models");
+  expect(app.shows("label:Narrow >> role:button[Model]")).toBe(true);
+});
+
+test("while the agent works one round button: Stop with nothing typed, Send to steer once there is text", async () => {
+  const app = await openComposer();
+  expect(app.shows("label:Wide >> role:button[Stop]")).toBe(true);
+  expect(app.shows("label:Wide >> role:button[Steer the running turn]")).toBe(false);
+  await app.type("label:Wide >> label:Prompt", "also");
+  await app.waitFor("label:Wide >> role:button[Steer the running turn]");
+  expect(app.shows("label:Wide >> role:button[Stop]")).toBe(false);
+});
+
+test("a long draft grows the text to a limit, then scrolls inside it, above the controls", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "android", width: 760, height: 1100 });
+  await app.waitFor("label:Narrow >> label:Prompt");
+  await app.type("label:Narrow >> label:Prompt", Array.from({ length: 30 }, (_, at) => `line ${at}`).join("\n"));
+  await app.waitFor("label:Narrow >> role:button[Model]");
+  const text = app.layout("label:Narrow >> label:Prompt");
+  const model = app.layout("label:Narrow >> role:button[Model]");
+  expect(text?.height).toBeLessThanOrEqual(224);
+  expect((text?.y ?? 0) + (text?.height ?? 0)).toBeLessThanOrEqual(model?.y ?? 0);
+});

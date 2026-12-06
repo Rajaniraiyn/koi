@@ -22,3 +22,19 @@ test("Tab with nothing to complete leaves the path for the folders, as Tab does 
   await app.keyboard.press("down");
   expect(app.value("label:Path")).not.toBe("/home/me/zzz");
 });
+
+test("for a finger in a compact room it is a sheet whose header holds Add and the hidden-folders toggle, at its first detent too", async () => {
+  const app = await open("./folder-picker.preview.tsx", { platform: "android" });
+  await app.waitFor("label:Add a workspace >> text:projects");
+  expect(app.shows("label:Add a workspace sheet height")).toBe(true);
+  // Both sit beside the title, above the tree, so the sheet's medium height shows them.
+  const title = app.layout("role:header[Add a workspace on studio]");
+  const add = app.layout("role:button[Add me]");
+  const tree = app.layout("label:Folders");
+  expect(Boolean(title && add && tree && Math.abs(add.y + add.height / 2 - (title.y + title.height / 2)) < 2 && add.y < tree.y)).toBe(true);
+  expect(app.shows("role:button[Cancel]")).toBe(false);
+  await app.press("label:Hidden folders");
+  expect(app.accessibility("label:Hidden folders")?.pressed).toBe("true");
+  await app.press("role:button[Add me]");
+  await app.waitFor("text:Chosen: /home/me");
+});

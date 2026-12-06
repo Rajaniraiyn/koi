@@ -66,5 +66,5 @@ export const closed = (panel: Panel, where: Where) => kindOf(panel).closed?.(pan
 export function PanelContent(props: PanelProps<Panel>) {
   // A key is of one kind for good, so its content's component is chosen once.
   const Content = kindOf(props.panel).Content;
-  return <Content host={props.host} workspace={props.workspace} session={props.session} panel={props.panel} open={props.open} replace={props.replace} retitle={props.retitle} />;
+  return <Content host={props.host} workspace={props.workspace} session={props.session} panel={props.panel} open={props.open} replace={props.replace} retitle={props.retitle} focusable={props.focusable} />;
 }

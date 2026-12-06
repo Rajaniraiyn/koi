@@ -1,17 +1,25 @@
+// Test app: Settings open over one echo machine, as the shell shows it: its window's content where the OS opens
+// windows, else its pages on the app's stack (at Appearance where a page shows beside the list).
 import { mount, View } from "nsh";
 import { NavStack } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { sidebar } from "../app/nav";
-import { settingsOpen, settingsSection } from "../app/nav";
-import { Settings } from "./settings";
-import { phone } from "../lib/platform";
+import { openSettings, pages, settingsSection } from "../app/nav";
+import { systemWindows } from "../lib/traits";
+import { Settings, SettingsPage } from "./settings";
 
 createHost("preview", "preview", echoHarnesses);
+// Appearance beside the list where there is room; the list alone where stacked.
 settingsSection.set("appearance");
-settingsOpen.set(true);
+openSettings();
 mount(() => (
   <View class="flex-1 bg-background">
-    {phone ? <NavStack state={sidebar} class="flex-1">{(route) => <Settings section={route.name === "settings" ? route.section : undefined} />}</NavStack> : <Settings />}
+    {systemWindows ? (
+      <Settings />
+    ) : (
+      <NavStack state={pages} class="flex-1">
+        {(route) => (route.name === "settings" ? <SettingsPage section={route.section} /> : <View class="flex-1" />)}
+      </NavStack>
+    )}
   </View>
 ));

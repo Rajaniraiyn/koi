@@ -1,49 +1,59 @@
-// The window content: a phone's stack with the sidebar in a drawer; elsewhere the sidebar beside the
-// main pane, with Settings in an owned window (or a dialog without windows). `app.tsx` owns the window and menus.
-import { cleanup, Text, View } from "nsh";
-import { NavPage, NavStack, Sheet } from "nsh/base";
-import { BackHandler } from "nsh/mobile";
+// The window content, laid out by the room it has (`stacked()`), never by the device. One stack holds the app's pages:
+// the shell's page first, then Settings' pages where the OS opens no windows (`nav.ts`). The shell's page keeps one
+// tree whatever the room, so turning a phone or narrowing a window keeps the conversation, its scroll and its draft:
+// - side by side, the sidebar beside the main pane, resizable by its edge;
+// - stacked, the main pane alone under a header with the sessions button, the sessions in a drawer over the stack.
+// Settings is a window of its own where the OS opens windows. `app.tsx` owns the window and menus.
+import { safeArea, Text, View } from "nsh";
+import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
 import { PanelRight, SquarePen } from "nsh-icon-lucide";
 import { isAvailable as hasWindows, Window } from "nsh/desktop";
 import type { Host } from "../host";
+// Side effect on purpose: address.ts exports nothing, it mirrors the shown page into the web URL fragment once loaded.
 import "./address";
 import { hostById, hosts } from "../sync/machines";
 import { requestComposerFocus } from "./focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { closeDrawer, drawer, dragSidebar, drawerOpen, narrow, picking, reopenLastSession, type Route, settingsOpen, shown, sidebar, sidebarDocked, sidebarWidth, shownSession, watchUnread } from "./nav";
+import { atHome, closeSettings, dragSidebar, drawerOpen, pages, picking, reopenLastSession, type Route, settingsOpen, shown, sidebarDocked, sidebarWidth, shownSession, watchUnread } from "./nav";
 import { watchSessions } from "./notify";
+import { inputListeners } from "../lib/input";
+import { cells, conventions, inPage, systemWindows, windowMaterial } from "../lib/traits";
 import { Sidebar } from "../sidebar/sidebar";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
 import { draftTarget, newSession, targetName, targetOf } from "../sidebar/model";
 import { systemMenu } from "../ui/menu";
 import { shareAnchor } from "./share";
-import { compactWidth, Settings, settingsTitle } from "../settings/settings";
-import { dockControls, keysIn, panelsIn, toggleDock } from "../panels";
+import { compactWidth, Settings, SettingsPage, settingsTitle } from "../settings/settings";
+import { dockControls, toggleDock } from "../panels";
 import { waitingCount } from "./presence";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { SignInSheet } from "./sign-in";
-import { Dialog } from "../ui/dialog";
 import { Header, systemHeader } from "../ui/header";
 import { ResizeHandle } from "../ui/resize-handle";
 import { hiddenTitleBar } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
-import { android, ios, island, material, phone, web } from "../lib/platform";
 import { IconButton } from "../ui/button";
 import { DrawerMenu } from "../ui/icons";
-import { PhoneDrawer } from "./phone-drawer";
+import { stacked } from "../ui/space";
+import { type DrawerSwipe, SessionsDrawer } from "./sessions-drawer";
 
 const openDrawer = () => drawerOpen.set(true);
 
-/** A phone's New session: the draft, with the keyboard up. */
+/** The window's base: the system's sidebar material where there is one, else the theme's sidebar color; stacked, the
+ * page's. The shell's page wears it too, since a page is opaque where the OS draws pages (Android's is the system
+ * theme's white). */
+const windowBase = () => (stacked() ? "bg-background" : windowMaterial ? "bg-transparent" : "bg-sidebar");
+
+/** New session from the stacked header: the draft, with the keyboard up. */
 function newPrompt() {
   newSession();
   requestComposerFocus();
 }
 
-/** Under the phone's title: `folder · machine`, or that the machine is offline. */
+/** Under the stacked header's title: `folder · machine`, or that the machine is offline. */
 function subtitle() {
   const here = shownSession();
   const target = here ? targetOf(here.host, here.session) : draftTarget();
@@ -52,29 +62,28 @@ function subtitle() {
   return `${targetName(target)} · ${target.host.name}`;
 }
 
-/** The dock a phone's Panels button presents: the bottom sheet when only it holds panels, else the right drawer. */
-function panelSide() {
-  const dock = dockControls();
-  const layout = dock && panelsIn(dock.host, dock.workspace).layout;
-  return !keysIn(layout?.right?.layout).length && keysIn(layout?.bottom?.layout).length ? "bottom" : "right";
-}
+/** The panels page is up over the conversation (stacked). */
+const panelsUp = () => dockControls()?.shown("right") ?? false;
 
-/** A phone's first page: the session shown or the draft, under a bar with the sessions drawer and New session. */
-function PhoneHome() {
+/**
+ * The shell's page. Stacked, it has a header (the system's on iOS and Android) with the sessions drawer, the session's
+ * title and New session, and the conversation answers the drawer's swipe. Side by side it has none: the sidebar and
+ * the main pane's own bar are its chrome, clear of the safe area (a phone on its side keeps the notch out).
+ */
+function Home(props: { swipe: DrawerSwipe }) {
   const title = () => shownSession()?.session.title ?? "New session";
-  const sessions = () => <IconButton icon={DrawerMenu} label="Sessions" onPress={openDrawer} />;
-  const add = () => <IconButton icon={SquarePen} label="New session" onPress={newPrompt} />;
-  const showPanels = () => toggleDock(panelSide());
+  const sessions = () => <IconButton kind="bar" icon={DrawerMenu} label="Sessions" onPress={openDrawer} />;
+  const showPanels = () => toggleDock("right");
   const right = () => (
-    <View class="flex-row items-center">
+    <View class="flex-row items-center gap-(--bar-gap)">
       <If when={dockControls()}>
-        <IconButton icon={PanelRight} label="Panels" onPress={showPanels} />
+        <IconButton kind="bar" icon={PanelRight} label="Panels" onPress={showPanels} />
       </If>
-      {add()}
+      <IconButton kind="bar" icon={SquarePen} label="New session" onPress={newPrompt} />
     </View>
   );
   const titleView = () => (
-    <View ref={shareAnchor()} class={ios ? "items-center" : "items-start"}>
+    <View ref={shareAnchor()} class={conventions.titleAlign === "center" ? "items-center" : "items-start"}>
       <Text class="line-clamp-1 text-base font-semibold text-foreground">{title()}</Text>
       <If when={subtitle()}>{(text) => <Text class="line-clamp-1 text-xs text-muted-foreground">{text()}</Text>}</If>
     </View>
@@ -88,89 +97,72 @@ function PhoneHome() {
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: systemMenu(sessionActions.filter((action) => action.id !== "new"), (id) => void runSessionAction(here.host, here.session, id)) }] : []),
     ];
   };
-  // Android: Back over a session opens the sessions; from there, or the draft, it leaves.
-  if (android)
-    BackHandler.on("press", () => {
-      if (!shown() || drawerOpen() || sidebar.routes().length > 1) return false;
-      openDrawer();
-      return true;
-    });
+  let drag: ReturnType<typeof dragSidebar> | undefined;
   return (
     <NavPage
       title={title()}
-      headerTitle={titleView()}
-      headerLeft={sessions()}
-      headerRight={right()}
+      headerVisible={stacked()}
+      headerTitle={stacked() ? titleView() : undefined}
+      headerLeft={stacked() ? sessions() : undefined}
+      headerRight={stacked() ? right() : undefined}
       headerClass={systemHeader}
+      class={windowBase()}
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
-      header={<Header title={title()} left={sessions()} right={right()} />}
+      header={stacked() ? <Header title={title()} left={sessions()} right={right()} /> : undefined}
     >
-      <Workspace />
+      <View
+        class="flex-1 flex-row"
+        style={{ paddingTop: stacked() ? 0 : safeArea().top, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
+      >
+        <If when={sidebarDocked()}>
+          {/* A terminal's sidebar has no island beside it to set it apart: a divider does. */}
+          <View class={cells ? "border-r border-sidebar-border" : ""} style={{ width: sidebarWidth() }}>
+            <Sidebar />
+          </View>
+        </If>
+        <If when={!stacked()}>
+          <ResizeHandle label="Resize the sidebar" gap={!sidebarDocked()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} />
+        </If>
+        {/* The same view stacked or side by side, so the session in it stays mounted as the room changes. */}
+        <View testID="main-pane" {...props.swipe} class="min-w-0 flex-1">
+          <Workspace />
+        </View>
+      </View>
     </NavPage>
   );
 }
 
-function Page(props: { route: Route }) {
+function Page(props: { route: Route; swipe: DrawerSwipe }) {
   const route = props.route;
   switch (route.name) {
     case "home":
-      return <PhoneHome />;
+      return <Home swipe={props.swipe} />;
     case "settings":
-      // Settings closes when its last page pops.
-      cleanup(() => sidebar.routes().some((each) => each.name === "settings") || settingsOpen.set(false));
-      return <Settings section={route.section} />;
+      return <SettingsPage section={route.section} />;
   }
 }
 
-const closeSettings = () => settingsOpen.set(false);
-
-/** Settings: a window owned by the main one, or a dialog where there are no windows. */
-const SettingsWindow = () =>
-  hasWindows ? (
-    <Window
-      id="settings"
-      title={settingsTitle()}
-      parent="main"
-      open={settingsOpen()}
-      onOpenChange={({ open }) => !open && closeSettings()}
-      defaultSize={{ width: 880, height: 640 }}
-      minSize={{ width: compactWidth, height: 420 }}
-      defaultPosition="parentCenter"
-      restoreBounds
-      titleBar={hiddenTitleBar()}
-      backdrop={material ? "sidebar" : undefined}
-    >
-      <Settings />
-    </Window>
-  ) : (
-    <Dialog open={settingsOpen()} onClose={closeSettings} accessibilityLabel="Settings" class="m-auto h-[85%] w-full max-w-220 shrink overflow-hidden rounded-(--radius-pane) border border-border bg-background shadow-2xl">
-      <Settings />
-    </Dialog>
-  );
+/** Settings' window, owned by the main one, where the OS opens windows. */
+const SettingsWindow = () => (
+  <Window
+    id="settings"
+    title={settingsTitle()}
+    parent="main"
+    open={settingsOpen()}
+    onOpenChange={({ open }) => !open && closeSettings()}
+    defaultSize={{ width: 880, height: 640 }}
+    minSize={{ width: compactWidth, height: 420 }}
+    defaultPosition="parentCenter"
+    restoreBounds
+    titleBar={hiddenTitleBar()}
+    backdrop={windowMaterial ? "sidebar" : undefined}
+  >
+    <Settings />
+  </Window>
+);
 
 /** Notifies about a machine's sessions and marks the ones that finish out of sight, while mounted. */
 const Watch = (props: { host: Host }) => (watchSessions(props.host), watchUnread(props.host), null);
-
-/** The sidebar beside the main pane, resizable by dragging its edge. */
-function Split() {
-  let drag: ReturnType<typeof dragSidebar> | undefined;
-  return (
-    <View class="flex-1 flex-row">
-      <If when={sidebarDocked()}>
-        {/* A terminal's sidebar has no island beside it to set it apart: a divider does. */}
-        <View class={island ? "" : "border-r border-sidebar-border"} style={{ width: sidebarWidth() }}>
-          <Sidebar />
-        </View>
-      </If>
-      <If when={!narrow()}>
-        <ResizeHandle label="Resize the sidebar" gap={!sidebarDocked()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} />
-      </If>
-      <View class="min-w-0 flex-1">
-        <Workspace />
-      </View>
-    </View>
-  );
-}
 
 /** The browser tab's title: the session shown (or Settings), prefixed by the waiting count. */
 function tabTitle() {
@@ -181,36 +173,29 @@ function tabTitle() {
 
 export function App() {
   reopenLastSession(hostById);
+  // Back from a session opens the sessions (Android): only from the shell's page, stacked, with nothing over it.
+  const backOpens = () => stacked() && atHome() && !!shown() && !panelsUp();
   return (
-    // The window's base: the system's sidebar material where there is one, else the theme's sidebar color.
-    <View class={`flex-1 ${phone ? "bg-background" : material ? "bg-transparent" : "bg-sidebar"}`}>
-      <If when={web}>
+    // The window's base. It hears every press, mouse move and key, so sizes, hover and hints follow the input in use
+    // (lib/input).
+    <View {...inputListeners} class={`flex-1 ${windowBase()}`}>
+      <If when={inPage}>
         <Head title={tabTitle()} />
       </If>
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
-      {phone ? (
-        <PhoneDrawer drawer={<Sidebar />}>
-          <NavStack state={sidebar} class="flex-1">{(route) => <Page route={route} />}</NavStack>
-        </PhoneDrawer>
-      ) : (
-        <Split />
-      )}
-      <Sheet
-        open={!phone && drawer() && drawerOpen()}
-        onOpenChange={({ open }) => !open && closeDrawer()}
-        side="left"
-        accessibilityLabel="Sidebar"
-        backdropClass="bg-scrim"
-        popupClass="m-(--pane-inset) w-(--drawer-width) overflow-hidden rounded-(--radius-pane) border border-sidebar-border bg-sidebar shadow-2xl"
-      >
-        <Sidebar floating />
-      </Sheet>
+      <SessionsDrawer drawer={<Sidebar />} backOpens={backOpens}>
+        {(swipe) => (
+          <NavStack state={pages} class="flex-1">
+            {(route) => <Page route={route} swipe={swipe} />}
+          </NavStack>
+        )}
+      </SessionsDrawer>
       <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
       <PairingCodeDialog />
       <ConnectDialog />
       <SignInSheet />
-      <If when={!phone}>
-        <CommandPalette />
+      <CommandPalette />
+      <If when={systemWindows && hasWindows}>
         <SettingsWindow />
       </If>
       <Toasts />

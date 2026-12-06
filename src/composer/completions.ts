@@ -1,9 +1,12 @@
 // What `/` and `@` list in the composer. Rows arrive as their sources answer; an answer for an older query is dropped.
-import { signal } from "nsh";
+// A hardware keyboard walks the list (Up/Down, Return or Tab picks); a finger taps a row, and a soft keyboard's Return
+// stays its own, as in every messenger.
+import { effect, signal, untracked } from "nsh";
 import { chain, deleteRange, insertContent, replaceSuggestion, type RichEditorSession, type RichRange, setSuggestionOpen } from "nsh/base";
 import type { Agent, FileMatch, Host, SlashCommand } from "../host";
 import { agents } from "../host";
 import { messageOf } from "../lib/errors";
+import { hardwareKeyboard } from "../lib/input";
 import { fuzzyMatch, type Mention } from "./mentions";
 import type { Suggestion } from "./suggestions";
 
@@ -86,7 +89,7 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     note.set(said);
     highlighted.set(0);
     // Nothing to take: Return goes on to send or break the line. While rows may still come it waits.
-    if (done || rows.length) editor.run(setSuggestionOpen(rows.length > 0, listing()?.kind));
+    if (done || rows.length) editor.run(setSuggestionOpen(rows.length > 0 && hardwareKeyboard(), listing()?.kind));
   };
 
   const listCommands = (now: Listing, source: ComposerSuggestions, query: string, loaded: Promise<{ all: SlashCommand[]; failure?: string }>) => {
@@ -160,11 +163,19 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     else if (key === "Enter" || key === "Tab") choose(highlighted());
   };
 
+  // A keyboard plugged in or put away while the list shows: the list takes its keys, or leaves them.
+  effect(() => {
+    const keys = hardwareKeyboard();
+    const now = untracked(listing);
+    if (now && untracked(items).length) editor.run(setSuggestionOpen(keys, now.kind));
+  });
+
   const seenKeys = { slash: 0, mention: 0 };
   return {
     items,
     note,
-    highlighted,
+    /** The row Return would pick; none without a hardware keyboard. */
+    highlighted: () => (hardwareKeyboard() ? highlighted() : -1),
     choose,
     listed,
     listing,
@@ -181,6 +192,8 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
         if (!state?.active || !suggestions() || (kind === "slash" && state.range.from !== 1)) continue;
         now = { kind, range: state.range, query: state.query ?? "" };
         if (pressed > 0 && listed()) press(state.lastKey);
+        // A new query opens the list to keys; without a hardware keyboard it takes none.
+        else if (state.open && !hardwareKeyboard()) editor.run(setSuggestionOpen(false, kind));
       }
       if (!now) return close();
       listing.set(now);

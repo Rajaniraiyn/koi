@@ -10,8 +10,8 @@ export type Hello = Lists & { id: string; name: string; home: string; token: str
 export type Remote = Actions & {
   /** Pairs with a pairing code, or reconnects with the token an earlier hello gave. */
   hello(secret: string): Promise<Hello>;
-  /** The chat's messages; while a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. */
-  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean }>;
+  /** The chat's messages; while a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. `error`: why the last turn failed, once it has. */
+  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string }>;
   /** Sends output after `from`, then live, as `terminal` events; resolves to how far it is now. */
   followTerminal(id: string, from: number): Promise<number>;
   unfollowTerminal(id: string): Promise<void>;

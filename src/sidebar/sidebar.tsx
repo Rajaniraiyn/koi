@@ -1,7 +1,7 @@
 import { keymap, Scroll, signal, Text, View } from "nsh";
 import { Toolbar } from "nsh/base";
-import { Icon } from "nsh-icon";
-import { MonitorSmartphone, Plus, PanelLeft, Settings, SquarePen } from "nsh-icon-lucide";
+import { Icon } from "../ui/glyph";
+import { MonitorSmartphone, Plus, PanelLeft, Search as Magnifier, Settings, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../sync/machines";
 import { keys } from "../app/keys";
@@ -13,7 +13,9 @@ import { Shortcut } from "../ui/shortcut";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
-import { keyboardDismissMode, phone, touch } from "../lib/platform";
+import { type } from "../ui/type";
+import { coarse, hardwareKeyboard } from "../lib/input";
+import { conventions } from "../lib/traits";
 import { connected } from "./machine";
 import { matches, newSession } from "./model";
 import { listed, MachineSection, SideEmpty } from "./rows";
@@ -35,11 +37,11 @@ async function refresh() {
 export function Machines() {
   return (
     <Scroll
-      class="flex-1"
+      class="flex-1 bg-transparent"
       contentClass={`${list.inset} ${list.sections} pt-1 pb-3`}
-      keyboardDismissMode={keyboardDismissMode}
+      keyboardDismissMode={conventions.keyboardDismiss}
       refreshing={refreshing()}
-      onRefresh={touch && machineList().some((machine) => machine.kind !== "this") ? refresh : undefined}
+      onRefresh={coarse() && machineList().some((machine) => machine.kind !== "this") ? refresh : undefined}
     >
       <Each of={machineList()} key={(machine) => machine.id}>
         {(machine) => <MachineSection machine={machine()} />}
@@ -57,28 +59,40 @@ export function Machines() {
   );
 }
 
+/** Whether the search field is open. At rest the sidebar's top is one line, its title and small icons; the search icon
+ * opens the field, which closes again once it is empty and left (Escape, or the composer taking the keys). */
+const searchOpen = signal(false);
+const hasSessions = () => listed().some((host) => host.sessions().length);
+
 function Search() {
-  const any = () => !!search() || listed().some((host) => host.sessions().length);
+  const close = () => {
+    searchOpen.set(false);
+    focusComposer();
+  };
   return (
-    <If when={any()}>
+    <If when={searchOpen() || !!search()}>
       <View class={`${list.inset} pb-2`}>
-        <SearchField value={search()} onChange={search.set} placeholder="Search sessions" onLeave={focusComposer} />
+        <SearchField value={search()} onChange={search.set} placeholder="Search sessions" onLeave={close} autoFocus />
       </View>
     </If>
   );
 }
 
-/** Has no fill of its own. `children` replace the machine list (previews). */
+/** Has no fill of its own: beside the session it shows the window's, in the stacked layout's drawer the page's blur.
+ * `children` replace the machine list (previews). */
 export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
   return (
     <View class="flex-1">
       <TitleBar floating={props.floating}>
-        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${phone ? "text-xl" : "text-sm"}`}>Koi</Text>
-        <Toolbar accessibilityLabel="Sidebar" class="items-center gap-0.5">
-          <IconButton icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
-          {/* A phone closes its drawer from the page beside it, a swipe or Back. */}
-          <If when={!phone}>
-            <IconButton icon={PanelLeft} label={drawer() ? "Close sidebar" : "Hide sidebar"} shortcut={keys.sidebar} onPress={toggleSidebar} />
+        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() && coarse() ? type.title : "text-sm"}`}>Koi</Text>
+        <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
+          <If when={hasSessions() && !searchOpen() && !search()}>
+            <IconButton kind="bar" icon={Magnifier} label="Search" onPress={() => searchOpen.set(true)} />
+          </If>
+          <IconButton kind="bar" icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
+          {/* Docked beside the session it hides; the stacked layout's drawer closes by its swipe, Back, Escape or the page. */}
+          <If when={!drawer()}>
+            <IconButton kind="bar" icon={PanelLeft} label="Hide sidebar" shortcut={keys.sidebar} onPress={toggleSidebar} />
           </If>
         </Toolbar>
       </TitleBar>
@@ -96,12 +110,12 @@ export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
       <View class={`border-t border-sidebar-border ${list.inset} py-2`}>
         <Row
           label="Settings"
-          mark={<Icon icon={Settings} size={iconSize.base} class="text-muted-foreground" />}
+          mark={<Icon icon={Settings} size={iconSize.inline} class="text-muted-foreground" />}
           selected={settingsOpen()}
           onPress={() => openSettings()}
           accessibilityLabel="Settings"
           trailing={
-            <If when={!touch}>
+            <If when={hardwareKeyboard()}>
               <Shortcut label={keymap.label(keys.settings)} />
             </If>
           }

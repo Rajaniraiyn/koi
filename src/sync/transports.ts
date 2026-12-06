@@ -1,6 +1,6 @@
 // A Koi route is a way to open a `Channel`; the host is mirrored over it (`connect`) and reconnects over whichever route answers next.
 import { UrlScheme } from "nsh";
-import { web } from "../lib/platform";
+import { inPage } from "../lib/traits";
 import { type Channel, connect } from ".";
 import { type KoiMachine, type Reached, type ReachOptions, type Route, SignInRequired, type Transport } from "./machine";
 import { openChannel } from "./websocket";
@@ -12,10 +12,12 @@ type KoiRoutes = {
   here(): Promise<{ channel: Channel; secret: string }>;
 };
 
-/** TLS when the page itself is https (web build). */
+/** TLS when the page itself is https (web build). Failing, it says what to check rather than the socket's words. */
 export function lanRoute(address: string): Promise<Channel> {
-  const secure = web && URL.parse(UrlScheme.url() ?? "")?.protocol === "https:";
-  return openChannel(`${secure ? "wss" : "ws"}://${address}`);
+  const secure = inPage && URL.parse(UrlScheme.url() ?? "")?.protocol === "https:";
+  return openChannel(`${secure ? "wss" : "ws"}://${address}`).catch(() => {
+    throw new Error(`Couldn't reach Koi at ${address}. Check that it's running there and on this device's network, and that a firewall isn't blocking it.`);
+  });
 }
 
 /** The first route that opens carries the machine, with the secret from `ReachOptions` (a pairing code), else the route's, else the machine's token. */

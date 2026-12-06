@@ -1,24 +1,24 @@
 import { Clipboard, computed, effect, signal, Text, View } from "nsh";
-import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
+import { Icon } from "../ui/glyph";
 import { FileText, Folder, FolderOpen, FolderTree, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
 import type { FileEntry, FileMatch } from "../host";
 import { revealExternally } from "../app/links";
 import { Button, IconButton } from "../ui/button";
-import { Input } from "../ui/input";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
-import { PanelBar, State } from "./parts";
-import { terminal, touch } from "../lib/platform";
+import { BarField, barInput, State } from "./parts";
+import { coarse } from "../lib/input";
+import { cells } from "../lib/traits";
 
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };
 const matchLimit = 200;
 /** Focus ring drawn inside the row, since the list clips it at the sides. */
-const rowFocus = terminal ? "focus-visible:bg-ring" : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+const rowFocus = cells ? "focus-visible:bg-ring" : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 /** Indent per level, in points. */
 const indent = 12;
 
@@ -139,7 +139,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
           >
             <Icon
               icon={row.folder ? (expanded().includes(entry.id) ? FolderOpen : Folder) : FileText}
-              size={iconSize.small}
+              size={iconSize.inline}
               class={row.folder ? "text-muted-foreground" : "text-faint"}
             />
             <Text class="line-clamp-1 shrink text-sm text-foreground">{filtered && slash >= 0 ? entry.label.slice(slash + 1) : entry.label}</Text>
@@ -166,20 +166,28 @@ export function FilesPanel(props: PanelProps<FilesData>) {
 
   return (
     <View accessibilityLabel="Files panel" class="flex-1 bg-background">
-      <PanelBar class="gap-1 pl-2">
-        <Icon icon={Search} size={iconSize.small} class="text-faint" />
-        <Input
-          value={query()}
-          onChange={({ value }) => query.set(value)}
-          placeholder="Filter files"
-          accessibilityLabel="Filter files"
-          class="h-6 flex-1 border-0 bg-transparent px-1 text-xs"
-        />
-        <If when={refreshing()}>
-          <Spinner label="Listing again" />
-        </If>
-        <IconButton icon={RotateCw} label="Refresh" small onPress={() => void refresh()} />
-      </PanelBar>
+      <View class="flex-row items-center gap-1 border-b border-border p-1">
+        <BarField
+          icon={Search}
+          trailing={
+            <If when={refreshing()}>
+              <Spinner label="Listing again" />
+            </If>
+          }
+        >
+          <Input
+            value={query()}
+            onChange={({ value }) => query.set(value)}
+            placeholder="Filter files"
+            accessibilityLabel="Filter files"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            class={barInput}
+          />
+        </BarField>
+        <IconButton icon={RotateCw} label="Refresh" kind="chip" onPress={() => void refresh()} />
+      </View>
       <If
         when={root() && !rootFailure()}
         else={
@@ -205,7 +213,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
               selected.set(next);
               // Touch has no arrow keys, so a tap opens the file.
               const row = rows.get(next);
-              if (touch && row && !row.folder && !row.note) open(row.path);
+              if (coarse() && row && !row.folder && !row.note) open(row.path);
             }}
             onAction={({ id }) => {
               const row = rows.get(id);
@@ -214,7 +222,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             accessibilityLabel="Files"
             class="flex-1"
             listClass="py-1"
-            itemClass={`group ${touch ? "h-10" : "h-7"} mx-1 rounded-(--radius-control) hover:bg-hover selected:bg-selected ${rowFocus}`}
+            itemClass={`group ${coarse() ? "h-10" : "h-7"} mx-1 rounded-(--radius-control) hover:bg-hover selected:bg-selected ${rowFocus}`}
             renderItem={renderItem}
             empty={
               <State

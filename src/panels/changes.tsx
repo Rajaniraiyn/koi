@@ -1,10 +1,11 @@
-import { computed, effect, resource, Scroll, signal, Text, token, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { ChevronDown, ChevronRight, FileDiff, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { ChangedFile, Changes, Host } from "../host";
 import { patchFiles } from "../host/files";
-import type { AgentPart } from "../host/messages";
+import { queries } from "../host/queries";
+import type { AgentMessage, AgentPart } from "../host/messages";
 import { folderOf, nameOf, normalize } from "../app/links";
 import { display } from "../settings/preferences";
 import { Button, IconButton } from "../ui/button";
@@ -12,15 +13,23 @@ import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
-import { gripClass, PanelBar, Segmented, State } from "./parts";
+import { gripClass, PanelBar, State } from "./parts";
+import { Segmented } from "../ui/segmented";
 
-import { touch } from "../lib/platform";
 import { Counts } from "../conversation/file-changes";
 import { shortPath } from "../conversation/scope";
 import { focusRing } from "../ui/states";
 
-/** Uncommitted changes (`git diff`), at `path` when given; with `turn`, only that turn's tool-call edits. */
+/** Uncommitted changes (`git diff`), at `path` when given; with `turn` (a prompt's id, or one reply's), only that turn's tool-call edits. */
 type ChangesData = { kind: "changes"; path?: string; turn?: string };
+
+/** The messages of turn `id`: a prompt and the replies after it, or one reply. */
+function turnMessages(messages: AgentMessage[], id: string) {
+  const at = messages.findIndex((message) => message.id === id);
+  if (at < 0 || messages[at].role !== "user") return messages.slice(at, at + 1);
+  const next = messages.findIndex((message, index) => index > at && message.role === "user");
+  return messages.slice(at + 1, next < 0 ? undefined : next);
+}
 
 /** Panel width from which the diff is side by side and the file list sits beside it. */
 const splitWidth = 760;
@@ -30,8 +39,8 @@ const listRows = 5;
 const listWidth = { size: 240, least: 160 };
 
 const layouts = [
-  { label: "Unified", value: "unified" },
-  { label: "Split", value: "split" },
+  { id: "unified", label: "Unified" },
+  { id: "split", label: "Split" },
 ] as const;
 
 /** Git's letter and color for a status. */
@@ -106,10 +115,7 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
   // Own values: the session list changes far more often than these.
   const workspace = computed(() => props.workspace);
   const busy = computed(() => info()?.status === "streaming" || info()?.status === "submitted");
-  const changes = resource(
-    () => !props.panel.turn && workspace(),
-    (at): Promise<Changes> => props.host.changes(at),
-  );
+  const changes = queries.changes(() => (props.panel.turn ? undefined : [props.host, workspace()]));
   // Read again when a turn ends: the agent changed files.
   let running = false;
   effect(() => {
@@ -120,8 +126,8 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
   const turnChanges = computed((): Changes | undefined => {
     const turn = props.panel.turn;
     if (!turn) return undefined;
-    const reply = props.session ? props.host.chat(props.session).messages.find((message) => message.id === turn) : undefined;
-    const patch = turnPatch(reply?.parts ?? [], workspace());
+    const replies = props.session ? turnMessages(props.host.chat(props.session).messages, turn) : [];
+    const patch = turnPatch(replies.flatMap((reply) => reply.parts), workspace());
     return { repo: true, patch, files: patchFiles(patch) };
   });
   const shown = () => turnChanges() ?? changes();
@@ -157,10 +163,10 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
           <Spinner label="Refreshing" />
         </If>
         <If when={wide()}>
-          <Segmented options={layouts} value={chosenLayout()} onChange={chosenLayout.set} />
+          <Segmented label="Diff layout" options={layouts} value={chosenLayout()} onChange={chosenLayout.set} />
         </If>
         <If when={!props.panel.turn}>
-          <IconButton small icon={RotateCw} label="Refresh" onPress={changes.refetch} />
+          <IconButton kind="chip" icon={RotateCw} label="Refresh" onPress={changes.refetch} />
         </If>
       </PanelBar>
       <If
@@ -217,19 +223,19 @@ function Review(props: {
   const open = (path: string) => props.open({ kind: "file", path: `${props.workspace}/${path}` });
   const header = (file: DiffFile) => (
     <Pressable onPress={() => diff()?.toggleFile(file.path)} accessibilityLabel={`${file.collapsed ? "Expand" : "Collapse"} ${file.path}`} class={`flex-1 flex-row items-center gap-2 border-b border-border bg-secondary pl-2 pr-1 ${focusRing}`}>
-      <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.tiny} class="text-muted-foreground" />
+      <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.mark} class="text-muted-foreground" />
       <Text class={`font-mono text-xs ${statuses[file.status][1]}`}>{statuses[file.status][0]}</Text>
       <Text class="line-clamp-1 flex-1 text-xs font-medium text-foreground">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</Text>
       <If when={file.binary} else={<Counts added={file.added} removed={file.deleted} />}>
         <Text class="text-xs text-muted-foreground">Binary</Text>
       </If>
       <If when={file.status !== "deleted"}>
-        <IconButton small icon={FileText} label={`Open ${nameOf(file.path)}`} onPress={() => open(file.path)} />
+        <IconButton kind="chip" icon={FileText} label={`Open ${nameOf(file.path)}`} onPress={() => open(file.path)} />
       </If>
     </Pressable>
   );
   // The narrow list is as tall as its rows, up to `listRows`.
-  const row = () => token(touch ? "control-sm-touch" : "control-sm");
+  const row = () => token("control-sm");
   // The list's size as the user dragged it, per axis.
   const sizes = signal<{ wide?: number; narrow?: number }>({});
   const listSize = () => (props.wide ? (sizes().wide ?? listWidth.size) : (sizes().narrow ?? Math.min(props.changes.files.length, listRows) * row()));

@@ -16,7 +16,7 @@ import { App } from "./src/app/shell";
 import { hosts } from "./src/sync/machines";
 import { hideMain, hidesOnClose, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
-import { mac, material } from "./src/lib/platform";
+import { menuBar as hasMenuBar, windowMaterial } from "./src/lib/traits";
 
 showPresence(hosts);
 
@@ -41,17 +41,18 @@ const menuBar = (): MenuItem[] => [
   { label: "Help", submenu: items("Help") },
 ];
 
-if (mac) effect(() => Menu.setApplicationMenu(menuBar()));
+if (hasMenuBar) effect(() => Menu.setApplicationMenu(menuBar()));
 
 mount(() => (
   <Window
     id="main"
     title="Koi"
     defaultSize={{ width: 1180, height: 760 }}
-    minSize={{ width: 640, height: 420 }}
+    // Small enough to snap to a narrow column, where the layout stacks as on a phone.
+    minSize={{ width: 360, height: 420 }}
     restoreBounds
     titleBar={hiddenTitleBar()}
-    backdrop={material ? "sidebar" : undefined}
+    backdrop={windowMaterial ? "sidebar" : undefined}
     closeOnPress={!hidesOnClose}
     onClosePress={hidesOnClose ? hideMain : undefined}
   >

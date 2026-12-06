@@ -23,7 +23,9 @@ test("Escape denies a pending approval", async () => {
   await app.keyboard.press("escape");
   await app.waitFor("role:button[Allow]", { state: "gone" });
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  expect(app.shows("text:Failed") || app.shows("text:Denied")).toBe(true);
+  // The denied call folds into the turn's summary (which names denials only where there's room); opened, it says so.
+  await app.press("role:button[/^Worked/]");
+  await app.waitFor("text:/Denied|Failed/");
 });
 
 test("Escape in an open popover (the model picker) closes the popover, and the approval still waits", async () => {

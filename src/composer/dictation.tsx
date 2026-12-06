@@ -2,7 +2,7 @@
 import { cleanup, signal } from "nsh";
 import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { Mic } from "nsh-icon-lucide";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
@@ -20,13 +20,13 @@ const failures: Partial<Record<string, string>> = {
   failed: "Dictation stopped",
 };
 
-/** Dictates into `text`: calls `onText` with what was typed before and the transcript so far. */
-export function DictationButton(props: { text: string; onText: (text: string) => void }) {
+/** Dictation into `text`, which outlives the button showing it: the composer moves its mic between the pill and the
+ * card, and a session must not end with the button that started it. */
+export function createDictation(props: { text: () => string; onText: (text: string) => void }) {
   const listening = signal<SpeechSession>();
-  const stop = () => listening()?.stop();
   cleanup(() => listening()?.abort());
   const start = () => {
-    const before = props.text.trimEnd();
+    const before = props.text().trimEnd();
     const join = (said: string) => (before && said ? `${before} ${said}` : before || said);
     const session = Speech.start();
     session.on("result", ({ text }) => props.onText(join(text)));
@@ -38,15 +38,26 @@ export function DictationButton(props: { text: string; onText: (text: string) =>
     });
     listening.set(session);
   };
+  return {
+    available,
+    listening: () => listening() !== undefined,
+    toggle: () => (listening() ? listening()?.stop() : start()),
+  };
+}
+
+export type Dictation = ReturnType<typeof createDictation>;
+
+export function DictationButton(props: { dictation: Dictation }) {
+  const label = () => (props.dictation.listening() ? "Stop dictation" : "Dictate");
   return (
-    <If when={available()}>
+    <If when={props.dictation.available()}>
       <Button
-        accessibilityLabel={listening() ? "Stop dictation" : "Dictate"}
-        onPress={() => (listening() ? stop() : start())}
-        tooltip={<Tip label={listening() ? "Stop dictation" : "Dictate"} />}
-        class={`group ${control} items-center justify-center rounded-(--radius-control) ${focusRing} ${listening() ? "bg-primary" : "hover:bg-hover active:bg-selected"}`}
+        accessibilityLabel={label()}
+        onPress={props.dictation.toggle}
+        tooltip={<Tip label={label()} />}
+        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${props.dictation.listening() ? "bg-primary" : "hover:bg-hover active:bg-selected"}`}
       >
-        <Icon icon={Mic} size={iconSize.base} class={listening() ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"} />
+        <Icon icon={Mic} size={iconSize.control} class={props.dictation.listening() ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"} />
       </Button>
     </If>
   );

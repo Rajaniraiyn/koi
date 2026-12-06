@@ -55,6 +55,10 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
         const stdout = [session ? "ran for the session" : "ran", mode === "default" ? "" : `in ${mode}`].filter(Boolean).join(" ");
         emit({ type: "tool-result", toolCallId: "c", toolName: "bash", result: approved ? { stdout, stderr: "", interrupted: false } : "denied", isError: !approved });
         if (planned) plan(emit, "p2", ["completed", "in_progress", "pending"]);
+        // As a real agent does: the call's result is followed by words that close the reply.
+        emit({ type: "text-start", id: "d" });
+        emit({ type: "text-delta", id: "d", delta: approved ? "Ran it." : "Skipped it, as asked." });
+        emit({ type: "text-end", id: "d" });
         for (const [index, { text, taken }] of steers.entries()) {
           taken();
           await new Promise((resolve) => setTimeout(resolve)); // its steering-message comes first

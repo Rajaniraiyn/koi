@@ -8,7 +8,7 @@ import { run } from "process";
 import type { Host } from "../host";
 import { newPanelId, openPanelIn, panelsIn } from "../panels";
 import { notify } from "../ui/toast";
-import { mac, windows } from "../lib/platform";
+import { fileManager } from "../lib/traits";
 
 type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
 
@@ -103,8 +103,8 @@ const runs = /\.(app|command|tool|sh|bash|zsh|fish|desktop|appimage|run|bin|exe|
 
 /** The system's opener for `path`: open it in its default app, or (`reveal`) show it in its folder. */
 function opener(path: string, reveal: boolean): [string, string[]] {
-  if (mac) return ["open", reveal ? ["-R", path] : [path]];
-  if (windows) return ["explorer", [`/select,${path.replaceAll("/", "\\")}`]];
+  if (fileManager === "finder") return ["open", reveal ? ["-R", path] : [path]];
+  if (fileManager === "explorer") return ["explorer", [`/select,${path.replaceAll("/", "\\")}`]];
   return ["gio", ["open", reveal ? folderOf(path) : path]];
 }
 
@@ -116,7 +116,7 @@ async function openFile(path: string, home: string) {
   try {
     const { code, stderr } = await run(command, args, { cwd: home, timeoutMs: 10_000 });
     // Explorer reports failure even when it showed the file.
-    if (code !== 0 && !windows) throw new Error(stderr);
+    if (code !== 0 && fileManager !== "explorer") throw new Error(stderr);
   } catch {
     notify(`Couldn't open ${name}`, { tone: "error" });
   }
@@ -131,7 +131,7 @@ export async function revealExternally(host: Host, path: string) {
   const [command, args] = opener(path, true);
   try {
     const { code, stderr } = await run(command, args, { cwd: host.home, timeoutMs: 10_000 });
-    if (code !== 0 && !windows) throw new Error(stderr);
+    if (code !== 0 && fileManager !== "explorer") throw new Error(stderr);
   } catch {
     notify(`Couldn't show ${nameOf(path)}`, { tone: "error" });
   }

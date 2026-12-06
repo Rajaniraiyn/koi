@@ -1,30 +1,33 @@
 import { appInfo, keymap, platform, Text, View } from "nsh";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { Monitor, Plus } from "nsh-icon-lucide";
 import { shortcuts } from "../app/commands";
 import { pairingDialog } from "../app/nav";
 import { QrCode } from "../app/qr-code";
 import { turnKeys } from "../conversation/turn-rail";
-import { phone, runsAgents, touch, web } from "../lib/platform";
+import { inPage as web, hostsAgents as runsAgents } from "../lib/traits";
+import { compact } from "../ui/space";
+import { rowLarge } from "../ui/scale";
 import { act, actionFor, kinds, type Tone } from "../sidebar/machine";
 import type { MachineEntry } from "../sync/machine";
 import { local, machineList, pairing } from "../sync/machines";
 import { pairUrl } from "../sync/server";
 import { Button } from "../ui/button";
 import { iconSize } from "../ui/scale";
-import { Row, Section } from "./parts";
+import { divider, Row, Section } from "./parts";
 import { sendKey } from "./preferences";
 import { askForget } from "../sidebar/actions";
 
 export function Devices() {
+  const isCompact = compact();
   return (
     <>
       <If when={pairing()}>
         {(at) => (
           <Section title="Pair a device" detail="Scan with a phone's camera, or enter this address and code on the other device. The code works once, for five minutes.">
-            <View class={`${phone ? "" : "flex-row"} items-center gap-5 p-4`}>
+            <View class={`${isCompact() ? "" : "flex-row"} items-center gap-5 p-4`}>
               <View class="rounded-md bg-background p-2">
-                <QrCode value={pairUrl(at())} size={phone ? 136 : 112} accessibilityLabel="Pairing QR code" />
+                <QrCode value={pairUrl(at())} size={isCompact() ? 136 : 112} accessibilityLabel="Pairing QR code" />
               </View>
               <View selectable class="flex-1 gap-3">
                 <View class="gap-0.5">
@@ -49,7 +52,7 @@ export function Devices() {
           {(machine) => <MachineRow machine={machine()} />}
         </Each>
         <If when={!machineList().length}>
-          <Row icon={Monitor} label="No machines yet" detail={phone ? "Add a desktop running Koi to drive its agents." : "Add another desktop running Koi."} />
+          <Row icon={Monitor} label="No machines yet" detail={runsAgents ? "Add another desktop running Koi." : "Add a desktop running Koi to drive its agents."} />
         </If>
       </Section>
     </>
@@ -59,8 +62,8 @@ export function Devices() {
 export function MachineRow(props: { machine: MachineEntry }) {
   const status = () => actionFor(props.machine.state);
   return (
-    <View class={`flex-row items-center gap-3 border-t border-line px-4 py-2.5 first:border-t-0 ${touch ? "min-h-14" : "min-h-12"}`}>
-      <Icon icon={kinds[props.machine.kind].icon} size={iconSize.base} class="text-muted-foreground" />
+    <View class={`flex-row items-center gap-3 ${divider} px-(--space-inset) py-2 ${rowLarge}`}>
+      <Icon icon={kinds[props.machine.kind].icon} size={iconSize.control} class="text-muted-foreground" />
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="line-clamp-1 text-sm text-foreground">{props.machine.name}</Text>
         <View class="flex-row items-center gap-1.5">

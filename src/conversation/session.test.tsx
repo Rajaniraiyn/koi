@@ -12,7 +12,9 @@ test("a reply streams in, its tool asks for approval, and its result replaces th
   await app.press("role:button[Allow]");
   await app.waitFor("role:button[Send]");
   expect(app.shows("role:button[Allow]")).toBe(false);
-  // Done, its row opens to the command's output.
+  // Done, the call folds into the turn's summary; opened, its row opens to the command's output.
+  expect(app.shows("role:button[ls]")).toBe(false);
+  await app.press("role:button[/^Worked/]");
   await app.press("role:button[ls]");
   await app.waitFor("label:Command output");
   // Started, the session keeps its agent: the other agent's tab and models are disabled.
@@ -30,9 +32,13 @@ test("a reply streams in, its tool asks for approval, and its result replaces th
 test("the model picker lists an agent's real models, older ones folded, and choosing another agent's switches it", async () => {
   const app = await open("./session.preview.tsx", { platform: "macos" });
   // Mod+Shift+M opens it on the session's agent; its "default" alias is not listed, its newest model stands for it.
+  // A compact room's composer rests as a pill without its chips: focusing its text grows it into the card.
+  await app.press("label:Prompt >> nth=0");
   await app.waitFor("role:button[Model] >> text:Opus 5.5");
   await app.keyboard.press("mod+shift+m");
   await app.waitFor("role:option[Sonnet 5.5]");
+  // The chosen model is filled, not ticked; screen readers hear it checked.
+  expect(app.accessibility("role:option[Opus 5.5]")?.checked).toBe("true");
   expect(app.shows("text:Default (recommended)")).toBe(false);
   expect(app.shows("text:Opus 4.7")).toBe(false);
   await app.press("text:Older models (1)");
@@ -59,6 +65,7 @@ test("on a phone the composer and its model picker work", async () => {
   // Android's picker is a sheet the app draws; iOS's is the system's menu, which a headless run cannot open.
   const app = await open("./session.preview.tsx", { platform: "android" });
   await app.waitFor("label:Prompt");
+  await app.press("label:Prompt >> nth=0");
   await app.press("role:button[Model]");
   await app.waitFor("text:Sonnet 5.5");
 });

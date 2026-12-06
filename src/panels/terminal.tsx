@@ -1,14 +1,14 @@
 // A shell on the workspace's machine (`host.openTerminal`), so a phone types into a desktop's shell. The shell
 // outlives its view (the host keeps its output tail); closing the panel ends it (`closed`).
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, signal, Text, untracked, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, SquareTerminal, TriangleAlert } from "nsh-icon-lucide";
 import { nameOf } from "../app/links";
 import { Button } from "../ui/button";
 import { iconSize, small } from "../ui/scale";
 import { messageOf } from "../lib/errors";
-import { touch } from "../lib/platform";
+import { coarse, hardwareKeyboard } from "../lib/input";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
 import { focusRing } from "../ui/states";
 
@@ -36,6 +36,9 @@ const keys = [
   { label: "Down", icon: ArrowDown, data: "\x1b[B" },
   { label: "Right", icon: ArrowRight, data: "\x1b[C" },
 ];
+
+/** A key bar key's least width: a finger's target, narrower for a pointer. */
+const keyWidth = () => (coarse() ? "min-w-11" : "min-w-8");
 
 const exitMessage = (code: number | null) => (code === null ? "The shell was ended" : code === 0 ? "The shell exited" : `The shell exited with code ${code}`);
 
@@ -121,10 +124,12 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     view?.focus();
   };
 
+  let unfocusable = () => {};
   // Hidden, moved or shown elsewhere, the shell goes on (a closed panel's ends in `closed`).
   cleanup(() => {
     live = false;
     unsubscribe();
+    unfocusable();
   });
 
   const ended = () => {
@@ -139,11 +144,13 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       <Terminal
         ref={(ref) => {
           view = ref;
-          // Desktops focus a new terminal; one shown again keeps the focus where it is.
-          if (!touch && !id()) ref.focus();
+          // Desktops focus a new terminal; one shown again keeps the focus where it is, unless asked (Mod+`).
+          if (untracked(hardwareKeyboard) && !id()) ref.focus();
+          unfocusable();
+          unfocusable = props.focusable(() => ref.focus());
         }}
         accessibilityLabel="Terminal"
-        sendComposing={touch}
+        sendComposing={!hardwareKeyboard()}
         cursorClass={exit() ? "bg-transparent" : "bg-foreground/60"}
         onData={({ data }) => send(data)}
         onResize={({ cols, rows }) => resized(cols, rows)}
@@ -154,14 +161,14 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
         {(state) => (
           <View class={`${small} flex-row items-center gap-2 border-t border-border pl-3 pr-1`}>
             <If when={state().icon}>
-              <Icon icon={TriangleAlert} size={iconSize.small} class="text-destructive" />
+              <Icon icon={TriangleAlert} size={iconSize.inline} class="text-destructive" />
             </If>
             <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{state().message}</Text>
             <Button variant="ghost" icon={RotateCw} label={state().action} onPress={restart} class="h-(--control-xs) min-h-0 px-2" />
           </View>
         )}
       </If>
-      <If when={touch}>
+      <If when={!hardwareKeyboard()}>
         <View class="flex-row items-center gap-1 border-t border-border bg-raised px-2 py-1">
           <Each of={keys.slice(0, 2)} key={(each) => each.label}>
             {(each) => <Key label={each().label} onPress={() => press(each().data)} />}
@@ -173,7 +180,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
               view?.focus();
             }}
             accessibilityLabel="Control, for the next key"
-            class={`group ${small} min-w-11 items-center justify-center rounded-(--radius-control) px-2 aria-pressed:bg-primary ${focusRing}`}
+            class={`group ${small} ${keyWidth()} items-center justify-center rounded-(--radius-control) px-2 aria-pressed:bg-primary ${focusRing}`}
           >
             <Text class="text-sm text-foreground group-aria-pressed:text-primary-foreground">Ctrl</Text>
           </Toggle>
@@ -192,10 +199,10 @@ function Key(props: { label: string; icon?: string; onPress: () => void }) {
     <Base
       onPress={props.onPress}
       accessibilityLabel={props.label}
-      class={`${small} min-w-11 items-center justify-center rounded-(--radius-control) px-2 active:bg-selected ${focusRing}`}
+      class={`${small} ${keyWidth()} items-center justify-center rounded-(--radius-control) px-2 active:bg-selected ${focusRing}`}
     >
       <If when={props.icon} else={<Text class="text-sm text-foreground">{props.label}</Text>}>
-        {(icon) => <Icon icon={icon()} size={iconSize.base} class="text-foreground" />}
+        {(icon) => <Icon icon={icon()} size={iconSize.control} class="text-foreground" />}
       </If>
     </Base>
   );

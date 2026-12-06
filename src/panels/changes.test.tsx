@@ -45,9 +45,9 @@ test("the changes panel lists the workspace's files with their status and counts
   await shown.waitFor("id:wide >> text:5 files");
   for (const path of ["gone.txt", "logo.bin", "new.md", "src/a.ts", "fresh.txt"]) await shown.waitFor(`id:wide >> role:button[${path}]`);
   // Side by side where it is wide, never where it is narrow.
-  await shown.press("id:wide >> role:button[Split]");
+  await shown.press("id:wide >> role:radio[Split]");
   await shown.waitFor("id:phone >> text:5 files");
-  expect(shown.shows("id:phone >> role:button[Split]")).toBe(false);
+  expect(shown.shows("id:phone >> role:radio[Split]")).toBe(false);
   // A file collapses under its header.
   await shown.press("id:wide >> role:button[Collapse src/a.ts]");
   await shown.waitFor("id:wide >> role:button[Expand src/a.ts]");
@@ -83,5 +83,5 @@ test("narrow, the file list above the diff is as tall as its rows; wide, it sits
   await shown.setViewport(700, 1000);
   // Its border aside, the pane's whole width.
   await shown.waitUntil(() => shown.layout("id:wide >> label:Changed files")?.width === (shown.layout("id:wide")?.width ?? 0) - 2);
-  expect(shown.shows("id:wide >> role:button[Split]")).toBe(false);
+  expect(shown.shows("id:wide >> role:radio[Split]")).toBe(false);
 });

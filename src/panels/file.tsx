@@ -1,8 +1,9 @@
-import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, effect, Image, Scroll, signal, Text, token, View } from "nsh";
 import { Editor, type EditorRef, TextView } from "nsh/base";
 import { isToolUIPart } from "ai";
 import { Copy, ExternalLink, FilePen, FileQuestion, FileText, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { FileContent, Host } from "../host";
+import { queries } from "../host/queries";
 import { followLink, folderOf, nameOf, normalize, openExternally } from "../app/links";
 import { display } from "../settings/preferences";
 import { Button, IconButton } from "../ui/button";
@@ -11,16 +12,17 @@ import { notify } from "../ui/toast";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
 import { definePanel, messagesIn, type Where } from "./kind";
-import { PanelBar, prose, Segmented, State } from "./parts";
+import { PanelBar, prose, State } from "./parts";
+import { Segmented } from "../ui/segmented";
 import { changesOf } from "../conversation/file-changes";
 import { resolvePath, shortPath } from "../conversation/scope";
 
 type FileData = { kind: "file"; path: string; line?: number };
 
 const views = [
-  { label: "Preview", value: false },
-  { label: "Source", value: true },
-];
+  { id: "preview", label: "Preview" },
+  { id: "source", label: "Source" },
+] as const;
 
 const markdown = /\.(md|markdown|mdx|mdown)$/i;
 
@@ -44,7 +46,7 @@ function crumbsOf(path: string, workspace: string, home: string) {
 function FilePanel(props: Where & { panel: FileData }) {
   // Its own value so opening at another line does not read the file again.
   const path = computed(() => normalize(props.panel.path));
-  const file = resource(path, (at) => props.host.readFile(at));
+  const file = queries.file(() => [props.host, path()]);
   const isMarkdown = () => markdown.test(path());
   // Markdown shows rendered unless source is on; a link naming a line turns it on.
   const source = signal(false);
@@ -78,11 +80,11 @@ function FilePanel(props: Where & { panel: FileData }) {
           </Each>
         </View>
         <If when={isMarkdown() && file()?.kind === "text"}>
-          <Segmented options={views} value={source()} onChange={source.set} />
+          <Segmented label="View" options={views} value={source() ? "source" : "preview"} onChange={(id) => source.set(id === "source")} />
         </If>
-        <IconButton small icon={Copy} label="Copy path" onPress={() => void copyPath()} />
-        <IconButton small icon={ExternalLink} label={props.host.connection ? `Copy path (the file is on ${props.host.name})` : "Open in default app"} onPress={() => void openExternally(props.host, path())} />
-        <IconButton small icon={RotateCw} label="Reload" onPress={file.refetch} />
+        <IconButton kind="chip" icon={Copy} label="Copy path" onPress={() => void copyPath()} />
+        <IconButton kind="chip" icon={ExternalLink} label={props.host.connection ? `Copy path (the file is on ${props.host.name})` : "Open in default app"} onPress={() => void openExternally(props.host, path())} />
+        <IconButton kind="chip" icon={RotateCw} label="Reload" onPress={file.refetch} />
       </PanelBar>
       <If
         when={file()}

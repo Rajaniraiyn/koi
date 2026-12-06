@@ -1,0 +1,135 @@
+import { expect, open, test } from "nsh/test";
+import { targetTokens } from "../settings/tokens";
+
+// The shell lays itself out by the room it has, and its gestures act only where they belong (`app.preview.tsx`: an
+// echo machine's session, never a real agent).
+const preview = "./app.preview.tsx";
+const portrait = { platform: "android", width: 390, height: 844 } as const;
+const landscape = { platform: "android", width: 844, height: 390 } as const;
+type App = Awaited<ReturnType<typeof open>>;
+
+/** The sidebar's foot. */
+const sidebar = "role:button[Settings]";
+/** The stacked header's sessions button (headless Android draws the system header's and the app's). */
+const sessions = "role:button[Sessions] >> nth=0";
+/** The stacked layout's drawer: laid out shut off-screen and hidden, so a drag moves it from its first move. */
+const drawer = "id:sessions-drawer";
+const drawerOut = (app: App) => app.accessibility(drawer)?.expanded === true;
+// Shut, the drawer stays drawn at nothing while a finger can draw it out (so a drag shows it from its first move): shut
+// is what it says to a screen reader.
+const drawerShut = (app: App) => app.accessibility(drawer)?.expanded !== true;
+
+test("a phone in portrait is stacked, the sessions in a drawer; in landscape the sidebar sits beside the session", async () => {
+  const tall = await open(preview, portrait);
+  await tall.waitFor("label:Prompt", { timeout: 10_000 });
+  expect(tall.shows(sessions)).toBe(true);
+  expect(drawerShut(tall)).toBe(true);
+
+  const wide = await open(preview, landscape);
+  await wide.waitFor("label:Prompt", { timeout: 10_000 });
+  await wide.waitFor(sidebar);
+  expect(wide.shows(sessions)).toBe(false);
+  expect(wide.shows(drawer)).toBe(false);
+  expect(wide.count(sidebar)).toBe(1);
+  const side = wide.layout(sidebar);
+  const main = wide.layout("id:main-pane");
+  if (!side || !main) throw new Error("no layout");
+  expect(side.x).toBeLessThan(main.x);
+});
+
+test("turning the phone keeps the session as it was: the draft typed in it stays", async () => {
+  const app = await open(preview, portrait);
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.type("label:Prompt", "half a thought");
+  await app.setViewport(844, 390);
+  await app.waitFor(sidebar);
+  expect(app.value("label:Prompt")).toBe("half a thought");
+  await app.setViewport(390, 844);
+  await app.waitFor(sessions);
+  expect(drawerShut(app)).toBe(true);
+  expect(app.value("label:Prompt")).toBe("half a thought");
+});
+
+test("the drawer is as wide as the window, opens and closes by drags alike, and closes with Back", async () => {
+  const app = await open(preview, portrait);
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.press(sessions);
+  await app.waitUntil(() => drawerOut(app));
+  expect(app.layout(drawer)).toMatchObject({ x: 0, width: 390 });
+  await app.drag(drawer, { x: -300 });
+  await app.waitUntil(() => drawerShut(app));
+  await app.drag("id:main-pane", { x: 300 });
+  await app.waitUntil(() => drawerOut(app));
+  await app.back();
+  await app.waitUntil(() => drawerShut(app));
+  // Even a short drag opens it here: a headless drag moves at 600 points a second, a flick that carries the drawer past
+  // half its way. Let go at rest short of half, it goes back (checked on the phone).
+  await app.drag("id:main-pane", { x: 30 });
+  await app.waitUntil(() => drawerOut(app));
+  await app.back();
+  await app.waitUntil(() => drawerShut(app));
+  await app.press(sessions);
+  await app.waitUntil(() => drawerOut(app));
+  // No toggle in the drawer: it closes by its swipe, Back or the page.
+  expect(app.shows("role:button[Close sidebar]")).toBe(false);
+  await app.drag(drawer, { x: -300 });
+  await app.waitUntil(() => drawerShut(app));
+});
+
+// Its strength is bound natively to the drawer's progress (the finger's, on the UI thread), which headless runs do not
+// report (`viewStyle` gives what the app set); what they can see is where the blur lies and that it is the only fill.
+test("the page's blur is one layer over the whole page, not the drawer's, and the drawer has no fill of its own", async () => {
+  const app = await open(preview, portrait);
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  expect(app.count("id:page-blur")).toBe(1);
+  expect(app.layout("id:page-blur")).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
+  expect(app.shows(`${drawer} >> id:page-blur`)).toBe(false);
+  expect(app.viewStyle(drawer)?.backgroundColor ?? undefined).toBeUndefined();
+});
+
+test("a swipe on a Settings page goes back, never to the drawer; on the session it opens the drawer", async () => {
+  const app = await open(preview, portrait);
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.press(sessions);
+  await app.waitUntil(() => drawerOut(app));
+  await app.press(sidebar);
+  await app.waitFor("label:Appearance");
+  await app.waitUntil(() => drawerShut(app));
+  await app.drag("label:Appearance", { x: 300 });
+  await app.wait(400);
+  expect(drawerShut(app)).toBe(true);
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
+  await app.drag("text:Accent", { x: 300 });
+  await app.wait(400);
+  expect(drawerShut(app)).toBe(true);
+  // Back on the session, the same swipe opens it.
+  await app.back();
+  await app.back();
+  await app.waitFor("label:Prompt");
+  await app.drag("id:main-pane", { x: 300 });
+  await app.waitUntil(() => drawerOut(app));
+});
+
+// Every header takes its height from one token pair (`headerHeight`: the bar, short in a short room), so the rows side
+// by side share one height and one middle, whatever the room and the input.
+test("the sidebar's and the main pane's top rows share one height and one middle in every room", async () => {
+  const rooms = [
+    { size: landscape, bar: targetTokens("android", "touch")["bar-short"] },
+    { size: { platform: "android", width: 775, height: 930 } as const, bar: targetTokens("android", "touch").bar },
+    { size: { platform: "android", width: 914, height: 1463 } as const, bar: targetTokens("android", "touch").bar },
+    { size: { width: 1400, height: 900 } as const },
+    { size: { width: 1000, height: 700 } as const },
+    { size: { width: 1000, height: 460 } as const },
+  ];
+  for (const room of rooms) {
+    const app = await open(preview, room.size);
+    await app.waitFor("label:Prompt", { timeout: 10_000 });
+    const side = app.layout("id:title-bar >> nth=0");
+    const main = app.layout("id:title-bar >> nth=1");
+    if (!side || !main) throw new Error(`no bars at ${room.size.width}x${room.size.height}`);
+    expect(side.x).toBeLessThan(main.x);
+    expect(side.y + side.height / 2).toBe(main.y + main.height / 2);
+    if (room.bar) expect([side.height, main.height]).toEqual([room.bar, room.bar]);
+  }
+});

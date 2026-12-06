@@ -1,10 +1,11 @@
 // A subagent call (Claude's Agent, Codex's spawnAgent) as its run; falls back to a plain tool row without a known run.
-import { computed, signal, Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { Bot } from "nsh-icon-lucide";
 import { subagentRun, type ToolPart } from "../host/messages";
 import { openPanel } from "../panels";
 import { Button } from "../ui/button";
 import type { Approve } from "./approval";
+import { disclosure } from "./disclosure";
 import { Row } from "./row";
 import { runFacts, runLive, stepsSaid, subagentStates, ticking } from "./runs";
 import { ToolScope, workspaceIn } from "./scope";
@@ -23,7 +24,8 @@ export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
     const shown = run();
     return shown ? runFacts(shown, live(), now(), workspaceIn(scope)) : undefined;
   };
-  const opened = signal(false);
+  const choices = disclosure(scope);
+  const opened = () => choices.opened(props.part.toolCallId) ?? false;
   const report = computed(() => run()?.info?.result ?? run()?.info?.error);
   const prompt = computed(() => run()?.info?.prompt);
   return (
@@ -47,7 +49,7 @@ export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
                   ) : undefined
                 }
                 open={opened()}
-                onToggle={() => opened.set(!opened())}
+                onToggle={() => choices.choose(props.part.toolCallId, !opened())}
               />
             </View>
             <Button

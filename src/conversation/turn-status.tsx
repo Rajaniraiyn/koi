@@ -1,31 +1,12 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
-import { small, smallHeight } from "../ui/scale";
-import { Spinner } from "../ui/spinner";
-import { elapsed } from "./runs";
-import { focusRing } from "../ui/states";
-
-export function Working(props: { seconds: number }) {
-  return (
-    <View accessibilityLiveRegion="polite" class={`${smallHeight} flex-row items-center gap-2`}>
-      <Spinner />
-      <Text class="text-sm text-muted-foreground tabular-nums">{`Working for ${elapsed(props.seconds)}`}</Text>
-    </View>
-  );
-}
+import { Button } from "../ui/button";
+import { type } from "../ui/type";
 
 export function FailedTurn(props: { message: string; onRetry: () => void; retrying: boolean }) {
   return (
     <View accessibilityLiveRegion="polite" class="flex-row items-start gap-3 rounded-(--radius) border border-border bg-down-tint px-3 py-2">
-      <Text class="min-w-0 flex-1 py-1 text-sm text-destructive">{props.message}</Text>
-      <Button
-        accessibilityLabel="Retry"
-        disabled={props.retrying}
-        onPress={props.onRetry}
-        class={`${small} items-center justify-center rounded-(--radius-control) border border-border bg-field px-3 hover:bg-hover active:opacity-70 disabled:opacity-40 ${focusRing}`}
-      >
-        <Text class="text-sm font-medium text-foreground">Retry</Text>
-      </Button>
+      <Text class={`min-w-0 flex-1 py-1 ${type.body} text-destructive`}>{props.message}</Text>
+      <Button label="Retry" disabled={props.retrying} onPress={props.onRetry} />
     </View>
   );
 }

@@ -317,3 +317,42 @@ test("Retry from a device runs the failed turn again on the host: one user messa
   expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
   expect(JSON.stringify(chat.messages)).toBe(JSON.stringify(host.chat(id).messages));
 });
+
+/** `channel` with a phone network's delay on what it sends; equal delays keep the order. */
+const delayed = (channel: Channel, ms = 30): Channel => ({ ...channel, send: (text) => void setTimeout(() => channel.send(text), ms) });
+
+test("a turn that fails before a far mirror follows it reaches the mirror as its host has it: the same messages, failed, with the host's error", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, delayed(here), admit);
+  const remote = await connect(delayed(there), "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "/fail");
+  await until(() => host.chat(id).status === "error" && remote.sessions()[0]?.status === "error");
+  await until(() => chat.status === "error" && JSON.stringify(chat.messages) === JSON.stringify(host.chat(id).messages));
+  expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(chat.error?.message).toBe("The agent stopped: echo failed on purpose");
+});
+
+test("a mirror that opens a session after its turn failed shows the failure, and a reconnect keeps it", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  await remote.send(id, "/fail");
+  await until(() => host.chat(id).status === "error" && remote.sessions()[0]?.status === "error");
+  const chat = remote.chat(id);
+  await until(() => chat.status === "error" && chat.messages.length === 2);
+  expect(chat.error?.message).toBe("The agent stopped: echo failed on purpose");
+
+  there.close();
+  await until(() => remote.connection() === "reconnecting");
+  const [near, far] = loopback();
+  serve(host, near, admit);
+  await remote.reconnect(far);
+  await until(() => remote.connected());
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect([chat.status, chat.error?.message]).toEqual(["error", "The agent stopped: echo failed on purpose"]);
+});

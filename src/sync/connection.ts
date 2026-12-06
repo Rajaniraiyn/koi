@@ -32,4 +32,3 @@ export function connectionState(name: () => string) {
     },
   };
 }
-export type ConnectionState = ReturnType<typeof connectionState>;

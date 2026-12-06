@@ -31,7 +31,7 @@ function Task(props: { prompt: string }) {
       >
         <Text class="text-xs font-medium text-muted-foreground">Task</Text>
         <If when={long()}>
-          <Glyph icon={open() ? ChevronDown : ChevronRight} size={iconSize.tiny} class="text-muted-foreground" />
+          <Glyph icon={open() ? ChevronDown : ChevronRight} role="mark" class="text-muted-foreground" />
         </If>
       </Pressable>
       <View selectable>

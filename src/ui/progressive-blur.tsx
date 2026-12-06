@@ -1,26 +1,49 @@
-import { token, View } from "nsh";
-import { linux, terminal, windows } from "../lib/platform";
+// A band behind the docked composer, over scrolling content: from the page's bottom edge up to the composer's top it
+// blurs from none to full toward the bottom, so what scrolls under the composer goes soft and then fades away
+// before the composer's own material takes it. `class` places and sizes it (`absolute inset-0` in the dock, the
+// composer's measured height plus its inset); it comes before the composer in z-order, hides from accessibility and
+// takes no presses.
+// Where backdrop blurs are masked (Apple's, Android 12's, the web's): Layers of them, each twice the last and masked
+// in further along. Windows draws no mask and Linux and older Android no backdrop blur: one shader blurs it
+// progressively there. Without either (a GPU-less machine): the page's color fades in instead.
+import { Shader, token, View, type ViewStyle } from "nsh";
+import { blurFilter, blurShader, floats, masksBlur } from "./material";
 
-export const floats = !terminal;
+export { blurs, floats } from "./material";
 
-export const blurs = floats && !linux;
+// Read once, as `shaderBlurs` is: without a GPU the shader draws nothing and the fade under it shows.
+const shaded = floats && !masksBlur;
 
-// Windows draws no mask and Linux no backdrop blur: the background fades in alone.
-const masksBlur = !windows && !linux;
+const layers = [0, 1, 2, 3];
 
-const fade = (to: string) => {
+/** The page's color, clear at `from` percent of the band and whole at its bottom edge. */
+const fade = (from: number) => {
   const color = token("background");
-  return `linear-gradient(to bottom, ${color.slice(0, 7)}00 0%, ${color} ${to})`;
+  return `linear-gradient(to bottom, ${color.slice(0, 7)}00 ${from}%, ${color} 100%)`;
 };
 
-export const ProgressiveBlur = (props: { class?: string }) => (
-  <View
-    class={`pointer-events-none ${props.class ?? ""}`}
-    ios={{ backdropMaterial: "regular" }}
-    style={
-      masksBlur
-        ? { backdropFilter: `blur(${token("blur-bar")}px)`, maskImage: "linear-gradient(to bottom, transparent, black 45%)", backgroundImage: fade("90%") }
-        : { backgroundImage: fade("70%") }
-    }
-  />
-);
+export function ProgressiveBlur(props: { class?: string; style?: ViewStyle }) {
+  // The strongest layer, at the page's bottom edge, blurs as much as a bar's material.
+  const radius = () => token("blur-bar");
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" class={`pointer-events-none ${props.class ?? ""}`} style={props.style}>
+      <If when={masksBlur}>
+        <Each of={layers}>
+          {(layer) => (
+            <View
+              class="absolute inset-0"
+              style={{
+                backdropFilter: blurFilter(radius() / 2 ** (layers.length - 1 - layer())),
+                maskImage: `linear-gradient(to bottom, transparent ${(layer() / layers.length) * 100}%, black ${((layer() + 1) / layers.length) * 100}%)`,
+              }}
+            />
+          )}
+        </Each>
+        <View class="absolute inset-0" style={{ backgroundImage: fade(40) }} />
+      </If>
+      <If when={shaded}>
+        <Shader source={blurShader} uniforms={{ tint: "#00000000", radius: radius(), ramp: 1 }} class="absolute inset-0" style={{ backgroundImage: fade(0) }} />
+      </If>
+    </View>
+  );
+}

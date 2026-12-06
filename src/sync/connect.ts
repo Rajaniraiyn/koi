@@ -93,10 +93,12 @@ export async function connect(channel: Channel, secret: string, options: { retry
       let stream!: ReadableStreamDefaultController<UIMessageChunk>;
       const chunks = new ReadableStream<UIMessageChunk>({ start: (opened) => void (stream = opened), cancel: () => void requests.delete(requestId) });
       requests.set(requestId, { session: chatId, stream, sequence: -1 });
-      const { messages, streaming } = await current.remote.resume(chatId, requestId);
+      const { messages, streaming, error } = await current.remote.resume(chatId, requestId);
       chat().messages = messages;
       if (streaming) return chunks;
       requests.delete(requestId);
+      // The SDK fails a resume that throws, as the host's chat failed: the mirror shows its error and Retry.
+      if (error !== undefined) throw new Error(error);
       return null;
     },
   });

@@ -18,6 +18,8 @@ export type PanelProps<P> = Where & {
   replace: (panel: Panel) => void;
   /** Names the panel's tab while it shows (a page's title, a shell's) over its own; `undefined` gives its own back. */
   retitle: (title?: string) => void;
+  /** Says how it takes the keyboard focus (a shell's input) when asked to (Mod+`), while it shows; returns the undoing. */
+  focusable: (focus: () => void) => () => void;
 };
 
 /** A tile of the launcher: a kind it offers to open. */
@@ -39,7 +41,7 @@ type Suggestions<P> = { title: string; rows: { id: string; icon: string; title: 
 
 export type PanelKind<P extends { kind: string }> = {
   kind: P["kind"];
-  /** What it is called: its launcher tile, the header of a phone's sheet of nothing else, its tab when it has no title of its own. */
+  /** What it is called: its launcher tile, the header of a compact bottom sheet of nothing else, its tab when it has no title of its own. */
   name: string;
   icon: string;
   /** What tells two panels of the kind apart (a file's path, a shell's id), in its key; none when a workspace has one (Files). */

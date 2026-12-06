@@ -18,6 +18,7 @@ import {
   FolderTree,
   Globe,
   Keyboard,
+  ListChecks,
   Plus,
   MessageSquare,
   MessageSquareDashed,
@@ -37,11 +38,13 @@ import {
 } from "nsh-icon-lucide";
 import { agents, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { hosts, pairing } from "../sync/machines";
-import { conversationPlace, dockControls, moveConversation, newPanelId, openInShown, toggleDock } from "../panels";
+import { conversationPlace, dockControls, moveConversation, newPanelId, openInShown, toggleDock, toggleTerminal } from "../panels";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
 import { appKey, composerKey } from "../ui/app-keys";
-import { mac, web } from "../lib/platform";
+import { toggleSteps } from "../conversation/disclosure";
+import { noteKey } from "../lib/input";
+import { inPage, menuBar } from "../lib/traits";
 import { chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
 import { keys } from "./keys";
 import { closeSession, openSession, openSettings, pairingDialog, shown, shownSession, toggleSidebar } from "./nav";
@@ -127,14 +130,25 @@ export const registry: Command[] = [
   { id: "sidebar", title: "Toggle sidebar", icon: PanelLeft, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, run: () => toggleSidebar() },
   { id: "previous", title: "Previous session", icon: ArrowUp, group: "Commands", keywords: ["up", "go"], shortcut: keys.previous, menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
   { id: "next", title: "Next session", icon: ArrowDown, group: "Commands", keywords: ["down", "go"], shortcut: keys.next, menu: { in: "View", title: "Next Session" }, run: () => step(1) },
-  { id: "panel", title: "Toggle side panel", icon: PanelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Side Panel", separated: true }, when: docked, run: () => toggleDock("right") },
-  { id: "terminal", title: "Toggle bottom panel", icon: PanelBottom, group: "Panels", keywords: ["dock", "terminal", "shell", "hide", "show"], shortcut: keys.terminal, binding: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
+  { id: "panel", title: "Toggle secondary sidebar", icon: PanelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Secondary Sidebar", separated: true }, when: docked, run: () => toggleDock("right") },
+  { id: "terminal", title: "Toggle terminal", icon: SquareTerminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], shortcut: keys.terminal, binding: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
+  { id: "bottom", title: "Toggle bottom panel", icon: PanelBottom, group: "Panels", keywords: ["dock", "hide", "show"], shortcut: keys.bottom, binding: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
   { id: "changes", title: "Show changes", icon: FileDiff, group: "Panels", keywords: ["diff", "git", "review"], shortcut: keys.changes, binding: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },
   { id: "files", title: "Show files", icon: FolderTree, group: "Panels", keywords: ["tree", "explorer", "browse"], menu: { in: "View", title: "Show Files" }, when: docked, run: () => openInShown({ kind: "files" }) },
   { id: "new-terminal", title: "New terminal", icon: SquareTerminal, group: "Panels", keywords: ["shell", "console"], when: docked, run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
   { id: "browser", title: "Open browser", icon: Globe, group: "Panels", keywords: ["web", "preview", "page", "localhost"], when: docked, run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
   { id: "move-conversation", title: "Move conversation to the side panel", icon: PanelRight, group: "Panels", keywords: ["chat", "dock", "right"], when: () => docked() && conversationPlace() === "center", run: () => moveConversation("right") },
   { id: "center-conversation", title: "Move conversation to the center", icon: MessageSquare, group: "Panels", keywords: ["chat", "dock", "editor"], when: () => docked() && conversationPlace() !== "center", run: () => moveConversation("center") },
+  onSession({
+    id: "steps",
+    title: "Show or hide this turn's steps",
+    icon: ListChecks,
+    keywords: ["expand", "collapse", "tools", "work", "worked"],
+    shortcut: keys.steps,
+    menu: { in: "View", title: "Show or Hide Turn Steps" },
+    when: (host, session) => host.chat(session.id).messages.length > 0,
+    run: (host, session) => toggleSteps({ host, session: session.id }),
+  }),
   onSession({ id: "stop", title: "Stop the agent", icon: Square, keywords: ["cancel", "interrupt"], shortcut: keys.stop, menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session), run: (host, session) => host.stop(session.id) }),
   onSession({
     id: "model",
@@ -174,7 +188,7 @@ export const registry: Command[] = [
   onSession({ id: "close", title: "Close session", icon: X, run: (host, session) => closeSession(host, session.id) }),
   onSession({ id: "delete", title: "Delete session…", icon: Trash2, keywords: ["remove"], menu: { in: "Session", title: "Delete…", separated: true }, run: (host, session) => deleteSession(host, session) }),
   { id: "pair", title: "Pair a device…", detail: () => "Show this machine's pairing code", icon: QrCode, group: "Machines", keywords: ["qr", "phone", "code"], when: () => !!pairing(), run: () => pairingDialog.set("code") },
-  { id: "add-machine", title: "Add a machine…", icon: Plus, group: "Machines", keywords: ["connect", "pair", "device", "remote", "ssh", "koi"], when: () => !web, run: () => pairingDialog.set("connect") },
+  { id: "add-machine", title: "Add a machine…", icon: Plus, group: "Machines", keywords: ["connect", "pair", "device", "remote", "ssh", "koi"], when: () => !inPage, run: () => pairingDialog.set("connect") },
   { id: "shortcuts", title: "Keyboard shortcuts", icon: Keyboard, group: "Commands", keywords: ["keys", "help"], menu: { in: "Help", title: "Keyboard Shortcuts" }, run: () => openSettings("keyboard") },
 ];
 
@@ -188,6 +202,10 @@ export const shortcuts = () => registry.flatMap((command) => (command.shortcut ?
 for (const command of registry) {
   const { shortcut, binding } = command;
   if (!shortcut || binding === "component") continue;
-  const owner = mac && command.menu && binding !== "keymap" ? composerKey : appKey;
-  owner(shortcut, () => void run(command));
+  const owner = menuBar && command.menu && binding !== "keymap" ? composerKey : appKey;
+  // A keymap binding fires only for a hardware key on iOS and Android: it says one is in use.
+  owner(shortcut, () => {
+    noteKey();
+    void run(command);
+  });
 }

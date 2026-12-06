@@ -19,19 +19,19 @@ import {
   suggestion,
 } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { Icon } from "nsh-icon";
+import { Icon } from "../ui/glyph";
 import { Bot, FileText } from "nsh-icon-lucide";
 import { takeFocusOnShow } from "../app/focus";
 import { imageLimits } from "../host";
 import { sendKey } from "../settings/preferences";
 import { iconSize } from "../ui/scale";
-import { touch } from "../lib/platform";
+import { hardwareKeyboard } from "../lib/input";
 import { type ComposerSuggestions, completions, listKeys } from "./completions";
 import { contentSize, docOf, textOf } from "./mentions";
 import { SuggestionList } from "./suggestions";
 import { Tip } from "../ui/button";
 
-/** The text area grows from two lines to this, then scrolls. */
+/** A terminal's field grows from two lines to this, then scrolls. */
 const lines = { min: 48, max: 208 };
 
 type Caret = "start" | "end";
@@ -47,7 +47,8 @@ type FieldInput = {
 };
 
 type Field = {
-  view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void }) => JSX.Element;
+  /** `class` sizes the text area (its least and most height); a terminal's field sizes itself. */
+  view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void; class: string }) => JSX.Element;
   list: (floating: boolean) => JSX.Element;
   /** Page box of the list's trigger; none before the editor is measured. */
   listAnchor: () => { origin: { x: number; y: number }; size: { width: number; height: number } } | undefined;
@@ -128,9 +129,10 @@ function richField(input: FieldInput): Field {
     ],
   });
   const editor = createRichEditor({ extensions: [Document, Paragraph, richExtension("text"), Code, History, MentionChip, keys], doc: docOf(input.draft) });
+  // Return sends only from a hardware keyboard: a soft keyboard's Return breaks the line, as in every messenger.
   effect(() => {
-    enterKey.capturing = !touch && sendKey() === "enter";
-    otherKey.capturing = !touch;
+    enterKey.capturing = hardwareKeyboard() && sendKey() === "enter";
+    otherKey.capturing = hardwareKeyboard();
   });
   const lists = completions(editor, () => input.suggestions);
 
@@ -184,7 +186,7 @@ function richField(input: FieldInput): Field {
           )
         }
         classes={{ placeholder: "text-muted-foreground", marks: { code: "font-mono text-sm bg-muted rounded-xs" } }}
-        class="min-h-12 max-h-52 text-base text-foreground"
+        class={`text-base text-foreground ${view.class}`}
       />
     ),
     list: (floating) => <SuggestionList items={lists.items()} note={lists.note()} highlighted={lists.highlighted()} onChoose={lists.choose} label={lists.label()} floating={floating} />,
@@ -238,10 +240,10 @@ const MentionChip = defineExtension({
       <View
         accessibilityLabel={`${agent() ? "Subagent" : "File"} ${path()}`}
         tooltip={<Tip label={path()} detail={agent() ? "Subagent" : undefined} />}
-        class={`flex-row items-center gap-1 rounded-xs px-1 ${chip.selected ? "bg-selected" : "bg-muted"}`}
+        class={`flex-row items-center gap-1 rounded-xs px-1 ${chip.selected ? "bg-primary/30" : "bg-primary/15"}`}
       >
-        <Icon icon={agent() ? Bot : FileText} size={iconSize.tiny} class="text-muted-foreground" />
-        <Text class="text-sm text-foreground">{agent() ? path() : path().slice(path().lastIndexOf("/") + 1)}</Text>
+        <Icon icon={agent() ? Bot : FileText} size={iconSize.mark} class="text-primary" />
+        <Text class="text-base text-primary">{agent() ? path() : path().slice(path().lastIndexOf("/") + 1)}</Text>
       </View>
     );
   },

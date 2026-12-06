@@ -1,6 +1,8 @@
-// A group of consecutive tool calls folds under a summary ("Ran 3 commands and changed 2 files"); one call is its own row.
+// A step's row (a call or a thought), and a group of consecutive steps folded under a summary ("Ran 3 commands and
+// changed 2 files"), as the subagent panel shows a run. Open states live in the disclosure store, so they survive the
+// list reusing a cell for another turn.
 import type { ReasoningUIPart } from "ai";
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView } from "nsh/base";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { display } from "../settings/preferences";
@@ -8,7 +10,9 @@ import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
+import { disclosure } from "./disclosure";
 import { Row } from "./row";
+import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
 import { Tool } from "./tool";
 import { focusRing } from "../ui/states";
@@ -40,54 +44,62 @@ export function summary(steps: Step[]) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)" };
+/** Classes of a thought's words, and of the interim words in a turn's log: quieter than the reply. */
+export const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)" };
 
-function Thought(props: { step: ReasoningUIPart }) {
-  const open = signal(false);
+/** `id` keeps its open state: unique in the session. */
+function Thought(props: { step: ReasoningUIPart; id: string }) {
+  const shown = disclosure(ToolScope());
+  const open = () => shown.opened(props.id) ?? false;
   return (
     <Row
       icon={Brain}
       title={props.step.state === "streaming" ? "Thinking" : "Thought"}
-      detail={<TextView markdown={props.step.text} options={{ streaming: props.step.state === "streaming" }} classes={thought} />}
+      detail={<TextView selectable markdown={props.step.text} options={{ streaming: props.step.state === "streaming" }} classes={thought} />}
       open={open()}
-      onToggle={() => open.set(!open())}
+      onToggle={() => shown.choose(props.id, !open())}
     />
   );
 }
 
-function StepRow(props: { step: Step; onApprove: Approve }) {
+/** A call's row, or a thought's (`id` keeps a thought's open state; a call keeps its by its own id). */
+export function StepRow(props: { step: Step; id: string; onApprove: Approve }) {
   const tool = () => (isTool(props.step) ? props.step : undefined);
   const thinking = () => (isTool(props.step) ? undefined : props.step);
   return (
-    <If when={tool()} else={<If when={thinking()}>{(step) => <Thought step={step()} />}</If>}>
+    <If when={tool()} else={<If when={thinking()}>{(step) => <Thought step={step()} id={props.id} />}</If>}>
       {(part) => <Tool part={part()} onApprove={props.onApprove} />}
     </If>
   );
 }
 
-function Steps(props: { steps: Step[]; onApprove: Approve }) {
+function Steps(props: { steps: Step[]; group: string; onApprove: Approve }) {
   return (
     <Each of={props.steps} key={stepKey}>
-      {(step) => <StepRow step={step()} onApprove={props.onApprove} />}
+      {(step, index) => <StepRow step={step()} id={`${props.group}:${stepKey(step(), index())}`} onApprove={props.onApprove} />}
     </Each>
   );
 }
 
 export function Work(props: { steps: Step[]; onApprove: Approve }) {
-  const open = signal(display().expandTools);
+  const shown = disclosure(ToolScope());
+  // Named by its first step, which stays first while the group grows.
+  const group = () => `work:${props.steps[0] ? stepKey(props.steps[0], 0) : ""}`;
+  const open = () => shown.opened(group()) ?? display().expandTools;
   const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
   const live = () => steps().findLast(running);
   const label = () => (live() ? "Working…" : summary(steps()));
   return (
-    <If when={steps().length > 1} else={<Steps steps={steps()} onApprove={props.onApprove} />}>
+    <If when={steps().length > 1} else={<Steps steps={steps()} group={group()} onApprove={props.onApprove} />}>
       <Collapsible
         reveal
         open={open()}
-        content={<View class="ml-1.5 border-l border-border pl-3"><Steps steps={steps()} onApprove={props.onApprove} /></View>}
+        content={<View class="ml-1.5 border-l border-border pl-3"><Steps steps={steps()} group={group()} onApprove={props.onApprove} /></View>}
       >
-        <Pressable onPress={() => open.set(!open())} accessibilityLabel={label()} class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 hover:bg-hover active:bg-selected ${focusRing}`}>
-          <Glyph icon={open() ? ChevronDown : ChevronRight} size={iconSize.small} class="text-muted-foreground" />
-          <Text class="text-sm text-muted-foreground group-hover:text-foreground">{label()}</Text>
+        {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
+        <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 hover:bg-hover active:bg-selected ${focusRing}`}>
+          <Glyph icon={open() ? ChevronDown : ChevronRight} role="inline" class="text-muted-foreground" />
+          <Text class="line-clamp-1 min-w-0 shrink text-sm text-muted-foreground group-hover:text-foreground">{label()}</Text>
         </Pressable>
       </Collapsible>
     </If>

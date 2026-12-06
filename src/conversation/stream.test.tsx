@@ -17,12 +17,17 @@ test("a long, fast reply arrives whole, and its last words show once it ends", a
   if (!words || !list) throw new Error("no layout");
   expect(words.y + words.height).toBeLessThanOrEqual(list.y + list.height);
   expect(words.y).toBeGreaterThanOrEqual(list.y);
+  // Its 19 calls and the words between them fold under one summary: closed, no row of theirs is made.
+  await app.waitFor("role:button[/^Worked/]");
+  expect(app.count("role:button[/^(Read src|bun test)/]")).toBe(0);
 });
 
 test("while it streams, a tool row keeps its view: its hover card stays and it opens on a press", async () => {
   const app = await open("./stream.preview.tsx", { platform: "macos", storage: { flood: "3000,10,150,400" } });
   await app.waitFor("label:Prompt");
   await app.press("role:button[Go]");
+  // While it works its steps fold under the working line: opened, they show as they come.
+  await app.press("role:button[/^Working for/]");
   await app.waitFor("role:button[Read src/file0.ts]");
   await app.hover("role:button[Read src/file0.ts]");
   await app.waitFor("text:/^\\/work\\/src\\/file0\\.ts$/");
