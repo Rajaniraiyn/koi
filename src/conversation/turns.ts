@@ -2,7 +2,6 @@
 // rows. The chat shares every message a chunk did not change, so a turn whose
 // messages are the same is given back as it was (`before`): the list sees one
 // changed row while a reply streams, the rail and the prompt history none.
-import type { ImageAttachment } from "../composer/images";
 import type { AgentMessage } from "../host/messages";
 import { parentOf } from "../host/messages";
 
@@ -30,13 +29,6 @@ export const sameTurns = (a: readonly Turn[], b: readonly Turn[]) => a.length ==
 
 /** A message's own words: not a subagent's, whose steps sit in it marked with their parent tool call. */
 export const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" && !parentOf(part) ? [part.text] : [])).join("\n\n").trim();
-
-/** A prompt's images as they were sent: its `file` parts' `data:` URLs back as attachments. */
-export const imagesOf = (message: AgentMessage): ImageAttachment[] =>
-  message.parts.flatMap((part) => {
-    const data = part.type === "file" ? /^data:([^;,]+);base64,(.*)$/s.exec(part.url) : null;
-    return part.type === "file" && data ? [{ mediaType: data[1], data: data[2], name: part.filename }] : [];
-  });
 
 /** The last prompt the user sent. */
 export const lastPrompt = (messages: readonly AgentMessage[]) => messages.findLast((message) => message.role === "user");

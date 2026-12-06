@@ -5,7 +5,7 @@
 // spawns (its collab tools, `spawnAgent`) runs in a thread of its own: its
 // notifications come to its parent's session, and its items go under the
 // spawn's call as that subagent's steps (`nestUnder`).
-import type { HarnessV1PromptTurnOptions } from "@ai-sdk/harness";
+import type { HarnessV1CallWarning, HarnessV1PromptTurnOptions } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import type { ToolSet } from "ai";
@@ -45,20 +45,55 @@ type Method = keyof Responses & ClientRequest["method"];
 const turnIdOf = (message: Incoming) =>
   message.method === "turn/completed" ? message.params.turn.id : message.params && "turnId" in message.params ? message.params.turnId : undefined;
 
-/** One `codex app-server` per sandbox, shared by every Codex session in it. */
-const servers = new WeakMap<SandboxSession, ReturnType<typeof connect>>();
+/**
+ * One `codex app-server` per sandbox, shared by every Codex session in it, from its first use until it exits: then the
+ * next use starts another (a server that fails to start is forgotten too).
+ */
+const servers = new WeakMap<SandboxSession, Promise<Server>>();
+
+function server(sandbox: SandboxSession) {
+  const known = servers.get(sandbox);
+  if (known) return known;
+  const started = connect(sandbox);
+  servers.set(sandbox, started);
+  const forget = () => void (servers.get(sandbox) === started && servers.delete(sandbox));
+  started.then((codex) => codex.exited.then(forget), forget);
+  return started;
+}
+
+/** Why a server's requests fail once it is gone, and its running turn with them. */
+export const codexExited = "Codex stopped unexpectedly. Retry resumes the conversation.";
+
+/** What Codex answers about a thread it does not have: not loaded on this server (`turn/start`), or never saved, as a thread with no turn yet is not (`thread/resume`). */
+const notLoaded = (error: unknown) => error instanceof Error && error.message.startsWith("thread not found:");
+const neverSaved = (error: unknown) => error instanceof Error && error.message.startsWith("no rollout found");
 
 async function connect(sandbox: SandboxSession) {
   const child = await sandbox.spawn({ command: "codex app-server", stdin: true });
   const stdin = child.stdin.getWriter();
-  const write = (message: object) => stdin.write(new TextEncoder().encode(`${JSON.stringify(message)}\n`));
   // Each reply's result is the response its request's method gives (`Responses`): the JSON line is typed where it is read.
   const pending = new Map<number, { resolve(result: unknown): void; reject(error: Error): void }>();
   const threads = new Map<string, (message: Incoming) => void>();
   let next = 0;
+  /** Set once the server is gone: it exited, or takes no more input. */
+  let gone = false;
+  let exit = () => {};
+  const exited = new Promise<void>((resolve) => (exit = resolve));
+  /** The server is gone: what waits on it fails, and so does what asks it later. */
+  const end = () => {
+    if (gone) return;
+    gone = true;
+    pending.forEach(({ reject }) => reject(new Error(codexExited)));
+    pending.clear();
+    exit();
+    void child.kill();
+  };
+  // A server that takes no more input is gone, as one that exited.
+  const write = (message: object) => void stdin.write(new TextEncoder().encode(`${JSON.stringify(message)}\n`)).catch(end);
 
   const request = <M extends Method>(method: M, params: Params<M>) =>
     new Promise<Responses[M]>((resolve, reject) => {
+      if (gone) return reject(new Error(codexExited));
       const id = next++;
       pending.set(id, { resolve, reject });
       write({ id, method, params });
@@ -81,15 +116,15 @@ async function connect(sandbox: SandboxSession) {
       if (message.error) reply?.reject(new Error(message.error.message));
       else reply?.resolve(message.result);
     }
-    servers.delete(sandbox);
-    for (const { reject } of pending.values()) reject(new Error("codex app-server exited"));
-  })();
+  })().then(end, end);
 
   const initialized = await request("initialize", { clientInfo: { name: "koi", title: "Koi", version: "0.1.0" }, capabilities: null });
   write({ method: "initialized" });
   return {
     /** The server's `codex_cli_rs/<version> (...)` user agent. */
     userAgent: initialized.userAgent,
+    /** Resolves once the server is gone: every thread opened on it is gone with it. */
+    exited,
     request,
     respond: (id: ServerRequest["id"], result: object) => write({ id, result }),
     reject: (id: ServerRequest["id"], message: string) => write({ id, error: { code: -32601, message } }),
@@ -100,12 +135,6 @@ async function connect(sandbox: SandboxSession) {
   };
 }
 type Server = Awaited<ReturnType<typeof connect>>;
-
-function server(sandbox: SandboxSession) {
-  let running = servers.get(sandbox);
-  if (!running) servers.set(sandbox, (running = connect(sandbox)));
-  return running;
-}
 
 /** Codex's own approval presets (its `/approvals` menu), plus its auto-reviewer; sent on every `turn/start`. */
 type Preset = { approvalPolicy: AskForApproval; sandbox: SandboxMode; approvalsReviewer: ApprovalsReviewer };
@@ -147,6 +176,9 @@ const nameTool = toolNamer(codexTools);
 
 const lifecycleStateSchema = z.object({ threadId: z.string().optional() });
 
+/** A session's thread, open on a running server. */
+type Opened = { codex: Server; threadId: string };
+
 type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; seen?: number; plans: number };
 
 /** A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its last words, its report. */
@@ -167,7 +199,9 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
     (start, resumed, events) => {
       let threadId = resumed?.threadId;
       let model = settings.model ?? undefined;
-      let opened: Promise<{ codex: Server; threadId: string }> | undefined;
+      let opened: Promise<Opened> | undefined;
+      /** What the next turn's start tells (its `warnings`): that its thread started afresh. */
+      const notices: HarnessV1CallWarning[] = [];
       /** The running turn: its id once `turn/start` answers, the usage summed so far, its plan updates. */
       let turn: CodexTurn | undefined;
       /** Turns stopped here: what Codex still sends of them is dropped. */
@@ -184,23 +218,51 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       const steers = new Map<string, () => void>();
       let mode: CodexMode = start.permissionMode ? specModes[start.permissionMode] : "auto";
 
-      /** The session's thread: resumed (`thread/resume`) if it has one, else started. */
+      /**
+       * The session's thread, open on a running server: resumed (`thread/resume`) if it has one, else started; opened
+       * on first use, and again once it is lost (`lost`). A thread Codex never saved (no turn reached it before its
+       * server went) has nothing to resume: a new one starts, and the next turn's start says so.
+       */
       function thread(instructions?: string) {
-        return (opened ??= (async () => {
+        if (opened) return opened;
+        const opening: Promise<Opened> = (async () => {
           const codex = await server(start.sandboxSession);
           const params = { ...presets[mode], ...settings, cwd: start.sessionWorkDir, developerInstructions: settings.developerInstructions ?? instructions };
-          const response = await (threadId
-            ? codex.request("thread/resume", { ...params, threadId })
-            : codex.request("thread/start", params));
+          const resume = threadId && codex.request("thread/resume", { ...params, threadId }).catch((error) => {
+            if (!neverSaved(error)) throw error;
+            notices.push({ type: "other", message: "Codex had not saved this conversation before it stopped: it starts afresh." });
+            return undefined;
+          });
+          const response = (await resume) || (await codex.request("thread/start", params));
           threadId = response.thread.id;
           model = response.model;
           if (response.thread.name) events.title(response.thread.name);
           stopListening = codex.listen(threadId, (message) => handle(codex, message));
+          void codex.exited.then(() => opened === opening && lost(new Error(codexExited)));
           return { codex, threadId };
-        })().catch((error) => {
-          opened = undefined;
-          throw error;
-        }));
+        })();
+        opened = opening;
+        opening.catch(() => opened === opening && (opened = undefined));
+        return opening;
+      }
+
+      /**
+       * The thread is no longer open (its server exited, Codex closed it, or the session did): what followed it stops,
+       * the running turn fails with `error`, and the next turn opens it again.
+       */
+      function lost(error: Error) {
+        opened = undefined;
+        stopListening();
+        children.forEach((child) => child.stop());
+        children.clear();
+        spawning.length = 0;
+        streaming.clear();
+        approvals.clear();
+        steers.clear();
+        stopped.clear();
+        const running = turn;
+        turn = undefined;
+        running?.run.fail(error);
       }
 
       /** Follows a spawned agent's thread (once), its notifications held until its spawn call is known. */
@@ -250,6 +312,11 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         // Codex names a thread only when a client sets it (`thread/name/set`: its TUI's own title, a /rename), not by itself.
         if (message.method === "thread/name/updated") {
           if (message.params.threadName && !parent) events.title(message.params.threadName);
+          return;
+        }
+        // Codex unloaded the thread: the next turn resumes it.
+        if (message.method === "thread/closed") {
+          if (!parent) lost(new Error("Codex closed the conversation. Retry resumes it."));
           return;
         }
         if (message.method === "thread/started") {
@@ -398,26 +465,37 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       }
 
       async function promptTurn(options: HarnessV1PromptTurnOptions) {
-        const { codex, threadId } = await thread(options.instructions);
-        startTurn(options, options.model ?? model);
-        // Set before `turn/start` answers: the turn's first notifications may come first.
+        let { codex, threadId } = await thread(options.instructions);
+        startTurn(options, options.model ?? model, notices.splice(0));
         const current: CodexTurn = { run: adapterTurn(options), plans: 0 };
-        turn = current;
-        const started = await codex.request("turn/start", {
-          threadId,
-          input: await withSkills(codex, start.sessionWorkDir, toInput(promptContent(options.prompt))),
-          model: options.model,
-          approvalPolicy: presets[mode].approvalPolicy,
-          approvalsReviewer: presets[mode].approvalsReviewer,
-          sandboxPolicy: sandboxPolicy(presets[mode].sandbox),
-          outputSchema: options.responseFormat?.type === "json" ? jsonOf(options.responseFormat.schema) : undefined,
-        }).then(
-          (response) => response.turn,
-          (error) => {
+        const input = toInput(promptContent(options.prompt));
+        const begin = async () => {
+          // Set before `turn/start` answers: the turn's first notifications may come first.
+          turn = current;
+          const response = await codex.request("turn/start", {
+            threadId,
+            input: await withSkills(codex, start.sessionWorkDir, input),
+            model: options.model,
+            approvalPolicy: presets[mode].approvalPolicy,
+            approvalsReviewer: presets[mode].approvalsReviewer,
+            sandboxPolicy: sandboxPolicy(presets[mode].sandbox),
+            outputSchema: options.responseFormat?.type === "json" ? jsonOf(options.responseFormat.schema) : undefined,
+          });
+          return response.turn;
+        };
+        const started = await begin()
+          .catch(async (error) => {
+            if (!notLoaded(error)) throw error;
+            // Codex unloaded the thread without telling: resumed, it takes the turn (nothing of it ran).
+            turn = undefined;
+            lost(error);
+            ({ codex, threadId } = await thread(options.instructions));
+            return begin();
+          })
+          .catch((error) => {
             if (turn === current) turn = undefined;
             throw error;
-          },
-        );
+          });
         current.id = started.id;
         // Stopped, Codex is asked to interrupt the turn, and what it still sends of it is dropped.
         current.run.onStop(() => {
@@ -454,11 +532,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         },
         state: () => ({ threadId }),
         close() {
-          stopListening();
-          children.forEach((child) => child.stop());
-          children.clear();
           opened?.then(({ codex, threadId }) => codex.request("thread/unsubscribe", { threadId })).catch(() => {});
-          opened = undefined;
+          lost(new Error("The session closed"));
         },
         async compact() {
           const { codex, threadId } = await thread();

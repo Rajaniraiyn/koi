@@ -25,6 +25,10 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
   function spawn(options: SpawnOptions): Promise<SandboxProcess | WritableProcess>;
   async function spawn({ command, workingDirectory, stdin, abortSignal }: SpawnOptions): Promise<SandboxProcess | WritableProcess> {
     const [program, ...args] = splitCommand(command);
+    // A process lives until it exits or is killed (`kill`, `abortSignal`), whoever asked for it. nsh kills a child with
+    // the reactive owner it was spawned under (or the module's run, under hot reload): spawned a job later, it has none.
+    // Else a server shared by every session (Codex's app-server) would die with whichever view first needed it.
+    await Promise.resolve();
     // nsh splits output into lines natively; each chunk is one line, `\n` restored.
     const child = spawnChild(program, args, { cwd: at(workingDirectory ?? workDir), stdin: stdin ? "pipe" : "null", lines: true });
     let exited = false;

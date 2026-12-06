@@ -6,7 +6,7 @@ import { slowHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { type Admit, type Channel, connect, loopback, serve } from ".";
-import { echoHarnesses, until } from "./testing";
+import { echoHarnesses, failingOnce, until } from "./testing";
 
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 const words = (messages: AgentMessage[]) => messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("|") ?? "";
@@ -288,4 +288,20 @@ test("a device reads files only in the host's home folder and workspaces, and le
   let refused = "";
   await remote.readFile(`${host.home}/../../etc/passwd`).catch((error) => (refused = error.message));
   expect(refused).toContain("is outside desk's home folder and workspaces");
+});
+
+test("Retry from a device runs the failed turn again on the host: one user message there and on the mirror", async () => {
+  const { harnesses } = failingOnce();
+  const host = createHost("desk", harnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "fix it");
+  await until(() => chat.status === "error" && host.chat(id).status === "error");
+  await remote.regenerate(id);
+  await until(() => chat.status === "ready" && words(chat.messages) === "echo: fix it");
+  expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(JSON.stringify(chat.messages)).toBe(JSON.stringify(host.chat(id).messages));
 });

@@ -55,6 +55,11 @@ export type Actions = {
    * (images wait for a turn of their own). An agent that reads no messages mid-turn gets it queued, with a note.
    */
   send(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
+  /**
+   * Runs the session's last turn again for its prompt (Retry, once a turn failed): no second user message, the failed
+   * reply dropped, the prompt sent to the agent again. Fails while a turn runs.
+   */
+  regenerate(session: string): Promise<void>;
   /** Queues a prompt for when the running turn ends (`QueuedPrompt`); with none running, the queue goes now. */
   queue(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
   /** Changes a queued prompt's text. */
@@ -176,6 +181,7 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
       sessions.remove(id);
     },
     send: prompts.send,
+    regenerate: prompts.regenerate,
     queue: prompts.queue,
     async editQueued(id, prompt, text) {
       prompts.edit(id, prompt, text);

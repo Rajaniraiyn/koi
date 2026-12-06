@@ -10,7 +10,7 @@ test("a finished turn says what it used in one quiet line", async () => {
   await app.waitFor("text:/^12\\.4k tokens · \\$0\\.08 · echo · \\d+s$/");
 });
 
-test("a failed turn says why, and Retry sends its prompt again", async () => {
+test("a failed turn says why, and Retry runs it again for the same prompt, never a second copy of it", async () => {
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.type("label:Prompt", "/fail");
   await app.press("role:button[Send]");
@@ -18,8 +18,11 @@ test("a failed turn says why, and Retry sends its prompt again", async () => {
   const prompts = () => app.texts().filter((text) => text === "/fail").length;
   const before = prompts();
   await app.press("role:button[Retry]");
-  await app.waitUntil(() => prompts() === before + 1);
+  // The echo agent fails again at once: the conversation still shows its prompt, and the failure, once.
+  await new Promise((resolve) => setTimeout(resolve, 200));
   await app.waitFor("role:button[Retry]");
+  expect(prompts()).toBe(before);
+  expect(app.texts().filter((text) => text === "The agent stopped: echo failed on purpose").length).toBe(1);
 });
 
 test("while the machine reconnects a send waits, and goes once it is back; the draft clears only then", async () => {

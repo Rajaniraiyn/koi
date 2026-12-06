@@ -4,6 +4,7 @@
 // - A turn runs: `send` steers it where the agent reads messages mid-turn, else queues the prompt (saying why). Images
 //   never steer: they queue.
 // - No turn runs: `send` starts one. After a turn that failed or was stopped too: a dead turn is not steered.
+// - Retry runs the last prompt's turn again, once no turn runs: a turn that begins, like a sent prompt's.
 // - A queued prompt goes as a turn of its own when the running turn finishes. When it failed or was stopped the queue
 //   is held: the user may not want what waits any more. It stays until the user acts: any turn that begins (a prompt
 //   sent, Send now, a prompt queued with none running) releases it.
@@ -67,6 +68,12 @@ export function createPrompts(sessions: Sessions) {
 
   return {
     send,
+    /** Runs the last prompt's turn again (`Sessions.regenerate`); what was queued behind it goes after it. */
+    async regenerate(id: string) {
+      if (sessions.busy(id)) throw new Error("The agent is still at work");
+      held.delete(id);
+      sessions.regenerate(id);
+    },
     /** Queues a prompt for when the running turn ends; with none running, the queue goes now. */
     async queue(id: string, text: string, images: ImageAttachment[] = []) {
       sessions.chat(id);

@@ -1,11 +1,14 @@
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import { expect, test } from "nsh/test";
-import { createCodex, toolResult } from "./codex";
+import { codexExited, createCodex, toolResult } from "./codex";
 
-type Message = { id?: number; method?: string; params?: any; result?: any };
+type Message = { id?: number; method?: string; params?: any; result?: any; error?: { message: string } };
 
-/** A sandbox whose `codex app-server` is `serve`: it gets each JSON-RPC message and sends with `send`. */
+/**
+ * A sandbox whose `codex app-server` is `serve`: it gets each JSON-RPC message and sends with `send`. `exit` ends the
+ * running server, as one that crashed or was killed; the next spawn is a new one (`spawned` counts them).
+ */
 function fakeAppServer(serve: (message: Message, send: (message: Message) => void) => void) {
   const encoder = new TextEncoder();
   let output!: ReadableStreamDefaultController<Uint8Array>;
@@ -13,24 +16,35 @@ function fakeAppServer(serve: (message: Message, send: (message: Message) => voi
   const received: Message[] = [];
   const decoder = new TextDecoder();
   let buffer = "";
-  const spawn = async () => ({
-    stdout: new ReadableStream<Uint8Array>({ start: (controller) => void (output = controller) }),
-    stderr: new ReadableStream<Uint8Array>(),
-    stdin: new WritableStream<Uint8Array>({
-      write(bytes) {
-        const lines = (buffer + decoder.decode(bytes)).split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines.filter(Boolean)) {
-          const message: Message = JSON.parse(line);
-          received.push(message);
-          serve(message, send);
-        }
-      },
-    }),
-    wait: () => new Promise<{ exitCode: number }>(() => {}),
-    kill: async () => {},
-  });
-  return { sandbox: { spawn } as unknown as SandboxSession, received };
+  let spawned = 0;
+  const spawn = async () => {
+    spawned++;
+    return {
+      stdout: new ReadableStream<Uint8Array>({ start: (controller) => void (output = controller) }),
+      stderr: new ReadableStream<Uint8Array>(),
+      stdin: new WritableStream<Uint8Array>({
+        write(bytes) {
+          const lines = (buffer + decoder.decode(bytes)).split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines.filter(Boolean)) {
+            const message: Message = JSON.parse(line);
+            received.push(message);
+            serve(message, send);
+          }
+        },
+      }),
+      wait: () => new Promise<{ exitCode: number }>(() => {}),
+      kill: async () => {},
+    };
+  };
+  return {
+    sandbox: { spawn } as unknown as SandboxSession,
+    received,
+    get spawned() {
+      return spawned;
+    },
+    exit: () => output.close(),
+  };
 }
 
 const usage = (n: number) => ({ totalTokens: 3 * n, inputTokens: 2 * n, cachedInputTokens: n, cacheWriteInputTokens: 0, outputTokens: n, reasoningOutputTokens: 0 });
@@ -235,4 +249,82 @@ test("a stopped Codex turn ends at once and what Codex still sends of it is drop
   expect(first.filter((part) => part.type === "text-delta").length).toBe(1);
   expect(second.map((part) => part.type)).toEqual(["stream-start", "error", "finish-step", "finish"]);
   expect(second.at(-1)).toMatchObject({ finishReason: { unified: "error", raw: "failed" } });
+});
+
+/** A server that runs every turn to its end at once, its threads numbered; `saved` says whether `thread/resume` finds one. */
+function finishingServer(saved: (threadId: string) => boolean) {
+  let threads = 0;
+  return (message: Message, send: (message: Message) => void) => {
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: `th${++threads}`, name: null }, model: "gpt-x" } });
+    if (message.method === "thread/resume") {
+      const { threadId } = message.params;
+      if (saved(threadId)) send({ id: message.id, result: { thread: { id: threadId, name: null }, model: "gpt-x" } });
+      else send({ id: message.id, error: { message: `no rollout found for thread id ${threadId}` } });
+    }
+    if (message.method === "turn/start") {
+      const turnId = `tu${message.id}`;
+      send({ id: message.id, result: { turn: { id: turnId } } });
+      if (message.params.input[0].text !== "hang") send({ method: "turn/completed", params: { threadId: message.params.threadId, turn: { id: turnId, status: "completed", error: null } } });
+    }
+  };
+}
+
+const run = async (session: Awaited<ReturnType<ReturnType<typeof createCodex>["doStart"]>>, prompt: string) => {
+  const parts: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn({ prompt, tools: [], skills: [], emit: (part) => parts.push(part) })).done;
+  return parts;
+};
+const turnStarts = (received: Message[]) => received.filter((message) => message.method === "turn/start").map((message) => message.params.threadId);
+
+test("an app-server that exits fails the turn it ran with a clear message; the next turn starts a new server and resumes the thread", async () => {
+  const server = fakeAppServer(finishingServer(() => true));
+  const session = await createCodex().doStart(start(server.sandbox));
+  await run(session, "one");
+  const parts: HarnessV1StreamPart[] = [];
+  const hanging = await session.doPromptTurn({ prompt: "hang", tools: [], skills: [], emit: (part) => parts.push(part) });
+  server.exit();
+  await hanging.done;
+  expect(parts.find((part) => part.type === "error")).toMatchObject({ error: new Error(codexExited) });
+  expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "error" } });
+
+  expect((await run(session, "two")).at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  expect(server.spawned).toBe(2);
+  expect(server.received.filter((message) => message.method === "thread/resume").map((message) => message.params.threadId)).toEqual(["th1"]);
+  expect(turnStarts(server.received)).toEqual(["th1", "th1", "th1"]);
+  await session.doDestroy();
+});
+
+test("a thread Codex never saved starts afresh on the new server, and its first turn says so", async () => {
+  const server = fakeAppServer(finishingServer(() => false));
+  const session = await createCodex().doStart(start(server.sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  void session.doPromptTurn({ prompt: "hang", tools: [], skills: [], emit: (part) => parts.push(part) });
+  while (!parts.some((part) => part.type === "stream-start")) await new Promise((resolve) => setTimeout(resolve, 1));
+  server.exit();
+  while (!parts.some((part) => part.type === "finish")) await new Promise((resolve) => setTimeout(resolve, 1));
+
+  const again = await run(session, "again");
+  expect(again[0]).toMatchObject({ type: "stream-start", warnings: [{ type: "other", message: "Codex had not saved this conversation before it stopped: it starts afresh." }] });
+  expect(again.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  expect(turnStarts(server.received)).toEqual(["th1", "th2"]);
+  expect((await session.doStop()).data).toEqual({ threadId: "th2" });
+});
+
+test("a thread the server no longer has loaded is resumed for the turn, which no error interrupts", async () => {
+  let loaded = true;
+  const serve = finishingServer(() => true);
+  const server = fakeAppServer((message, send) => {
+    if (message.method === "turn/start" && !loaded) return send({ id: message.id, error: { message: `thread not found: ${message.params.threadId}` } });
+    if (message.method === "thread/resume") loaded = true;
+    serve(message, send);
+  });
+  const session = await createCodex().doStart(start(server.sandbox));
+  await run(session, "one");
+  loaded = false;
+  const parts = await run(session, "two");
+  expect(parts.map((part) => part.type)).toEqual(["stream-start", "finish-step", "finish"]);
+  expect(server.spawned).toBe(1);
+  expect(server.received.filter((message) => message.method === "thread/resume").length).toBe(1);
+  await session.doDestroy();
 });

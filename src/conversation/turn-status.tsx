@@ -17,7 +17,7 @@ export function Working(props: { seconds: number }) {
   );
 }
 
-/** A turn that ended in an error: what the agent said, and Retry, which sends its prompt again. */
+/** A turn that ended in an error: what the agent said, and Retry, which runs the turn again for its prompt. */
 export function FailedTurn(props: { message: string; onRetry: () => void; retrying: boolean }) {
   return (
     <View accessibilityLiveRegion="polite" class="flex-row items-start gap-3 rounded-(--radius) border border-border bg-down-tint px-3 py-2">

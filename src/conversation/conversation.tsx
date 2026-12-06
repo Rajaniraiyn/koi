@@ -42,7 +42,7 @@ import { SubagentBar } from "./subagents";
 import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
 import { FailedTurn, Working } from "./turn-status";
-import { imagesOf, lastPrompt, sameTurns, textOf, type Turn, turnsOf } from "./turns";
+import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { type SendIntent } from "../composer/send-controls";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models";
 import { folderName } from "../sidebar/model";
@@ -112,13 +112,8 @@ export function Conversation(props: { host: Host; id: string }) {
     // Images go with a new turn: a steer leaves them for the next, a queued prompt takes them along.
     return sender.submit(({ text, images }) => (queue ? props.host.queue : props.host.send)(props.id, text, images), { images: queue || !busy() });
   };
-  /** A failed turn's Retry: its prompt again, as a new turn. */
-  const retry = () => {
-    const prompt = lastPrompt(messages());
-    if (!prompt) return;
-    const images = imagesOf(prompt);
-    void sender.run(() => props.host.send(props.id, textOf(prompt), images.length ? images : undefined)).then((sent) => sent && position.toEnd());
-  };
+  /** A failed turn's Retry: the host runs its turn again, for the same prompt. */
+  const retry = () => void sender.run(() => props.host.regenerate(props.id)).then((sent) => sent && position.toEnd());
   const approve: Approve = (approvalId, decision) => props.host.approve(props.id, approvalId, decision);
   /** A link pressed in a reply: resolved against the session's workspace (`links.ts`). */
   const followIn = (url: string) => void followLink(props.host, workspace(), url);

@@ -151,6 +151,18 @@ export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, ev
       // Given as parts, the message starts its turn at once: a prompt right after it steers that turn.
       void chat.sendMessage({ parts: [...imageParts(images), ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: now } });
     },
+    /**
+     * Runs the last prompt's turn again (Retry, after it failed): the same user message, stamped now, its reply dropped,
+     * as the AI SDK resubmits a message by id. Every view sees one prompt, its turn counted from the retry.
+     */
+    regenerate(id: string) {
+      const { chat } = open(id);
+      const prompt = chat.messages.findLast((message) => message.role === "user");
+      if (!prompt) throw new Error("There is no prompt to retry");
+      const now = Date.now();
+      set(id, { updated: now });
+      void chat.sendMessage({ messageId: prompt.id, parts: prompt.parts, metadata: { ...prompt.metadata, createdAt: now } });
+    },
     /** Whether a turn is live: one that can be steered, and whose approvals can be answered. */
     running: (id: string) => open(id).transport.running(),
     /** Whether the chat's status says a turn runs (from its prompt's send to its end). */

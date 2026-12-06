@@ -31,6 +31,7 @@ export const actionNames = {
   createScratchSession: true,
   removeSession: true,
   send: true,
+  regenerate: true,
   queue: true,
   editQueued: true,
   moveQueued: true,

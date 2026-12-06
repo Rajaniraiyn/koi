@@ -1,6 +1,7 @@
 import { Storage } from "nsh";
 import { expect, test } from "nsh/test";
 import { echoHarnesses } from "../harness/echo";
+import { failingOnce } from "../sync/testing";
 import { createHost } from ".";
 import type { AgentMessage } from "./messages";
 
@@ -63,4 +64,22 @@ test("a host whose own keys are empty starts from what the bare keys of older la
   } finally {
     for (const key of ["workspaces", "agent", "workspace-defaults", "defaults"]) await Storage.removeItem(key);
   }
+});
+
+test("Retry runs a failed turn again for its prompt: one user message, the failed reply gone, the turn counted from the retry", async () => {
+  const { harnesses, prompts: given } = failingOnce();
+  const host = createHost("retries", harnesses);
+  const id = await host.createSession("/work");
+  const chat = host.chat(id);
+  await host.send(id, "fix it");
+  await until(() => chat.status === "error");
+  const sentAt = chat.messages[0].metadata?.createdAt ?? 0;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await host.regenerate(id);
+  await until(() => chat.status === "ready");
+  expect(chat.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(prompts(chat.messages)).toEqual(["fix it"]);
+  expect(chat.messages[1].parts.some((part) => part.type === "text" && part.text === "echo: fix it")).toBe(true);
+  expect(chat.messages[0].metadata?.createdAt ?? 0).toBeGreaterThan(sentAt);
+  expect(given).toEqual(["fix it", "fix it"]);
 });
