@@ -3,7 +3,7 @@
 // SDK's `Options`; `routes` says where each one goes. A subagent's messages
 // (`parent_tool_use_id`) are steps under its Agent call, and its task_* news
 // its run's (`subagents`).
-import { HarnessCapabilityUnsupportedError, type HarnessV1Prompt, type HarnessV1PromptTurnOptions } from "@ai-sdk/harness";
+import { HarnessCapabilityUnsupportedError, type HarnessV1Prompt, type HarnessV1PromptTurnOptions, type HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import type { Options, PermissionMode as ClaudePermissionMode, PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
@@ -309,17 +309,8 @@ export const createClaudeCode = (settings: Options = {}) =>
             emit({ type: "tool-call", toolCallId: block.id, ...nameTool(block.name), input: JSON.stringify(block.input), providerExecuted: true });
             subagents.started(block.id, block.name, block.input);
           }
-        } else if (message.type === "user" && Array.isArray(message.message.content)) {
-          const results = message.message.content.flatMap((block) => (block.type === "tool_result" ? [block] : []));
-          for (const block of results) {
-            const nativeName = toolNames.get(block.tool_use_id) ?? "unknown";
-            const { toolName, dynamic } = nameTool(nativeName);
-            toolNames.delete(block.tool_use_id);
-            // The CLI's structured result (`BashOutput`, …) belongs to the message's only tool result.
-            const { result, isError } = toolResult(nativeName, block, results.length === 1 ? message.tool_use_result : undefined);
-            emit({ type: "tool-result", toolCallId: block.tool_use_id, toolName, result, isError, dynamic });
-            subagents.returned(block.tool_use_id, result, isError);
-          }
+        } else if (message.type === "user") {
+          for (const part of toolResults(message, toolNames)) (emit(part), subagents.returned(part));
         } else if (message.type === "result") {
           // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
           if (steers.size) return;
@@ -452,16 +443,8 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
           else if (block.type === "thinking" && block.thinking) said("reasoning", block.thinking);
           else if (block.type === "tool_use") call(parent, block.id, block.name, block.input);
         });
-      } else if (message.type === "user" && Array.isArray(message.message.content)) {
-        const results = message.message.content.flatMap((block) => (block.type === "tool_result" ? [block] : []));
-        for (const block of results) {
-          const nativeName = toolNames.get(block.tool_use_id) ?? "unknown";
-          toolNames.delete(block.tool_use_id);
-          const { toolName, dynamic } = nameTool(nativeName);
-          const { result, isError } = toolResult(nativeName, block, results.length === 1 ? message.tool_use_result : undefined);
-          emit(nestUnder({ type: "tool-result", toolCallId: block.tool_use_id, toolName, result, isError, dynamic }, parent));
-          returned(block.tool_use_id, result, isError);
-        }
+      } else if (message.type === "user") {
+        for (const part of toolResults(message, toolNames)) (emit(nestUnder(part, parent)), returned(part));
       }
       return true;
     },
@@ -475,7 +458,7 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
     returned,
   };
   /** An Agent call returned: its report and totals (a foreground run's end), that it runs on in the background, or its error. */
-  function returned(id: string, result: unknown, isError: boolean) {
+  function returned({ toolCallId: id, result, isError }: ToolResultPart) {
     if (!calls.has(id)) return;
     if (isError) return emit(subagentPart(id, { status: "failed", error: text(result) ?? "The agent failed" }));
     const status = field(result, "status");
@@ -499,6 +482,24 @@ type SessionTitleChanged = { type: "system"; subtype: "session_title_changed"; t
 
 type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
 type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
+type ToolResultPart = Extract<HarnessV1StreamPart, { type: "tool-result" }>;
+
+/**
+ * A user message's tool results, the main agent's or a subagent's, as `tool-result` parts named as the harness
+ * declares their tools; each call's name is forgotten from `toolNames` (the adapter's, by call id). The CLI's
+ * structured result (`BashOutput`, …) belongs to the message's only tool result.
+ */
+function toolResults(message: Extract<SDKMessage, { type: "user" }>, toolNames: Map<string, string>): ToolResultPart[] {
+  const content = message.message.content;
+  const blocks = Array.isArray(content) ? content.flatMap((block) => (block.type === "tool_result" ? [block] : [])) : [];
+  return blocks.map((block) => {
+    const nativeName = toolNames.get(block.tool_use_id) ?? "unknown";
+    toolNames.delete(block.tool_use_id);
+    const { toolName, dynamic } = nameTool(nativeName);
+    const { result, isError } = toolResult(nativeName, block, blocks.length === 1 ? message.tool_use_result : undefined);
+    return { type: "tool-result", toolCallId: block.tool_use_id, toolName, result, isError, dynamic };
+  });
+}
 
 /**
  * A tool's result as the harness reports it: the CLI's `structured` one (`BashOutput`, …) where it sent one, else its

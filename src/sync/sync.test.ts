@@ -277,3 +277,14 @@ test("an agent that streams on after its turn's reader went away is not broken b
   expect(host.chat(id).status).toBe("ready");
   expect(failures.map(String)).toEqual([]);
 });
+
+test("a device reads files only in the host's home folder and workspaces, and learns the host's address", async () => {
+  const host = createHost("desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit, { address: "192.168.1.5" });
+  const remote = await connect(there, "424242");
+  expect(remote.address).toBe("192.168.1.5");
+  let refused = "";
+  await remote.readFile(`${host.home}/../../etc/passwd`).catch((error) => (refused = error.message));
+  expect(refused).toContain("is outside desk's home folder and workspaces");
+});

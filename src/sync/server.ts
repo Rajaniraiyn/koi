@@ -72,8 +72,9 @@ export function listen(host: LocalHost, port = defaultPort) {
           onClose: (listener) => void created.close.add(listener),
           close: () => server.close(id),
         };
-        // A paired browser or app on this machine also shows the pairing code, to pair phones from it.
-        serve(host, channel, admit, event.local ? feed : undefined);
+        // A paired browser or app on this machine also shows the pairing code, to pair phones from it; a device on
+        // another machine learns the address its pages are at (`Host.address`): this machine's localhost is not its.
+        serve(host, channel, admit, event.local ? { pairing: feed } : { address: LanServer.address() ?? undefined });
       }
       if (text == null) {
         listeners.close.forEach((listener) => listener());

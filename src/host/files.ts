@@ -62,6 +62,33 @@ export async function readFileContent(path: string): Promise<FileContent> {
   return { kind: "text", text: new TextDecoder().decode(bytes), size };
 }
 
+/** `path` with its separators made `/` and `.` and `..` folded; none when it is not absolute. */
+function absolute(path: string) {
+  const drive = /^[a-zA-Z]:/.exec(path)?.[0] ?? "";
+  const rest = path.slice(drive.length).replaceAll("\\", "/");
+  if (!rest.startsWith("/")) return undefined;
+  const parts: string[] = [];
+  for (const part of rest.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return `${drive.toLowerCase()}/${parts.join("/")}`;
+}
+
+/**
+ * Whether `path` is in one of the folders `roots` (or is one), once its `..` are folded: what a paired device may read
+ * (`readFile`) of a host, whose roots are its home folder and its workspaces. Links are not followed: a link inside a
+ * root counts as inside it.
+ */
+export function isWithin(path: string, roots: string[]) {
+  const target = absolute(path);
+  if (!target) return false;
+  return roots.some((root) => {
+    const folder = absolute(root);
+    return folder !== undefined && (target === folder || target.startsWith(folder.endsWith("/") ? folder : `${folder}/`));
+  });
+}
+
 /** A file of a workspace's changes, as `DiffView`'s `DiffFile` counts it. */
 export type ChangedFile = { path: string; oldPath?: string; status: DiffFileStatus; binary: boolean; added: number; deleted: number };
 

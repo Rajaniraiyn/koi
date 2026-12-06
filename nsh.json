@@ -38,23 +38,7 @@
         "XDG_RUNTIME_DIR",
         "XDG_CURRENT_DESKTOP",
         "XDG_DATA_DIRS",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "USER",
-        "LOGNAME",
-        "SHELL",
-        "SSH_AUTH_SOCK",
-        "USERNAME",
-        "ComSpec",
-        "PATHEXT",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "ProgramData",
-        "ProgramFiles",
-        "SystemDrive",
-        "windir",
-        "HOMEDRIVE",
-        "HOMEPATH",
-        "PSModulePath"
+        "DBUS_SESSION_BUS_ADDRESS"
       ]
     },
     "fs": {

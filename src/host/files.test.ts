@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { imageType, patchFiles } from "./files";
+import { imageType, isWithin, patchFiles } from "./files";
 
 /** `git diff HEAD` as `changes` runs it, in a repository with a deletion, a binary change, a rename and an edit. */
 const patch = `diff --git a/gone.txt b/gone.txt
@@ -47,4 +47,14 @@ test("a workspace's patch lists its files with git's status and their lines adde
 
 test("a file's extension says whether it previews as an image", () => {
   expect([imageType("a/logo.PNG"), imageType("icon.svg"), imageType("notes.md"), imageType("Makefile")]).toEqual(["image/png", "image/svg+xml", undefined, undefined]);
+});
+
+test("a path is within a root once its .. are folded; a relative path never is", () => {
+  const roots = ["/home/me", "/srv/app/"];
+  expect(isWithin("/home/me/notes.md", roots)).toBe(true);
+  expect(isWithin("/srv/app", roots)).toBe(true);
+  expect(isWithin("/home/me/../other/x", roots)).toBe(false);
+  expect(isWithin("/home/meow/x", roots)).toBe(false);
+  expect(isWithin("notes.md", roots)).toBe(false);
+  expect(isWithin("C:\\Users\\me\\a.txt", ["c:/Users/me"])).toBe(true);
 });

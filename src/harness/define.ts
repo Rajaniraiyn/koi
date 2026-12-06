@@ -43,11 +43,13 @@ export const approvalDecisions = ["allow", "allow-session", "deny"] as const sat
 /** Whether an agent's CLI is on this machine and signed in; `message` says what to do when it is not. */
 export type Health = { installed: boolean; version?: string; signedIn?: boolean; message: string };
 
-/** A turn's control, whose approvals also take a scope (`session`: allow like calls for the rest of the session). */
+/**
+ * A turn's control, whose approvals also take a scope (`session`: allow like calls for the rest of the session). These
+ * adapters' `submitUserMessage` (HarnessV1's steering) resolves once the agent has taken the message into the turn (it
+ * may wait for the turn's next step), and never if it does not.
+ */
 export type PromptControl = HarnessV1PromptControl & {
   submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
-  /** Resolves once the agent has taken the message into the turn (it may wait for the turn's next step); never, if it does not. */
-  submitUserMessage?(text: string): PromiseLike<void>;
 };
 
 /** A session that can change its permission mode while it runs. */
@@ -227,8 +229,11 @@ export function promptContent(prompt: HarnessV1Prompt): PromptContent {
 
 /**
  * A change to a subagent's run, keyed by the tool call that started it: what the adapter learned (its task, its
- * status, its report, its usage). HarnessV1 has no part for it, so it travels as a `raw` part (`subagentPart`); the
- * transport keeps each run whole as a `data-subagent` part and stamps its times.
+ * status, its report, its usage). HarnessV1 has no part for it, so it travels as its adapter-specific `raw` part
+ * (`subagentPart`); the transport keeps each run whole as a `data-subagent` part (a typed data part, replaced by id)
+ * and stamps its times. Not the AI SDK's preliminary tool output: the call's output is the agent's own (Claude's
+ * `AgentOutput`, Codex's spawn result), a run outlives its call (a background agent, a Codex spawn, which returns at
+ * once), and its steps, approvals included, are the reply's own tool parts (`nestUnder`), not a nested message.
  */
 export type SubagentEvent = { type: "koi-subagent"; toolCallId: string } & Partial<Omit<Subagent, "startedAt" | "endedAt">>;
 

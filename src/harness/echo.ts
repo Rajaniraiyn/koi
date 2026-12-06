@@ -237,8 +237,9 @@ function agents(emit: Emit, sessionId: string) {
     steps.message(sdk({ type: "system", subtype: "task_notification", task_id: "k1", tool_use_id: "a1", status: "completed", summary: "The login API answers 401.", output_file: "", usage: { total_tokens: 4200, tool_uses: 2, duration_ms: 3000 } }));
     const output = { agentId: "k1", status: "completed", prompt: input.prompt, content: [{ type: "text", text: "The login API answers **401**: the token is not sent." }], totalToolUseCount: 2, totalDurationMs: 3000, totalTokens: 4200, usage: {} };
     const result = claudeResult("Agent", { type: "tool_result", tool_use_id: "a1", content: "", is_error: false }, output);
-    emit({ type: "tool-result", toolCallId: "a1", toolName: "Agent", ...result });
-    steps.returned("a1", result.result, false);
+    const returned = { type: "tool-result", toolCallId: "a1", toolName: "Agent", ...result } as const;
+    emit(returned);
+    steps.returned(returned);
     emit({ type: "text-start", id: "e" });
     emit({ type: "text-delta", id: "e", delta: "Found it." });
     emit({ type: "text-end", id: "e" });

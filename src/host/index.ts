@@ -87,9 +87,26 @@ export const imageLimits = { count: 4, bytes: 5_000_000, types: ["image/jpeg", "
 /** The longest title a first prompt gives a session. */
 export const titleLength = 60;
 
-/** A first prompt as a session's title: its first line, cut at a word within `titleLength` characters, with "…". */
+/**
+ * A prompt's first line as plain text: Markdown links and images as their text, code spans, emphasis and strikethrough
+ * without their marks, a heading's, quote's or list item's marker dropped. Words with `_` or `*` inside stay as typed.
+ */
+export function plainLine(text: string) {
+  return text
+    .trim()
+    .split("\n", 1)[0]
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<((?:https?|mailto):[^>\s]+)>/g, "$1")
+    .replace(/(`+)(.+?)\1/g, "$2")
+    .replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(^|[\s(])([*_])(?=\S)(.+?)(?<=\S)\2(?=$|[\s).,:;!?])/g, "$1$3")
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
+    .trim();
+}
+
+/** A first prompt as a session's title: its first line as plain text (`plainLine`), cut at a word within `titleLength` characters, with "…". */
 export function titleOf(prompt: string) {
-  const line = prompt.trim().split("\n", 1)[0].trim();
+  const line = plainLine(prompt);
   if (line.length <= titleLength) return line;
   const room = line.slice(0, titleLength - 1);
   const word = room.lastIndexOf(" ");
@@ -166,6 +183,12 @@ export type Actions = {
 export type Host = Actions & {
   name: string;
   home: string;
+  /**
+   * A mirror's: the host machine's address on the local network (an IP, no port), as the device reaches it; there a
+   * page the host's agent serves on `localhost` is at this address instead. None on the host itself, or from a
+   * browser on the host's machine, whose `localhost` is the host's.
+   */
+  address?: string;
   workspaces: Accessor<string[]>;
   sessions: Accessor<SessionInfo[]>;
   /** A session's chat, read reactively. */
@@ -264,7 +287,7 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     const transport = harnessTransport(harnesses[agent].harness, { sandboxSession, sessionWorkDir: workspace }, {
       settings: () => ({ model: info(id)?.model, permissionMode: info(id)?.permissionMode }),
       // The agent's own title, when it names the session, replaces the first prompt's.
-      onTitle: (title) => setInfo(id, { title }),
+      onTitle: (title) => setInfo(id, { title: plainLine(title) || title }),
       onTurn: () => tell({ type: "turn", session: id }),
     });
     const chat: Chat = new Chat(id, transport, () => {

@@ -161,7 +161,7 @@ mod desktop {
     }
 
     /// The index of `root`, started (walking, then watching) on its first query.
-    fn index(root: &Path, data_dir: Option<&Path>) -> Result<SharedFilePicker, JsError> {
+    pub(crate) fn index(root: &Path, data_dir: Option<&Path>) -> Result<SharedFilePicker, JsError> {
         let mut indexes = INDEXES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(index) = indexes.get(root) {
             return Ok(index.clone());
@@ -222,7 +222,7 @@ mod tests {
         use std::process::Command;
         use std::time::{Duration, Instant};
 
-        use super::super::desktop::find;
+        use super::super::desktop::{find, index};
 
         /// A git repository with a few files, an ignored folder and a hidden one.
         fn workspace(name: &str) -> PathBuf {
@@ -272,8 +272,11 @@ mod tests {
         fn new_files_are_found_once_written() {
             let root = workspace("watch");
             assert!(paths(&root, "notes").is_empty());
+            // A file written before the watcher is up is one it never hears of: the index watches first. Under load
+            // (a full `nsh test`) both take a while.
+            assert!(index(&root, None).unwrap().wait_for_watcher(Duration::from_secs(30)), "the watcher never started");
             std::fs::write(root.join("src/notes.md"), "").unwrap();
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(30);
             while !paths(&root, "notes").contains(&"src/notes.md".to_owned()) {
                 assert!(Instant::now() < deadline, "the new file was never found");
                 std::thread::sleep(Duration::from_millis(50));

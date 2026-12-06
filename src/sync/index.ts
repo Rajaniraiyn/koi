@@ -8,6 +8,7 @@ import { type ChatTransport, generateId, type UIMessageChunk, type WebSocketChat
 import { type Accessor, signal, untracked } from "nsh";
 import type { Actions, Connection, Host, LocalHost, SessionInfo, TerminalEvent } from "../host";
 import { Chat } from "../host/chat-state";
+import { isWithin } from "../host/files";
 import { Scrollback } from "../host/terminals";
 import type { AgentMessage } from "../host/messages";
 
@@ -20,7 +21,8 @@ export type Channel = {
 };
 
 type Lists = { workspaces: string[]; sessions: SessionInfo[] };
-type Hello = Lists & { name: string; home: string; token: string };
+/** `address`: where the device reaches the host on the network (`Host.address`), when it is on another machine. */
+type Hello = Lists & { name: string; home: string; token: string; address?: string };
 type Remote = Actions & {
   /** Pairs with a pairing code, or reconnects with the token an earlier hello gave. */
   hello(secret: string): Promise<Hello>;
@@ -54,8 +56,17 @@ const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSessio
 /** Decides a hello: the device's lasting token, or none for a wrong secret. */
 export type Admit = (secret: string) => string | undefined;
 
-/** Serves `host` on `channel` once its hello is admitted; a connection given `pairing` (this machine's own) also gets the pairing code. */
-export function serve(host: LocalHost, channel: Channel, admit: Admit, pairing?: PairingFeed) {
+/**
+ * What `serve` tells a connection beyond the host's lists: the pairing code (`pairing`, for a connection from this
+ * machine), or the host's address on the network (`address`, for one from another machine, `Host.address`).
+ */
+export type ServeOptions = { pairing?: PairingFeed; address?: string };
+
+/**
+ * Serves `host` on `channel` once its hello is admitted. A device reads files (`readFile`) only in the host's home
+ * folder and its workspaces (`isWithin`); this machine's own app reads any its capabilities grant.
+ */
+export function serve(host: LocalHost, channel: Channel, admit: Admit, { pairing, address }: ServeOptions = {}) {
   // A send that fails (a closing socket) loses that message only: a mirror resumes a turn on the gap it leaves.
   const send = (message: Reply | Event) => {
     try {
@@ -96,7 +107,12 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, pairing?:
         stops.add(pairing.observe(sendPairing));
         sendPairing();
       }
-      return { name: host.name, home: host.home, token, ...lists() };
+      return { name: host.name, home: host.home, token, address, ...lists() };
+    },
+    async readFile(path) {
+      const roots = [host.home, ...host.workspaces(), ...host.sessions().map((session) => session.workspace)];
+      if (!isWithin(path, roots)) throw new Error(`${path} is outside ${host.name}'s home folder and workspaces`);
+      return host.readFile(path);
     },
     async resume(session, requestId) {
       const { messages, stream } = host.resume(session);
@@ -302,6 +318,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     ...actions,
     name: hello.name,
     home: hello.home,
+    address: hello.address,
     token: hello.token,
     pairing,
     workspaces,

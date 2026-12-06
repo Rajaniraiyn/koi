@@ -7,9 +7,13 @@
 //! The app's capabilities still apply, as `process.spawn` applies them: the
 //! shell must be granted by `capabilities.process.execute` (its name or its
 //! path), it runs in a folder `capabilities.fs.write` grants, and it gets
-//! the environment a child gets (the host's `PATH`, `HOME`, language) plus
-//! the names `capabilities.process.env` grants. iOS, Android and the web have
-//! no shells to run: `Pty.available()` is false there, and `new Pty` throws.
+//! the environment a child gets (the host's `PATH`, `HOME`, language), the
+//! names `capabilities.process.env` grants, and the user's own session
+//! (`SHELL_ENV`: who they are, their SSH agent, Windows' profile folders),
+//! which their shell needs and which nsh would otherwise give every child of
+//! the app (the agents' CLIs too) once granted there. iOS, Android and the
+//! web have no shells to run: `Pty.available()` is false there, and `new Pty`
+//! throws.
 
 use nsh_core::prelude::*;
 
@@ -163,6 +167,16 @@ mod desktop {
     /// (with `LC_*`); the rest need `capabilities.process.env`.
     const CHILD_ENV: &[&str] = &["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG"];
 
+    /// What the user's interactive shell gets of their session besides: who
+    /// they are, their login shell, their SSH agent (git over SSH, `ssh`),
+    /// and on Windows the profile's folders and what finds programs. Only
+    /// the terminal's shell gets them, not every child, as
+    /// `capabilities.process.env` would give them.
+    const SHELL_ENV: &[&str] = &[
+        "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "USERNAME", "ComSpec", "PATHEXT", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles",
+        "SystemDrive", "windir", "HOMEDRIVE", "HOMEPATH", "PSModulePath",
+    ];
+
     /// A running shell: its terminal, its input and how to end it.
     pub struct Shell {
         master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
@@ -280,7 +294,7 @@ mod desktop {
         command.env_clear();
         for (name, value) in std::env::vars_os() {
             let Some(text) = name.to_str() else { continue };
-            let inherited = CHILD_ENV.iter().any(|known| same_name(known, text)) || text.get(..3).is_some_and(|prefix| same_name(prefix, "LC_"));
+            let inherited = CHILD_ENV.iter().chain(SHELL_ENV).any(|known| same_name(known, text)) || text.get(..3).is_some_and(|prefix| same_name(prefix, "LC_"));
             if inherited || sys.access.allows_env(text) {
                 command.env(&name, value);
             }
