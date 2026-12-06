@@ -1,6 +1,4 @@
-// Lets the Agent SDK's browser `query()` drive a CLI inside an AI SDK sandbox:
-// a `ws://sandbox/<n>` WebSocket is that process, its stdin and stdout lines
-// the frames. Every other URL still opens a real WebSocket.
+// Lets the Agent SDK's browser `query()` drive a CLI in a sandbox: a `ws://sandbox/<n>` socket is that process (stdin/stdout lines are frames).
 import type { Experimental_SandboxSession as SandboxSession, Experimental_WritableSandboxProcess as Process } from "@ai-sdk/provider-utils";
 import { messageOf } from "../lib/errors";
 import { joinCommand, lines } from "./sandbox";

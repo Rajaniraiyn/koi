@@ -1,8 +1,4 @@
-// Claude Code as an AI SDK harness, on the Agent SDK's own `query()` driving
-// the user's `claude` CLI inside any AI SDK sandbox. Settings are the Agent
-// SDK's `Options`; `routes` says where each one goes. A subagent's messages
-// (`parent_tool_use_id`) are steps under its Agent call, and its task_* news
-// its run's (`subagents`).
+// Claude Code harness: the Agent SDK's `query()` driving the user's `claude` CLI in a sandbox. Settings are the SDK's `Options`; `routes` places each.
 import { HarnessCapabilityUnsupportedError, type HarnessV1CallWarning, type HarnessV1Prompt, type HarnessV1PromptTurnOptions, type HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { JSONValue } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
@@ -22,15 +18,11 @@ import { type AdapterTurn, adapterTurn, defineHarness, type Emit, type Health, n
 import { common, native, toolNamer } from "./tools";
 import { sandboxSocketUrl } from "./socket";
 
-/**
- * What an Agent SDK option becomes: its CLI flags; none where `query()` or the adapter takes it (`passed`); or, for a
- * Node SDK setting a sandboxed CLI cannot take, an `unsupported-setting` warning.
- */
+/** What an Agent SDK option becomes: CLI flags, none (`passed`), or `unsupported` (a Node SDK setting a sandboxed CLI cannot take). */
 type Route<K extends keyof Options> = (value: NonNullable<Options[K]>) => string[] | "unsupported";
 /** A CLI flag: `true` alone, arrays joined by commas, objects as JSON. */
 const flag = (name: `--${string}`) => (value: unknown) =>
   value === true ? [name] : value === false ? [] : [name, Array.isArray(value) ? value.join(",") : typeof value === "object" ? JSON.stringify(value) : String(value)];
-/** Passed to `query()` as is, or read by the adapter (`open`). */
 const passed = () => [];
 const unsupported = () => "unsupported" as const;
 
@@ -119,16 +111,14 @@ const routes: { [K in keyof Options]: Route<K> } = {
   skills: unsupported,
 } satisfies { [K in keyof Options]-?: Route<K> };
 
-/** An object's own keys, typed as its keys. */
 function keysOf<T extends object>(value: T) {
   const keys: Extract<keyof T, string>[] = [];
   for (const key in value) keys.push(key);
   return keys;
 }
 
-/** The CLI flags of `options`, and a warning for each setting a sandboxed CLI cannot take. */
 function route(options: Options) {
-  // `--replay-user-messages`: the CLI echoes each message it takes into the conversation, a steer once it folds it in.
+  // `--replay-user-messages` makes the CLI echo each message it takes in, which is how a steer is seen to land.
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages"];
   const warnings: HarnessV1CallWarning[] = [];
   if (options.canUseTool) args.push("--permission-prompt-tool", "stdio");
@@ -144,7 +134,6 @@ function route(options: Options) {
   return { args, warnings };
 }
 
-/** Claude Code's own permission modes, described as the Agent SDK documents them. */
 export const claudePermissionModes = [
   { id: "default", label: "Default", description: "Standard behavior: prompts for dangerous operations.", icon: Lock, isDefault: true },
   { id: "acceptEdits", label: "Accept edits", description: "Auto-accepts file edits.", icon: PenLine },
@@ -181,10 +170,8 @@ export const claudeCodeTools = {
 } as const satisfies ToolSet;
 const nameTool = toolNamer(claudeCodeTools);
 
-/** What resuming a session needs: the conversation to `--resume`, under the official adapter's key. */
 const lifecycleStateSchema = z.object({ claudeSessionId: z.string().optional() });
 
-/** The `harnessMetadata["claude-code"]` of a turn's `finish`. */
 export type ClaudeCodeFinishMetadata = { sessionId: string; costUsd: number; durationMs: number; numTurns: number };
 
 export const createClaudeCode = (settings: Options = {}) =>
@@ -193,7 +180,6 @@ export const createClaudeCode = (settings: Options = {}) =>
     (start, resumed, events) => {
       let sessionId = resumed?.claudeSessionId;
       let model = settings.model;
-      /** The running CLI and its own mailbox: a message sent to it goes when it goes. */
       type Cli = { query: Query; send: (message: SDKUserMessage) => void };
       let cli: Cli | undefined;
       let mode: ClaudePermissionMode = settings.permissionMode ?? (start.permissionMode ? specModes[start.permissionMode] : "default");
@@ -210,7 +196,6 @@ export const createClaudeCode = (settings: Options = {}) =>
       const send = (content: SDKUserMessage["message"]["content"], uuid?: SDKUserMessage["uuid"]) =>
         cli?.send({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
 
-      // Asks the host, through the turn's stream, before Claude runs a tool.
       const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID }) =>
         new Promise((resolve) => {
           approvals.set(toolUseID, ({ approved, reason, session }) =>

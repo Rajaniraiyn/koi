@@ -1,9 +1,4 @@
-// One machine's agents: its workspaces (folders) and their sessions, each an
-// AI SDK chat over a harness. Clients, here or on another device, use `Host`.
-//
-// `createHost` only composes the pieces, each with one job: `sessions` (the registry of chats), `prompts` (what a sent
-// prompt becomes: a turn, a steer, a queue place), `defaults` (what new sessions start with), `catalog` (what the
-// agents say of themselves), `workspaces`, `terminals` and `files`.
+// One machine's agents: its workspaces and their sessions. Clients, here or on another device, use `Host`.
 import type { Accessor } from "nsh";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
 import type { FileEntry, FileMatch } from "../native/find";
@@ -14,7 +9,7 @@ import type { ChatView } from "./chat-state";
 import { createDefaults, type DefaultsChange, type WorkspaceDefaults } from "./defaults";
 import { createEvents, type HostEvent } from "./events";
 import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
-import { type ImageAttachment } from "./images";
+import type { ImageAttachment } from "./images";
 import { createPrompts } from "./prompts";
 import { createSessions, type SessionInfo } from "./sessions";
 import { hostStorage } from "./storage";
@@ -36,7 +31,7 @@ export { scratchPath } from "./workspaces";
 
 /** What a client calls; the same over the network as here. */
 export type Actions = {
-  /** The folders in `path`, sorted; the hidden ones (`.name`) only with `hidden`. */
+  /** The folders in `path`, sorted; hidden (`.name`) ones only with `hidden`. */
   folders(path: string, hidden?: boolean): Promise<string[]>;
   addWorkspace(path: string): Promise<void>;
   removeSession(session: string): Promise<void>;
@@ -141,10 +136,7 @@ export type Host = Actions & {
 /** Where a remote host's connection is: `reconnecting` while its retries last, `offline` once they ran out. */
 export type Connection = "connected" | "reconnecting" | "offline";
 
-/**
- * The host of the machine `system` is (this one's by default), known as `id` (what its state is kept under) and shown
- * as `name`.
- */
+/** The host of the machine `system` is (this one's by default): `id` keys its stored state, `name` is shown. */
 export function createHost(id: string, name: string, harnesses: Harnesses = agents, system: System = localSystem()) {
   const { home, sandbox } = system;
   const storage = hostStorage(id);
@@ -155,7 +147,7 @@ export function createHost(id: string, name: string, harnesses: Harnesses = agen
   const sessions = createSessions(harnesses, sandbox, events, defaults);
   const prompts = createPrompts(sessions);
   const shells = terminals(system.spawnShell);
-  // A turn ended: its workspace's files may have changed, which a system that does not watch them reads again.
+  // A turn ended: a system that does not watch files reads its workspace again.
   sessions.onEnd((id) => {
     const session = sessions.info(id);
     if (session) system.filesChanged(session.workspace);
@@ -242,7 +234,7 @@ export function createHost(id: string, name: string, harnesses: Harnesses = agen
     sessions: sessions.list,
     chat: sessions.chat,
     terminalOutput: shells.subscribe,
-    /** As `terminalOutput`, from `from` (what a mirror already has), and where the output ends now: what a mirror resumes a terminal from. */
+    /** As `terminalOutput` from offset `from`; `end` is where the output ends now. */
     followTerminal: (id: string, listener: (event: TerminalEvent) => void, from?: number) => ({ stop: shells.subscribe(id, listener, from), end: shells.end(id) }),
     resume: sessions.resume,
     observe: events.observe,

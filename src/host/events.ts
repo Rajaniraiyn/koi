@@ -1,6 +1,3 @@
-// What a host's observers hear (src/sync mirrors them to devices).
-
-/** What a host's observers hear: its lists changed, or a turn started in a session. */
 export type HostEvent = { type: "lists" } | { type: "turn"; session: string };
 
 export function createEvents() {

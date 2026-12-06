@@ -1,13 +1,5 @@
-// What a host shows of its machine's files: one file's contents (`readFile`),
-// and a workspace's uncommitted changes as git sees them (`changes`), a patch
-// that `DiffView` draws with a list of its files. Both go through the machine's `System` (its sandbox: files read and
-// git run there), so they are the same for this machine and another. Git runs as T3 Code runs it
-// for its diff panel (renames found, no external diff or textconv, `a/` and
-// `b/` prefixes whatever the user's config), against `HEAD`, or the empty tree
-// in a repository with no commit yet. `git diff` leaves out untracked files,
-// and T3 Code adds them through a temporary index; nsh runs git without an
-// environment of the app's choosing, so each untracked file is written here as
-// git would show a new file.
+// Git runs as T3 Code runs it for its diff panel: renames found, no external diff or textconv, `a/` `b/` prefixes,
+// against `HEAD` or the empty tree. Untracked files are written here as git shows a new file.
 import type { DiffFileStatus } from "nsh/base";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import { joinCommand } from "../harness/sandbox";
@@ -38,7 +30,7 @@ const imageTypes: Record<string, string> = {
 /** The image type `path`'s extension names, if any. */
 export const imageType = (path: string): string | undefined => imageTypes[/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
 
-/** Bytes that read as binary: a NUL among the first 8000, as git decides. */
+/** A NUL among the first 8000 bytes, as git decides. */
 const isBinary = (bytes: Uint8Array) => bytes.subarray(0, 8000).includes(0);
 
 function base64(bytes: Uint8Array) {
@@ -47,10 +39,7 @@ function base64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-/**
- * The file at `path` on the machine of `sandbox`: its text, an image's bytes, or that it is binary or too large to
- * show. An image is base64'd here, on the caller's thread: `fileLimits.image` bounds that work.
- */
+/** The file at `path`: its text, an image's bytes, or that it is binary or too large. Images are base64'd on the caller's thread, which `fileLimits.image` bounds. */
 export async function readFileContent(sandbox: SandboxSession, path: string): Promise<FileContent> {
   const info = await sandbox.stat({ path });
   if (!info) throw new Error(`${path} doesn't exist`);
@@ -79,11 +68,7 @@ function absolute(path: string) {
   return `${drive.toLowerCase()}/${parts.join("/")}`;
 }
 
-/**
- * Whether `path` is in one of the folders `roots` (or is one), once its `..` are folded: what a paired device may read
- * (`readFile`) of a host, whose roots are its home folder and its workspaces. Links are not followed: a link inside a
- * root counts as inside it.
- */
+/** Whether `path` is in one of `roots` (or is one), `..` folded. Links are not followed. */
 export function isWithin(path: string, roots: string[]) {
   const target = absolute(path);
   if (!target) return false;
@@ -101,20 +86,17 @@ export type Changes =
   | { repo: true; patch: string; files: ChangedFile[]; /** Untracked files left out: too many to show. */ omitted?: number }
   | { repo: false };
 
-/** The tree with nothing in it, which a repository's first changes compare with. */
+/** The empty tree, which a repository with no commit compares with. */
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const diffArgs = [
   "-c", "diff.suppressBlankEmpty=false",
   "-c", "core.quotePath=false",
   "diff", "--relative", "--find-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
 ];
-/** The untracked files shown at most, and the size of each that shows its lines. */
 const untrackedLimits = { files: 300, bytes: 256 * 1024 };
 
-/** The most output of a git command shown, and how long one may take. */
 const gitLimits = { bytes: 8 * 1024 * 1024, timeoutMs: 20_000 };
 
-/** What git answered: its exit code and output, whole. */
 type GitResult = { code: number; stdout: string; stderr: string };
 
 /** Runs git in `workspace`, from the machine's home folder (a sandbox runs programs only where the app may write). */
@@ -138,7 +120,6 @@ async function git({ sandbox, home }: Pick<System, "sandbox" | "home">, workspac
   }
 }
 
-/** `workspace`'s uncommitted changes, staged or not, and its untracked files as added. */
 export async function workspaceChanges(system: Pick<System, "sandbox" | "home">, workspace: string): Promise<Changes> {
   const inside = await git(system, workspace, ["rev-parse", "--is-inside-work-tree"]);
   if (inside.code !== 0 || inside.stdout.trim() !== "true") return { repo: false };
@@ -148,7 +129,7 @@ export async function workspaceChanges(system: Pick<System, "sandbox" | "home">,
     git(system, workspace, ["ls-files", "--others", "--exclude-standard", "-z"]),
   ]);
   if (tracked.code !== 0) throw new Error(tracked.stderr.trim() || "git diff failed");
-  // `-z` ends every path with a NUL: what follows the last one is nothing (or the newline a sandbox's line reader adds).
+  // `-z` ends every path with a NUL, so the last split piece is empty.
   const paths = untracked.code === 0 ? untracked.stdout.split("\0").slice(0, -1).filter((path) => path && !path.endsWith("/")) : [];
   const shown = paths.slice(0, untrackedLimits.files);
   const added = await Promise.all(shown.map((path) => untrackedPatch(system.sandbox, workspace, path)));
@@ -174,17 +155,16 @@ async function untrackedPatch(sandbox: SandboxSession, workspace: string, path: 
   return `${header}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1${lines.length === 1 ? "" : `,${lines.length}`} @@\n${body}${ended ? "" : "\\ No newline at end of file\n"}`;
 }
 
-/** The files of a unified diff (`git diff`'s), in order, with their status and line counts. */
+/** The files of a unified diff, in order, with status and line counts. */
 export function patchFiles(patch: string): ChangedFile[] {
   const files: ChangedFile[] = [];
   let file: ChangedFile | undefined;
   let inHunk = false;
-  /** A path of a `---`/`+++` line or a header: without its `a/`/`b/`, none for /dev/null. */
   const pathOf = (text: string) => (text === "/dev/null" ? undefined : text.replace(/^[ab]\//, "").replace(/\t.*$/, ""));
   for (const line of patch.split("\n")) {
     if (line.startsWith("diff --git ")) {
       const names = line.slice("diff --git ".length);
-      // `a/<path> b/<path>`: both the same, unless renamed (which says so below).
+      // `a/<path> b/<path>`: the same unless renamed (said below).
       const half = (names.length - 1) / 2;
       file = { path: names.slice(half + 1).replace(/^b\//, ""), status: "modified", binary: false, added: 0, deleted: 0 };
       files.push(file);

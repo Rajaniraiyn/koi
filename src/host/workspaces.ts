@@ -1,13 +1,12 @@
-// A machine's workspaces: the folders its sessions work in, kept across launches.
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import { z } from "zod";
 import type { Events } from "./events";
 import type { HostStorage } from "./storage";
 
-/** Where sessions without a workspace run: a folder of its own in the machine's home. */
+/** Where sessions without a workspace run. */
 export const scratchPath = (home: string) => `${home}/.koi/scratch`;
 
-/** The folders in `path` on the machine of `sandbox`, sorted; the hidden ones (`.name`) only with `hidden`. */
+/** The folders in `path`, sorted; hidden ones only with `hidden`. */
 export async function folders(sandbox: SandboxSession, path: string, hidden = false) {
   const entries = await sandbox.listDirectory({ path });
   if (!entries) throw new Error(`${path} doesn't exist`);

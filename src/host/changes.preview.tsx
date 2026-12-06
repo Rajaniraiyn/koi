@@ -1,9 +1,9 @@
-// A test-only app: `workspaceChanges` through this machine's own system, on real git repositories made (and removed)
-// under the home folder: one with a commit and every kind of change, one with no commit yet, and a missing folder.
-// Each line is `<name> <JSON>`. No agent runs.
+// A test-only app: `workspaceChanges` through this machine's system on real git repositories made under the home
+// folder. Each line is `<name> <JSON>`. No agent runs.
 import { mkdir, readdir, rmdir, unlink, writeFile } from "fs/promises";
 import { mount, signal, Text, View } from "nsh";
 import { homedir } from "os";
+import { messageOf } from "../lib/errors";
 import { workspaceChanges } from "./files";
 import { localSystem } from "./system";
 
@@ -11,7 +11,6 @@ const lines = signal<string[]>([]);
 const report = (line: string) => lines.update((all) => [...all, line]);
 const system = localSystem();
 
-/** Runs git in `dir`, as a user with a name would. */
 /** Removes `dir` and all it holds (git's read-only objects too: nsh grants no `rm`). */
 const remove = async (dir: string): Promise<void> => {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -57,13 +56,12 @@ async function main() {
     const first = await workspaceChanges(system, young);
     report(`young ${JSON.stringify(first.repo ? first.files.map((file) => `${file.path} ${file.status}`) : first)}`);
 
-    // The sandbox keeps only `maxOutputLength` of an output, and says how long it was.
     const { stdout, stdoutLength } = await system.sandbox.run({ command: "git --version", maxOutputLength: 3 });
     report(`capped ${JSON.stringify({ stdout, stdoutLength })}`);
 
     report(`plain ${JSON.stringify(await workspaceChanges(system, `${root}/missing`))}`);
   } catch (error) {
-    report(`failed ${error instanceof Error ? error.message : String(error)}`);
+    report(`failed ${messageOf(error)}`);
   } finally {
     await remove(root).catch((error) => report(`left ${root} ${error}`));
     report("done");

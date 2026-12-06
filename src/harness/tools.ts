@@ -1,21 +1,13 @@
-// Typed tool declarations for adapters. Types come from each agent's own
-// packages (the Agent SDK's tool types, Codex's generated protocol), so the UI
-// renders `tool-<name>` parts typed end to end, and nothing is restated.
 import type { HARNESS_V1_BUILTIN_TOOLS, HarnessV1BuiltinToolName, HarnessV1BuiltinToolUseKind } from "@ai-sdk/harness";
 import { type InferToolInput, jsonSchema, type ToolSet } from "ai";
 
 /**
- * A tool only this agent has, keyed by its native name: its input and output types, as schemas that check nothing
- * (the agent runs it). Not declared a `Tool<I, O>`, whose output half is a conditional type no generic `O` resolves:
- * the harness's tools are checked as a `ToolSet` where they are listed, with their types known.
+ * A tool only this agent has: its input and output types, as schemas that check nothing (the agent runs it).
+ * Not typed `Tool<I, O>`, whose conditional output type no generic `O` resolves; callers check it as a `ToolSet`.
  */
 export const native = <I, O = unknown>() => ({ inputSchema: jsonSchema<I>({}), outputSchema: jsonSchema<O>({}) });
 
-/**
- * A tool the AI SDK names in common across harnesses (`bash`, `edit`, …), with
- * its native types. As `commonTool`, which types no output: the native input
- * must accept every standard input, or the call does not compile.
- */
+/** A tool the AI SDK names across harnesses (`bash`, `edit`, …), with native types; the native input must accept the standard input. */
 export const common =
   <I, O = unknown>() =>
   <N extends HarnessV1BuiltinToolName>(

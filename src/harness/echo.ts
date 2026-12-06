@@ -1,18 +1,6 @@
-// A harness that bills nothing, for tests and previews: it echoes the prompt,
-// then calls a typed bash tool that waits for approval. A message sent
-// mid-turn (steering) is taken in once the tool is answered, as Claude takes
-// one in after a tool's result, and echoed; the tool's output says how it was
-// allowed and in which permission mode. `/rename <title>` names the session,
-// as an agent reports its own title; `/fail` fails the turn, as an agent that
-// errs does. Each turn reports a made-up usage and cost, as Claude Code does.
-// `/exit` runs commands that exit non-zero, as each agent reports them, and
-// `/tools` calls every other kind of tool once: their results go through the
-// real adapters' mapping, so a view of each shape can be seen and tested.
-// `/agents` starts two subagents: Claude's (its messages through the real
-// adapter's `subagentSteps`), whose command waits for approval, and Codex's
-// spawned agent; both stream their steps a little apart. `/plan` writes a
-// to-do list (Claude's TodoWrite) before its command and moves it on after.
-// It lists a few slash commands, as the agents' would.
+// A harness that bills nothing, for tests and previews: echoes the prompt, then calls a bash tool that waits for approval.
+// A steer is taken in once the tool is answered. Commands: `/rename <title>`, `/fail`, `/exit` (non-zero exits), `/tools`
+// (one call of every other kind), `/agents` (a Claude and a Codex subagent), `/plan` (a to-do list). Results go through the real adapters' mapping.
 import { claudeCodeTools, claudePermissionModes, subagentSteps, toolResult as claudeResult } from "./claude-code";
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";

@@ -1,7 +1,4 @@
-// An AI SDK sandbox on nsh's own runtime: files through `fs/promises`,
-// processes through `process.spawn`, reaching only what `nsh.json` grants.
-// There is no shell: commands are split into arguments here, and nsh passes
-// no environment variables to children.
+// AI SDK sandbox on nsh: `fs/promises` and `process.spawn`, limited to what `nsh.json` grants. No shell, and nsh passes no env to children.
 import * as fs from "fs/promises";
 import { spawn as spawnChild } from "process";
 import type {
@@ -19,17 +16,14 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
   const at = (path: string) => (path.startsWith("/") ? path : `${workDir}/${path}`);
   const orNull = <T>(read: Promise<T>) => read.catch(() => null);
 
-  // With `stdin`, the process takes input (`WritableProcess`); without, it has none.
   function spawn(options: SpawnWithStdin): Promise<WritableProcess>;
   function spawn(options: SpawnWithoutStdin): Promise<SandboxProcess>;
   function spawn(options: SpawnOptions): Promise<SandboxProcess | WritableProcess>;
   async function spawn({ command, workingDirectory, stdin, abortSignal }: SpawnOptions): Promise<SandboxProcess | WritableProcess> {
     const [program, ...args] = splitCommand(command);
-    // A process lives until it exits or is killed (`kill`, `abortSignal`), whoever asked for it. nsh kills a child with
-    // the reactive owner it was spawned under (or the module's run, under hot reload): spawned a job later, it has none.
-    // Else a server shared by every session (Codex's app-server) would die with whichever view first needed it.
+    // nsh kills a child with its reactive owner; spawned a job later it has none, so a shared server (Codex's app-server) outlives the first view.
     await Promise.resolve();
-    // nsh splits output into lines natively; each chunk is one line, `\n` restored.
+    // nsh splits output into lines; `\n` is restored per chunk.
     const child = spawnChild(program, args, { cwd: at(workingDirectory ?? workDir), stdin: stdin ? "pipe" : "null", lines: true });
     let exited = false;
     const exit = new Promise<{ exitCode: number }>((resolve) => child.on("exit", ({ code }) => ((exited = true), resolve({ exitCode: code ?? 1 }))));

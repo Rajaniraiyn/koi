@@ -8,9 +8,7 @@ export const thisHost = "this";
 export function hostStorage(id: string) {
   const keyOf = (what: string) => `host:${id}:${what}`;
   return {
-    /** `persisted` under this host's key for `what`. */
     persisted: <T>(what: string, initial: T, schema: z.ZodType<T>): Persisted<T> => persisted(keyOf(what), initial, schema),
-    /** `remembered` under this host's key for `what`. */
     remembered: <T>(what: string, schema: z.ZodType<T>, ask: () => Promise<T>) => remembered(keyOf(what), schema, ask),
   };
 }

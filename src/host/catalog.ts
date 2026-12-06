@@ -1,7 +1,5 @@
-// What a machine's agents tell about themselves: the models they offer, whether their CLIs are installed and signed in,
-// and the slash commands a workspace gives. The first two are slow (a CLI starts, Codex reads its account) and the
-// composer needs them at once, so each is asked once per launch (`remembered`): the last launch's answer shows until
-// this launch's comes, and the host asks as it is created, off the first frame, every agent at once.
+// What a machine's agents tell about themselves: models, CLI health and slash commands. Models and health are slow, so each
+// is asked once per launch (`remembered`): the last launch's answer shows until this launch's comes.
 import { z } from "zod";
 import { messageOf } from "../lib/errors";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
@@ -22,17 +20,17 @@ export function createCatalog(storage: HostStorage, harnesses: Harnesses, sandbo
     return { "claude-code": claude, codex };
   });
   const commands = new Map<string, Promise<SlashCommand[]>>();
-  // Asked as the host starts, after its first frame; a failure is asked again when the composer asks.
+  // Asked after the first frame; a failure is asked again when the composer asks.
   setTimeout(() => {
     void health.get(true);
     for (const agent of agentIds) models[agent].get(true).catch(() => {});
   });
   return {
-    /** The models `agent` offers: the last launch's until this launch's comes, or with `fresh` this launch's. */
+    /** The last launch's models until this launch's come; with `fresh`, waits for this launch's. */
     models: (agent: Agent, fresh?: boolean) => models[agent].get(fresh),
-    /** Each agent's health: as `models`; with `refresh`, asked again (waiting for it). */
+    /** As `models`; with `refresh`, asked again (waiting for it). */
     health: (refresh?: boolean, fresh?: boolean) => (refresh ? health.refresh() : health.get(fresh)),
-    /** What `agent` offers after `/` in `workspace`, asked once per agent and workspace (again after a failure). */
+    /** Asked once per agent and workspace (again after a failure). */
     slashCommands(agent: Agent, workspace: string) {
       const key = JSON.stringify([agent, workspace]);
       let listed = commands.get(key);

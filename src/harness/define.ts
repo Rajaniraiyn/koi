@@ -1,6 +1,3 @@
-// What every adapter shares: the `HarnessV1` shell, the session lifecycle
-// around it, and the stream parts that start and finish a turn. An adapter
-// brings only its turns and what resuming it needs.
 import {
   type HarnessV1,
   HarnessCapabilityUnsupportedError,
@@ -23,17 +20,10 @@ export type Emit = (part: HarnessV1StreamPart) => void;
 /** A model a harness offers, for a picker; its `id` is what a turn's `model` takes. */
 export type HarnessModel = { id: string; label: string; description?: string; isDefault?: boolean };
 
-/**
- * A permission mode as the agent itself names it (Claude Code's `PermissionMode`,
- * Codex's approval presets): `id` is the agent's own, passed straight through.
- * `isDefault`: the mode a session starts in until the user picks another.
- */
+/** A permission mode as the agent names it: `id` is the agent's own, passed through. `isDefault` is the starting mode. */
 export type PermissionMode<Id extends string = string> = { id: Id; label: string; description: string; icon?: string; dangerous?: boolean; isDefault?: boolean };
 
-/**
- * A command the composer offers after `/`, as the agent lists it: Claude Code's slash commands (its own, the user's,
- * a project's, a plugin's or an MCP server's prompts) and its subagents, Codex's skills.
- */
+/** A command the composer offers after `/`: Claude Code's slash commands and subagents, Codex's skills. */
 export type SlashCommand = { name: string; description?: string; argumentHint?: string; kind: "command" | "skill" | "agent" | "builtin" };
 
 /** A user's answer to a tool approval: this call only, every like call this session, or no. */
@@ -44,9 +34,8 @@ export const approvalDecisions = ["allow", "allow-session", "deny"] as const sat
 export type Health = { installed: boolean; version?: string; signedIn?: boolean; message: string };
 
 /**
- * A turn's control, whose approvals also take a scope (`session`: allow like calls for the rest of the session). These
- * adapters' `submitUserMessage` (HarnessV1's steering) resolves once the agent has taken the message into the turn (it
- * may wait for the turn's next step), and never if it does not.
+ * A turn's control; approvals also take a `session` scope. `submitUserMessage` (steering) resolves once the agent
+ * has taken the message into the turn, and never if it does not.
  */
 export type PromptControl = HarnessV1PromptControl & {
   submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
@@ -57,15 +46,10 @@ export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
   doPromptTurn(options: HarnessV1PromptTurnOptions): PromiseLike<PromptControl>;
   /** One of the harness's `permissionModes` ids (others are ignored): at once where the runtime allows it (Claude), else from the next turn (Codex). */
   setPermissionMode(mode: string): PromiseLike<void>;
-  /**
-   * Calls `listener` with the agent's own title for the session whenever it names
-   * or renames it (the latest at once, if it has one); returns the unsubscribe.
-   * Not a `HarnessV1StreamPart`: an agent may name a session between turns.
-   */
+  /** Calls `listener` with the agent's title for the session when it names or renames it (the latest at once); returns the unsubscribe. */
   observeTitle(listener: (title: string) => void): () => void;
 };
 
-/** What an adapter reports about its session outside any turn. */
 type SessionEvents = {
   /** The agent's own title for the session (e.g. Codex's `thread/name/updated`). */
   title(title: string): void;
@@ -81,10 +65,7 @@ type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject
   compact?(instructions?: string): PromiseLike<void>;
 };
 
-/**
- * A `HarnessV1` that also lists its models and permission modes, reports its
- * CLI's health, and whose sessions change modes and approve for the session.
- */
+/** A `HarnessV1` that also lists models, permission modes and commands, and reports its CLI's health. */
 export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "doStart"> & {
   doStart(options: HarnessV1StartOptions): PromiseLike<Session>;
   models(sandbox: SandboxSession): Promise<HarnessModel[]>;
@@ -95,7 +76,6 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   commands(sandbox: SandboxSession, workDir: string): Promise<SlashCommand[]>;
 };
 
-/** What a harness offers besides its sessions; each is optional. */
 type Features<MODE extends string, STATE extends JSONObject> = {
   supportsBuiltinToolApprovals?: boolean;
   /** Validates the resume state's `data` that `state()` wrote. */
@@ -107,7 +87,6 @@ type Features<MODE extends string, STATE extends JSONObject> = {
 };
 type Start<MODE extends string, STATE extends JSONObject> = (options: HarnessV1StartOptions, resumed: STATE | undefined, events: SessionEvents) => Adapter<MODE, STATE>;
 
-/** A harness of `start`'s sessions, typed by the agent's own tools (`builtinTools`); none: it declares no tools. */
 export function defineHarness<TOOLS extends ToolSet, MODE extends string = string, STATE extends JSONObject = {}>(
   harnessId: string,
   start: Start<MODE, STATE>,
@@ -206,10 +185,8 @@ export function finishTurn(
 }
 
 /**
- * An adapter's running turn: where its parts go, the messages it is steered with, and its end, which comes once: the
- * agent's finish, its failure, or the host stopping it (the turn's `abortSignal`), which ends it at once as
- * `interrupted` and runs what `onStop` set to stop the agent. Ended, what the agent still sends of it is dropped, `done`
- * resolves, and every steer the agent has not taken in is refused: it goes back to the user, never into another turn.
+ * An adapter's running turn, which ends once: the agent's finish, its failure, or the host's abort (ends at once as
+ * `interrupted` and runs `onStop`). Once ended, later parts are dropped, `done` resolves, and unread steers are refused.
  */
 export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
   let ended = false;
@@ -297,11 +274,7 @@ export const noHostTools = async (): Promise<never> => {
   throw new HarnessCapabilityUnsupportedError({ message: "These harnesses run no host tools yet." });
 };
 
-/**
- * A prompt as text, or as text and inline images: the shape of the AI SDK's
- * `extractHarnessPromptContent`, whose module needs Node. Images are base64
- * strings or `data:` URLs.
- */
+// The shape of the AI SDK's `extractHarnessPromptContent`, whose module needs Node. Images are base64 or `data:` URLs.
 type PromptContent = string | ({ type: "text"; text: string } | { type: "image"; data: string; mediaType: string })[];
 
 export function promptContent(prompt: HarnessV1Prompt): PromptContent {
@@ -321,12 +294,9 @@ export function promptContent(prompt: HarnessV1Prompt): PromptContent {
 }
 
 /**
- * A change to a subagent's run, keyed by the tool call that started it: what the adapter learned (its task, its
- * status, its report, its usage). HarnessV1 has no part for it, so it travels as its adapter-specific `raw` part
- * (`subagentPart`); the transport keeps each run whole as a `data-subagent` part (a typed data part, replaced by id)
- * and stamps its times. Not the AI SDK's preliminary tool output: the call's output is the agent's own (Claude's
- * `AgentOutput`, Codex's spawn result), a run outlives its call (a background agent, a Codex spawn, which returns at
- * once), and its steps, approvals included, are the reply's own tool parts (`nestUnder`), not a nested message.
+ * A change to a subagent's run, keyed by the tool call that started it. HarnessV1 has no part for it, so it travels as
+ * a `raw` part (`subagentPart`) that the transport keeps whole as a `data-subagent` part and stamps with times.
+ * Not a preliminary tool output: a run outlives its call (background agents, Codex spawns).
  */
 export type SubagentEvent = { type: "koi-subagent"; toolCallId: string } & Partial<Omit<Subagent, "startedAt" | "endedAt">>;
 
@@ -338,10 +308,7 @@ export const subagentPart = (toolCallId: string, change: Omit<SubagentEvent, "ty
 export const isSubagentEvent = (value: unknown): value is SubagentEvent =>
   typeof value === "object" && value !== null && "type" in value && value.type === "koi-subagent" && "toolCallId" in value && typeof value.toolCallId === "string";
 
-/**
- * `part` as a step of the subagent `parent` started: marked with its parent (`nested`), in a tool call's
- * `providerMetadata` or a text's `harnessMetadata`, which the transport carries into the UI part. Other parts go as they are.
- */
+/** `part` marked as a step of the subagent `parent` started (`nested`); other parts go as they are. */
 export function nestUnder(part: HarnessV1StreamPart, parent: string): HarnessV1StreamPart {
   switch (part.type) {
     case "text-start": case "text-delta": case "text-end": case "reasoning-start": case "reasoning-delta": case "reasoning-end":

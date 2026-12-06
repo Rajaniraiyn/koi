@@ -1,21 +1,15 @@
-// A machine's terminals: shells in its workspaces (`native/pty.ts`), each
-// with the tail of what it wrote, so a view opened late (a panel shown again, a
-// phone that pairs, a mirror that reconnects) draws the screen it missed. The
-// tail counts from the shell's start: a subscriber that saw part of it (by
-// `from`) gets only the rest.
+// A machine's terminals: shells in its workspaces, each with the tail of its output for late subscribers.
 import { generateId } from "ai";
 import type { Pty } from "../native/pty";
 
 /** What a terminal's subscriber hears: output, then (last) how its shell exited. */
 export type TerminalEvent = { data: string } | { exit: number | null };
 
-/** How much of a terminal's output it keeps for late subscribers. */
 const scrollbackLength = 64 * 1024;
 
-/** A shell's output as it is kept: its tail, and where that tail starts in all it wrote. */
+/** A shell's output tail, and where it starts in all the shell wrote. */
 export class Scrollback {
   private text = "";
-  /** How much of the output came before `text`. */
   private start = 0;
   exit?: number | null;
   ended = false;
@@ -30,7 +24,7 @@ export class Scrollback {
     }
   }
 
-  /** Everything written so far. */
+  /** How much the shell has written in all. */
   get end() {
     return this.start + this.text.length;
   }
@@ -43,7 +37,6 @@ export class Scrollback {
 
 type Entry = { pty: Pty; output: Scrollback; listeners: Set<(event: TerminalEvent) => void> };
 
-/** The terminals of a host: opened with `spawn` (a `spawnShell`). */
 export function terminals(spawn: (cwd: string, cols: number, rows: number) => Promise<Pty>) {
   const open = new Map<string, Entry>();
   const entry = (id: string) => {
@@ -75,14 +68,10 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       open.delete(id);
       if (!closing) return;
       closing.pty.kill();
-      // Its subscribers (a mirror's too) hear it end, killed.
       if (!closing.output.ended) closing.listeners.forEach((listener) => listener({ exit: null }));
       closing.listeners.clear();
     },
-    /**
-     * Calls `listener` with what the terminal wrote after `from` (all it keeps: one `{ data }`), then with its output
-     * as it comes, and its exit; a closed terminal's, at once, an exit. Returns the unsubscribe.
-     */
+    /** Calls `listener` with the output after offset `from`, then live output and the exit; a closed terminal gets an exit at once. Returns the unsubscribe. */
     subscribe(id: string, listener: (event: TerminalEvent) => void, from = 0) {
       const found = open.get(id);
       if (!found) {
@@ -95,7 +84,6 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       else found.listeners.add(listener);
       return () => void found.listeners.delete(listener);
     },
-    /** How much the terminal has written: where a subscriber that saw all of it resumes from. */
     end: (id: string) => open.get(id)?.output.end ?? 0,
   };
 }
