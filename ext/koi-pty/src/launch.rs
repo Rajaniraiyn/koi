@@ -1,8 +1,4 @@
-//! What every program Koi starts is granted and gets, whether it runs in a
-//! pseudo-terminal (the login shell, `ssh`'s sign-in prompt) or on pipes.
-//! The app's capabilities apply as `process.spawn` applies them: the program
-//! is granted by `capabilities.process.execute` (its name or its path) and
-//! runs in a folder `capabilities.fs.write` grants.
+//! What every program Koi starts is granted and gets, in a pseudo-terminal or on pipes.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -13,11 +9,7 @@ use nsh_core::prelude::*;
 /// (with `LC_*`); the rest need `capabilities.process.env`.
 const CHILD_ENV: &[&str] = &["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG"];
 
-/// What the user's session adds: who they are, their login shell, their SSH
-/// agent (git over SSH, `ssh`), and on Windows the profile's folders and what
-/// finds programs. Only the login shell and `ssh` get them (`session`): not
-/// the agents' CLIs, `git` or any other program, whatever
-/// `capabilities.process.env` grants.
+/// The user's session: identity, login shell, SSH agent, and on Windows the profile folders. Only the login shell and `ssh` get it.
 const SHELL_ENV: &[&str] = &[
     "USER",
     "LOGNAME",
@@ -54,8 +46,7 @@ fn same_name(known: &str, name: &str) -> bool {
     if cfg!(windows) { known.eq_ignore_ascii_case(name) } else { known == name }
 }
 
-/// The environment a program gets out of `vars` (the host's): what a child gets (`CHILD_ENV`, `LC_*`) and what
-/// `capabilities.process.env` grants, and the user's session (`SHELL_ENV`) when `session`.
+/// The environment a program gets out of the host's `vars`: `CHILD_ENV`, `LC_*`, the names `capabilities.process.env` grants, and `SHELL_ENV` when `session`.
 pub fn environment(sys: &System, session: bool, vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
     vars.filter(|(name, _)| {
         let Some(text) = name.to_str() else { return false };
@@ -88,7 +79,7 @@ pub fn grant_folder(sys: &System, cwd: &str) -> Result<PathBuf, JsError> {
     Ok(folder)
 }
 
-/// The system's error, as one JS throws.
+/// A system error as a JS error.
 pub fn failed(error: impl std::fmt::Display) -> JsError {
     JsError::Error(error.to_string())
 }
@@ -140,7 +131,10 @@ mod tests {
     use super::*;
 
     fn vars() -> Vec<(OsString, OsString)> {
-        ["PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "SECRET", "GRANTED"].iter().map(|name| (name.into(), "x".into())).collect()
+        ["PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "SECRET", "GRANTED"]
+            .iter()
+            .map(|name| (name.into(), "x".into()))
+            .collect()
     }
 
     fn names(env: Vec<(OsString, OsString)>) -> Vec<String> {

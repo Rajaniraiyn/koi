@@ -1,8 +1,6 @@
-//! A list of files, searched as the walked index is: fff's own matcher
-//! (`neo_frizbee`, Smith-Waterman with typos forgiven) over the paths it is
-//! given. fff's index cannot be filled from a list (it walks a folder and
-//! watches it), so the matching is the same and the ranking is what the list
-//! has: the match, a change not yet committed breaking a tie.
+//! A list of files, searched the way the walked index is: `neo_frizbee`, the
+//! matcher fff uses, over the paths given. fff's index cannot be filled from a
+//! list, so the ranking is the list's: the match, then a change breaking a tie.
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -11,7 +9,7 @@ use std::sync::{Arc, RwLock};
 
 use neo_frizbee::{Config, Matcher, Scoring, SortStrategy};
 
-use crate::{Entry, FileMatch, IndexedFile, entries, is_hidden, utf16_indices, wants_hidden};
+use crate::{Entry, FileMatch, IndexedFile, entries, is_hidden, name_at, utf16_indices, wants_hidden};
 
 /// The files of a workspace somewhere else, as it lists them; replaced whole.
 pub struct Listing {
@@ -46,22 +44,16 @@ impl Listing {
             all.sort_by_key(by_change);
             return all.into_iter().take(limit).map(|file| plain(file, Vec::new())).collect();
         };
-        // A single character is too little for the matcher (it ranks every file then): it must be in the name.
+        // One character is too little for the matcher (it ranks every file then), so it must be in the name.
         if parts.len() == 1 && first.chars().count() == 1 {
             let needle = first.to_lowercase();
-            let mut named: Vec<(&IndexedFile, usize)> = candidates
-                .into_iter()
-                .filter_map(|file| {
-                    let name = file.path.rfind('/').map_or(0, |slash| slash + 1);
-                    file.path[name..].to_lowercase().find(&needle).map(|at| (file, name + at))
-                })
-                .collect();
+            let mut named: Vec<(&IndexedFile, u32)> = candidates.into_iter().filter_map(|file| name_at(&file.path, &needle).map(|at| (file, at))).collect();
             named.sort_by_key(|(file, _)| by_change(file));
-            return named.into_iter().take(limit).map(|(file, at)| plain(file, utf16_indices(&file.path, &[(at as u32, at as u32 + 1)]))).collect();
+            return named.into_iter().take(limit).map(|(file, at)| plain(file, utf16_indices(&file.path, &[(at, at + 1)]))).collect();
         }
 
         let paths: Vec<&str> = candidates.iter().map(|file| file.path.as_str()).collect();
-        // Every part must match; a file's score is the parts' together.
+        // Every part must match; a file's score is the parts' sum.
         let mut scores: HashMap<u32, u32> = HashMap::new();
         for (at, part) in parts.iter().enumerate() {
             let hits = Matcher::new(*part, &config(part)).match_list(&paths);
@@ -78,7 +70,7 @@ impl Listing {
         ranked.sort_by_key(|&(index, score)| (Reverse(score), Reverse(changed(candidates[index as usize])), index));
         ranked.truncate(limit);
 
-        // Where the characters matched, for the page only.
+        // Matched characters are found for the page only.
         let page: Vec<&str> = ranked.iter().map(|&(index, _)| paths[index as usize]).collect();
         let mut matched: Vec<Vec<u32>> = vec![Vec::new(); page.len()];
         for part in &parts {
@@ -107,7 +99,6 @@ impl Listing {
 }
 
 impl IndexedFile {
-    /// Its change as one letter, if it has one.
     pub fn change(&self) -> Option<&str> {
         self.status.as_deref().filter(|status| !status.is_empty())
     }
@@ -117,8 +108,8 @@ fn changed(file: &IndexedFile) -> bool {
     file.change().is_some()
 }
 
-/// The matcher's settings for `part` of a query: a third of its characters may be missing (the walked index allows two
-/// at least, which lets any file with one of a short query's letters through).
+/// The matcher's settings for one query part: a third of its characters may be typos. The walked index allows
+/// at least two, which lets nearly any file through for a short query.
 fn config(part: &str) -> Config {
     let capitals = part.chars().any(char::is_uppercase);
     Config {

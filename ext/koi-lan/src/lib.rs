@@ -1,35 +1,8 @@
-//! The one thing TSX cannot do: accept connections. A server on every
-//! interface; everything above it (pairing, sync, sessions) is TSX. A browser
-//! cannot accept connections: there `LanServer` fails to start, and the app
-//! drives other machines as a phone does.
-//!
-//! A connection speaks one of two framings, told apart by its first bytes.
-//! Anything but `KOI/1\n` is a WebSocket handshake, and each text message is
-//! one event. A connection that opens with exactly `KOI/1\n` is line mode:
-//! newline-framed UTF-8 text both ways, each line it sends (without the `\n`,
-//! a trailing `\r` dropped) one event, `send` writing the text and a `\n`
-//! (the text holds no newline), its end the close event. A line longer than
-//! 32 MiB closes the connection. Line mode is for peers that have a pipe and no
-//! WebSocket client: `ssh -W 127.0.0.1:<port>` into a remote Koi, and later a
-//! `--stdio` server or a Bluetooth link. Both framings arrive as the same
-//! [`LanEvent`]s, `local` saying whether the peer's address is loopback (what
-//! `ssh -W` arrives as).
-//!
-//! Data flow: the engine thread never touches a socket. Each connection has a
-//! thread of its own that reads frames or lines into one bounded channel, which
-//! TSX drains with `next()` (a stream of [`LanEvent`]); a full channel stalls
-//! the readers and TCP's window pushes back on the peers, so a slow engine
-//! costs memory nowhere. The other way is calls: `send` and `close` queue on
-//! the connection's outbox, which its thread writes between reads. Text crosses
-//! once, as one `String` per frame or line.
-//!
-//! One Koi per machine hosts agents: the first takes a lock in the app's data
-//! directory, and the next finds it taken (`LanServer.running`). The server
-//! can also leave a rendezvous file, `$XDG_STATE_HOME/koi/lan.json` (else
-//! `$HOME/.local/state/koi/lan.json`, on every OS) holding `{"port", "secret",
-//! "id"}`, readable by its user only: how another Koi on the machine, or an SSH
-//! client running `cat` on it, finds the port and the secret that admits a
-//! local connection (`LanServer.advertise`, `LanServer.rendezvous`).
+//! The one thing TSX cannot do: accept connections, on every interface.
+//! Each connection is a WebSocket, or line mode when it opens with `KOI/1\n`
+//! (newline-framed text, for peers with only a pipe, such as `ssh -W`). Both
+//! arrive as [`LanEvent`]s. Each connection has its own thread; the engine
+//! never touches a socket.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -58,19 +31,17 @@ pub struct LanEvent {
     pub local: bool,
 }
 
-/// Where this machine's Koi is, for another Koi here or reaching it over SSH: the rendezvous file
-/// (`$XDG_STATE_HOME/koi/lan.json`, else `$HOME/.local/state/koi/lan.json`), readable by its user only.
+/// The contents of the rendezvous file (see `LanServer::advertise`).
 #[derive(Debug, Clone, PartialEq, JsObject, serde::Serialize, serde::Deserialize)]
 pub struct Rendezvous {
-    /// The port it listens on (loopback reaches it).
+    /// The port it listens on.
     pub port: u16,
-    /// What it admits from this machine's own connections (a loopback address) in place of a pairing code.
+    /// Admits a loopback connection in place of a pairing code.
     pub secret: String,
-    /// Which Koi it is (its hello's `id`).
+    /// Which Koi it is.
     pub id: String,
 }
 
-/// What a connection's thread is asked to do.
 #[cfg(not(target_arch = "wasm32"))]
 enum Outgoing {
     Text(String),
@@ -89,7 +60,7 @@ const BACKLOG: usize = 256;
 /// The instance lock this process holds, kept open while it runs.
 static INSTANCE: Mutex<Option<File>> = Mutex::new(None);
 
-/// Locks `mutex`; a thread that panicked holding it left nothing half done here.
+/// Locks `mutex`, ignoring poisoning: a panicked holder leaves no half-done state here.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -136,19 +107,16 @@ impl LanServer {
         self.port
     }
 
-    /// This machine's address on the local network, for pairing: the one its
-    /// default route leaves by (`None` when it has no network).
+    /// This machine's address on the local network, the one its default route leaves by.
     pub fn address() -> Option<String> {
         let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
         socket.connect("192.0.2.1:9").ok()?; // picks the route; sends nothing
         Some(socket.local_addr().ok()?.ip().to_string())
     }
 
-    /// Takes this machine's Koi lock in `data_dir`, the app's data directory
-    /// (once per process; again it changes nothing): `None` when this process
-    /// holds it, or the port of the Koi that does (0 if it has not said yet),
-    /// which then hosts the agents. Where the app keeps no files (a test's
-    /// engine, the web: no `data_dir`) there is no lock: `None`.
+    /// Takes this machine's Koi lock in `data_dir`. `None` when this process holds it;
+    /// otherwise the port of the Koi that does (0 if it has not said yet), which hosts the agents.
+    /// No `data_dir` means no lock, so `None`.
     pub fn running(data_dir: Option<String>) -> Option<u16> {
         let mut held = locked(&INSTANCE);
         if held.is_some() {
@@ -171,12 +139,9 @@ impl LanServer {
         }
     }
 
-    /// Leaves the rendezvous file for this server: `{"port", "secret", "id"}` in
-    /// `$XDG_STATE_HOME/koi/lan.json` (else `$HOME/.local/state/koi/lan.json`),
-    /// readable by this user only and replaced whole, never half written. `id`
-    /// is which Koi this is and `secret` what it admits from a local connection
-    /// in place of a pairing code. It is removed when the server drops, unless a
-    /// newer Koi has replaced it by then. Fails in a browser, which has no files.
+    /// Writes the rendezvous file, `$XDG_STATE_HOME/koi/lan.json` (else `$HOME/.local/state/koi/lan.json`),
+    /// for other Koi and SSH clients on this machine to find the port and secret. Removed when the server
+    /// drops, unless a newer Koi has replaced it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn advertise(&self, id: String, secret: String) -> Result<(), String> {
         let dir = rendezvous::directory().ok_or("no state directory (neither XDG_STATE_HOME nor HOME is set)")?;
@@ -189,8 +154,7 @@ impl LanServer {
         Err("a browser has no files".into())
     }
 
-    /// The rendezvous file this machine's Koi left (see `advertise`), or `None`
-    /// when there is none or it is not one. It only reads: nothing connects.
+    /// The rendezvous file this machine's Koi left, if any. Only reads.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn rendezvous() -> Option<Rendezvous> {
         rendezvous::read(&rendezvous::directory()?)
@@ -245,8 +209,7 @@ impl LanServer {
 }
 
 impl Drop for LanServer {
-    /// Stops listening and hangs up on every connection: the port is free
-    /// again (a test's next engine takes it).
+    /// Stops listening and hangs up every connection.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         locked(&self.outboxes).clear();
@@ -254,13 +217,12 @@ impl Drop for LanServer {
         if let Some((dir, secret)) = locked(&self.advertised).take() {
             rendezvous::remove(&dir, &secret);
         }
-        // The accept thread waits in `accept`: a connection to ourselves wakes it to see `stop`.
+        // The accept thread blocks in `accept`; a connection to ourselves wakes it to see `stop`.
         #[cfg(not(target_arch = "wasm32"))]
         let _ = std::net::TcpStream::connect_timeout(&(std::net::Ipv4Addr::LOCALHOST, self.port).into(), std::time::Duration::from_millis(250));
     }
 }
 
-/// The rendezvous file: where it lives, and writing, reading and removing it.
 #[cfg(not(target_arch = "wasm32"))]
 mod rendezvous {
     use std::io::{self, Write};
@@ -270,16 +232,14 @@ mod rendezvous {
 
     const FILE: &str = "lan.json";
 
-    /// `$XDG_STATE_HOME/koi`, else `$HOME/.local/state/koi`: the same on every OS, so an SSH
-    /// client reads it with `${XDG_STATE_HOME:-$HOME/.local/state}/koi/lan.json`.
+    /// `$XDG_STATE_HOME/koi`, else `$HOME/.local/state/koi`. The same on every OS, so an SSH client can read it with a shell expansion.
     pub(super) fn directory() -> Option<PathBuf> {
         let absolute = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
         let state = absolute("XDG_STATE_HOME").or_else(|| absolute("HOME").map(|home| home.join(".local/state")))?;
         Some(state.join("koi"))
     }
 
-    /// Writes `dir/lan.json` (the directory 0700, the file 0600 on unix) by renaming a finished
-    /// temporary file over it, so a reader sees the old file or the new one whole.
+    /// Writes `dir/lan.json` (0700 directory, 0600 file on unix) via a temporary file renamed over it, so readers never see a partial file.
     pub(super) fn write(dir: &Path, rendezvous: &Rendezvous) -> io::Result<()> {
         let mut directory = std::fs::DirBuilder::new();
         directory.recursive(true);
@@ -301,12 +261,12 @@ mod rendezvous {
         written
     }
 
-    /// The file in `dir`, if it is there and is a rendezvous.
+    /// The file in `dir`, if it parses as a rendezvous.
     pub(super) fn read(dir: &Path) -> Option<Rendezvous> {
         serde_json::from_slice(&std::fs::read(dir.join(FILE)).ok()?).ok()
     }
 
-    /// Removes the file in `dir` if it is still the one holding `secret`: a newer Koi's survives.
+    /// Removes the file in `dir` only if it still holds `secret`; a newer Koi's file survives.
     pub(super) fn remove(dir: &Path, secret: &str) {
         if read(dir).is_some_and(|current| current.secret == secret) {
             let _ = std::fs::remove_file(dir.join(FILE));
@@ -325,11 +285,11 @@ mod connection {
 
     use super::{Arc, AtomicBool, LanEvent, Ordering, Outboxes, Outgoing, locked};
 
-    /// How long a peer may take to say which protocol it speaks and to finish its WebSocket handshake.
+    /// Time allowed to say which protocol is spoken and finish a WebSocket handshake.
     const HANDSHAKE: Duration = Duration::from_secs(5);
-    /// How long a connection's thread waits for input before it looks at its outbox.
+    /// How long a connection's thread waits for input before it checks its outbox.
     const TICK: Duration = Duration::from_millis(20);
-    /// What a line-mode connection says first; anything else is a WebSocket handshake.
+    /// A line-mode connection's first bytes; anything else starts a WebSocket handshake.
     const GREETING: &[u8] = b"KOI/1\n";
     /// The longest line a line-mode peer may send; a longer one closes the connection.
     pub(super) const MAX_LINE: usize = 32 << 20;
@@ -341,9 +301,9 @@ mod connection {
         Closed,
     }
 
-    /// A connection's framing: what [`run`] needs of a WebSocket and of a line stream alike.
+    /// A connection's framing, as [`run`] needs it.
     trait Wire {
-        /// The next text, waiting at most a `TICK` for it.
+        /// The next text, waiting at most a `TICK`.
         fn read(&mut self) -> io::Result<Incoming>;
         fn write(&mut self, text: String) -> io::Result<()>;
         /// Says goodbye and flushes.
@@ -378,7 +338,7 @@ mod connection {
         }
     }
 
-    /// Newline-framed UTF-8 text over a socket (KOI/1).
+    /// Newline-framed UTF-8 text over a socket (line mode).
     struct Lines {
         stream: TcpStream,
         /// Bytes received and not yet returned; the first `scanned` hold no newline.
@@ -466,8 +426,7 @@ mod connection {
         }
     }
 
-    /// Settles which protocol `stream` speaks from its first bytes, consuming only the line mode's greeting:
-    /// a WebSocket handshake is left for the handshake to read.
+    /// Picks the protocol from the first bytes. Only line mode's greeting is consumed; a WebSocket handshake is left unread.
     fn open(stream: TcpStream) -> io::Result<Box<dyn Wire>> {
         stream.set_read_timeout(Some(HANDSHAKE))?;
         let deadline = Instant::now() + HANDSHAKE;
@@ -499,8 +458,7 @@ mod connection {
         Ok(Box::new(socket))
     }
 
-    /// Reads and writes one connection until either end closes. The socket
-    /// is one owner's: reads wait `TICK` for input, then the outbox is written.
+    /// Serves one connection until either end closes: the outbox is written between reads, each `TICK`.
     fn run(id: u32, local: bool, mut wire: Box<dyn Wire>, inbox: &Receiver<Outgoing>, events: &async_channel::Sender<LanEvent>) -> io::Result<()> {
         loop {
             loop {
@@ -641,7 +599,7 @@ mod tests {
         other.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         let mut reader = std::io::BufReader::new(other);
         let mut line = String::new();
-        // Not line mode: the handshake rejects it and hangs up, and it never was a line.
+        // Not line mode: the handshake rejects it and hangs up.
         assert_eq!(reader.read_line(&mut line).unwrap_or(0), 0);
         assert_eq!(server.events.recv_blocking().unwrap().text, None);
     }

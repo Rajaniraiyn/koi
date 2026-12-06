@@ -1,14 +1,11 @@
-//! A program with pipes, not a terminal: `ssh`'s connections, which carry
-//! everything an SSH machine does. Its output arrives as lines, its input is
-//! queued without a limit (`process.spawn` holds 1 MiB), and it does not count
-//! against nsh's 32 children. Every blocking read and write is a thread's;
-//! the channel toward the engine is bounded, so a program whose output the
-//! engine does not take waits (the pipe pushes back) instead of filling memory.
+//! A program on pipes, not a terminal: `ssh`'s connections. Output arrives as
+//! lines and input is queued without a limit. Blocking I/O runs on threads, and
+//! the channel to the engine is bounded, so a slow engine stalls the program
+//! instead of filling memory.
 
 use nsh_core::prelude::*;
 
-/// A line longer than this ends the child with an error: no output of Koi's
-/// is that long, and a program that never prints `\n` would fill memory.
+/// A longer line ends the child with an error, so a program that never prints `\n` cannot fill memory.
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// What the child did: printed `stdout` and `stderr` lines, or ended.
@@ -37,10 +34,7 @@ pub struct Child {
 #[class]
 impl Child {
     /// Starts `program` with `args` in `cwd`, in a process group of its own. Throws `ERR_ACCESS_DENIED` when the program
-    /// (by its name or path) is not granted by `capabilities.process.execute` or `cwd` by `capabilities.fs.write`,
-    /// `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off the desktops, or the system's error when it does not start. It gets what
-    /// a child of nsh gets (`PATH`, `HOME`, language, what `capabilities.process.env` grants); the user's session
-    /// (`SSH_AUTH_SOCK`, `USER`, ...) only when the program is `ssh`.
+    /// or `cwd` is not granted, `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off the desktops, or the system's error.
     pub fn new(sys: System, program: String, args: Vec<String>, cwd: String) -> Result<Self, JsError> {
         #[cfg(desktop)]
         if sys.os.is_desktop() {
@@ -49,11 +43,6 @@ impl Child {
         }
         let _ = (sys, program, args, cwd);
         Err(crate::unavailable("programs"))
-    }
-
-    /// Whether programs run here: the desktops (macOS, Windows, Linux).
-    pub fn available(sys: System) -> bool {
-        cfg!(desktop) && sys.os.is_desktop()
     }
 
     /// The next event: lines of its output, then its exit; `null` after the exit.
@@ -75,20 +64,11 @@ impl Child {
         self.process.end();
     }
 
-    /// Ends it and what it started (its process group): SIGTERM, then SIGKILL
-    /// after 250 ms if it still runs; on Windows its tree is terminated. Its exit follows as the last event.
+    /// Ends it and what it started (its process group): SIGTERM, then SIGKILL after 250 ms if it still runs.
+    /// On Windows its tree is terminated at once. Its exit follows as the last event.
     pub fn kill(&self) {
         #[cfg(desktop)]
         self.process.kill();
-    }
-
-    /// Its process id, while it runs.
-    #[getter]
-    pub fn pid(&self) -> Option<u32> {
-        #[cfg(desktop)]
-        return self.process.pid();
-        #[cfg(not(desktop))]
-        None
     }
 }
 
@@ -105,12 +85,13 @@ mod desktop {
 
     use super::{ChildEvent, MAX_LINE};
     use crate::launch::{self, failed};
+    use crate::locked;
 
-    /// Events waiting for the engine before the readers wait: each is a read's lines (at most 64 KiB of them).
+    /// Events (each a read's lines) waiting for the engine before the readers wait.
     const BACKLOG: usize = 64;
-    /// How long after it ended the pipes may stay quiet before what a program it left behind holds open stops being waited for.
+    /// How long the pipes may stay quiet after the child ended before leftovers that hold them open are ignored.
     const LEFTOVER: Duration = Duration::from_millis(200);
-    /// How long a child that was asked to end may take before it is killed.
+    /// How long a child asked to end may take before it is killed.
     const GRACE: Duration = Duration::from_millis(250);
 
     /// What the readers are doing, for the one that reports the exit.
@@ -150,7 +131,7 @@ mod desktop {
             let exited = Arc::new(AtomicBool::new(false));
             let (events, received) = async_channel::bounded(BACKLOG);
 
-            // Input on a thread of its own, from a queue without a limit: a child that stops reading makes this wait, not the engine.
+            // Input on its own thread, from an unbounded queue: a child that stops reading stalls this thread, not the engine.
             let (input, inbox) = mpsc::channel::<Vec<u8>>();
             thread::spawn(move || {
                 for bytes in inbox {
@@ -197,21 +178,17 @@ mod desktop {
         }
 
         pub fn write(&self, bytes: Vec<u8>) {
-            if let Some(input) = self.input.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+            if let Some(input) = locked(&self.input).as_ref() {
                 let _ = input.send(bytes);
             }
         }
 
         pub fn end(&self) {
-            self.input.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+            locked(&self.input).take();
         }
 
         pub fn kill(&self) {
             terminate(self.pid, &self.exited);
-        }
-
-        pub fn pid(&self) -> Option<u32> {
-            (!self.exited.load(Relaxed)).then_some(self.pid)
         }
     }
 
@@ -309,7 +286,7 @@ mod desktop {
         std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
     }
 
-    /// SIGTERM (SIGKILL when `force`) to the process group `pid` leads.
+    /// Sends SIGTERM (SIGKILL when `force`) to the process group `pid` leads.
     #[cfg(unix)]
     fn signal(pid: u32, force: bool) {
         let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
@@ -319,10 +296,9 @@ mod desktop {
         }
     }
 
-    /// Windows has no signals: `taskkill` ends the tree at once (no grace).
+    /// Windows has no signals: `taskkill` ends the tree at once, so `force` makes no difference.
     #[cfg(windows)]
-    fn signal(pid: u32, force: bool) {
-        let _ = force;
+    fn signal(pid: u32, _force: bool) {
         let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
 
@@ -413,7 +389,7 @@ mod process_tests {
     #[test]
     fn more_than_a_mebibyte_of_input_comes_back_through_cat() {
         let cat = child(&["cat"], "cat", &[]);
-        // Queued whole and at once, a thread writing it as `cat` reads (and the output is taken as it comes).
+        // Queued all at once; the writer thread feeds `cat` as it reads.
         let line = format!("{}\n", "x".repeat(1023));
         for _ in 0..3072 {
             cat.process.write(line.clone().into_bytes());
@@ -446,9 +422,11 @@ mod process_tests {
         // It ignored SIGTERM: SIGKILL came after the grace.
         assert!(outcome.exited && outcome.code.is_none(), "{outcome:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
-        // Its process group went with it: the `sleep` it started is gone.
+        // Its process group went too: the `sleep` it started is gone.
         let deadline = Instant::now() + Duration::from_secs(5);
-        while std::path::Path::new(&format!("/proc/{background}")).exists() && !std::fs::read_to_string(format!("/proc/{background}/stat")).is_ok_and(|stat| stat.contains(") Z ")) {
+        while std::path::Path::new(&format!("/proc/{background}")).exists()
+            && !std::fs::read_to_string(format!("/proc/{background}/stat")).is_ok_and(|stat| stat.contains(") Z "))
+        {
             assert!(Instant::now() < deadline, "the process it started still runs");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -471,7 +449,7 @@ mod process_tests {
         assert_eq!(refused(&granting(&["sh"]).replace(r#"["/"]"#, "[]"), "sh", "/").as_deref(), Some("ERR_ACCESS_DENIED"));
     }
 
-    /// A program named `name` that prints its environment (a link to `env`, so that no shell adds variables of its own), run as a child and in a terminal.
+    /// A program named `name` that prints its environment (a link to `env`, so no shell adds variables), run piped and in a terminal.
     fn environment_of(name: &str) -> (Vec<String>, Vec<String>) {
         let dir = std::env::temp_dir().join(format!("koi-pty-env-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

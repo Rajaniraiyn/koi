@@ -1,32 +1,23 @@
-//! The system's own dialog for choosing a folder (NSOpenPanel, IFileDialog, the
-//! XDG portal), which nsh's `Picker` does not offer: it picks files only.
+//! The system's own folder dialog (NSOpenPanel, IFileDialog, the XDG portal),
+//! which nsh's `Picker` lacks: it picks files only. The dialog runs on the
+//! system's loop, so the engine thread keeps running while it is open.
 //!
-//! Data flow: one call, one answer. `pick` is async and the dialog runs on the
-//! system's own loop (the portal over D-Bus on Linux, the main thread's panel
-//! on macOS), so the engine thread keeps running while it is open. iOS,
-//! Android and the web have no folder dialog: `available()` is false and
-//! `pick` resolves to nothing, as a cancel does.
-//!
-//! On Linux rfd asks the portal, else zenity, and a desktop with neither looks
-//! like a cancel too: `available()` cannot tell beforehand, the portal being
-//! started on demand by D-Bus (its name unowned until then) and rfd's D-Bus
-//! client its own.
+//! On Linux rfd uses the portal, else zenity; with neither, the dialog looks
+//! like a cancel, and `available()` cannot tell beforehand.
 
 use nsh_core::prelude::*;
 
-/// What `koi-folder-picker` exports to TSX.
 #[native_module("koi-folder-picker")]
 fn native(registry: &mut Registry) {
     registry.class::<FolderPicker>();
 }
 
-/// The system's dialog for choosing a folder.
 #[class]
 pub struct FolderPicker;
 
 #[class]
 impl FolderPicker {
-    /// Whether the system has a folder dialog to show: the desktops (macOS, Windows, Linux).
+    /// Whether there is a folder dialog here: the desktops (macOS, Windows, Linux).
     pub fn available(sys: System) -> bool {
         cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux")) && sys.os.is_desktop()
     }

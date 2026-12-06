@@ -1,36 +1,13 @@
-//! A workspace's files, found as one types after `@`: fff's index (fff.nvim's
-//! Rust core, `fff-search`), which walks the folder as git does (`.gitignore`,
-//! `.git/info/exclude`, the global excludes), keeps itself current with the
-//! file system's events, and matches with typos forgiven, ranking a file by
-//! the match, by how recently git saw it change and by its edits not yet
-//! committed.
+//! A workspace's files for the `@` picker. On the desktops this is fff's
+//! index, walked as git walks the folder, watched, and matched with typos
+//! forgiven. Hidden files stay out unless the query has a `.` of its own.
 //!
-//! Hidden files and folders (`.github/`, `.env`) stay out of the matches
-//! unless the query asks for them with a `.` of its own. The workspace must
-//! be granted by `capabilities.fs.read`; the home folder and the file
-//! system's root are not indexed, being too large to walk. iOS, Android and
-//! the web have no workspaces: `Finder.available()` is false there, and
-//! `new Finder` throws.
+//! `Finder.over` makes an index of files it is given instead (another
+//! machine's workspace, as git lists it there). It needs no capability and
+//! works on every platform.
 //!
-//! A `Finder` can also be given its files (`Finder.over`): another machine's
-//! workspace, as `git ls-files` and `git status` list it there. It then walks
-//! and watches nothing, so it needs no capability and works wherever the app
-//! runs; it matches with fff's own matcher (typos forgiven, the match's
-//! quality ranking, the changed files first among equals) and lists folders as
-//! the walked index does. `update` replaces its files.
-//!
-//! Lifetime: a `Finder` is one user of a workspace's index. The first
-//! `new Finder(workspace)` starts the index (its walk, then its watcher and
-//! git statuses); later ones share it; when the last is disposed (or
-//! collected) the index is dropped and its watcher stopped, so a workspace
-//! no one searches holds no file handles. A query in flight is a user too.
-//!
-//! Data flow: calls, not streams. TSX asks (`find` per keystroke, `list` per
-//! folder opened) and gets one answer; the index is the state, in Rust, so
-//! nothing but the matches (path, score, UTF-16 offsets) crosses. Every call
-//! runs on a thread of its own, since the first waits for a walk and a query
-//! scans the index; the engine thread only awaits the answer. The watcher is
-//! what keeps later answers current, so TSX never polls.
+//! The index lives while a `Finder` has it open: the first one starts the walk
+//! and watcher, and the last one dropped stops them.
 
 mod listed;
 
@@ -44,7 +21,6 @@ use nsh_core::prelude::*;
 use desktop::Index;
 use listed::Listing;
 
-/// What `koi-find` exports to TSX.
 #[native_module("koi-find")]
 fn native(registry: &mut Registry) {
     registry.class::<Finder>();
@@ -55,41 +31,37 @@ fn native(registry: &mut Registry) {
 pub struct FileMatch {
     /// Its path from the workspace, with `/` between folders.
     pub path: String,
-    /// How well it matches, the match and the file's recent changes
-    /// together: higher is better.
+    /// Higher is better.
     pub score: i32,
-    /// Where the query's characters matched in `path`, as UTF-16 offsets
-    /// (JS's string indices), ascending.
+    /// Where the query matched in `path`: UTF-16 offsets (JS string indices), ascending.
     pub indices: Vec<u32>,
 }
 
-/// A file or folder in a folder of the workspace, as the index has it.
+/// A file or folder in a folder of the workspace.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct Entry {
     /// Its name in the folder.
     pub name: String,
-    /// Whether it is a folder (one with files the index has: git keeps no empty folders).
+    /// Whether it is a folder. Git keeps no empty folders, so one always has files.
     pub folder: bool,
-    /// A file's change as git sees it, as one letter: `M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed,
-    /// otherwise changed `M` too; a folder's its files' one kind of change, or `M` for mixed ones. None: unchanged, or no git repository.
+    /// The change as git sees it, one letter: `M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed, else `M`.
+    /// A folder takes its files' one kind of change, or `M` when they differ. None: unchanged or no git repository.
     pub status: Option<String>,
 }
 
-/// A file `Finder.over` is given: where it is, and its change.
+/// A file `Finder.over` is given.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct IndexedFile {
     /// Its path from the workspace, with `/` between folders.
     pub path: String,
-    /// Its change as git sees it, as one letter (see `Entry.status`); none or empty: unchanged.
+    /// Its change, as for `Entry.status`; none or empty: unchanged.
     pub status: Option<String>,
 }
 
 /// Where a finder's files come from.
 #[derive(Clone)]
 enum Source {
-    /// A folder walked, watched and read from git.
     Walked(Arc<Index>),
-    /// A list it was given.
     Listed(Arc<Listing>),
 }
 
@@ -109,7 +81,7 @@ impl Source {
     }
 }
 
-/// One user of a workspace's index (the index lives while it has one), or an index of files it was given.
+/// A user of a workspace's index, or of an index of files it was given.
 #[class]
 pub struct Finder {
     source: Source,
@@ -117,10 +89,8 @@ pub struct Finder {
 
 #[class]
 impl Finder {
-    /// Opens the index of `workspace`, starting it (walking, then watching)
-    /// unless another `Finder` has it open. Throws `ERR_ACCESS_DENIED` when
-    /// the workspace is not granted, `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`
-    /// off the desktops.
+    /// Opens the index of `workspace`, starting it unless another `Finder` has it open. Throws
+    /// `ERR_ACCESS_DENIED` when the workspace is not granted, `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off the desktops.
     pub fn new(sys: System, workspace: String) -> Result<Self, JsError> {
         if !sys.os.is_desktop() {
             return Err(unavailable());
@@ -132,15 +102,13 @@ impl Finder {
         Ok(Self { source: Source::Walked(Index::open(&root, sys.data_dir.as_deref())?) })
     }
 
-    /// An index of `files` instead of a folder: another machine's workspace, as `git ls-files` and `git status` list it
-    /// there. Nothing is read from this machine, so no capability is needed and it works on every platform. Searched and
-    /// listed as a folder's index is; `update` replaces the files.
+    /// An index of `files` instead of a folder. Searched and listed as a folder's is.
     pub fn over(files: Vec<IndexedFile>) -> Self {
         Self { source: Source::Listed(Arc::new(Listing::new(files))) }
     }
 
-    /// Replaces the files of a finder made by `over` (a search in flight finishes with the ones it began with). Throws
-    /// on a finder of a folder, whose files are what is on disk.
+    /// Replaces the files of a finder made by `over`; a search in flight keeps the ones it began with. Throws on a
+    /// folder's finder.
     pub fn update(&self, files: Vec<IndexedFile>) -> Result<(), JsError> {
         match &self.source {
             Source::Listed(listing) => {
@@ -151,31 +119,28 @@ impl Finder {
         }
     }
 
-    /// Whether folders are walked here: the desktops (macOS, Windows, Linux). `over` works everywhere.
+    /// Whether folders can be walked here: the desktops. `over` works everywhere.
     pub fn available(sys: System) -> bool {
         cfg!(desktop) && sys.os.is_desktop()
     }
 
-    /// The `limit` files that match `query` best, best first; with an empty
-    /// query, the files changed most recently.
+    /// The `limit` files that match `query` best, best first; an empty query gives the most recently changed.
     pub fn find(&self, query: String, limit: u32) -> Later<Vec<FileMatch>> {
         let source = self.source.clone();
         Later::new(off_thread(move || source.find(&query, limit as usize)))
     }
 
-    /// What is in the folder `dir` (its path from the workspace, `""` for the workspace itself) as the index has
-    /// it, git's ignored files left out, hidden ones in: folders first, then files, each by name.
+    /// The folder `dir` (`""` for the workspace itself), as `entries` orders it. Git's ignored files are left out.
     pub fn list(&self, dir: String) -> Later<Vec<Entry>> {
         let source = self.source.clone();
         Later::new(off_thread(move || source.list(&dir)))
     }
 }
 
-/// `work`'s result, run on a thread of its own: a workspace's first query waits for its walk.
+/// Runs `work` on a thread of its own, since a first query waits for the walk.
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, JsError> + Send + 'static) -> Result<T, JsError> {
     let (sender, answer) = async_channel::bounded(1);
     std::thread::spawn(move || {
-        // Room for the one answer: it never waits.
         let _ = sender.try_send(work());
     });
     answer.recv().await.map_err(|_| JsError::Error("the search stopped".into()))?
@@ -185,7 +150,7 @@ fn unavailable() -> JsError {
     JsError::Error("there are no workspaces to search on this platform".into()).with_code(nsh_core::element::codes::UNAVAILABLE)
 }
 
-/// No index off the desktops: no `Finder` is ever made there.
+/// Off the desktops no `Finder` is made, so this is never built.
 #[cfg(not(desktop))]
 enum Index {}
 
@@ -204,21 +169,19 @@ impl Index {
     }
 }
 
-/// What is in the folder `dir` (its path from the workspace, `""` for the workspace itself) of the files given as
-/// `(path, change)`: folders first, then files, each by name; a folder's change is its files' one kind, or `M` when mixed.
+/// The entries of folder `dir` among `(path, change)` files: folders first, then files, each by name.
 pub fn entries<'a>(files: impl Iterator<Item = (Cow<'a, str>, Option<&'a str>)>, dir: &str) -> Vec<Entry> {
     let prefix = match dir.trim_matches('/') {
         "" => String::new(),
         dir => format!("{dir}/"),
     };
-    // By name: a folder's entry, and whether anything in it changed.
     let mut entries: HashMap<String, Entry> = HashMap::new();
     for (path, status) in files {
         let Some(rest) = path.strip_prefix(&prefix) else { continue };
         match rest.split_once('/') {
             Some((folder, _)) => {
                 let entry = entries.entry(folder.to_owned()).or_insert_with(|| Entry { name: folder.to_owned(), folder: true, status: None });
-                // One kind of change throughout (a new folder's files all untracked) is the folder's; mixed, it changed.
+                // A folder keeps its files' change if they all share one; mixed, it is `M`.
                 entry.status = match (entry.status.take(), status) {
                     (None, status) => status.map(Into::into),
                     (Some(was), Some(now)) if was != now => Some("M".into()),
@@ -240,9 +203,15 @@ pub fn wants_hidden(query: &str) -> bool {
     query.starts_with('.') || query.contains("/.")
 }
 
-/// Whether `path` is in a hidden folder or is a hidden file.
+/// Whether `path` is a hidden file or is in a hidden folder.
 pub fn is_hidden(path: &str) -> bool {
     path.split('/').any(|part| part.starts_with('.'))
+}
+
+/// The byte offset of `needle` (lowercase, one character) in the file name of `path`, if the name has it.
+pub fn name_at(path: &str, needle: &str) -> Option<u32> {
+    let name = path.rfind('/').map_or(0, |slash| slash + 1);
+    Some((name + path[name..].to_lowercase().find(needle)?) as u32)
 }
 
 /// The UTF-16 offsets of the characters in the byte `ranges` of `text`.
@@ -272,18 +241,16 @@ mod desktop {
     use fff_search::{FFFMode, FileItem, FilePickerOptions, FuzzySearchOptions, PaginationArgs, QueryParser, SharedFilePicker, SharedFrecency};
     use nsh_core::prelude::*;
 
-    use crate::{Entry, FileMatch, entries, is_hidden, utf16_indices, wants_hidden};
+    use crate::{Entry, FileMatch, entries, is_hidden, name_at, utf16_indices, wants_hidden};
 
-    /// How long a workspace's first query waits for its walk; after it, what
-    /// was walked so far is searched.
+    /// A first query waits this long for the walk; after that it searches what is walked so far.
     const WALK: Duration = Duration::from_secs(3);
-    /// How long a workspace's first listing waits: a folder half walked would
-    /// show as if it held less.
+    /// A first listing waits for the walk, else a half-walked folder would look smaller than it is.
     const LIST_WALK: Duration = Duration::from_secs(30);
 
-    /// The indexes open, by their workspace's folder: weak, so the last user's going drops one.
+    /// The open indexes by workspace folder. Weak, so the last user's drop closes one.
     static OPEN: LazyLock<Mutex<HashMap<PathBuf, Weak<Index>>>> = LazyLock::new(Default::default);
-    /// The files' recent changes, kept in the app's data folder; none without one.
+    /// Recent changes, kept in the app's data folder; none without one.
     static FRECENCY: OnceLock<SharedFrecency> = OnceLock::new();
 
     /// A workspace's index, its watcher and its git statuses, while it has users.
@@ -291,13 +258,12 @@ mod desktop {
         root: PathBuf,
         pub(crate) files: SharedFilePicker,
         frecency: &'static SharedFrecency,
-        /// fff reads git's statuses after its walk, on a thread of its own: the first listing reads them itself, so
-        /// its letters are there from the start. Then the watcher keeps them current.
+        /// Git statuses are read once, by the first listing, so its letters are there from the start.
         statuses: Once,
     }
 
     impl Index {
-        /// The index of `root`: the one open, else a new one, walking, then watching.
+        /// The index of `root`: the open one, else a new one.
         pub fn open(root: &Path, data_dir: Option<&Path>) -> Result<Arc<Self>, JsError> {
             let mut open = lock(&OPEN);
             if let Some(index) = open.get(root).and_then(Weak::upgrade) {
@@ -321,11 +287,11 @@ mod desktop {
             let Some(picker) = guard.as_ref() else { return Ok(Vec::new()) };
             let query = query.trim();
             let parsed = QueryParser::default().parse(query);
-            // Hidden files are dropped after the search: room for them in the page.
+            // Room for the hidden files, which are dropped after the search.
             let page = PaginationArgs { offset: 0, limit: limit.saturating_mul(4).max(100) };
             let found = picker.fuzzy_search(&parsed, None, FuzzySearchOptions { pagination: page, ..Default::default() });
             let hidden = wants_hidden(query);
-            // A single character is too little for fff to match on (it ranks every file then): it must be in the name.
+            // One character is too little for fff to match on (it ranks every file then), so it must be in the name.
             let single = (query.chars().count() == 1).then(|| query.to_lowercase());
             let mut matches = Vec::new();
             for ((item, score), ranges) in found.items.iter().zip(&found.scores).zip(&found.match_byte_offsets) {
@@ -334,10 +300,8 @@ mod desktop {
                     continue;
                 }
                 let indices = match &single {
-                    Some(char) => {
-                        let name = path.rfind('/').map_or(0, |slash| slash + 1);
-                        let Some(at) = path[name..].to_lowercase().find(char.as_str()) else { continue };
-                        let byte = (name + at) as u32;
+                    Some(needle) => {
+                        let Some(byte) = name_at(&path, needle) else { continue };
                         utf16_indices(&path, &[(byte, byte + 1)])
                     }
                     None => utf16_indices(&path, ranges),
@@ -362,18 +326,17 @@ mod desktop {
         }
     }
 
-    /// The last user went: the index is closed, its walk cancelled and its watcher stopped, even while fff's own
-    /// threads still hold the shared picker.
+    /// The last user went: close the index, cancel its walk and stop its watcher, even while fff's threads hold the picker.
     impl Drop for Index {
         fn drop(&mut self) {
             {
                 let mut open = lock(&OPEN);
-                // Unless a new user opened the workspace again meanwhile.
+                // Unless a new user has opened the workspace meanwhile.
                 if open.get(&self.root).is_some_and(|index| index.strong_count() == 0) {
                     open.remove(&self.root);
                 }
             }
-            // Taken out under fff's lock, dropped outside it: dropping wakes fff's threads, which take that lock.
+            // Dropped outside fff's lock: dropping wakes fff's threads, which take that lock.
             let picker = self.files.write().ok().and_then(|mut files| files.take());
             if let Some(mut picker) = picker {
                 picker.stop_background_monitor();
@@ -381,7 +344,7 @@ mod desktop {
         }
     }
 
-    /// A file's change as one letter (`Entry::status`); none when it is unchanged or ignored.
+    /// A file's change as one letter (`Entry::status`); none when unchanged or ignored.
     fn letter(item: &FileItem) -> Option<&'static str> {
         match fff_search::git::format_git_status_opt(item.git_status) {
             Some("untracked") => Some("U"),
@@ -390,7 +353,7 @@ mod desktop {
             Some("renamed") => Some("R"),
             Some("staged_new") => Some("A"),
             Some(_) => None,
-            // What it does not name (a conflict, a changed type) is a change too.
+            // A status without a name here (a conflict, a changed type) still counts as a change.
             None => Some("M"),
         }
     }
@@ -500,7 +463,7 @@ mod tests {
             let root = workspace("list");
             let index = Index::open(&root, None).unwrap();
             let top: Vec<(String, bool, Option<String>)> = index.list("").unwrap().into_iter().map(|entry| (entry.name, entry.folder, entry.status)).collect();
-            // Folders first, ignored target/ left out, hidden ones in; everything untracked in a repository with no commit.
+            // Ignored target/ left out, hidden ones in. With no commit, everything is untracked.
             let names: Vec<&str> = top.iter().map(|(name, _, _)| name.as_str()).collect();
             assert_eq!(names, [".github", "src", ".gitignore", "README.md"], "{top:?}");
             assert!(top.iter().all(|(_, _, status)| status.as_deref() == Some("U")), "{top:?}");
@@ -514,8 +477,7 @@ mod tests {
             let root = workspace("watch");
             let index = Index::open(&root, None).unwrap();
             assert!(paths(&index, "notes").is_empty());
-            // A file written before the watcher is up is one it never hears of: the index watches first. Under load
-            // (a full `nsh test`) both take a while.
+            // A file written before the watcher is up is never heard of. Under load both take a while.
             assert!(index.files.wait_for_watcher(Duration::from_secs(30)), "the watcher never started");
             std::fs::write(root.join("src/notes.md"), "").unwrap();
             let deadline = Instant::now() + Duration::from_secs(30);

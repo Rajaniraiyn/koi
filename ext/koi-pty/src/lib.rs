@@ -1,31 +1,18 @@
 //! Programs TSX cannot run itself, started under the app's capabilities.
 //!
-//! `Pty` runs one in a pseudo-terminal of the desktop's (openpty, ConPTY),
-//! its output streaming to TSX as text for nsh's `Terminal` to draw: the
-//! user's login shell (`$SHELL -l`; on Windows PowerShell, else `ComSpec`),
-//! and any program granted (`ssh`'s sign-in prompt, a shell on another
-//! machine). `process.spawn` gives a child pipes, and a shell on pipes has no
-//! line editing, no job control and no size. `Child` runs one on pipes
-//! instead, its output as lines, with none of `process.spawn`'s limits (1 MiB
-//! of waiting input, 32 children, 8 MiB lines).
-//!
-//! The app's capabilities still apply, as `process.spawn` applies them: a
-//! program must be granted by `capabilities.process.execute` (its name or its
-//! path) and runs in a folder `capabilities.fs.write` grants. It gets the
-//! environment a child gets (the host's `PATH`, `HOME`, language) and the
-//! names `capabilities.process.env` grants. The user's own session
-//! (`SHELL_ENV`: who they are, their SSH agent, Windows' profile folders) goes
-//! to the login shell, which needs it, and to `ssh` (a program whose file is
-//! named `ssh`), and to no other program: nsh would give it to every child of
-//! the app (the agents' CLIs too) once granted there. iOS, Android and the web
-//! have no programs to run: `available()` is false there, and the
-//! constructors throw.
+//! `Pty` runs one in a pseudo-terminal (openpty, ConPTY): the login shell, or
+//! a granted program such as `ssh`'s sign-in prompt. `Child` runs one on pipes,
+//! with output as lines. Both apply the capabilities as `process.spawn` does;
+//! see `launch` for what each program is given. Mobile and web have no
+//! programs to run: `available()` is false there and the constructors throw.
 
 mod child;
 #[cfg(desktop)]
 mod launch;
 #[cfg(desktop)]
 mod terminal;
+
+use std::sync::{Mutex, MutexGuard};
 
 use nsh_core::prelude::*;
 
@@ -61,9 +48,8 @@ pub struct Pty {
 
 #[class]
 impl Pty {
-    /// Starts the user's login shell in `cwd`, `cols` × `rows` cells, with their session in its environment. Throws
-    /// `ERR_ACCESS_DENIED` when the shell or `cwd` is not granted, `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off the
-    /// desktops, or the system's error when the shell does not start.
+    /// Starts the user's login shell in `cwd`, `cols` × `rows` cells. Throws `ERR_ACCESS_DENIED` when the shell or
+    /// `cwd` is not granted, `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off the desktops, or the system's error.
     pub fn new(sys: System, cwd: String, cols: u16, rows: u16) -> Result<Self, JsError> {
         #[cfg(desktop)]
         if sys.os.is_desktop() {
@@ -74,9 +60,7 @@ impl Pty {
         Err(unavailable("shells"))
     }
 
-    /// Starts `program` with `args` in `cwd`, `cols` × `rows` cells: `ssh`'s sign-in prompt, a shell on another
-    /// machine. Throws as the constructor does (`program` by its name or path must be granted by `capabilities.process.execute`).
-    /// It gets what a child of nsh gets, and the user's session (their SSH agent) only if it is `ssh`.
+    /// Starts `program` with `args` in `cwd`, `cols` × `rows` cells. Throws as `new` does.
     pub fn spawn(sys: System, program: String, args: Vec<String>, cwd: String, cols: u16, rows: u16) -> Result<Self, JsError> {
         #[cfg(desktop)]
         if sys.os.is_desktop() {
@@ -113,21 +97,16 @@ impl Pty {
         let _ = (cols, rows);
     }
 
-    /// Ends the program (SIGHUP, as closing a terminal does; on Windows it is
-    /// terminated). Its exit follows as the last event.
+    /// Ends the program (SIGHUP, as closing a terminal does; terminated on Windows). Its exit follows as the last event.
     pub fn kill(&self) {
         #[cfg(desktop)]
         self.terminal.kill();
     }
+}
 
-    /// The program's process id, while it runs.
-    #[getter]
-    pub fn pid(&self) -> Option<u32> {
-        #[cfg(desktop)]
-        return self.terminal.pid;
-        #[cfg(not(desktop))]
-        None
-    }
+/// Locks `mutex`, ignoring poisoning: a panicked holder leaves no half-done state here.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The error where nothing of `what` runs.
@@ -135,9 +114,7 @@ fn unavailable(what: &str) -> JsError {
     JsError::Error(format!("there are no {what} to run on this platform")).with_code(nsh_core::element::codes::UNAVAILABLE)
 }
 
-/// Decodes output as UTF-8 a chunk at a time: an incomplete character at the
-/// end of `bytes` stays in `pending` for the next chunk, and bytes that can
-/// never be UTF-8 become U+FFFD.
+/// Decodes output as UTF-8 a chunk at a time: an incomplete character at the end waits in `pending`; invalid bytes become U+FFFD.
 pub fn decode(pending: &mut Vec<u8>, bytes: &[u8]) -> String {
     pending.extend_from_slice(bytes);
     let mut text = String::with_capacity(pending.len());
@@ -200,7 +177,7 @@ mod tests {
     mod programs {
         use crate::launch::testing::{events_until_exit, granting, system};
         use crate::terminal::Terminal;
-        
+
         /// The user's shell's name, as `capabilities.process.execute` grants it.
         fn shell() -> String {
             let shell = portable_pty::CommandBuilder::new_default_prog().get_shell();
@@ -212,7 +189,6 @@ mod tests {
             let dir = std::env::temp_dir();
             let (shell, events) = Terminal::login(&system(&granting(&[&shell()])), &dir.to_string_lossy(), 80, 24).unwrap();
             shell.resize(100, 30);
-            // A terminal of its own, sized; its folder; then its exit status.
             shell.write(b"stty size; [ -t 0 ] && pwd && echo \"$TERM\"; exit 3\n".to_vec());
             let (output, code) = events_until_exit(&events);
             assert!(output.contains("30 100"), "{output}");
@@ -231,7 +207,8 @@ mod tests {
 
         #[test]
         fn a_shell_or_folder_not_granted_is_refused() {
-            let refused = |capabilities: &str, cwd: &str| Terminal::login(&system(capabilities), cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
+            let refused =
+                |capabilities: &str, cwd: &str| Terminal::login(&system(capabilities), cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
             assert_eq!(refused(r#"{ "fs": { "write": ["/"] } }"#, "/").as_deref(), Some("ERR_ACCESS_DENIED"));
             let home_only = granting(&[&shell()]).replace(r#"["/"]"#, r#"["/nonexistent-koi"]"#);
             assert_eq!(refused(&home_only, "/").as_deref(), Some("ERR_ACCESS_DENIED"));
@@ -246,7 +223,8 @@ mod tests {
             assert!(output.contains("30 100"), "{output}");
             assert_eq!(code, Some(4));
             // Not granted, or its folder not: refused.
-            let refused = |sys, program: &str, cwd: &str| Terminal::program(sys, program, &[], cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
+            let refused =
+                |sys, program: &str, cwd: &str| Terminal::program(sys, program, &[], cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
             assert_eq!(refused(&sys, "cat", "/").as_deref(), Some("ERR_ACCESS_DENIED"));
             assert_eq!(refused(&system(&granting(&["sh"]).replace(r#"["/"]"#, "[]")), "sh", "/").as_deref(), Some("ERR_ACCESS_DENIED"));
         }
