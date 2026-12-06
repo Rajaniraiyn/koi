@@ -1,6 +1,6 @@
 // The agent's to-do list over the composer, as T3 Code and opencode keep it in
 // view: Claude Code's TodoWrite and Codex's plan (`update_plan`), each update
-// a call of its own in the reply (src/components/tool.tsx draws each there),
+// a call of its own in the reply (`tool-views.tsx` draws each there),
 // the latest of the turn shown here live. Closed it is one line, how far it
 // got and the step in hand ("2 of 3 · Fixing the bug"); pressed, it opens to
 // the whole list, each step's mark easing to its new state as the agent moves

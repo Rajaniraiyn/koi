@@ -12,7 +12,9 @@ import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../ui/app-keys";
 import { agentIds, permissionModesOf } from "../host";
 import { catalogOf, type ModelCatalog } from "./model-picker";
-import { Composer, type ComposerSuggestions, type SendIntent } from "./composer";
+import { Composer } from "./composer";
+import type { ComposerSuggestions } from "./completions";
+import type { SendIntent } from "./send-controls";
 import { codexMentions } from "../harness/mentions";
 import { fuzzyMatch } from "./mentions";
 

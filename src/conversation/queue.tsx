@@ -16,6 +16,7 @@ import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, small } from "../ui/scale";
+import { messageOf } from "../lib/errors";
 import { Button } from "../ui/button";
 
 /** How many rows show before "N more". */
@@ -99,7 +100,7 @@ export function QueueBar(props: { host: Host; session: string; busy: boolean; on
   const queue = () => props.host.sessions().find((session) => session.id === props.session)?.queue ?? [];
   const all = signal(false);
   const rows = () => (all() || queue().length <= shownRows ? queue() : queue().slice(0, shownRows - 1));
-  const run = (call: Promise<void>) => void call.catch((error: unknown) => props.onError(error instanceof Error ? error.message : String(error)));
+  const run = (call: Promise<void>) => void call.catch((error: unknown) => props.onError(messageOf(error)));
   const act = (prompt: QueuedPrompt, index: number) => (action: Action) => {
     if (action === "send") run(props.host.unqueue(props.session, prompt.id, true));
     else if (action === "remove") run(props.host.unqueue(props.session, prompt.id));

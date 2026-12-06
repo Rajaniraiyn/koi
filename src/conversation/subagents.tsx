@@ -14,8 +14,9 @@ import { Button } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { cardClass, runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./tool";
-import { touch } from "../lib/platform";
+import { cardClass } from "./row";
+import { runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./runs";
+import { pointer } from "../lib/platform";
 
 /** How a run ended, as a mark: a check, a cross, a stop (none while it runs). */
 const ends: Record<SubagentStatus, { icon: string; tone: string } | undefined> = {
@@ -79,7 +80,7 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
     </Pressable>
   );
   return (
-    <If when={!touch} else={chip}>
+    <If when={pointer} else={chip}>
       <HoverCard trigger={chip} placement="top" align="start" offset={6} margin={8} popupClass={cardClass}>
         <SubagentCard run={props.run} live now={props.now} workspace={props.workspace} onOpen={props.onOpen} />
       </HoverCard>

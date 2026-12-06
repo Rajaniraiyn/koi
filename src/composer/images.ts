@@ -4,10 +4,11 @@
 // dialog on the desktops, the photo library on phones, a file input on the
 // web) or, on phones, the camera, scaled down natively to what the agents read
 // at full detail, and travel to the host as base64 with the prompt.
-import { type PickedImage, Picker, platform, signal } from "nsh";
+import { type PickedImage, Picker, signal } from "nsh";
 import { Camera } from "nsh-extra";
 import { type Host, type ImageAttachment, imageLimits } from "../host";
 import { notify } from "../ui/toast";
+import { mobile, terminal } from "../lib/platform";
 
 export type { ImageAttachment };
 
@@ -27,11 +28,11 @@ export function setAttachments(host: Host, session: string, images: ImageAttachm
 }
 
 /** Whether images can be picked here: every platform but the terminal, which has no picker to show. */
-export const canPickImages = platform.idiom !== "terminal";
+export const canPickImages = !terminal;
 
 /** Whether the camera takes photos here (iOS and Android devices with one), asked once. */
 export const cameraAvailable = signal(false);
-if (!platform.desktop) Camera.available().then(cameraAvailable.set, () => {});
+if (mobile) Camera.available().then(cameraAvailable.set, () => {});
 
 /** Up to `room` images the user picks from the system's picker; none when they cancel. */
 export async function pickImages(room: number): Promise<ImageAttachment[]> {

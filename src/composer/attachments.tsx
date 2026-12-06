@@ -3,7 +3,7 @@
 // waiting as thumbnails above the prompt, each with a button that removes it,
 // and `MessageImages` shows those a sent prompt carried. `ImageDrop` takes
 // images dropped on a session's pane (desktops and the web), as noop's window.
-import { Image, platform, signal, Text, type ViewStyle, View } from "nsh";
+import { Image, signal, Text, type ViewStyle, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -16,7 +16,8 @@ import { focusRing } from "../ui/focus-ring";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
-import { touch } from "../lib/platform";
+import { messageOf } from "../lib/errors";
+import { terminal, touch } from "../lib/platform";
 
 type Add = (images: ImageAttachment[]) => void;
 
@@ -29,7 +30,7 @@ export function AttachButton(props: { count: number; onAttach: Add; disabled?: b
       const images = from === "camera" ? await takePhoto() : await pickImages(room());
       if (images.length) props.onAttach(images);
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), { tone: "error" });
+      notify(messageOf(error), { tone: "error" });
     }
   };
   return (
@@ -92,7 +93,7 @@ export function MessageImages(props: { message: AgentMessage }) {
 }
 
 /** Where files can be dropped on a view: desktops and the web, not touch screens or a terminal. */
-const dropsFiles = !touch && platform.idiom !== "terminal";
+const dropsFiles = !touch && !terminal;
 
 /**
  * A pane images can be dropped on, for a prompt that has `count` already: while files are dragged over it a quiet

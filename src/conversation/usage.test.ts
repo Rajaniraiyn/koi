@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { titleOf } from "../host";
-import { compact, dollars, elapsed, usageOf } from "./work";
+import { elapsed } from "./runs";
+import { compact, dollars, usageOf } from "./usage";
 
 test("times, counts and dollars as a status line says them", () => {
   expect([elapsed(8), elapsed(65), elapsed(3599), elapsed(4500)]).toEqual(["8s", "1m 05s", "59m 59s", "1h 15m"]);
