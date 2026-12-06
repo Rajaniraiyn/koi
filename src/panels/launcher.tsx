@@ -1,12 +1,3 @@
-// What an empty dock or a new tab offers to open, as T3 Code's empty right
-// panel: a tile for each kind of panel that has one (its icon, its name, a
-// line of what it shows, its shortcut where it has one), then the rows the
-// kinds suggest from what the session did (its subagents, the files its tools
-// touched), each opening its panel. Only what can open here is offered: each
-// kind says (`Tile.offered`). A grid where there is room, a list where it is
-// narrow (a phone, a slim dock). The keyboard moves through it with Tab or the
-// arrows, the focus ring on the tile it is on; a tile that asks for something
-// first (Browser's address) asks in place.
 import { keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -20,10 +11,9 @@ import { keys } from "../app/keys";
 import { focusRing } from "../ui/states";
 import { Shortcut } from "../ui/shortcut";
 
-/** The launcher's width from which its tiles are a grid, and from which a row of the grid holds three. */
+/** Launcher widths from which tiles form a grid of two, then three, columns. */
 const gridWidth = { two: 400, three: 640 };
 
-/** What the launcher reads of a kind of panel: its tile and what it suggests. */
 export type Offer = Pick<PanelKind<Panel>, "kind" | "name" | "icon" | "tile" | "suggest">;
 
 export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (panel: Panel) => void }) {
@@ -32,7 +22,6 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
   const tiles = () => props.offers.flatMap((offer) => (offer.tile && (offer.tile.offered?.(props) ?? true) ? [{ ...offer, tile: offer.tile }] : []));
   const sections = () => props.offers.flatMap((offer) => offer.suggest?.(props) ?? []).filter((section) => section.rows.length);
 
-  /** The tile asking for its line of text (its icon beside the field), and what is typed. */
   const asking = signal<{ icon: string; tile: Tile<Panel> }>();
   const typed = signal("");
   let field: { focus(): void } | undefined;
@@ -61,13 +50,11 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
     const count = stops.filter(Boolean).length;
     stops[Math.max(0, Math.min(count - 1, focused + move))]?.focus();
   };
-  /** A stop's place among them: its ref, and where the focus is from the view around it. */
   const stop = (index: number) => ({
     ref: (node: ViewRef) => (stops[index] = node),
     onFocusIn: () => (focused = index),
     onFocusOut: () => focused === index && (focused = -1),
   });
-  /** A row's place after the tiles and the sections before it. */
   const rowAt = (section: number, index: number) => tiles().length + sections().slice(0, section).reduce((sum, each) => sum + each.rows.length, 0) + index;
   const shortcut = (tile: Tile<Panel>) => (tile.shortcut ? keymap.label(keys[tile.shortcut]) : undefined);
 

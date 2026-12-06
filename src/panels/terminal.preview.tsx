@@ -1,8 +1,5 @@
-// A test-only app: a session's terminal panel over a host whose shell is made
-// up (no shell runs): it sets its title and prints a prompt, echoes what is
-// typed, and `exit <code>` ends it. Lines below say what the host's shells
-// were asked (started where, how many, the size, ended), and buttons hide the
-// panel (as the dock moving it or another session shown does) and close it.
+// Test-only app: a terminal panel over a made-up shell that sets a title, echoes input and ends on `exit <code>`.
+// Lines show what the host's shells were asked; buttons hide and close the panel.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
@@ -17,7 +14,6 @@ const killed = signal(0);
 const size = signal("");
 const typed = signal("");
 
-/** A shell that prompts, echoes and exits on `exit <code>`. */
 async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty> {
   started.update((all) => [...all, cwd]);
   size.set(`${cols}x${rows}`);
@@ -66,10 +62,7 @@ const shown = () => {
   return id && open && open.kind === "terminal" && !hidden() ? { id, open } : undefined;
 };
 
-/** The title the shell gave its tab. */
-const title = () => {
-  return panelTitle(host, "/work", keyOf(panel)) ?? "none";
-};
+const title = () => panelTitle(host, "/work", keyOf(panel)) ?? "none";
 
 function close() {
   const { [keyOf(panel)]: _, ...rest } = panelsIn(host, "/work").panels;

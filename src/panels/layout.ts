@@ -1,11 +1,5 @@
-// The layout algebra: the edits Koi makes to nsh's `DockAreaLayout`, each a
-// pure function from a layout to the next, so a workspace not on screen is
-// edited as one on screen is and the dock passes the result to its area. A
-// layout is the center and the docks at the left, right and bottom edges,
-// each a tree of splits whose leaves are tab groups of panel keys (nsh's
-// `DockNode`). Every edit keeps the ids of the nodes it does not remove: the
-// area knows a group by its id (`workarounds.ts`), so an edit that dropped
-// them would make the groups again.
+// Pure edits of nsh's `DockAreaLayout`. Edits keep the ids of surviving nodes: the area knows a group by its id
+// (see workarounds.ts), so dropping them would make the groups again.
 import type { DockAreaLayout, DockNode, DockPlacement } from "nsh/base";
 
 /** The docks panels open into: the right one beside the conversation (VS Code's secondary sidebar), the bottom one under it. */
@@ -16,27 +10,22 @@ export type Placement = Side | "center";
 /** A tab group: the panels it holds, in tab order, one of them shown. */
 type Group = Extract<DockNode, { type: "tabs" }>;
 
-/** The docks a layout may have, in nsh's order. */
 const docks = ["left", "right", "bottom"] as const;
 
 /** A region's tree: the center's, or a dock's (none when the layout has no dock there). */
 export const regionIn = (layout: DockAreaLayout, region: DockPlacement): DockNode | undefined =>
   region === "center" ? layout.center : (layout[region]?.layout ?? undefined);
 
-/** The panels' keys in a tree, in order. */
 export const keysIn = (node?: DockNode | null): string[] => (!node ? [] : node.type === "tabs" ? node.panels : node.children.flatMap(keysIn));
 
 /** Every key in the layout: the center's, then the docks'. */
 export const keysOf = (layout: DockAreaLayout) => (["center", ...docks] as const).flatMap((region) => keysIn(regionIn(layout, region)));
 
-/** The region holding `key`. */
 export const regionOf = (layout: DockAreaLayout, key: string): DockPlacement | undefined =>
   (["center", ...docks] as const).find((region) => keysIn(regionIn(layout, region)).includes(key));
 
-/** The tab groups of a tree, in order. */
 export const groupsIn = (node?: DockNode | null): Group[] => (!node ? [] : node.type === "tabs" ? [node] : node.children.flatMap(groupsIn));
 
-/** The tab group holding `key`. */
 export const groupOf = (layout: DockAreaLayout, key: string) =>
   (["center", ...docks] as const).flatMap((region) => groupsIn(regionIn(layout, region))).find((group) => group.panels.includes(key));
 
@@ -56,11 +45,9 @@ export const identified = (layout: DockAreaLayout) => {
   });
 };
 
-/** `node` with each group passed through `edit`. */
 const mapGroups = (node: DockNode, edit: (group: Group) => Group): DockNode =>
   node.type === "tabs" ? edit(node) : { ...node, children: node.children.map((child) => mapGroups(child, edit)) };
 
-/** `layout` with each region's tree passed through `edit`. */
 function mapRegions(layout: DockAreaLayout, edit: (node: DockNode) => DockNode): DockAreaLayout {
   const next: DockAreaLayout = { ...layout, center: edit(layout.center) };
   for (const side of docks) {
@@ -78,7 +65,6 @@ function rekey(group: Group, edit: (key: string) => string | undefined): Group {
   return { ...group, panels, activeIndex: kept >= 0 ? kept : Math.max(0, Math.min(group.activeIndex ?? 0, panels.length - 1)) };
 }
 
-/** `group` with `key` after its tabs, shown. */
 const added = (group: Group, key: string): Group => ({ ...group, panels: [...group.panels, key], activeIndex: group.panels.length });
 
 /** `node` with `key` in its first group, shown; a tree without one becomes a group of `key`. */

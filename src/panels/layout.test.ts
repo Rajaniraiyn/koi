@@ -4,7 +4,6 @@ import type { DockAreaLayout } from "nsh/base";
 import { append, appendBeside, identified, keysOf, regionOf, replace, reveal, show, topGroupsIn, without } from "./layout";
 
 const size = () => 300;
-/** The conversation and a file beside it in the center, a terminal in a closed bottom dock: every node with its id. */
 const layout: DockAreaLayout = {
   center: {
     type: "split",

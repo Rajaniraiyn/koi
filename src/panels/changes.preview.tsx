@@ -1,8 +1,5 @@
-// A test-only app: the changes panel of sessions in three made-up workspaces (a
-// repository with changes, a folder in none, a clean repository), whose agent is
-// the echo harness (bills nothing), the first shown wide on its host and narrow
-// on a mirror of it. The host answers `changes` from a fixed patch, and counts
-// how often it was asked.
+// Test-only app: the changes panel for a repository with changes, a plain folder and a clean repository; the first
+// wide on its host and narrow on a mirror. The host answers from a fixed patch and counts requests.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";

@@ -1,13 +1,3 @@
-// Transient notices ("Copied"): nsh's `ToastManager` keeps them and times them
-// out, `ToastStack` lays them out (and moves them), each a `Toast` the screen
-// reader reads. `notify(text)` shows one, a check beside it, for two seconds;
-// `notify(text, { tone: "error" })` an alert in the destructive color, for five,
-// long enough to read why. `<Toasts />` is mounted once.
-//
-// Where: at the top, below the safe area, centred on the main pane (beside a
-// docked sidebar, not over it), as macOS's and iOS's banners drop; on an Android
-// phone a snackbar at the bottom above the composer and the keyboard, as
-// Material's. A terminal shows the newest on its status line.
 import { cleanup, keyboardFrame, Overlay, safeArea, signal, Text, token, windowSize } from "nsh";
 import { Toast, ToastManager, ToastStack } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -18,7 +8,6 @@ import { android, phone } from "../lib/platform";
 
 type Tone = "error";
 
-/** How long each tone shows, in milliseconds. */
 const toastTimeout: Record<Tone | "done", number> = { done: 2000, error: 5000 };
 
 const manager = new ToastManager();
@@ -36,29 +25,27 @@ function tick() {
   }
 }
 
-/** Shows `text` for two seconds; an error (`tone: "error"`) for five. */
+/** Shows `text` for two seconds; an error for five. */
 export function notify(text: string, options?: { tone?: Tone }) {
-  // Its tone in its id: the manager keeps the text.
+  // The id carries the tone: the manager keeps only the text.
   const tone = options?.tone ?? "done";
   manager.push(`${tone}-${next++}`, text, { timeout: toastTimeout[tone] });
   entries.set(manager.visible(3));
   timer ??= setInterval(tick, 50);
 }
 
-/** A bottom snackbar, Material's: Android phones. Elsewhere a banner from the top. */
+// Android phones show a bottom snackbar; elsewhere a banner from the top.
 const snackbar = phone && android;
 
-/** How far over the window's bottom edge a phone's composer reaches: its two rows of touch targets and their insets. */
 const composerHeight = () => 2 * token("control-touch") + 4 * token("pane-inset");
 
-/** The main pane's left edge and width: right of the sidebar while it is docked beside it, else the window's. */
 function pane() {
   const width = windowSize().width;
   const left = !phone && sidebarDocked() ? sidebarWidth() : 0;
   return { left, width: width - left };
 }
 
-/** Where the stack goes: centred on the pane, as wide as a drawer at most (a phone's width less its insets); at the top two controls down, clear of a title bar. */
+/** Centred on the pane, at most a drawer wide; at the top, two controls down to clear a title bar. */
 function place() {
   const inset = token("pane-inset");
   const { left, width } = pane();

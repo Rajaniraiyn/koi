@@ -1,8 +1,5 @@
-// A test-only app: the launcher of a session in a made-up workspace, whose agent
-// is the echo harness (bills nothing), wide; and narrow, of the workspace
-// alone (no session). "Tools" runs a turn of every kind of tool (an edit, a
-// plan among them), "Agents" one that starts two subagents. Below, what the
-// launcher last asked to open.
+// Test-only app: the launcher of a session (wide) and of the bare workspace (narrow), over the echo harness.
+// "Tools" and "Agents" run turns that give it files and subagents to suggest.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
@@ -15,7 +12,6 @@ const host = createHost("studio", "studio", echoHarnesses);
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const opened = signal<Panel>();
-/** What was opened, without a browser's or terminal's fresh id. */
 const said = () => {
   const panel = opened();
   if (!panel) return "nothing";

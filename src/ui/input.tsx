@@ -1,9 +1,3 @@
-// Text fields. `Input`: the theme's look, its border in the ring color while it
-// has the focus however it got it (a field shows where typing goes, as the
-// composer's card does); the rest are the native input's props. `SearchField`:
-// a filter on a list's geometry (`row.tsx`): a row tall, the search icon in the
-// mark column so its text starts on the labels' line, a clear button once it
-// holds something; Escape clears it, and empty hands the focus on (`onLeave`).
 import { effect, type InputRef, keymap, signal, View } from "nsh";
 import { type InputProps, Input as Base } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -22,7 +16,7 @@ export const Input = (props: InputProps) => (
 export function SearchField(props: { value: string; onChange: (value: string) => void; placeholder: string; onLeave?: () => void; class?: string }) {
   let input: InputRef | undefined;
   const focused = signal(false);
-  // While it has the focus, Escape clears it, then (empty) leaves it.
+  // Escape clears the field, then (empty) leaves it.
   effect(() => {
     if (!focused()) return;
     return keymap.bind(

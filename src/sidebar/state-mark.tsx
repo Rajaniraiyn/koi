@@ -1,12 +1,3 @@
-// A session's state as a mark, the same in the sidebar's rows, a folded
-// workspace's heading, the session's header and the command palette. Each state
-// has a shape of its own, so none is told by its color alone: working a spinner
-// (quiet: its motion says it); waiting on an approval an alert circle in the
-// warn color; failed a crossed circle in the destructive color; finished unseen
-// a dot in the primary color; idle nothing. A terminal draws them as its
-// characters (`ui/glyph.tsx`): its 16 colors draw warn and primary the same
-// yellow, and the shapes still tell them apart. Under a pointer the mark names
-// its state in a tooltip.
 import { View } from "nsh";
 import { CircleAlert, CircleX } from "nsh-icon-lucide";
 import { Tip } from "../ui/button";
@@ -15,7 +6,7 @@ import { Spinner } from "../ui/spinner";
 import { iconSize } from "../ui/scale";
 import { type SessionState, stateLabels } from "./model";
 
-/** Each state's color (a theme token) and its shape: an icon, or without one a dot. */
+/** Each state's theme color and shape: an icon, else a dot. Shapes differ so color is never the only cue. */
 const marks: Partial<Record<SessionState, { tone: string; icon?: string }>> = {
   approval: { tone: "warn", icon: CircleAlert },
   failed: { tone: "destructive", icon: CircleX },

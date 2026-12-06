@@ -1,9 +1,3 @@
-// The sidebar: each machine, its workspaces and their sessions (`rows.tsx`),
-// on one list geometry (`ui/row.tsx`). Its title bar row carries the app's
-// name and its actions, beside macOS's traffic lights; a search field narrows
-// the sessions by title once there are sessions to narrow (Escape clears it,
-// and again hands the focus back to the composer); Settings is at its foot.
-// On touch screens a pull reconnects the kept machines that are offline.
 import { keymap, Scroll, signal, Text, View } from "nsh";
 import { Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -11,9 +5,8 @@ import { MonitorSmartphone, Plus, PanelLeft, Settings, SquarePen } from "nsh-ico
 import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../sync/machines";
 import { keys } from "../app/keys";
-import { drawer, openSettings, pairingDialog, search, toggleSidebar } from "../app/nav";
+import { drawer, openSettings, pairingDialog, search, settingsOpen, toggleSidebar } from "../app/nav";
 import { focusComposer } from "../app/focus";
-import { settingsOpen } from "../app/nav";
 import { Button, IconButton } from "../ui/button";
 import { SearchField } from "../ui/input";
 import { Shortcut } from "../ui/shortcut";
@@ -25,14 +18,13 @@ import { connected } from "./machine";
 import { matches, newSession } from "./model";
 import { listed, MachineSection, SideEmpty } from "./rows";
 
-/** While a search finds nothing on any machine listed, it says so. */
 const NoMatch = () => (
   <If when={!!search().trim() && !listed().some((host) => host.sessions().some(matches))}>
     <Text class="px-2 pt-4 text-sm text-faint">{`No sessions match “${search().trim()}”`}</Text>
   </If>
 );
 
-/** A pull on a touch screen reconnects the kept machines that are offline (the sessions of those connected are live already). */
+/** A pull on a touch screen reconnects the kept machines that are offline. */
 const refreshing = signal(false);
 async function refresh() {
   refreshing.set(true);
@@ -40,7 +32,6 @@ async function refresh() {
   refreshing.set(false);
 }
 
-/** Every machine's section, this one's first, then each kept one's, connected or on its way; the empty state without any. */
 export function Machines() {
   return (
     <Scroll
@@ -66,7 +57,6 @@ export function Machines() {
   );
 }
 
-/** The search field: there once a listed machine has sessions (or while it holds a search). */
 function Search() {
   const any = () => !!search() || listed().some((host) => host.sessions().length);
   return (
@@ -78,12 +68,7 @@ function Search() {
   );
 }
 
-/**
- * The sidebar: its title bar row, the search field, the workspaces and their sessions, and Settings at its foot. It
- * has no fill of its own: it sits on the window's base (the system's sidebar material, or the theme's sidebar color),
- * or on the drawer's (`floating`: its row is the main pane's, level with it). `children` lists in place of every
- * machine (a preview's one).
- */
+/** Has no fill of its own. `children` replace the machine list (previews). */
 export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
   return (
     <View class="flex-1">

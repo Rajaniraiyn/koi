@@ -1,19 +1,14 @@
-// The agent's to-do list beside the conversation: its latest (of any turn), how
-// far it got, why it last changed (Codex says), and every step, following the
-// agent live as the card over the composer does (conversation/todos.tsx).
 import { Scroll, Text, View } from "nsh";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../conversation/todos";
 import { definePanel, messagesIn, type Where } from "./kind";
 import { State } from "./parts";
 
-/** The agent's plan, a workspace's one. */
 type PlanData = { kind: "plan" };
 
 /** The latest plan of the session shown. */
 const planIn = (where: Where) => latestPlan(messagesIn(where));
 
-/** The plan of the session shown: another session shown, it shows that one's. */
 export function PlanPanel(props: Where & { panel: PlanData }) {
   const plan = () => planIn(props);
   return (

@@ -1,15 +1,3 @@
-// The workspace's files as a tree, as T3 Code's file browser and VS Code's
-// explorer: nsh's `Tree`, a folder listed by the host when it is first opened
-// (the workspace's index, which `@` searches too: git's ignored files left out,
-// hidden ones in), so a large workspace opens at once, from a phone as from the
-// desktop. Each file's change as git sees it is a letter in the changes'
-// colors, a folder's a dot. The filter field above it finds files by name as
-// `@` does (typos forgiven, ranked by recent changes), and lists them flat.
-// A double click or Return opens a file in a panel, as nsh's tree acts on an
-// item (Finder's and Explorer's lists alike), so the arrow keys move through
-// the files without opening each; on touch screens a tap opens it. Its context menu opens a file, copies its path or shows it in
-// the system's file manager. It lists again on Refresh and once the session's
-// turn ends (the agent changed files).
 import { Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -27,26 +15,22 @@ import { definePanel, type PanelProps } from "./kind";
 import { PanelBar, State } from "./parts";
 import { terminal, touch } from "../lib/platform";
 
-/** A change's letter's color, as the changes panel's. */
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };
-/** How many files the filter lists. */
 const matchLimit = 200;
-/** The keyboard's place in the tree: the shared ring's color drawn inside the row, which the list clips at its sides. */
+/** Focus ring drawn inside the row, since the list clips it at the sides. */
 const rowFocus = terminal ? "focus-visible:bg-ring" : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
-/** How far a level is indented, in points. */
+/** Indent per level, in points. */
 const indent = 12;
 
-/** A folder's listing: what is in it, or why it could not be listed. */
 type Listing = { entries: FileEntry[] } | { failure: string };
 
-/** What a row is: a file or folder at `path` from the workspace, a match of the filter, or a folder's note (listing, failed). */
+/** A file or folder at `path` from the workspace, a filter match, or a folder's note (listing, failed). */
 type Row = { path: string; folder: boolean; status?: string; note?: string };
 
-/** The workspace's files, as a tree. */
 type FilesData = { kind: "files" };
 
 export function FilesPanel(props: PanelProps<FilesData>) {
-  /** Each folder's listing, by its path from the workspace (`""` the workspace's own). */
+  // Each folder's listing, by path from the workspace (`""` is the root).
   const listings = signal<Record<string, Listing>>({});
   const expanded = signal<string[]>([]);
   const selected = signal<string | null>(null);
@@ -61,7 +45,6 @@ export function FilesPanel(props: PanelProps<FilesData>) {
     );
     listings.update((all) => ({ ...all, [dir]: listing }));
   }
-  /** Lists the workspace and every open folder again. */
   async function refresh() {
     refreshing.set(true);
     await Promise.all(["", ...expanded()].map(list));
@@ -69,7 +52,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
   }
   void list("");
 
-  // Listed again once a turn ends: the agent changed files.
+  // Listed again when a turn ends: the agent changed files.
   const busy = computed(() => {
     const status = props.host.sessions().find((session) => session.id === props.session)?.status;
     return status === "streaming" || status === "submitted";
@@ -80,7 +63,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
     running = busy();
   });
 
-  // The filter: the host's search, the latest query's answer kept.
+  // Filter: the host's search; only the latest query's answer is kept.
   effect(() => {
     const asked = query().trim();
     if (!asked) return matches.set(undefined);
@@ -90,9 +73,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
     );
   });
 
-  /** What each row is, by its id. */
   const rows = new Map<string, Row>();
-  /** The tree's items under `dir`, its folders' children as far as they are listed. */
   const itemsIn = (dir: string): TreeItem[] => {
     const listing = listings()[dir];
     const note = (id: string, text: string): TreeItem[] => {
@@ -104,7 +85,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
     return listing.entries.map((entry) => {
       const path = dir ? `${dir}/${entry.name}` : entry.name;
       rows.set(path, { path, folder: entry.folder, status: entry.status });
-      // A folder not listed yet holds its note, so it shows as one that opens.
+      // An unlisted folder holds a note item, so it shows as expandable.
       return entry.folder ? { id: path, label: entry.name, children: itemsIn(path) } : { id: path, label: entry.name };
     });
   };
@@ -222,7 +203,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             }}
             onSelectedChange={({ selected: next }) => {
               selected.set(next);
-              // A tap opens a file on a touch screen, which has no arrow keys to move through the files with.
+              // Touch has no arrow keys, so a tap opens the file.
               const row = rows.get(next);
               if (touch && row && !row.folder && !row.note) open(row.path);
             }}

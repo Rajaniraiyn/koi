@@ -1,10 +1,5 @@
-// A test-only app: the main pane (a workspace's dock) over a host whose agent
-// is the echo harness (bills nothing) and whose terminals echo what is typed
-// (no shell runs). Buttons open each kind of panel in the session shown, as
-// links, the changes' button and the subagents' rows do, show another session
-// of the workspace, one of another workspace, or the workspace's dock without a
-// session (as the draft has it); the palette is mounted, so its commands and
-// the panels' shortcuts work as in the app.
+// Test-only app: a workspace's dock over the echo harness, with echoing terminals. Buttons open panels, switch
+// session or workspace, and show the dock without a session (the draft); the palette is mounted.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { CommandPalette } from "../app/command-palette";
@@ -17,7 +12,6 @@ import type { Pty } from "../native/pty";
 import { PanelDock } from "./dock";
 import { newPanelId, openPanel, type Panel } from "./index";
 
-/** A shell that echoes its input and never exits. */
 async function echoShell(): Promise<Pty> {
   const listeners = new Set<(data: string) => void>();
   return {
@@ -37,13 +31,11 @@ host.createSession("/work").then((id) => {
   openSession(host, id);
 });
 const open = (panel: Panel) => session && openPanel(host, session, panel);
-/** Shows the session called `name`, made in `workspace` the first time. */
 async function show(name: string, workspace: string) {
   sessions[name] ??= await host.createSession(workspace);
   session = sessions[name];
   openSession(host, session);
 }
-/** The workspace's dock without a session, as the draft shows it. */
 const draft = signal(false);
 
 const Opener = (props: { label: string; panel: () => Panel }) => (

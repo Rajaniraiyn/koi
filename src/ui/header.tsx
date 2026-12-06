@@ -1,5 +1,4 @@
-// A page's header on the desktops, the web and the terminal; iOS and Android
-// show the system's, from the page's `title`.
+// iOS and Android show the system's header, from the page's `title`.
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "./button";

@@ -1,10 +1,3 @@
-// A row swiped sideways on a touch screen to show its action behind it, as
-// iOS's and Material's lists do (nsh has no native swipe action): the row
-// follows the finger natively (a pan bound to an animated value), rests open
-// showing the action, or, swiped on past half its width, runs the action. A
-// swipe back closes it. The action is the caller's to confirm (Delete asks in
-// the system's alert, as Messages does), so a stray swipe deletes nothing. With
-// a pointer the row is as it is: its context menu holds the same action.
 import { createAnimatedValue, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -15,12 +8,11 @@ import { phone, touch } from "../lib/platform";
 
 export function SwipeRow(props: { label: string; icon: string; onAction: () => void; children: JSX.Element }) {
   if (!touch) return props.children;
-  /** How far the row opens: the action's width, two touch targets. */
+  // The action's width: two touch targets.
   const open = 2 * token("control-touch");
   const x = createAnimatedValue(0);
-  /** Resting open: the action is over the row where it shows, so a press there reaches it. */
+  // While open, the action sits above the row so a press reaches it.
   const opened = signal(false);
-  /** The row's width: a release past half of it runs the action. */
   let width = 0;
   const settle = (to: number, velocity?: number) => {
     opened.set(to !== 0);
@@ -46,7 +38,7 @@ export function SwipeRow(props: { label: string; icon: string; onAction: () => v
         pan={{ x }}
         panActivation={{ activeOffsetX: 10, failOffsetY: 10 }}
         onPanEnd={(e) => {
-          // Dragged past half the row (and well past the action), it runs; else a flick decides whether it rests open or shut.
+          // Past half the row it runs the action; else the flick decides open or shut.
           if ((e.value?.x ?? 0) < -Math.max(1.5 * open, width / 2)) return run();
           const projected = (e.value?.x ?? 0) + e.velocity.x * 0.2;
           settle(projected < -open / 2 ? -open : 0, e.velocity.x);

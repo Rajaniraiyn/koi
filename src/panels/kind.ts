@@ -1,14 +1,5 @@
-// What a kind of panel is, as one definition: what it is called, its icon,
-// how two panels of it are told apart, its tab's title, the dock it opens
-// into, whether it is a session's own, its content, what it holds outside its
-// view, and what the launcher offers of it. Each kind's module defines one
-// (`definePanel`) and `kinds.tsx` registers it; the dock, the launcher and the
-// workspace's panels (`index.ts`) read every kind through it, so a new panel
-// is one new module and a line there.
-//
-// A panel's content gets where it shows and what it may do to the dock as
-// props (`PanelProps`), never the dock's state itself, so a kind's module
-// imports nothing of the dock and its content shows standalone in a preview.
+// One `definePanel` per kind of panel; `kinds.tsx` registers them. Content gets `PanelProps`, never the dock's state,
+// so kind modules import nothing of the dock and render standalone in previews.
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import type { Panel } from "./kinds";
@@ -69,12 +60,10 @@ export type PanelKind<P extends { kind: string }> = {
   suggest?: (where: Where) => Suggestions<P> | undefined;
 };
 
-/** A kind of panel, for `kinds.tsx` to register. */
 export const definePanel = <P extends { kind: string }>(kind: PanelKind<P>) => kind;
 
 /** The messages of the session shown while its machine lists it; none for the draft. */
 export const messagesIn = (where: Where) =>
   where.session && where.host.sessions().some((session) => session.id === where.session) ? where.host.chat(where.session).messages : [];
 
-/** A fresh id for a panel that is one of many (a page, a shell, a launcher). */
 export const newPanelId = () => Math.random().toString(36).slice(2, 10);

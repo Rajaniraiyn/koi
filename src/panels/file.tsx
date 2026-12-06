@@ -1,12 +1,3 @@
-// A file of the session's machine, beside the conversation, as T3 Code's file
-// preview: code in nsh's read-only `Editor` (its syntax colors, line numbers,
-// folding, search, selection), at the line a link named, which is marked;
-// Markdown rendered (`TextView`), with its source a toggle away; an image. The
-// host reads it, so a phone or another machine shows a desktop's file as that
-// desktop does. Its header is the path from the workspace, with copying it,
-// opening the file in the system's app (on its own machine) and reading it
-// again. A binary file, one too large to show, a folder and a missing file
-// each say so.
 import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, token, View } from "nsh";
 import { Editor, type EditorRef, TextView } from "nsh/base";
 import { isToolUIPart } from "ai";
@@ -24,7 +15,6 @@ import { PanelBar, prose, Segmented, State } from "./parts";
 import { changesOf } from "../conversation/file-changes";
 import { resolvePath, shortPath } from "../conversation/scope";
 
-/** A file of the workspace's machine, at `line` when given: text, Markdown, an image. */
 type FileData = { kind: "file"; path: string; line?: number };
 
 const views = [
@@ -34,7 +24,6 @@ const views = [
 
 const markdown = /\.(md|markdown|mdx|mdown)$/i;
 
-/** A size as a person reads it: 812 B, 14 KB, 2.3 MB. */
 function sizeLabel(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB"];
@@ -44,7 +33,7 @@ function sizeLabel(bytes: number) {
   return `${size < 10 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
 }
 
-/** `path`'s folders and name from the workspace (or the home folder) down: where the file is, as the header shows it. */
+/** `path` as header crumbs: from the workspace (or home folder) down. */
 function crumbsOf(path: string, workspace: string, home: string) {
   const inside = (root: string) => root && (path === root || path.startsWith(`${root}/`));
   const [root, label] = inside(workspace) ? [workspace, nameOf(workspace)] : inside(home) ? [home, "~"] : ["", ""];
@@ -53,11 +42,11 @@ function crumbsOf(path: string, workspace: string, home: string) {
 }
 
 function FilePanel(props: Where & { panel: FileData }) {
-  // A value of its own: the panel opened again at another line reads the file once.
+  // Its own value so opening at another line does not read the file again.
   const path = computed(() => normalize(props.panel.path));
   const file = resource(path, (at) => props.host.readFile(at));
   const isMarkdown = () => markdown.test(path());
-  /** Markdown shows rendered, or (`source`) as text: its source when a link names a line of it. */
+  // Markdown shows rendered unless source is on; a link naming a line turns it on.
   const source = signal(false);
   effect(() => {
     if (props.panel.line) source.set(true);
@@ -113,7 +102,6 @@ function FilePanel(props: Where & { panel: FileData }) {
   );
 }
 
-/** The file as it reads: text, Markdown, an image, or why it shows none. */
 function Content(props: { content: FileContent; host: Host; workspace: string; path: string; source: boolean; line?: number }) {
   const text = () => (props.content.kind === "text" ? props.content : undefined);
   const image = () => (props.content.kind === "image" ? props.content : undefined);
@@ -161,7 +149,7 @@ const OpenOutside = (props: { host: Host; path: string }) => (
   </If>
 );
 
-/** Code, read-only, in the language its name says, scrolled to `line` (from 1), which is marked. */
+/** Read-only code, with `line` (from 1) scrolled to and marked. */
 function Code(props: { text: string; path: string; line?: number }) {
   const editor = signal<EditorRef>();
   // Once laid out, and again for another line.
@@ -188,10 +176,9 @@ function Code(props: { text: string; path: string; line?: number }) {
   );
 }
 
-/** How many recently touched files the launcher lists. */
 const recentLimit = 6;
 
-/** The files the session's tools touched, newest first: what they read and what they changed (`changed`). */
+/** Files the session's tools read or changed (`changed`), newest first. */
 export function recentFiles(messages: AgentMessage[], workspace: string, limit = recentLimit) {
   const files = new Map<string, boolean>();
   for (const message of [...messages].reverse()) {
@@ -221,7 +208,6 @@ export const filePanel = definePanel<FileData>({
     return {
       title: "Recent files",
       rows: recentFiles(messagesIn(where), where.workspace).map((file) => {
-        // Its folder as the row says it: from the workspace, none for the workspace's own.
         const folder = folderOf(file.path);
         return {
           id: file.path,

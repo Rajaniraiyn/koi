@@ -1,16 +1,5 @@
-// A shell in the workspace, on its machine, as T3 Code's
-// terminal drawer: nsh's `Terminal` (its own emulator, drawn with the
-// platform's text) fed by the host's terminal (`host.openTerminal`: a
-// pseudo-terminal there, `terminal/pty.ts`), so a phone or another machine
-// types into a desktop's shell as that desktop does. The shell outlives its
-// view: the dock moving the panel, another workspace shown, a phone's page
-// closed; the host keeps the tail of its output and draws it again when the
-// panel shows. Closing the panel ends it (`closed`).
-//
-// The shell's title names the tab. Once it exits, a bar says how and Restart
-// (or Return) starts another. On touch screens a key bar gives the keys a
-// phone's keyboard lacks: Esc, Tab, Ctrl (held for the next key) and the
-// arrows. The desktops focus a new terminal, as T3 Code's does.
+// A shell on the workspace's machine (`host.openTerminal`), so a phone types into a desktop's shell. The shell
+// outlives its view (the host keeps its output tail); closing the panel ends it (`closed`).
 import { cleanup, signal, Text, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -23,17 +12,15 @@ import { touch } from "../lib/platform";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
 import { focusRing } from "../ui/states";
 
-/** A shell in the workspace, on its machine. */
 type TerminalData = { kind: "terminal"; id: string };
 
-/** A panel's place among every shell: its host, workspace and id. */
 const placeOf = (where: Where, panel: TerminalData) => `${where.host.id}\n${where.workspace}\n${panel.id}`;
-/** The host's terminal each panel shows, by its place: what a panel shown again attaches to. */
+/** The host's terminal each panel shows, by place, for a panel shown again to attach to. */
 const opened = new Map<string, string>();
 /** Panels closed before their shell started: the shell ends as it starts. */
 const closedEarly = new Set<string>();
 
-/** What Ctrl and a key send: the key's control character (Ctrl+C is ETX), or the key as it is when it has none. */
+/** What Ctrl and a key send: the control character (Ctrl+C is ETX), or the key itself when it has none. */
 export function withControl(data: string): string {
   const [first, rest] = [data.slice(0, 1), data.slice(1)];
   if (/^[a-z]$/i.test(first)) return String.fromCharCode(first.toUpperCase().charCodeAt(0) & 0x1f) + rest;
@@ -41,7 +28,6 @@ export function withControl(data: string): string {
   return first in special ? special[first] + rest : data;
 }
 
-/** The key bar's keys and what each sends (the arrows as a terminal's cursor keys). */
 const keys = [
   { label: "Esc", data: "\x1b" },
   { label: "Tab", data: "\t" },
@@ -51,25 +37,20 @@ const keys = [
   { label: "Right", icon: ArrowRight, data: "\x1b[C" },
 ];
 
-/** How the shell ended, as the bar says it. */
 const exitMessage = (code: number | null) => (code === null ? "The shell was ended" : code === 0 ? "The shell exited" : `The shell exited with code ${code}`);
 
 export function TerminalPanel(props: PanelProps<TerminalData>) {
   const at = placeOf(props, props.panel);
   let view: TerminalRef | undefined;
-  /** The host's terminal, once started. */
   const id = signal(opened.get(at));
   const exit = signal<{ code: number | null }>();
   const failure = signal<string>();
-  /** Ctrl is held for the next key (the key bar's). */
   const control = signal(false);
   let size: { cols: number; rows: number } | undefined;
   let starting = false;
   let live = true;
   let unsubscribe = () => {};
 
-
-  /** Draws the terminal's output (the tail the host kept, then what it writes) until its exit. */
   function attach(terminal: string) {
     unsubscribe();
     unsubscribe = props.host.terminalOutput(terminal, (event) => {
@@ -78,7 +59,6 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     });
   }
 
-  /** Starts a shell the size the terminal is. */
   async function start() {
     if (!size || starting) return;
     starting = true;
@@ -112,7 +92,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     view?.focus();
   }
 
-  /** The first size starts the shell, or draws the one the panel had again; each later one resizes it. */
+  // The first size starts the shell, or reattaches the one the panel had; later sizes resize it.
   function resized(cols: number, rows: number) {
     const first = !size;
     size = { cols, rows };
@@ -136,7 +116,6 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     void props.host.writeTerminal(terminal, data).catch(() => {});
   }
 
-  /** A key bar's key: sent, and the keyboard kept up. */
   const press = (data: string) => {
     send(data);
     view?.focus();
@@ -160,7 +139,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       <Terminal
         ref={(ref) => {
           view = ref;
-          // A new terminal takes the keys at once on the desktops; one shown again leaves them where they are.
+          // Desktops focus a new terminal; one shown again keeps the focus where it is.
           if (!touch && !id()) ref.focus();
         }}
         accessibilityLabel="Terminal"
@@ -208,7 +187,6 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
   );
 }
 
-/** A key of the key bar: its name, or its arrow. */
 function Key(props: { label: string; icon?: string; onPress: () => void }) {
   return (
     <Base
@@ -237,7 +215,6 @@ export const terminalPanel = definePanel<TerminalData>({
     if (terminal) void where.host.closeTerminal(terminal).catch(() => {});
     else closedEarly.add(at);
   },
-  // A shell runs on the workspace's machine, so a phone has one too.
   tile: {
     hint: (where) => (where.host.connection ? `A shell on ${where.host.name}` : `A shell in ${nameOf(where.workspace)}`),
     shortcut: "terminal",

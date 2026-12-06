@@ -1,6 +1,3 @@
-// Dialogs. `Dialog`: a panel over the theme's scrim, shown and hidden at once
-// (iOS and Android sheets come in the system's way); every dialog of the app is
-// this one. `confirm`: asks before a destructive action, in the system's alert.
 import { type ViewStyle } from "nsh";
 import { AlertDialog, Dialog as Base } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -20,7 +17,6 @@ export const Dialog = (props: { open: boolean; onClose: () => void; class?: stri
   </Base>
 );
 
-/** Whether the user confirmed `action` (a destructive one) in the system's alert titled `title`. */
 export async function confirm(title: string, action: string, description?: string) {
   const { action: chosen } = await AlertDialog.show({ title, description, actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "ok", label: action, role: "destructive" }] });
   return chosen === "ok";

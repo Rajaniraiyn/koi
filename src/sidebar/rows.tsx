@@ -1,10 +1,3 @@
-// The sidebar's sections and rows, composed from the list's `Row`
-// (`ui/row.tsx`), so every line shares one height, inset, radius and column
-// grid: a machine (its heading only when there are several), its workspaces
-// (a heading over their latest sessions, as T3 Code groups threads by project),
-// and their sessions. A row's other actions are in its context menu
-// (right-click, or a long press on touch); a session's row also swipes to
-// delete on touch screens.
 import { cleanup, signal, Text, View } from "nsh";
 import { Icon } from "nsh-icon";
 import { Folder, FolderOpen, FolderPlus, MessageSquareDashed, SquarePen, Trash2 } from "nsh-icon-lucide";
@@ -29,10 +22,9 @@ import { StateMark } from "./state-mark";
 /** Sessions a workspace lists before "Show more". */
 const shownAtFirst = 6;
 
-/** The machines the sidebar lists now: what "No sessions match" looks through. */
+/** The machines listed now, for "No sessions match". */
 export const listed = signal<Host[]>([]);
 
-/** An empty state in the list: an icon, what is missing and what to do. */
 export function SideEmpty(props: { icon: string; title: string; text: string; action?: JSX.Element }) {
   return (
     <View class={`items-start gap-1 ${list.radius} border border-dashed border-sidebar-border p-3`}>
@@ -46,7 +38,6 @@ export function SideEmpty(props: { icon: string; title: string; text: string; ac
   );
 }
 
-/** A machine's heading, shown only when there are several (or it is not connected): its context menu forgets a kept one. */
 function MachineHeading(props: { machine: MachineEntry; action?: JSX.Element }) {
   return (
     <ContextMenu items={props.machine.kind === "this" ? [] : machineActions} onSelect={() => void askForget(props.machine)}>
@@ -55,7 +46,6 @@ function MachineHeading(props: { machine: MachineEntry; action?: JSX.Element }) 
   );
 }
 
-/** What a machine not connected says, in the status table's words, and its press (reconnect, pair again, sign in) when it has one. */
 function StatusRow(props: { machine: MachineEntry }) {
   const status = () => actionFor(props.machine.state);
   return (
@@ -73,10 +63,6 @@ function StatusRow(props: { machine: MachineEntry }) {
   );
 }
 
-/**
- * A machine: its heading when there are several (or it is not connected), its status line when it is not connected,
- * and, once its host is reached, its workspaces and their sessions.
- */
 export function MachineSection(props: { machine: MachineEntry }) {
   const reached = () => connected(props.machine.state);
   return (
@@ -99,7 +85,6 @@ export function MachineSection(props: { machine: MachineEntry }) {
   );
 }
 
-/** A reached machine's workspaces (and its no-workspace folder), or the empty state of a first run. */
 function Workspaces(props: { host: Host }) {
   const host = props.host;
   const scratch = scratchPath(host.home);
@@ -113,13 +98,12 @@ function Workspaces(props: { host: Host }) {
       <If when={hasScratch()}>
         <WorkspaceGroup host={host} path={scratch} scratch />
       </If>
-      {/* A first run: the machine is there, nothing to list on it yet. */}
       <If when={!offline() && !host.workspaces().length && !hasScratch() && !search().trim()}>
         <SideEmpty
           icon={FolderPlus}
           title="No workspaces yet"
           text={`Add a folder${severalMachines() ? ` on ${host.name}` : ""} to start sessions in it.`}
-          // One machine: the main pane's welcome already offers it; several: this machine's own.
+          // With one machine the main pane's welcome already offers this.
           action={severalMachines() ? <Button variant="secondary" icon={FolderPlus} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} /> : undefined}
         />
       </If>
@@ -127,12 +111,6 @@ function Workspaces(props: { host: Host }) {
   );
 }
 
-/**
- * A workspace: a heading over its latest sessions (T3 Code's project, noop's section heading), on the rows' grid: its
- * folder in the mark column, its name on the titles' line. Pressed, it folds them away (folded, it shows their most
- * urgent state and how many there are); its New session shows under the pointer, and always on touch screens. It is
- * selected while the draft shown sends there.
- */
 function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) {
   const host = props.host;
   const name = props.scratch ? "No workspace" : folderName(props.path);
@@ -182,10 +160,6 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
   );
 }
 
-/**
- * A session's row: its state's mark (or a pencil for an unsent draft), its title (or that draft's first line while it
- * has none) and its age. The mark's shape tells its state (`state-mark.tsx`), so the title keeps the row's room.
- */
 function SessionRow(props: { host: Host; session: () => SessionInfo }) {
   const host = props.host;
   const session = props.session;

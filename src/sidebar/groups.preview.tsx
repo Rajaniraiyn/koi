@@ -1,5 +1,4 @@
-// A test-only app: the sidebar over a host whose agent is the echo harness (bills nothing), with three workspaces, a
-// session waiting on an approval in each (the middle one's title alone without "Fix"), and the main pane beside it.
+// Test app: three workspaces, each with a session waiting on an approval.
 import { mount, View } from "nsh";
 import { Workspace } from "../app/workspace";
 import { echoHarnesses } from "../harness/echo";

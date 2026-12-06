@@ -1,6 +1,4 @@
-// A test-only app: the sidebar's rows for a Koi that forgot this device. Its saved token is refused by a Koi served on
-// a pretend network (the echo harness's: bills nothing), so the machine is `unpaired`; beside it, the dialog its
-// "Pair again" opens.
+// Test app: a Koi whose saved token is refused, so the machine is `unpaired`, beside the "Pair again" dialog.
 import { mount, signal, View } from "nsh";
 import { ConnectDialog } from "../app/pairing";
 import { echoHarnesses } from "../harness/echo";

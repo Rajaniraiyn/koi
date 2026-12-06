@@ -1,11 +1,7 @@
-// The edge a sidebar is resized by: a band a little wider than its hairline,
-// with the resize cursor, that reports a drag as it goes (so the sidebar can
-// snap shut past its smallest width and open again as the drag comes back, as
-// VS Code's does), not only once it ends as `ResizablePanelGroup` does.
 import { PanResponder, View } from "nsh";
 import { hover } from "./states";
 
-/** `gap`: the sidebar is shut, and the handle is the gap at the window's edge (the pane's inset) a drag opens it from. */
+/** Reports the drag as it goes (not only at its end), so the sidebar can snap shut and reopen. `gap`: the sidebar is shut and the handle is the pane's inset at the window's edge. */
 export function ResizeHandle(props: { label: string; gap?: boolean; onStart: () => void; onMove: (dx: number) => void; onEnd: () => void }) {
   const pan = PanResponder.create({
     onStartShouldSetPanResponder: () => true,

@@ -1,30 +1,9 @@
-// The sidebar's lists (the sessions; Settings' pages): one geometry for every
-// line, from the theme's tokens, so rows, group headings, the search field,
-// empty states and the foot all sit on one grid.
-// - Every line is one row tall: a small control with a pointer, a touch target
-//   on touch screens.
-// - One inset from the sidebar's edges (the islands' own `--pane-inset`, so the
-//   list's edge is as far from the sidebar's as the main pane is) and one
-//   padding inside a row.
-// - One radius (`--radius-control`) for every fill: rows, headings, the search
-//   field, empty states, a swiped row's action.
-// - A mark column, an icon wide, at every row's start, then the label column:
-//   a workspace's name, its sessions' titles, "Show more", the search field's
-//   text and Settings start on one line, and every state's mark (a dot, a
-//   spinner, a folder) is centered in one column.
-// - Rows contiguous; groups (a workspace's) a step apart, sections (a
-//   machine's) a larger one: the parent's gap, never a row's margin.
-// States: hover a faint fill, only under a pointer; selected the quiet
-// `selected` fill and the label at full strength; pressed the selected fill;
-// the keyboard's focus the ring. A terminal draws the row the keyboard is on
-// reversed, so a selected row there also leads with ▌ in the primary color.
 import { Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { focusRing, hover } from "./states";
 import { terminal, touch } from "../lib/platform";
 
-/** The list's geometry, as classes. */
 export const list = {
   /** From the sidebar's edges to its rows, fields and cards. */
   inset: "px-(--pane-inset)",
@@ -43,22 +22,19 @@ export const list = {
   sections: "gap-5",
 };
 
-/** How a row's label reads: a session's title (`item`), a workspace's name over its sessions (`group`), a machine's (`section`). */
 type RowKind = "item" | "group" | "section";
 
 type RowProps = {
   label: string;
   kind?: RowKind;
-  /** In the mark column: a state's mark, a folder, an icon. Without one the column stays, empty, and the label on its line. */
+  /** Without one the mark column stays, empty, so labels line up. */
   mark?: JSX.Element;
-  /** An item's emphasis: `strong` (unread) in weight, `faint` (untitled, Show more) receding. */
   tone?: "strong" | "faint";
   selected?: boolean;
-  /** A heading whose group is open (it folds its rows). */
   expanded?: boolean;
-  /** After the label, inside the row's press: an age, a count, a state. */
+  /** After the label, inside the row's press. */
   trailing?: JSX.Element;
-  /** A control of its own at the row's end, outside its press (a heading's New session); `states.revealed` hides it at rest with a pointer. */
+  /** A control at the row's end, outside its press; `states.revealed` hides it at rest. */
   action?: JSX.Element;
   onPress?: () => void;
   accessibilityLabel?: string;
@@ -72,7 +48,6 @@ const labelClass = (props: RowProps) => {
   return `text-sm ${props.tone === "strong" ? "font-medium text-sidebar-foreground" : props.selected ? "text-sidebar-foreground" : "text-sidebar-foreground/85"}`;
 };
 
-/** A line of the list: its mark, its label and what trails it, pressable or not, with an action of its own at the end. */
 export function Row(props: RowProps) {
   const content = (
     <>
@@ -109,7 +84,7 @@ export function Row(props: RowProps) {
   );
 }
 
-/** A row of free content (an icon, a label, a shortcut) on the list's geometry, without the mark column: Settings' pages. */
+/** Free content on the list's geometry, without the mark column. */
 export function SidebarRow(props: { selected?: boolean; onPress: () => void; accessibilityLabel?: string; ref?: (ref: ViewRef) => void; children: JSX.Element }) {
   return (
     <Button

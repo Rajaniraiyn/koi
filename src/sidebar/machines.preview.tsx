@@ -1,6 +1,4 @@
-// A test-only app: the sidebar's list and Settings' machine list over the same machines, one of each kind and state
-// (this one connected; a Koi offline, one that forgot this device, one still being reached; an SSH machine asking to
-// sign in), so both places read the one status table.
+// Test app: the sidebar and Settings' machine list over one machine of each kind and state.
 import { mount, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

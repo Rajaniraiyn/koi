@@ -1,7 +1,3 @@
-// What the panels share: the bar at their top, a centered state in place of
-// their content (loading, empty, failed), a choice of two views in the bar
-// (Unified or Split, Preview or Source), their resize handles' grip, and
-// Markdown as replies show it.
 import { Text, View } from "nsh";
 import { Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -10,12 +6,10 @@ import { proseText } from "../settings/preferences";
 import { iconSize, small } from "../ui/scale";
 import { focusRing } from "../ui/states";
 
-/** A panel's bar: a small row over a hairline, its title at the left and its buttons at the right. */
 export const PanelBar = (props: { class?: string; children: JSX.Element }) => (
   <View class={`${small} flex-row items-center gap-2 border-b border-border pl-3 pr-1 ${props.class ?? ""}`}>{props.children}</View>
 );
 
-/** A centered state of a panel: what it shows instead of its content, and what can be done. */
 export const State = (props: { icon?: string; title: string; detail?: string; children?: JSX.Element }) => (
   <View class="flex-1 items-center justify-center gap-2 p-6">
     <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.base * 1.5} class="text-faint" />}</If>
@@ -25,7 +19,6 @@ export const State = (props: { icon?: string; title: string; detail?: string; ch
   </View>
 );
 
-/** A choice of views in a panel's bar, as a segmented control. */
 export function Segmented<T>(props: { options: readonly { label: string; value: T }[]; value: T; onChange: (value: T) => void }) {
   return (
     <ToggleGroup axis="horizontal" class="flex-row rounded-(--radius-control) bg-muted p-0.5">
@@ -44,11 +37,11 @@ export function Segmented<T>(props: { options: readonly { label: string; value: 
   );
 }
 
-/** A resize handle's grip (`handleThumbClass`): hidden on its hairline until the pointer is over it, longer while dragged. */
+/** A resize handle's grip (`handleThumbClass`): hidden until hovered, longer while dragged. */
 export const gripClass =
   "h-11 w-[3px] scale-y-0 rounded-full bg-muted-foreground opacity-0 transition duration-150 ease-out group-hover:scale-y-[0.45] group-hover:opacity-40 group-active:scale-y-100 group-active:opacity-80";
 
-/** Markdown as replies show it: Appearance's reply size, code in quiet bordered boxes. */
+/** Markdown classes matching replies, at Appearance's reply size. */
 export const prose = () => ({
   root: `${proseText()} text-foreground`,
   heading1: "text-xl font-semibold",

@@ -1,8 +1,4 @@
-// A test-only app: the files panel of a session in a made-up workspace, whose
-// agent is the echo harness (bills nothing), on its host and on a mirror of it
-// (narrow, as a phone's). The host lists folders from a fixed tree, `secret`
-// failing, and counts what it was asked; its search finds the paths that
-// contain the query. Below, the panels the workspace opened.
+// Test-only app: the files panel on a host (fixed tree, `secret` fails) and on a narrow mirror of it.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";

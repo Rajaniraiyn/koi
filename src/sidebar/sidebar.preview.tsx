@@ -1,5 +1,4 @@
-// A test-only app: the desktop's sidebar with one machine beside the main pane,
-// over a host whose agent is the echo harness (bills nothing), with one workspace.
+// Test app: the desktop sidebar with one machine and one workspace beside the main pane.
 import { mount, View } from "nsh";
 import { Workspace } from "../app/workspace";
 import { echoHarnesses } from "../harness/echo";

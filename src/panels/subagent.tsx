@@ -1,8 +1,3 @@
-// A subagent's work beside the conversation, as T3 Code opens a child thread:
-// a header with how it stands (its status, steps, time, model, tokens), the
-// task it was given, its steps as the conversation shows the main agent's
-// (the same tool rows, its words as Markdown), and its report. It follows the
-// run live; its calls waiting for approval are answered here as anywhere.
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
@@ -20,10 +15,9 @@ import { compact } from "../conversation/usage";
 import { type Segment, sameSegments, segments } from "../conversation/segments";
 import { focusRing } from "../ui/states";
 
-/** A subagent's work: the tool call that started it (Claude's Task/Agent, Codex's collab agents). */
+/** The tool call that started the subagent (Claude's Task/Agent, Codex's collab agents). */
 type SubagentData = { kind: "subagent"; toolCallId: string };
 
-/** The task it was given: a few lines, opening to all of it when it is long. */
 function Task(props: { prompt: string }) {
   const open = signal(false);
   const long = () => props.prompt.split("\n").length > 4 || props.prompt.length > 320;
@@ -47,7 +41,6 @@ function Task(props: { prompt: string }) {
   );
 }
 
-/** A finished run's report, or why it failed. */
 function Report(props: { result?: string; error?: string }) {
   return (
     <View class="gap-1 border-t border-border pt-3">
@@ -130,7 +123,6 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
 const stepsOf = (segment: Segment) => (segment.kind === "work" ? segment.steps : null);
 const wordsOf = (segment: Segment) => (segment.kind === "text" ? segment : null);
 
-/** Its words, as Markdown, streaming while it writes. */
 const Words = (props: { text: string; streaming: boolean }) => <TextView selectable markdown={props.text} options={{ streaming: props.streaming }} classes={prose()} />;
 
 export const subagentPanel = definePanel<SubagentData>({
@@ -140,7 +132,7 @@ export const subagentPanel = definePanel<SubagentData>({
   id: (panel) => panel.toolCallId,
   sessionBound: () => true,
   Content: SubagentPanel,
-  // The session's subagents, the latest first.
+  // Latest first.
   suggest: (where) => {
     const session = where.session;
     if (!session) return undefined;

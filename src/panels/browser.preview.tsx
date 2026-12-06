@@ -1,5 +1,4 @@
-// A test-only app: a session's browser panel at a dev server's address, with
-// the title the page gives its tab below it.
+// Test-only app: a browser panel at a dev server's address, with the tab title the page gives it shown above.
 import { mount, signal, Text, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

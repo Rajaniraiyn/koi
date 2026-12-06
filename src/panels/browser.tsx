@@ -1,17 +1,5 @@
-// A web page beside the conversation, as T3 Code's preview: a dev server the
-// agent started, a link from a reply. nsh's `WebView` (WebKit on macOS, iOS
-// and Linux, WebView2 on Windows, Android's WebView, an iframe on the web) under
-// a browser's bar: back, forward, reload (stop while it loads), the address,
-// which takes what is typed (`https://` assumed, `http://` for this machine's
-// and the network's own servers), and opening the page in the system's
-// browser. The page's title names the tab. A page that does
-// not load says why, and where no web view shows pages (a terminal, a system
-// without a web engine) the panel offers the system's browser instead.
-//
-// The page shows on the device in front of you, not the session's machine: on
-// a phone driving a desktop over the network, the desktop's `localhost` is at
-// its address there (`pageUrl`); where the mirror has none, `localhost` is the
-// phone, which the bar says.
+// The page shows on this device, not the session's machine: `pageUrl` maps the machine's `localhost` to its address
+// where known, otherwise `localhost` is this device, which the bar says.
 import { effect, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, TriangleAlert, X } from "nsh-icon-lucide";
@@ -23,13 +11,11 @@ import { terminal, touch } from "../lib/platform";
 import { definePanel, newPanelId, type PanelProps } from "./kind";
 import { State } from "./parts";
 
-/** A web page (a dev server's preview, a link from a reply). */
 export type BrowserData = { kind: "browser"; url: string; id: string };
 
-/** Where each browser panel is (by its id), so a panel shown again opens the page it left; a closed one's goes. */
+/** The page each browser panel is at, by id, so a panel shown again reopens it. */
 const pages = new Map<string, string>();
 
-/** A page's host (`localhost:3000`), or the address as given when it is not a URL. */
 const pageName = (url: string) => {
   try {
     return new URL(url).host || url || "New page";
@@ -48,7 +34,6 @@ export function addressOf(typed: string): string {
   return isLocalPage(local) ? local : `https://${text}`;
 }
 
-/** Why the page did not load, as the panel says it. */
 function failureOf(error: { message: string; code?: string }) {
   switch (error.code) {
     case "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM":
@@ -65,14 +50,12 @@ function failureOf(error: { message: string; code?: string }) {
 export function BrowserPanel(props: PanelProps<BrowserData>) {
   const id = props.panel.id;
   let view: WebViewRef | undefined;
-  /** What the web view loads; navigating within the page leaves it, so it is the last address asked for. */
+  // The last address asked for: navigating within the page does not change it.
   const src = signal(pages.get(id) ?? pageUrl(props.host, addressOf(props.panel.url)));
   const nav = signal<WebViewNavigation>();
   const failure = signal<{ message: string; code?: string }>();
-  /** What the bar shows: the page's address, or what is being typed. */
   const address = signal(src());
   const typing = signal(false);
-  /** Whether web views show pages here; a terminal has none to show. */
   const available = signal(!terminal);
   if (available()) void WebView.available().then(available.set);
 
@@ -105,7 +88,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   };
 
   const openOutside = () => void openUrl(url()).catch(() => {});
-  /** The page is the session's machine's own, which this device cannot reach. */
+  // The page is served on the session's machine, which this device cannot reach.
   const elsewhere = () => unreachable(props.host, url());
   const shown = () => {
     const error = failure();
@@ -188,7 +171,6 @@ export const browserPanel = definePanel<BrowserData>({
   title: (panel) => pageName(panel.url),
   Content: BrowserPanel,
   closed: (panel) => void pages.delete(panel.id),
-  // A terminal shows no web pages.
   tile: {
     hint: () => "A dev server's page, or any address",
     offered: () => !terminal,
