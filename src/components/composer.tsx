@@ -71,7 +71,7 @@ import { Tip } from "../ui/icon-button";
 import { blurs } from "../ui/progressive-blur";
 import { iconSize } from "../ui/scale";
 import { acceptImages, type ImageAttachment } from "../attachments";
-import { type FileMatch, type Host, imageLimits, type SlashCommand } from "../host";
+import { type Agent, type FileMatch, type Host, imageLimits, type SlashCommand } from "../host";
 import { Spinner } from "../ui/spinner";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { DictationButton } from "./dictation";
@@ -102,6 +102,12 @@ export type ComposerSuggestions = {
   commands: () => Promise<SlashCommand[]>;
   files: (query: string) => Promise<FileMatch[]>;
 };
+
+/** What `agent` offers after `/` and the files after `@`, in `workspace` on `host`: a session's composer and a draft's alike. */
+export const suggestionsFor = (host: Host, agent: Agent, workspace: string): ComposerSuggestions => ({
+  commands: () => host.slashCommands(agent, workspace),
+  files: (query) => host.findFiles(workspace, query, 30),
+});
 
 export function Composer(props: {
   draft: string;

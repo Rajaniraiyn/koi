@@ -176,8 +176,8 @@ export type Actions = {
   closeTerminal(id: string): Promise<void>;
   /** The files in `workspace` whose paths match `query`, best first (at most `limit`): the composer's `@` mentions. */
   findFiles(workspace: string, query: string, limit?: number): Promise<FileMatch[]>;
-  /** What the session's agent offers after `/` in its workspace (`SlashCommand`), asked once per session. */
-  slashCommands(session: string): Promise<SlashCommand[]>;
+  /** What `agent` offers after `/` in `workspace` (`SlashCommand`), asked once per agent and workspace: a draft's composer has no session yet. */
+  slashCommands(agent: Agent, workspace: string): Promise<SlashCommand[]>;
 };
 
 export type Host = Actions & {
@@ -377,7 +377,6 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       if (open(id).chat.messages.length) throw new Error("A session keeps its agent once it has started");
       open(id).transport.close();
       startChat(id, session.workspace, agent);
-      commandLists.delete(id);
       const { model, permissionMode } = defaultsOf(session.workspace).agents[agent];
       setInfo(id, { agent, model, permissionMode });
       remember(id);
@@ -387,7 +386,6 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       chats.delete(id);
       queues.delete(id);
       held.delete(id);
-      commandLists.delete(id);
       entry?.transport.close();
       sessions.update((list) => list.filter((info) => info.id !== id));
       listsChanged();
@@ -493,12 +491,11 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       shells.close(id);
     },
     findFiles: (workspace, query, limit) => findFiles(workspace, query, limit),
-    slashCommands(id) {
-      const session = info(id);
-      if (!session) return Promise.reject(new Error(`No session ${id}`));
-      const listed = commandLists.get(id) ?? harnesses[session.agent].harness.commands(sandboxSession, session.workspace);
-      commandLists.set(id, listed);
-      listed.catch(() => commandLists.delete(id)); // ask again next time
+    slashCommands(agent, workspace) {
+      const key = `${agent}\n${workspace}`;
+      const listed = commandLists.get(key) ?? harnesses[agent].harness.commands(sandboxSession, workspace);
+      commandLists.set(key, listed);
+      listed.catch(() => commandLists.delete(key)); // ask again next time
       return listed;
     },
   };

@@ -27,7 +27,7 @@ import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { ImageDrop } from "./attachments";
 import { keys } from "./command-palette";
-import { Composer, ComposerNotice, connectionNotice, type Notice } from "./composer";
+import { Composer, ComposerNotice, connectionNotice, type Notice, suggestionsFor } from "./composer";
 import { agentHealth, defaultModelOf, modelCatalog } from "./model-picker";
 
 const targetName = (target: Target) => (target.scratch ? "No workspace" : folderName(target.path));
@@ -236,6 +236,7 @@ function Draft(props: { target: Target }) {
           onSend={() => void send()}
           busy={false}
           disabled={sending() || offline()}
+          suggestions={suggestionsFor(host(), agent(), props.target.path)}
           model={{
             catalog: catalog(),
             agent: agent(),

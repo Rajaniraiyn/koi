@@ -108,5 +108,5 @@ test("a steer to an agent that reads nothing mid-turn is queued, with why", asyn
 
 test("a device lists the session's slash commands, from its agent", async () => {
   const { remote, id } = await paired();
-  expect(await remote.slashCommands(id)).toEqual(echoCommands);
+  expect(await remote.slashCommands("claude-code", "/work")).toEqual(echoCommands);
 });

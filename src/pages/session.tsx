@@ -20,7 +20,7 @@ import { Icon } from "nsh-icon";
 import { ArrowDown } from "nsh-icon-lucide";
 import { attachmentsOf, type ImageAttachment, setAttachments } from "../attachments";
 import { ImageDrop, MessageImages } from "../components/attachments";
-import { Composer, ComposerNotice, connectionNotice, type Notice, type SendIntent } from "../components/composer";
+import { Composer, ComposerNotice, connectionNotice, type Notice, type SendIntent, suggestionsFor } from "../components/composer";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../components/model-picker";
 import { QueueBar } from "../components/queue";
 import { SubagentBar } from "../components/subagents";
@@ -313,7 +313,7 @@ export function Conversation(props: { host: Host; id: string }) {
             permission={permissionOf(info())}
             docked={started()}
             attachments={{ images: images(), onChange: setImages }}
-            suggestions={{ commands: () => props.host.slashCommands(props.id), files: (query) => props.host.findFiles(info()?.workspace ?? "", query, 30) }}
+            suggestions={suggestionsFor(props.host, info()?.agent ?? "claude-code", info()?.workspace ?? props.host.home)}
           />
         </View>
       </View>
