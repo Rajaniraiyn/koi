@@ -1,66 +1,68 @@
+// The window's band and its islands. The window's ground (the system's material, else the sidebar's color) runs edge to
+// edge; its top row is the band: the sidebar's top row and the tab rail of every pane group along the window's top, each
+// a `TitleBar` exactly a bar tall at the window's top, so the system's window controls (macOS's traffic lights, Windows'
+// caption buttons, a GTK desktop's buttons) sit on the same middle line as every bar's controls, outside the panes. The
+// panes are islands under it: rounded cards on the ground, one gap (`--pane-inset`) from the window's edges and from each
+// other. Appearance's "flush" panes, a terminal's cells and a stacked window have no islands.
 import { keyboardFrame, token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
-import { currentWindow, isAvailable as hasWindow, type WindowRef } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
 import { look } from "../settings/preferences";
-import { cells, conventions } from "../lib/traits";
+import { cells, conventions, systemWindows } from "../lib/traits";
+import { bar } from "./scale";
 import { short, stacked } from "./space";
 
-/** Windows' caption buttons sit flush with the top right corner, so nothing is left over them. */
-const flush = conventions.windowControls === "flush";
+/** Every header's row and the band's: the size scale's `--bar`, which follows the input (a pointer's dense, the OS's
+ * for a finger) and the room (the short bar in a short room: a phone on its side, a short window; `roomTokens`). A
+ * page's header, a pane group's rail, the sidebar's and the drawer's top rows and the window's band all take it, so they
+ * share one height and one middle line across panes and pages. Views read the class (`scale.bar`); this is for what
+ * needs the number (the window's own title bar, what lines up under the band). */
+export const headerHeight = () => token("bar");
 
-/** Every header's row, from one token pair: the size scale's bar, which follows the input (a pointer's dense, the OS's
- * for a finger), and its short form in a short room (a phone on its side, a short window). A page's header, a pane's
- * title row, the sidebar's and the drawer's top rows and the window's bar all take it, so they share one height and
- * one baseline across panes and pages. */
-export const headerHeight = () => token(short() ? "bar-short" : "bar");
-/** The room over an island pane (and under its bar's row): none on Windows, whose caption buttons sit flush; half in a
- * short room. */
-export const paneTop = () => (flush ? 0 : short() ? token("pane-inset") / 2 : token("pane-inset"));
-/** The pane's border width. */
-const hairline = 1;
-/** What a bar beside an island pane adds to the row: the island's margin over it and the same under. */
-const margins = () => (insetPanes() ? 2 * paneTop() : 0);
-/** The window's bar: the header's row, and the island's margins where the panes float. */
-const appBarHeight = () => headerHeight() + margins();
-/** macOS traffic lights (14 points tall), centered in the bar and as far from the left edge as from the top. */
+/** A rail between islands (a lower group's, a compact drawer's): as tall as its tabs (`--control-sm`) and a hairline's
+ * margin round them, no more, so with the gap above it the room between two islands reads as the gap and a tab. Only the
+ * window's top row is a bar tall, for the window's controls. */
+export const stripMargin = 2;
+export const stripHeight = () => token("control-sm") + 2 * stripMargin;
+
+/** macOS's traffic lights (14 points tall), centered in the band and as far from the left edge as from the top. GTK
+ * centers its buttons in the height asked for and ignores the offset; Windows draws its caption buttons the band's
+ * height. The band's height is the token's, never read back from the window: on macOS a lower offset grows the height
+ * the window reports. */
 const controlsOffset = () => {
-  const at = (appBarHeight() - 14) / 2;
+  const at = (headerHeight() - 14) / 2;
   return { x: at, y: at };
 };
-export const hiddenTitleBar = () => ({ style: "hidden" as const, height: appBarHeight(), controlsOffset: conventions.windowControls === "inset" ? controlsOffset() : undefined });
-const barHeight = (window: WindowRef | undefined) => window?.titleBar().height || appBarHeight();
+export const hiddenTitleBar = () => ({ style: "hidden" as const, height: headerHeight(), controlsOffset: conventions.windowControls === "inset" ? controlsOffset() : undefined });
 
 /** A soft keyboard fills most of a short window (a phone on its side): the bars step aside for the field being typed
  * in, as a page panned up under the keyboard would, and come back with the keyboard's going. They stay mounted. */
 const yielding = () => short() && keyboardFrame().height > 0;
 
-/** Whether the panes float as rounded islands: not in a narrow window, nor when Appearance sets them flush. */
-export const insetPanes = () => !cells && !stacked() && look().pane === "inset";
-
-/** The main pane as one island; on Windows its top right corner stays square under the caption buttons. */
-export const paneClass = () =>
-  insetPanes()
-    ? `mb-(--pane-inset) ${flush ? "rounded-tr-none" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) border border-line bg-background shadow-xs`
-    : "bg-background";
+/** Whether the panes are islands on the window's ground: not in a stacked window or a terminal, nor when Appearance sets
+ * them flush. */
+export const islands = () => !cells && !stacked() && look().pane === "inset";
+/** The one gap: between the window's edges and the islands, and between two islands. */
+export const gap = () => (islands() ? token("pane-inset") : 0);
+/** An island's frame: a rounded card of the page's color, its edge a hairline and a soft shadow. */
+export const islandClass = "overflow-hidden rounded-(--radius-pane) border border-line bg-background shadow-xs";
+/** A pane where there are no islands: the page's color, flush with its neighbours. */
+export const paneClass = () => (islands() ? islandClass : "bg-background");
 
 /**
- * `inset`: the main pane's top row (the window's bar when narrow). `floating`: a panel floating over the window
- * (the narrow drawer), always inset. `fit`: as wide as its content.
+ * A row of the band, or any bar of the app's own drawing in a desktop window: it drags the window and steps clear of the
+ * window's controls only where it meets them (nsh's `TitleBar` measures that where it is). `fit`: as wide as its content.
+ * `inset`: from its start and end to its first and last control, where not the bar's (a tab rail's, its tabs' gap).
  */
-export function TitleBar(props: { class?: string; inset?: boolean; floating?: boolean; fit?: boolean; children: JSX.Element }) {
-  const window = hasWindow ? currentWindow() : undefined;
-  const inset = () => props.floating || (props.inset && !cells && !stacked());
-  // Inset, the row sits inside the island, under its margin and border: its middle is the bar's.
-  const height = () => (inset() ? barHeight(window) - margins() - 2 * hairline : barHeight(window));
+export function TitleBar(props: { class?: string; fit?: boolean; inset?: { start: number; end: number }; children: JSX.Element }) {
   return (
-    <Base testID="title-bar" class={`shrink-0 ${props.class ?? ""} ${!window && yielding() ? "hidden" : ""}`} style={{ minHeight: height() }}>
+    <Base testID="title-bar" class={`shrink-0 ${bar} ${props.class ?? ""} ${!systemWindows && yielding() ? "hidden" : ""}`}>
       {/* Base's padding only clears the window controls; this view adds the row's own. */}
       <View
         testID="bar"
         desktop={{ windowDrag: true }}
-        class={`min-w-0 flex-row items-center gap-(--bar-gap) px-(--bar-inset) ${props.fit ? "" : "flex-1"}`}
-        style={{ minHeight: height() }}
+        class={`${bar} min-w-0 flex-row items-center gap-(--bar-gap) ${props.inset === undefined ? "px-(--bar-inset)" : ""} ${props.fit ? "" : "flex-1"}`}
+        style={{ paddingLeft: props.inset?.start, paddingRight: props.inset?.end }}
       >
         {props.children}
       </View>

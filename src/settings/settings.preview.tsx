@@ -5,6 +5,7 @@ import { NavStack } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { openSettings, pages, settingsSection } from "../app/nav";
+import { inputListeners } from "../lib/input";
 import { systemWindows } from "../lib/traits";
 import { Settings, SettingsPage } from "./settings";
 
@@ -13,7 +14,7 @@ createHost("preview", "preview", echoHarnesses);
 settingsSection.set("appearance");
 openSettings();
 mount(() => (
-  <View class="flex-1 bg-background">
+  <View class="flex-1 bg-background" {...inputListeners}>
     {systemWindows ? (
       <Settings />
     ) : (

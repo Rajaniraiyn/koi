@@ -12,7 +12,7 @@ import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { cells } from "../lib/traits";
 import { IconButton, Tip } from "../ui/button";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 
 type Add = (images: ImageAttachment[]) => void;
 
@@ -59,7 +59,7 @@ export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (i
                 onPress={() => props.onRemove(index())}
                 hitSlop={hitSlop()}
                 tooltip={<Tip label="Remove image" detail={image().name} />}
-                class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover hover:bg-accent active:bg-selected ${focusRing}`}
+                class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border border-border bg-popover ${hover("hover:bg-accent")} active:bg-selected ${focusRing}`}
               >
                 <Icon icon={X} size={iconSize.mark} class="text-muted-foreground" />
               </Button>

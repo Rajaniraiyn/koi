@@ -6,14 +6,15 @@ import { Radio, RadioGroup } from "nsh/base";
 import { Fish, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
-import { handheld, hostsAgents } from "../lib/traits";
+import { cameraAvailable } from "../composer/images";
+import { hostsAgents } from "../lib/traits";
 import { Segmented } from "../ui/segmented";
 import type { SshMode } from "../sync/machine";
 import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "../sync/machines";
 import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 import { pairingDialog } from "./nav";
 
 /** What the dialog asks of the app's machines; previews and tests give their own. */
@@ -42,7 +43,7 @@ function Choices<Id extends string>(props: { label: string; options: Choice<Id>[
             checked={props.value === option().id}
             onChange={() => props.onChange(option().id)}
             accessibilityLabel={option().label}
-            class={`group min-h-(--control-sm) gap-0.5 border-t border-input px-3 py-2 first:border-t-0 hover:bg-hover checked:bg-selected ${focusRing}`}
+            class={`group min-h-(--control-sm) gap-0.5 border-t border-input px-3 py-2 first:border-t-0 ${hover("hover:bg-hover")} checked:bg-selected ${focusRing}`}
           >
             <Text class="text-sm text-foreground">{option().label}</Text>
             <If when={option().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
@@ -151,7 +152,8 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
         when={ssh()}
         else={
           <>
-            <Text class="text-sm text-muted-foreground">{handheld ? "On that machine, Show pairing code gives its address and code. Or scan its QR code with this phone's camera." : "On that machine, Show pairing code gives its address and code."}</Text>
+            <Text class="text-sm text-muted-foreground">{/* A capability, not a device: any device with a camera can scan (a tablet is not a phone). */}
+            {cameraAvailable() ? "On that machine, Show pairing code gives its address and code. Or scan its QR code with this device's camera." : "On that machine, Show pairing code gives its address and code."}</Text>
             <Input
               value={address()}
               onChange={({ value }) => (address.set(value), error.set(""))}

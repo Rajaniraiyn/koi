@@ -15,8 +15,8 @@ import { startIn } from "../sidebar/model";
 import { Sidebar } from "../sidebar/sidebar";
 import { ResizeHandle } from "../ui/resize-handle";
 import { list } from "../ui/row";
-import { hiddenTitleBar } from "../ui/title-bar";
-import { dragSidebar, openSession, sidebarDocked, sidebarWidth } from "./nav";
+import { gap, headerHeight, hiddenTitleBar, islands } from "../ui/title-bar";
+import { dragSidebar, nudgeSidebar, openSession, resetSidebar, sidebarDocked, sidebarWidth } from "./nav";
 import { Workspace } from "./workspace";
 import { stacked } from "../ui/space";
 
@@ -54,9 +54,9 @@ function Split() {
         </View>
       </If>
       <If when={!stacked()}>
-        <ResizeHandle label="Resize the sidebar" gap={!sidebarDocked()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} />
+        <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />
       </If>
-      <View class="min-w-0 flex-1">
+      <View desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
         <Workspace />
       </View>
     </View>

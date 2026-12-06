@@ -243,3 +243,43 @@ test("a desktop's Settings keeps the desktop's look: bordered cards, 14-point la
   if (!label || !control) throw new Error("no layout");
   expect(control.y).toBe(label.y);
 });
+
+// Space: the page measures its own room. In a 640-point Settings window the page beside the list is about 416 points,
+// compact, so a wide control goes under its label; in a wide window it sits beside it.
+test("Settings' page reads its own room, not the window's: a narrow page stacks its rows' controls", async () => {
+  const below = async (width: number) => {
+    const app = await open(preview, { platform: "linux", width, height: 760 });
+    await app.waitFor("text:Accent");
+    const label = app.layout("text:Accent");
+    const swatch = app.layout("label:Orange");
+    if (!label || !swatch) throw new Error("no layout");
+    return swatch.y > label.y + label.height;
+  };
+  expect(await below(640)).toBe(true);
+  expect(await below(1100)).toBe(false);
+});
+
+// Input: density is offered where a pointer is the likely input or is in use, whatever the device. A touch laptop
+// keeps the row after a finger's tap (it would vanish under the finger otherwise), and its targets follow the finger.
+test("a touch laptop keeps the density choice after a finger's tap, while its targets take the finger's sizes", async () => {
+  const app = await open(preview, { platform: "windows", width: 1100, height: 760 });
+  await app.waitFor("text:Density");
+  await app.touch([{ id: 1, actions: [{ type: "down", target: "text:Accent" }, { type: "up" }] }]);
+  await app.waitUntil(() => (app.layout("label:Orange")?.height ?? 0) === 32);
+  expect(app.shows("text:Density")).toBe(true);
+});
+
+// Content/state: the chosen page's row keeps its fill under the pointer (`aria-selected:` outranks `hover:`).
+test("selection precedence: a hovered selected Settings row keeps the selection's fill", async () => {
+  const app = await open(preview, desktop);
+  await app.waitFor("text:Accent");
+  const fill = (selector: string) => app.viewStyle(selector)?.backgroundColor ?? undefined;
+  const selected = fill("role:button[Appearance]");
+  expect(selected).toBeDefined();
+  await app.hover("role:button[General]");
+  await app.waitUntil(() => fill("role:button[General]") !== undefined);
+  expect(fill("role:button[General]")).not.toBe(selected);
+  await app.hover("role:button[Appearance]");
+  await app.waitUntil(() => fill("role:button[General]") === undefined);
+  expect(fill("role:button[Appearance]")).toBe(selected);
+});

@@ -7,6 +7,8 @@ export type Pty = {
   write(data: string): void;
   /** The terminal's size in cells changed. */
   resize(cols: number, rows: number): void;
+  /** The folder the shell last reported it is in (OSC 7), for a title; `undefined` until it does (and for implementations that cannot tell). */
+  folder?(): string | undefined;
   /** Ends the shell, as closing its terminal does; `onExit` follows. */
   kill(): void;
   /** Calls `listener` with its output, whole characters at a time (what came before the first listener, at once); returns the unsubscribe. */
@@ -25,6 +27,8 @@ function adapt(terminal: Shell): Pty {
   // The prompt prints before anyone listens.
   let unread = "";
   let exit: { code: number | null } | undefined;
+  // Read before the terminal is disposed.
+  let lastFolder: string | undefined;
 
   void (async () => {
     for (let event = await terminal.next(); event; event = await terminal.next()) {
@@ -34,6 +38,7 @@ function adapt(terminal: Shell): Pty {
       }
       if (event.exited) {
         exit = { code: event.code ?? null };
+        lastFolder = terminal.folder() ?? undefined;
         for (const listener of exitListeners) listener(exit.code);
         exitListeners.clear();
         terminal.dispose();
@@ -52,6 +57,7 @@ function adapt(terminal: Shell): Pty {
     kill() {
       if (!exit) terminal.kill();
     },
+    folder: () => (exit ? lastFolder : (terminal.folder() ?? undefined)),
     onData(listener) {
       dataListeners.add(listener);
       if (unread) {

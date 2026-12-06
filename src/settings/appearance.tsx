@@ -1,9 +1,9 @@
-import { colorScheme, platform, Text, View } from "nsh";
+import { colorScheme, Text, View } from "nsh";
 import { ColorPicker, ColorSwatch, TextView } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
 import base from "../../theme.json";
-import { coarse } from "../lib/input";
+import { os } from "../lib/traits";
 import { compact } from "../ui/space";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/states";
@@ -180,7 +180,7 @@ export function Appearance() {
                   color={each().color[colorScheme()]}
                   accessibilityLabel={each().label}
                   onPress={() => setLook({ accent: each().id })}
-                  class={`group ${coarse() ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border ${focusRing}`}
+                  class={`group size-(--swatch) items-center justify-center rounded-full border border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
                     <Icon icon={Check} size={iconSize.inline} class="text-primary-foreground" />
@@ -192,7 +192,7 @@ export function Appearance() {
         </Row>
       </Section>
       <If when={typeChoices}>
-        <Section title="Text" detail={systemTextSize[platform.os] ? `Sizes grow with your system's text size (${systemTextSize[platform.os]}).` : undefined}>
+        <Section title="Text" detail={systemTextSize[os] ? `Sizes grow with your system's text size (${systemTextSize[os]}).` : undefined}>
           <MenuRow label="Reply text size" detail="The conversation's text." options={points(proseSizes)} value={String(look().proseSize)} onChange={(size) => setLook({ proseSize: Number(size) })} />
           <ChoiceRow
             label="Line height"
@@ -209,7 +209,7 @@ export function Appearance() {
           </If>
         </Section>
         <Section title="Layout">
-          <If when={densityChoices}>
+          <If when={densityChoices()}>
             <ChoiceRow
               label="Density"
               detail="The height of rows, buttons and fields."

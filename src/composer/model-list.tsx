@@ -280,14 +280,17 @@ export function ModelBrowser(props: {
               <If when={mixed()}>
                 <Icon icon={agentIcons[byKey().get(key)?.agent ?? props.agent]} size={iconSize.inline} class="text-muted-foreground" />
               </If>
-              <Text class={`min-w-0 shrink text-sm text-popover-foreground line-clamp-1 ${entry.checked ? "font-medium" : ""}`}>{entry.label}</Text>
+              <Text class="min-w-0 shrink text-sm text-popover-foreground line-clamp-1 group-checked:font-medium">{entry.label}</Text>
               <View class="flex-1" />
               <Button
                 accessibilityLabel={favorite() ? `Remove ${entry.label} from favorites` : `Add ${entry.label} to favorites`}
                 tooltip={<Tip label={favorite() ? "Remove from favorites" : "Add to favorites"} shortcut={favoriteKey} />}
+                accessibilityState={{ pressed: favorite() }}
                 disabled={entry.disabled}
                 onPress={() => toggleFavorite(key)}
-                class={`size-6 items-center justify-center rounded-(--radius-control) hover:bg-hover ${favorite() ? "" : "opacity-0 group-focus:opacity-100 group-hover:opacity-100"}`}
+                // Input: a pointer reveals the star on the row's hover or focus; a finger always sees it, so it is never an
+                // invisible target. A favorite (pressed) shows either way: `aria-pressed:` outranks the hidden rest.
+                class={`size-6 items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover opacity-0 group-focus:opacity-100 group-hover:opacity-100")} aria-pressed:opacity-100`}
               >
                 <Icon icon={Star} size={iconSize.mark} class={favorite() ? "text-warn" : "text-muted-foreground"} />
               </Button>

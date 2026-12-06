@@ -13,7 +13,7 @@ import { runFacts, runLive, stepsSaid, subagentStates, ticking } from "../conver
 import { ToolScope } from "../conversation/scope";
 import { compact } from "../conversation/usage";
 import { type Segment, sameSegments, segments } from "../conversation/segments";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 
 /** The tool call that started the subagent (Claude's Task/Agent, Codex's collab agents). */
 type SubagentData = { kind: "subagent"; toolCallId: string };
@@ -27,7 +27,7 @@ function Task(props: { prompt: string }) {
         onPress={() => open.set(!open())}
         disabled={!long()}
         accessibilityLabel="Task"
-        class={`-mx-1 flex-row items-center gap-1 self-start rounded-(--radius-control) px-1 ${long() ? `hover:bg-hover ${focusRing}` : ""}`}
+        class={`-mx-1 flex-row items-center gap-1 self-start rounded-(--radius-control) px-1 ${hover("hover:bg-hover")} ${focusRing}`}
       >
         <Text class="text-xs font-medium text-muted-foreground">Task</Text>
         <If when={long()}>

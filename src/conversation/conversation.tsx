@@ -35,7 +35,7 @@ import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { type SendIntent } from "../composer/send-controls";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models";
 import { folderName } from "../sidebar/model";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 import { compact, short } from "../ui/space";
 
 const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
@@ -63,6 +63,8 @@ export function Conversation(props: { host: Host; id: string }) {
   const turns = computed<Turn[]>((before) => turnsOf(messages(), before), { equals: sameTurns });
   const prompts = computed(() => turns().map((turn) => textOf(turn.messages[0])), { equals: sameStrings });
   const history = computed(() => messages().flatMap((message) => (message.role === "user" ? [textOf(message)] : [])), { equals: sameStrings });
+  // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
+  const lastKey = computed(() => turns().at(-1)?.key);
   const railTurns = computed(() => turns().map((turn, index) => ({ key: turn.key, text: prompts()[index] })), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick.key === b[index].key && tick.text === b[index].text) });
 
   const catalog = modelCatalog(() => props.host);
@@ -132,6 +134,9 @@ export function Conversation(props: { host: Host; id: string }) {
     <ImageDrop count={sender.images().length} onAttach={(added) => sender.setImages([...sender.images(), ...added])} class="flex-1">
       <If when={started()}>
         <ToolScope.Provider value={scope}>
+          {/* Turns keep their objects while unchanged (`turnsOf`) and are matched by key, so an update reaches only the
+              rows that changed; NSH keeps the rows on screen in place as turns come in above them (an older page)
+              while the newest grows below, with no change fed in steps. */}
           <List
             ref={(node) => (list.set(node), position.ref(node))}
             each={turns()}
@@ -149,7 +154,7 @@ export function Conversation(props: { host: Host; id: string }) {
             class="flex-1"
           >
             {(turn, index) => {
-              const last = () => index() === turns().length - 1;
+              const last = () => turn().key === lastKey();
               return (
                 <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
                   <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
@@ -195,7 +200,7 @@ export function Conversation(props: { host: Host; id: string }) {
               accessibilityLabel="Scroll to end"
               onPress={position.toEnd}
               style={material("bar").style}
-              class={`${small} flex-row items-center gap-1.5 rounded-full px-3 ${material("bar").class} hover:bg-accent active:bg-selected ${focusRing}`}
+              class={`${small} flex-row items-center gap-1.5 rounded-full px-3 ${material("bar").class} ${hover("hover:bg-accent")} active:bg-selected ${focusRing}`}
             >
               <Icon icon={ArrowDown} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">Scroll to end</Text>

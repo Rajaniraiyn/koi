@@ -19,7 +19,7 @@ import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { sheeted } from "../ui/picker";
 import { BottomSheet } from "../ui/sheet";
-import { coarse } from "../lib/input";
+import { hardwareKeyboard } from "../lib/input";
 import { cells } from "../lib/traits";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
@@ -227,7 +227,8 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
         accessibilityLabel="Path"
         autoCapitalize="none"
         autoCorrect={false}
-        autoFocus={!coarse()}
+        // Input axis: focus only where it raises no soft keyboard (a hardware keyboard is typing, a phone's Bluetooth one too).
+        autoFocus={hardwareKeyboard()}
       />
       <View
         class="min-h-48 flex-1 rounded-(--radius-control) border border-border"

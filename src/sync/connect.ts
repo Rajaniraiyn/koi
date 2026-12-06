@@ -55,6 +55,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
     if ("data" in event) {
       shown.received += event.data.length;
       shown.output.add(event.data);
+    } else if ("folder" in event) {
+      shown.output.folder = event.folder;
     } else {
       shown.output.ended = true;
       shown.output.exit = event.exit;
@@ -79,7 +81,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
       case "turn":
         return resume(event.session);
       case "terminal":
-        return terminalEvent(event.id, "data" in event ? { data: event.data } : { exit: event.exit });
+        return terminalEvent(event.id, "data" in event ? { data: event.data } : "folder" in event ? { folder: event.folder } : { exit: event.exit });
       case "stream":
         return received(event);
     }
@@ -167,6 +169,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
       } else {
         const kept = shown.output.since();
         if (kept) listener({ data: kept });
+        if (shown.output.folder) listener({ folder: shown.output.folder });
         if (shown.output.ended) listener({ exit: shown.output.exit ?? null });
       }
       shown.listeners.add(listener);

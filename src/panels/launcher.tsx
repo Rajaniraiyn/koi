@@ -8,11 +8,13 @@ import { controlHeight, iconSize } from "../ui/scale";
 import type { PanelKind, Tile, Where } from "./kind";
 import type { Panel } from "./kinds";
 import { keys } from "../app/keys";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 import { Shortcut } from "../ui/shortcut";
+import { ownWidths } from "../ui/space";
 
-/** Launcher widths from which tiles form a grid of two, then three, columns. */
-const gridWidth = { two: 400, three: 640 };
+/** Space: the launcher's own width (not the window's: it sits in a dock or a pane) from which its tiles form a grid of
+ * two, then three, columns. */
+const gridWidth = { two: ownWidths.launcherTwo, three: ownWidths.launcherThree };
 
 export type Offer = Pick<PanelKind<Panel>, "kind" | "name" | "icon" | "tile" | "suggest">;
 
@@ -78,7 +80,7 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
                     accessibilityLabel={offer().name}
                     accessibilityHint={offer().tile.hint(props)}
                     onPress={() => choose(offer().icon, offer().tile)}
-                    class={`flex-1 rounded-(--radius) border border-border bg-card hover:bg-hover active:bg-selected ${focusRing} ${columns() === 1 ? `${controlHeight} flex-row items-center gap-3 px-3 py-2` : "gap-2 p-3"}`}
+                    class={`flex-1 rounded-(--radius) border border-border bg-card ${hover("hover:bg-hover")} active:bg-selected ${focusRing} ${columns() === 1 ? `${controlHeight} flex-row items-center gap-3 px-3 py-2` : "gap-2 p-3"}`}
                   >
                     <View class="flex-row items-center gap-2">
                       <View class="size-7 items-center justify-center rounded-(--radius-control) bg-muted">
@@ -164,7 +166,7 @@ function Row(props: { ref: (node: ViewRef) => void; onFocusIn: () => void; onFoc
         ref={props.ref}
         accessibilityLabel={props.detail ? `${props.title}, ${props.detail}` : props.title}
         onPress={props.onPress}
-        class={`${controlHeight} flex-row items-center gap-2 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected ${focusRing}`}
+        class={`${controlHeight} flex-row items-center gap-2 rounded-(--radius-control) px-2 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
       >
         <Icon icon={props.icon} size={iconSize.inline} class="text-muted-foreground" />
         <Text class="line-clamp-1 shrink text-sm text-foreground">{props.title}</Text>

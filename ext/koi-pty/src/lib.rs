@@ -10,6 +10,8 @@ mod child;
 #[cfg(desktop)]
 mod launch;
 #[cfg(desktop)]
+mod osc;
+#[cfg(desktop)]
 mod terminal;
 
 use std::sync::{Mutex, MutexGuard};
@@ -76,20 +78,35 @@ impl Pty {
         cfg!(desktop) && sys.os.is_desktop()
     }
 
-    /// The next event: output, then its exit; `null` after the exit.
+    /// The next event: all the output that is ready, as one, then its exit; `null` after the exit.
     pub async fn next(this: Instance<Self>) -> Option<PtyEvent> {
-        this.with(|pty| pty.events.clone()).recv().await.ok()
+        let events = this.with(|pty| pty.events.clone());
+        let first = events.recv().await.ok()?;
+        Some(coalesce(first, &events))
     }
 
-    /// Types `data` into the program (keys, pastes, the terminal's answers).
-    pub fn write(&self, data: String) {
+    /// Types `data` into the program (keys, pastes, the terminal's answers). Throws `ERR_INPUT_FULL` (and drops
+    /// `data`) when the program has not read the last 4 MiB typed.
+    pub fn write(&self, data: String) -> Result<(), JsError> {
         #[cfg(desktop)]
-        self.terminal.write(data.into_bytes());
+        return self.terminal.write(data.into_bytes());
         #[cfg(not(desktop))]
-        let _ = data;
+        {
+            let _ = data;
+            Ok(())
+        }
     }
 
-    /// Resizes the terminal to `cols` × `rows` cells (the shell gets SIGWINCH).
+    /// The folder the shell last reported it is in (OSC 7); `null` until it does, or if it never does.
+    pub fn folder(&self) -> Option<String> {
+        #[cfg(desktop)]
+        return self.terminal.folder();
+        #[cfg(not(desktop))]
+        None
+    }
+
+    /// Resizes the terminal to `cols` × `rows` cells (the shell gets SIGWINCH). A size under 2 × 2, as a hidden view
+    /// measures, is ignored: the program keeps the last one.
     pub fn resize(&self, cols: u16, rows: u16) {
         #[cfg(desktop)]
         self.terminal.resize(cols, rows);
@@ -97,11 +114,25 @@ impl Pty {
         let _ = (cols, rows);
     }
 
-    /// Ends the program (SIGHUP, as closing a terminal does; terminated on Windows). Its exit follows as the last event.
+    /// Ends the program and what it started (SIGHUP to its process group, as closing a terminal does; terminated on Windows). Its exit follows as the last event.
     pub fn kill(&self) {
         #[cfg(desktop)]
         self.terminal.kill();
     }
+}
+
+/// What the ready events (up to about 1 MiB of output) amount to as one: their output joined, and the exit if it came.
+fn coalesce(first: PtyEvent, events: &async_channel::Receiver<PtyEvent>) -> PtyEvent {
+    const MOST: usize = 1024 * 1024;
+    let mut event = first;
+    while !event.exited && event.data.as_ref().is_none_or(|data| data.len() < MOST) {
+        let Ok(next) = events.try_recv() else { break };
+        if let Some(more) = next.data {
+            event.data.get_or_insert_with(String::new).push_str(&more);
+        }
+        (event.exited, event.code) = (next.exited, next.code);
+    }
+    event
 }
 
 /// Locks `mutex`, ignoring poisoning: a panicked holder leaves no half-done state here.
@@ -151,7 +182,27 @@ pub fn decode(pending: &mut Vec<u8>, bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use super::{PtyEvent, coalesce, decode};
+
+    fn output(text: &str) -> PtyEvent {
+        PtyEvent { data: Some(text.into()), exited: false, code: None }
+    }
+
+    #[test]
+    fn a_burst_of_output_is_one_event_and_the_exit_ends_it() {
+        let (send, receive) = async_channel::unbounded();
+        for text in ["b", "c"] {
+            send.try_send(output(text)).unwrap();
+        }
+        send.try_send(PtyEvent { data: None, exited: true, code: Some(2) }).unwrap();
+        // Not part of it: nothing follows an exit.
+        send.try_send(output("late")).unwrap();
+        let event = coalesce(output("a"), &receive);
+        assert_eq!(event, PtyEvent { data: Some("abc".into()), exited: true, code: Some(2) });
+        // Without a burst, the event is as it came.
+        let (_send, receive) = async_channel::unbounded();
+        assert_eq!(coalesce(output("a"), &receive), output("a"));
+    }
 
     #[test]
     fn whole_characters_only() {
@@ -189,7 +240,7 @@ mod tests {
             let dir = std::env::temp_dir();
             let (shell, events) = Terminal::login(&system(&granting(&[&shell()])), &dir.to_string_lossy(), 80, 24).unwrap();
             shell.resize(100, 30);
-            shell.write(b"stty size; [ -t 0 ] && pwd && echo \"$TERM\"; exit 3\n".to_vec());
+            shell.write(b"stty size; [ -t 0 ] && pwd && echo \"$TERM\"; exit 3\n".to_vec()).unwrap();
             let (output, code) = events_until_exit(&events);
             assert!(output.contains("30 100"), "{output}");
             assert!(output.contains(&*std::fs::canonicalize(&dir).unwrap().to_string_lossy()), "{output}");
@@ -203,6 +254,83 @@ mod tests {
             shell.kill();
             let (_, code) = events_until_exit(&events);
             assert_eq!(code, None, "a signal ended it");
+        }
+
+        /// A program that never reads its input, in a terminal.
+        fn deaf() -> Terminal {
+            let args = ["-c".to_owned(), "sleep 60".to_owned()];
+            Terminal::program(&system(&granting(&["sh"])), "sh", &args, "/", 80, 24).unwrap().0
+        }
+
+        #[test]
+        fn input_a_program_does_not_read_is_refused_past_the_limit() {
+            let terminal = deaf();
+            let megabyte = || vec![b'x'; 1024 * 1024];
+            // The terminal takes a few KiB and the writer waits on the rest, which stays counted.
+            for _ in 0..4 {
+                terminal.write(megabyte()).unwrap();
+            }
+            let refused = terminal.write(megabyte()).unwrap_err();
+            assert_eq!(refused.code(), Some("ERR_INPUT_FULL"));
+            // Small input is refused too while the queue is full, and the caller was never blocked.
+            assert!(terminal.write(vec![b'y'; 1024 * 1024]).is_err());
+        }
+
+        #[test]
+        fn a_size_a_hidden_view_reports_is_ignored() {
+            let args = ["-c".to_owned(), "sleep 0.5; stty size; exit 0".to_owned()];
+            let (terminal, events) = Terminal::program(&system(&granting(&["sh"])), "sh", &args, "/", 90, 20).unwrap();
+            for (cols, rows) in [(0, 0), (1, 1), (1, 40), (120, 1)] {
+                terminal.resize(cols, rows);
+            }
+            let (output, _) = events_until_exit(&events);
+            assert!(output.contains("20 90"), "{output}");
+        }
+
+        #[test]
+        fn kill_hangs_up_what_the_shell_started() {
+            let args = ["-c".to_owned(), "sleep 300 & echo started $!; wait".to_owned()];
+            let (terminal, events) = Terminal::program(&system(&granting(&["sh"])), "sh", &args, "/", 80, 24).unwrap();
+            let mut output = String::new();
+            let pid = loop {
+                let event = events.recv_blocking().unwrap();
+                output.push_str(&event.data.unwrap_or_default());
+                if let Some(pid) = output.split_once("started ").and_then(|(_, rest)| rest.split_whitespace().next()).and_then(|pid| pid.parse::<i32>().ok()) {
+                    break pid;
+                }
+            };
+            terminal.kill();
+            events_until_exit(&events);
+            // The sleep is not the shell's child process alone: it left with the group (a zombie awaiting init does not count).
+            let gone = || {
+                let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|stat| stat.rsplit(") ").next().and_then(|rest| rest.chars().next()));
+                state.is_none_or(|state| state == 'Z')
+            };
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !gone() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(gone(), "process {pid} outlived its terminal");
+        }
+
+        #[test]
+        fn the_reported_folder_is_kept() {
+            let args = ["-c".to_owned(), r"printf '\033]7;file://host/tmp/koi%%20x\007'; sleep 0.2".to_owned()];
+            let (terminal, events) = Terminal::program(&system(&granting(&["sh"])), "sh", &args, "/", 80, 24).unwrap();
+            assert_eq!(terminal.folder(), None);
+            events_until_exit(&events);
+            assert_eq!(terminal.folder().as_deref(), Some("/tmp/koi x"));
+        }
+
+        #[test]
+        fn a_program_gets_a_utf8_locale() {
+            let args = ["-c".to_owned(), "echo \"[$LANG|$LC_ALL]\"".to_owned()];
+            let (_terminal, events) = Terminal::program(&system(&granting(&["sh"])), "sh", &args, "/", 80, 24).unwrap();
+            let (output, _) = events_until_exit(&events);
+            let locale = output.split_once('[').and_then(|(_, rest)| rest.split_once(']')).map(|(locale, _)| locale.to_owned()).unwrap();
+            // Whatever the machine has, it is UTF-8 when it has any such locale.
+            let utf8 = crate::launch::installed_locales().iter().any(|name| name.to_lowercase().ends_with("utf8") || name.to_lowercase().ends_with("utf-8"));
+            assert!(!utf8 || locale.to_lowercase().contains("utf"), "{locale}");
         }
 
         #[test]

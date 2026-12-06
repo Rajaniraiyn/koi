@@ -1,4 +1,5 @@
-// Test-only app: a terminal panel over a made-up shell that sets a title, echoes input and ends on `exit <code>`.
+// Test-only app: a terminal panel over a made-up shell that sets a title, echoes input, goes to a folder on `cd <path>`
+// and ends on `exit <code>`.
 // Lines show what the host's shells were asked; buttons hide and close the panel.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -6,7 +7,7 @@ import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
-import { keyOf, openPanelIn, type Panel, panelActions, panelsIn, panelTitle, setPanelsIn } from "./index";
+import { keyOf, openPanelIn, type Panel, panelActions, panelDetail, panelsIn, panelTitle, setPanelsIn } from "./index";
 import { TerminalPanel } from "./terminal";
 
 const started = signal<string[]>([]);
@@ -20,6 +21,7 @@ async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty
   const output = new Set<(data: string) => void>();
   const exits = new Set<(code: number | null) => void>();
   let line = "";
+  let folder: string | undefined;
   const end = (code: number | null) => exits.forEach((listener) => listener(code));
   setTimeout(() => output.forEach((listener) => listener(`\x1b]0;shell ${started().length}\x07$ `)), 0);
   return {
@@ -32,12 +34,15 @@ async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty
           continue;
         }
         const exit = /^exit (\d+)$/.exec(line);
+        const cd = /^cd (.+)$/.exec(line);
         line = "";
         if (exit) return end(Number(exit[1]));
+        if (cd) folder = cd[1];
         output.forEach((listener) => listener("\r\n$ "));
       }
     },
     resize: (cols, rows) => size.set(`${cols}x${rows}`),
+    folder: () => folder,
     kill() {
       killed.update((count) => count + 1);
       end(null);
@@ -62,7 +67,7 @@ const shown = () => {
   return id && open && open.kind === "terminal" && !hidden() ? { id, open } : undefined;
 };
 
-const title = () => panelTitle(host, "/work", keyOf(panel)) ?? "none";
+const title = () => [panelTitle(host, "/work", keyOf(panel)) ?? "none", panelDetail(host, "/work", keyOf(panel))].filter(Boolean).join(" in ");
 
 function close() {
   const { [keyOf(panel)]: _, ...rest } = panelsIn(host, "/work").panels;

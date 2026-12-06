@@ -1,12 +1,12 @@
 // The app's presence outside its window: the waiting-sessions count on the badge and tray,
 // session activity as taskbar progress, and a main window that hides on close on macOS.
 import { type Accessor, computed, effect, Notifications } from "nsh";
-import { Application, isAvailable as hasWindows, type MenuItem, Tray, Window, type WindowProgress } from "nsh/desktop";
+import { Application, type MenuItem, Tray, Window, type WindowProgress } from "nsh/desktop";
 import templateIcon from "../assets/tray.svg";
 import colorIcon from "../assets/tray-color.svg";
 import type { Host, SessionInfo } from "../host";
 import { isUnread, settingsOpen } from "./nav";
-import { conventions } from "../lib/traits";
+import { conventions, systemWindows } from "../lib/traits";
 
 /** The sessions waiting on you across `hosts`: an approval pending, or a turn that finished out of sight (reactive). */
 export const waitingCount = (hosts: Host[]) =>
@@ -47,7 +47,8 @@ export function showPresence(hosts: Accessor<Host[]>) {
   const count = computed(() => waitingCount(hosts()));
   // iOS refuses a badge before the notifications' permission, which `notify.ts` asks for.
   effect(() => void Notifications.setBadge(count()).catch(() => {}));
-  if (!hasWindows) return;
+  // Platform class: a tray and window progress belong to the desktops' own windows.
+  if (!systemWindows) return;
   const progress = computed(() => progressFor(hosts().flatMap((host) => host.sessions().flatMap((session) => activityOf(host, session) ?? []))));
   effect(() => Window.get("main")?.set({ progress: progress() }));
   Application.on("reopen", showMain);

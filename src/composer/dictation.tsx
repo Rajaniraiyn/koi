@@ -6,7 +6,7 @@ import { Icon } from "../ui/glyph";
 import { Mic } from "nsh-icon-lucide";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 import { Tip } from "../ui/button";
 
 const available = signal(false);
@@ -53,11 +53,13 @@ export function DictationButton(props: { dictation: Dictation }) {
     <If when={props.dictation.available()}>
       <Button
         accessibilityLabel={label()}
+        // A toggle: listening is its pressed state (content/state), which outranks the hover wash (Input) and is heard.
+        accessibilityState={{ pressed: props.dictation.listening() }}
         onPress={props.dictation.toggle}
         tooltip={<Tip label={label()} />}
-        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${props.dictation.listening() ? "bg-primary" : "hover:bg-hover active:bg-selected"}`}
+        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} active:bg-selected aria-pressed:bg-primary`}
       >
-        <Icon icon={Mic} size={iconSize.control} class={props.dictation.listening() ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground"} />
+        <Icon icon={Mic} size={iconSize.control} class={`text-muted-foreground ${hover("group-hover:text-foreground")} group-aria-pressed:text-primary-foreground`} />
       </Button>
     </If>
   );

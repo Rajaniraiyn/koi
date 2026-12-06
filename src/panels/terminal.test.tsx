@@ -25,6 +25,21 @@ test("a shell that exits says how, and Restart starts another in the same panel"
   await app.waitFor("text:The shell exited with code 3", { state: "gone" });
 });
 
+test("a shell that exits cleanly closes its panel", async () => {
+  const app = await open("./terminal.preview.tsx", desktop);
+  await app.waitFor("text:Started in /work");
+  await app.type("label:Terminal", "exit 0\n");
+  await app.waitFor("label:Terminal", { state: "gone" });
+  expect(app.shows("text:/The shell exited/")).toBe(false);
+});
+
+test("the folder a shell says it is in names its tab over the title it sets, its whole path in the tooltip", async () => {
+  const app = await open("./terminal.preview.tsx", desktop);
+  await app.waitFor("text:Title shell 1");
+  await app.type("label:Terminal", "cd /work/src/app\n");
+  await app.waitFor("text:Title app in /work/src/app");
+});
+
 test("a panel hidden and shown again draws the same shell's output, and closing it ends the shell", async () => {
   const app = await open("./terminal.preview.tsx", desktop);
   await app.waitFor("text:Started in /work");

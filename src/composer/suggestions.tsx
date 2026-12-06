@@ -6,7 +6,7 @@ import { Bot, FileText, SquareSlash, Sparkles, SquareTerminal } from "nsh-icon-l
 import type { SlashCommand } from "../host";
 import { Surface } from "../ui/material";
 import { iconSize, row } from "../ui/scale";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 
 /** A row; `labelIndices` and `detailIndices` are the matched characters (UTF-16 offsets). */
 export type Suggestion = {
@@ -52,7 +52,7 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
               selected={index() === props.highlighted}
               onPress={() => props.onChoose(index())}
               onLayout={({ bounds }) => (rows[index()] = { y: bounds.origin.y, height: bounds.size.height })}
-              class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 hover:bg-hover active:bg-selected selected:bg-selected ${focusRing}`}
+              class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 ${hover("hover:bg-hover")} active:bg-selected selected:bg-selected ${focusRing}`}
             >
               <Icon icon={icons[item().kind]} size={iconSize.inline} class="text-muted-foreground" />
               <Highlighted text={item().label} indices={item().labelIndices} class="shrink-0 text-sm text-foreground" />

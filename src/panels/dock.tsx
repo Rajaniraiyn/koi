@@ -1,21 +1,21 @@
 // The workspace's main pane as nsh's `DockArea`: the conversation in the center, panels in a right and a bottom dock,
 // tabs draggable between groups. The area owns resizing, zoom and keeping content alive; this file is its look and
-// knows no kind of panel (`kinds.tsx`). Groups are islands or flush as Appearance says, and the groups along the
-// window's top carry the one title bar row. Below 600 points the area is compact: the right dock a drawer over the
+// knows no kind of panel (`kinds.tsx`). Each group's tab rail lies on the window's ground and its panels on an island
+// under it (`ui/title-bar.tsx`), or flush as Appearance says; the rails along the window's top are the window's band.
+// Below 600 points the area is compact: the right dock a drawer over the
 // conversation, the bottom one a sheet. A stacked window has no dock: its panels are a page over the conversation
 // (`phone.tsx`), under the shell's header, which is the bar.
 import { cleanup, computed, effect, safeArea, signal, Text, token, untracked, View } from "nsh";
-import { Button, DockArea, type DockAreaLayout, type DockAreaRef, type DockRegion, type DockTab } from "nsh/base";
+import { DockArea, type DockAreaLayout, type DockAreaRef, type DockRegion, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Maximize2, MessageSquare, Minimize2, PanelRight, PanelRightClose, Plus, X } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { hover } from "../lib/input";
-import { cells, conventions } from "../lib/traits";
-import { stacked } from "../ui/space";
-import { Glyph, Icon } from "../ui/glyph";
+import { conventions } from "../lib/traits";
+import { type Space, spaceOf, stacked } from "../ui/space";
 import { material, Surface } from "../ui/material";
-import { iconSize, small } from "../ui/scale";
-import { headerHeight, insetPanes, paneClass, paneTop, TitleBar } from "../ui/title-bar";
+import { bar, barRow, small } from "../ui/scale";
+import { Tab, TabLabel, tabGap } from "../ui/tab";
+import { gap, islandClass, islands as islandsShown, stripHeight, TitleBar } from "../ui/title-bar";
 import {
   closePanelIn,
   conversationKey,
@@ -26,6 +26,7 @@ import {
   openBeside,
   openPanelIn,
   panelActions,
+  panelDetail,
   panelFocused,
   panelsIn,
   panelTitle,
@@ -41,74 +42,32 @@ import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
 import { adoptIds } from "./workarounds";
 import { keys } from "../app/keys";
-import { focusRing } from "../ui/states";
-import { IconButton, Tip } from "../ui/button";
+import { Button, IconButton } from "../ui/button";
 
-function Tab(props: { title: string; icon: string; active: boolean; closable: boolean; onClose: () => void }) {
-  const close = (place: string) => (
-    <Button
-      onPress={props.onClose}
-      accessibilityLabel={`Close ${props.title}`}
-      tooltip={<Tip label="Close tab" />}
-      hitSlop={4}
-      class={`items-center justify-center rounded-sm hover:bg-hover active:bg-selected ${focusRing} ${place}`}
-    >
-      <Glyph icon={X} role="mark" class="text-muted-foreground hover:text-foreground" />
-    </Button>
-  );
+const DragPreview = (props: { title: string; icon: string }) => (
+  <Surface kind="popover" class={`${small} flex-row items-center gap-1.5 rounded-(--radius-control) px-2.5`}>
+    <TabLabel title={props.title} icon={props.icon} active />
+  </Surface>
+);
+
+/** A compact dock's header, a bar as tall as every header (`--bar`): the right drawer runs the window's height, so it
+ * starts under the status bar; both end clear of a landscape phone's side inset. */
+function CompactHeader(props: { title: string; side: Side; onClose: () => void }) {
   return (
-    <View class="flex-1 justify-center px-0.5 py-1">
-      <View
-        class={`${small} flex-row items-center gap-1.5 rounded-(--radius-control) pr-2.5 pl-2 transition-colors ${props.active ? "bg-selected" : "group-hover:bg-hover"}`}
-      >
-        <If when={!cells}>
-          <View class="size-(--icon-sm) items-center justify-center">
-            <Icon
-              icon={props.icon}
-              size={iconSize.inline}
-              class={`${props.active ? "text-foreground" : "text-muted-foreground"} ${hover() && props.closable ? "group-hover:opacity-0" : ""}`}
-            />
-            <If when={hover() && props.closable}>{close("absolute -inset-0.5 opacity-0 group-hover:opacity-100")}</If>
-          </View>
+    <View class={`border-b border-line ${props.side === "right" ? "pt-[env(safe-area-inset-top)]" : ""}`}>
+      {/* An inset and an env length: no class adds the two. */}
+      <View class={`${bar} ${barRow}`} style={{ paddingRight: token("bar-inset") + safeArea().right }}>
+        <Text role="header" class="line-clamp-1 flex-1 pl-(--bar-gap) text-base font-semibold text-foreground">{props.title}</Text>
+        <If when={conventions.dismiss === "done"} else={<IconButton kind="bar" icon={X} label="Close" onPress={props.onClose} />}>
+          <Button variant="plain" size="small" label="Done" onPress={props.onClose} />
         </If>
-        <Text class={`line-clamp-1 max-w-48 text-xs font-medium ${props.active ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"}`}>{props.title}</Text>
-        <If when={!hover() && props.closable && props.active}>{close("-mr-1 size-5")}</If>
       </View>
     </View>
   );
 }
 
-const DragPreview = (props: { title: string; icon: string }) => (
-  <Surface kind="popover" class="flex-row items-center gap-1.5 rounded-(--radius-control) px-2.5 py-1.5">
-    <Icon icon={props.icon} size={iconSize.inline} class="text-muted-foreground" />
-    <Text class="text-xs font-medium text-popover-foreground">{props.title}</Text>
-  </Surface>
-);
-
-/** A compact dock's header, as tall as every header (`headerHeight`): the right drawer runs the window's height, so it
- * starts under the status bar; both end clear of a landscape phone's side inset. */
-function CompactHeader(props: { title: string; side: Side; onClose: () => void }) {
-  return (
-    <View
-      class="flex-row items-center gap-(--bar-gap) border-b border-line pl-4"
-      style={{
-        minHeight: headerHeight() + (props.side === "right" ? safeArea().top : 0),
-        paddingTop: props.side === "right" ? safeArea().top : 0,
-        paddingRight: token("bar-inset") + safeArea().right,
-      }}
-    >
-      <Text role="header" class="line-clamp-1 flex-1 text-base font-semibold text-foreground">{props.title}</Text>
-      <If when={conventions.dismiss === "done"} else={<IconButton icon={X} label="Close" onPress={props.onClose} />}>
-        <Button accessibilityLabel="Done" onPress={props.onClose} class={`h-(--control) justify-center rounded-(--radius-control) px-3 active:opacity-60 ${focusRing}`}>
-          <Text class="text-base font-semibold text-primary">Done</Text>
-        </Button>
-      </If>
-    </View>
-  );
-}
-
-/** nsh's width below which the area presents itself compactly. */
-const compactWidth = 600;
+/** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
+const tabMargin = tabGap / 2;
 
 /**
  * The room the conversation keeps beside and above the docks, and the least a dock gives up for it, in points: beside a
@@ -160,7 +119,10 @@ export function PanelDock(props: {
 
   const width = signal(Number.POSITIVE_INFINITY);
   const height = signal(Number.POSITIVE_INFINITY);
-  const compact = () => width() < compactWidth;
+  // Compact by the area's own width, at the app's one threshold and its settle band (`spaceOf`), so a resize that hovers
+  // on it does not swap the presentation at every step; the area is told rather than left to its own 600.
+  const space = computed<Space>((was) => spaceOf({ width: width(), height: height() }, was));
+  const compact = () => space().width === "compact";
   // The area shows the docks no larger than leaves the conversation its room; the layout keeps the sizes the user chose,
   // which come back as the window grows.
   const fit = computed((): DockAreaLayout => {
@@ -277,37 +239,44 @@ export function PanelDock(props: {
       label={shown("right") ? "Hide secondary sidebar" : "Show secondary sidebar"}
       shortcut={keys.panel}
       onPress={() => toggleIn(areaControls, "right")}
-      class={shown("right") ? "bg-selected" : ""}
+      selected={shown("right")}
     />
   );
 
+  // The rail's start: the window's controls while the sidebar is away, else room so the first tab is `tabGap` in, as far
+  // as two tabs are apart (its slot's margin makes up the rest). Alone, the conversation's header starts the toolbar.
   const Prefix = (tab: DockTab) => (
-    <If when={first(tab) && props.leading}>
-      <TitleBar inset fit>
-        {props.leading?.()}
-      </TitleBar>
+    <If when={first(tab) && props.leading} else={<If when={!alone(tab.panel)}><View style={{ width: tabGap - tabMargin }} /></If>}>
+      <TitleBar fit>{props.leading?.()}</TitleBar>
     </If>
   );
 
   // The rest of a group's tab bar: the conversation's header while it is alone (here rather than in its tab: the tabs
   // scroll at their content's width, so a long title would run under the buttons), New tab, the session's actions,
-  // Maximize, and the secondary sidebar's toggle at the window's top right.
+  // Maximize, and the secondary sidebar's toggle at the window's top right. Its first control is `tabGap` from the last
+  // tab and its last from the rail's end, as its first tab is from the start. In the window's top row its buttons are
+  // the band's; on a strip between islands they are the size of the tabs' close buttons, so the strip is no taller
+  // than its tabs.
   const Toolbar = (tab: DockTab) => {
+    const kind = () => (inRow(tab) ? "bar" : "chip");
+    // After the tabs, the last tab's slot keeps half the gap already.
+    const inset = () => ({ start: alone(tab.panel) ? tabGap : tabGap - tabMargin, end: tabGap });
     const items = () => (
       <>
         {/* The bar's part for the toolbar never shrinks below what it holds, so the header and New tab are out of the
             flow, in the room left: the header truncates where it runs out rather than pushing the buttons off. */}
         <View class="min-w-(--control-sm) flex-1 self-stretch">
-          <View class="absolute inset-0 flex-row items-center gap-0.5">
+          <View class="absolute inset-0 flex-row items-center gap-(--bar-gap)">
             <If when={alone(tab.panel)}>
-              <View class="min-w-0 shrink flex-row items-center self-stretch pr-1 pl-1.5">{props.header()}</View>
+              {/* The header's text starts where a tab's mark does: a tab's padding in. */}
+              <View class="min-w-0 shrink flex-row items-center self-stretch pl-2">{props.header()}</View>
             </If>
-            <IconButton kind="bar" icon={Plus} label="New tab" onPress={() => newTab(tab.panel)} />
+            <IconButton kind={kind()} icon={Plus} label="New tab" onPress={() => newTab(tab.panel)} />
           </View>
         </View>
         <If when={tab.panel === conversationKey}>{props.actions?.()}</If>
         <If when={!compact() && several()}>
-          <IconButton kind="bar" icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => area?.toggleZoom(tab.group)} />
+          <IconButton kind={kind()} icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => area?.toggleZoom(tab.group)} />
         </If>
         <If when={last(tab)}>
           <SidebarToggle />
@@ -315,23 +284,30 @@ export function PanelDock(props: {
       </>
     );
     return (
-      <If when={inRow(tab)} else={<View class="flex-1 flex-row items-center gap-0.5 self-stretch px-1.5">{items()}</View>}>
-        <TitleBar inset class="min-w-0 flex-1">
+      <If
+        when={inRow(tab)}
+        else={
+          <View testID="strip" class="flex-1 flex-row items-center gap-(--bar-gap) self-stretch" style={{ minHeight: stripHeight(), paddingLeft: inset().start, paddingRight: inset().end }}>
+            {items()}
+          </View>
+        }
+      >
+        <TitleBar class="min-w-0 flex-1" inset={inset()}>
           {items()}
         </TitleBar>
       </If>
     );
   };
 
-  // Islands: each group a pane, with half the pane inset around it so two are an inset apart.
-  const islands = () => insetPanes() && !compact();
-  const gap = () => (islands() ? token("pane-inset") / 2 : 0);
-  const placed = () =>
-    islands()
-      ? { marginTop: paneTop() - gap(), marginRight: token("pane-inset") - gap(), marginBottom: token("pane-inset") - gap(), marginLeft: -gap() }
-      : insetPanes()
-        ? { marginTop: paneTop() }
-        : undefined;
+  // Islands: each group's panels on a card under its rail, the rail on the window's ground. Every group keeps half the gap
+  // round it (a DockArea handle takes no room in the flow: its band lies over the groups' margins), so two cards are one
+  // gap apart as the window's edges are from them; the area reaches past its own edges by that half so the rails meet the window's top and the cards its
+  // edge's gap. Compact, the one group shown keeps no margin of its own and the area keeps the gap.
+  const islands = () => islandsShown();
+  const half = () => (islands() && !compact() ? gap() / 2 : 0);
+  const placed = () => (islands() ? { marginTop: -half(), marginRight: gap() - half(), marginBottom: gap() - half(), marginLeft: -half() } : undefined);
+  /** A panel's card: none in a compact drawer or sheet, which is a surface of its own. */
+  const island = (key: string) => (islands() && !(compact() && dockOf(key)) ? `flex-1 ${islandClass}` : "flex-1 bg-background");
 
   const content = (key: string) => {
     const actions = panelActions(props.host, props.workspace, key);
@@ -351,6 +327,7 @@ export function PanelDock(props: {
               open={actions.open}
               replace={actions.replace}
               retitle={actions.retitle}
+              close={() => close(key)}
               focusable={actions.focusable}
             />
           )}
@@ -383,32 +360,40 @@ export function PanelDock(props: {
         adopt();
       }}
       class="flex-1"
+      compact={compact()}
       layout={fit()}
       onLayoutChange={({ layout: next }) => setLayout(chosen(next))}
       onPanelRemove={({ panel }) => closePanelIn(props.host, props.workspace, panel)}
       onDockOpenChange={({ placement, open }) => placement !== "left" && placement !== "center" && presented.update((was) => ({ ...was, [placement]: open }))}
       panels={[{ id: conversationKey, closable: false }]}
-      groupClass={`flex-1 bg-background ${islands() ? "overflow-hidden rounded-(--radius-pane) border border-line shadow-xs" : ""}`}
-      groupStyle={{ margin: gap() }}
-      tabBarClass="flex-row border-b border-line bg-background"
+      groupClass={islands() ? "flex-1" : "flex-1 bg-background"}
+      groupStyle={{ margin: half() }}
+      tabBarClass={islands() ? "flex-row" : "flex-row border-b border-line bg-background"}
       tabClass="group justify-center self-stretch"
       contentClass="flex-1"
       handleClass={islands() ? "" : "bg-line"}
       handleThumbClass={gripClass}
       handleAccessibilityLabel="Resize the panel"
-      dropIndicatorClass="m-1 rounded-(--radius) border border-ring bg-primary/10"
+      dropIndicatorClass="rounded-(--radius-pane) border border-ring bg-primary/10"
       drawerClass={material("sheet").class}
       drawerStyle={material("sheet").style}
       sheetClass={`overflow-hidden rounded-t-(--radius-pane) ${material("sheet").class}`}
       sheetStyle={material("sheet").style}
       backdropClass="bg-scrim"
-      renderPanel={(panel) => (panel.id === conversationKey ? props.conversation() : content(panel.id))}
+      renderPanel={(panel) => (
+        <View testID="island" desktop={{ windowDrag: false }} class={island(panel.id)}>
+          {panel.id === conversationKey ? props.conversation() : content(panel.id)}
+        </View>
+      )}
       // Each part is one view whatever it shows: the area places a component's root by its first kind.
       // Alone in its group, the conversation's tab is empty: its header leads the toolbar.
       renderTab={(tab) => (
         <View class="flex-1">
           <If when={!alone(tab.panel)}>
-            <Tab title={title(tab.panel)} icon={icon(tab.panel)} active={tab.active} closable={closable(tab.panel)} onClose={() => close(tab.panel)} />
+            {/* The tab's slot is the tab's, margins too: a press that slips off a tab never moves the window. */}
+            <View desktop={{ windowDrag: false }} class="flex-1 justify-center" style={{ paddingHorizontal: tabMargin }}>
+              <Tab title={title(tab.panel)} detail={panelDetail(props.host, props.workspace, tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => close(tab.panel)} />
+            </View>
           </If>
         </View>
       )}
@@ -428,7 +413,7 @@ export function PanelDock(props: {
   );
 
   return (
-    <View class={`min-h-0 flex-1 ${islands() ? "" : paneClass()}`} style={placed()} onLayout={({ bounds }) => (width.set(bounds.size.width), height.set(bounds.size.height))}>
+    <View class={`min-h-0 flex-1 ${islands() ? "" : "bg-background"}`} style={placed()} onLayout={({ bounds }) => (width.set(bounds.size.width), height.set(bounds.size.height))}>
       <If when={stacked()} else={<Dock />}>
         <PhonePage />
       </If>

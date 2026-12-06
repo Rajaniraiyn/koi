@@ -129,8 +129,8 @@ export const SwitchRow = (props: { label: string; detail?: string; checked: bool
       onChange={({ checked }) => props.onChange(checked)}
       accessibilityLabel={props.label}
       class={`rounded-full ${focusRing}`}
-      trackClass="w-11 rounded-full bg-input p-0.5 transition-colors checked:bg-primary"
-      thumbClass="size-5 rounded-full bg-white shadow-sm transition-transform checked:translate-x-5"
+      trackClass="w-11 rounded-full bg-input p-0.5 transition-colors motion-reduce:transition-none checked:bg-primary"
+      thumbClass="size-5 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none checked:translate-x-5"
     />
   </Row>
 );

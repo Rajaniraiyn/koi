@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { targetTokens } from "../settings/tokens";
 
 // The title row: the sidebar's, the conversation's (its header, New tab, the session's actions, Maximize) and the
 // secondary sidebar's (its tab, New tab, Maximize, its toggle). None may cover another or be cut off.
@@ -59,15 +60,24 @@ function glyphInset(app: Awaited<ReturnType<typeof open>>, selector: string, gly
   return bar && bar.x + bar.width - (button.x + button.width) + (button.width - glyph) / 2;
 }
 
-test("the secondary sidebar's toggle ends the title row as the other bars' trailing actions do: no divider, the bar's inset from the edge", async () => {
-  // A pointer's dense bar: the same gap from the edge as the sidebar's trailing Hide sidebar.
+test("the secondary sidebar's toggle ends the title row as a rail's controls do: no divider, as far in from the rail's end as its first tab is from its start", async () => {
+  // A pointer's dense rail: the toggle's frame as far from the rail's end as the dock's tab is from its start.
   const desk = await open("../app/shell.preview.tsx", { platform: "linux", width: 1400, height: 760 });
   await desk.waitFor("label:Prompt");
-  const toggle = glyphInset(desk, "label:Hide secondary sidebar", 0);
+  await desk.press("label:Open right panel");
+  await desk.waitFor("id:tab");
+  const toggle = glyphInset(desk, "label:Hide secondary sidebar", desk.layout("label:Hide secondary sidebar")?.width ?? 0);
+  const tab = desk.layout("id:tab");
+  // The rail spans its island: the tab's start is measured from the island's.
+  const island = Array.from({ length: desk.count("id:island") }, (_, index) => desk.layout(`id:island >> nth=${index}`)).find(
+    (each) => each && tab && tab.x >= each.x && tab.x < each.x + each.width,
+  );
   expect(toggle).toBeDefined();
-  expect(toggle).toBe(glyphInset(desk, "label:Hide sidebar", 0));
-  // A phone on its side: a finger's target, its glyph 16 points from the edge (Material's and the phone's headers').
+  expect(toggle).toBe(tab && island ? tab.x - island.x : undefined);
+  // A phone on its side: a finger's target on the same rail, as far in; its glyph (the bar's icon) a target's padding
+  // further, about Material's 16 from the island's edge.
   const phone = await open("../app/shell.preview.tsx", { platform: "android", width: 900, height: 420 });
   await phone.waitFor("label:Prompt");
-  expect(glyphInset(phone, "label:Hide secondary sidebar", 24)).toBe(16);
+  const target = targetTokens("android", "touch");
+  expect(glyphInset(phone, "label:Hide secondary sidebar", target["icon-bar"])).toBe(typeof toggle === "number" ? toggle + (target.control - target["icon-bar"]) / 2 : undefined);
 });

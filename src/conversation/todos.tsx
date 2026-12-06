@@ -1,6 +1,6 @@
 // The turn's latest to-do list (Claude's TodoWrite, Codex's update_plan) over the composer. Desktops and web can also
 // open it as a panel (src/panels/plan.tsx); phones expand in place since a sheet would cover the conversation.
-import { reduceMotion, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, ListTodo, PanelRight, X } from "nsh-icon-lucide";
 import type { Host } from "../host";
@@ -8,6 +8,7 @@ import { type AgentMessage, type AgentPart, parentOf } from "../host/messages";
 import { openPanel } from "../panels";
 import { Glyph, Icon } from "../ui/glyph";
 import { material } from "../ui/material";
+import { paced } from "../ui/motion";
 import { iconSize, small } from "../ui/scale";
 import { cells } from "../lib/traits";
 import { stacked } from "../ui/space";
@@ -67,14 +68,14 @@ const marks: Record<TodoStatus, string> = { pending: Circle, in_progress: Circle
 const said: Record<TodoStatus, string> = { pending: "To do", in_progress: "In progress", completed: "Done" };
 
 export function TodoList(props: { todos: Todo[] }) {
-  const eased = () => (reduceMotion() ? "" : "transition-colors duration-200");
+  const eased = `transition-colors ${paced.state} motion-reduce:transition-none`;
   return (
     <View accessibilityLabel="To-dos" class="gap-1.5">
       <Each of={props.todos} key="index">
         {(todo) => (
           <View accessibilityLabel={`${said[todo().status]}: ${todo().text}`} class="flex-row items-start gap-2">
-            <Icon icon={marks[todo().status]} size={iconSize.inline} class={`mt-0.5 ${eased()} ${todo().status === "in_progress" ? "text-primary" : todo().status === "completed" ? "text-up" : "text-faint"}`} />
-            <Text class={`shrink text-sm ${eased()} ${todo().status === "completed" ? "text-muted-foreground line-through" : todo().status === "in_progress" ? "font-medium text-foreground" : "text-foreground/80"}`}>
+            <Icon icon={marks[todo().status]} size={iconSize.inline} class={`mt-0.5 ${eased} ${todo().status === "in_progress" ? "text-primary" : todo().status === "completed" ? "text-up" : "text-faint"}`} />
+            <Text class={`shrink text-sm ${eased} ${todo().status === "completed" ? "text-muted-foreground line-through" : todo().status === "in_progress" ? "font-medium text-foreground" : "text-foreground/80"}`}>
               {todo().text}
             </Text>
           </View>

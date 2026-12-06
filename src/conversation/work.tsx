@@ -15,7 +15,7 @@ import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
 import { Tool } from "./tool";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 
 const running = (step: Step) => isTool(step) && (step.state === "input-streaming" || step.state === "input-available" || step.state === "approval-responded");
 
@@ -97,9 +97,9 @@ export function Work(props: { steps: Step[]; onApprove: Approve }) {
         content={<View class="ml-1.5 border-l border-border pl-3"><Steps steps={steps()} group={group()} onApprove={props.onApprove} /></View>}
       >
         {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
-        <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 hover:bg-hover active:bg-selected ${focusRing}`}>
+        <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}>
           <Glyph icon={open() ? ChevronDown : ChevronRight} role="inline" class="text-muted-foreground" />
-          <Text class="line-clamp-1 min-w-0 shrink text-sm text-muted-foreground group-hover:text-foreground">{label()}</Text>
+          <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{label()}</Text>
         </Pressable>
       </Collapsible>
     </If>

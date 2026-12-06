@@ -18,7 +18,7 @@ import { Segmented } from "../ui/segmented";
 
 import { Counts } from "../conversation/file-changes";
 import { shortPath } from "../conversation/scope";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 
 /** Uncommitted changes (`git diff`), at `path` when given; with `turn` (a prompt's id, or one reply's), only that turn's tool-call edits. */
 type ChangesData = { kind: "changes"; path?: string; turn?: string };
@@ -253,7 +253,9 @@ function Review(props: {
               <Pressable
                 onPress={() => show(file().path)}
                 accessibilityLabel={file().path}
-                class={`${small} flex-row items-center gap-2 px-3 hover:bg-hover ${selected() === file().path ? "bg-selected" : ""} ${focusRing}`}
+                accessibilityState={{ selected: selected() === file().path }}
+                // Hover (a pointer's only: Input) washes over the selection, as it did (`hover:` outranks `selected:`).
+                class={`${small} flex-row items-center gap-2 px-3 ${hover("hover:bg-hover")} selected:bg-selected ${focusRing}`}
               >
                 <Text class={`w-3 font-mono text-xs ${statuses[file().status][1]}`}>{statuses[file().status][0]}</Text>
                 <Text class="line-clamp-1 shrink text-xs text-foreground">{nameOf(file().path)}</Text>

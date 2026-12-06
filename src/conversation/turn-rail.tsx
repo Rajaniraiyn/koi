@@ -1,8 +1,10 @@
 // A slim column of ticks, one per prompt (a tick stands for a run of turns when they outnumber what fits); the
 // current turn's is longest. Hover previews the prompt, press or wheel jumps, Mod+Alt+Up/Down step from anywhere.
-import { reduceMotion, signal, Text, View, type WheelEvent } from "nsh";
+import { signal, Text, View, type WheelEvent } from "nsh";
 import { Tooltip } from "nsh/base";
 import { appKey } from "../ui/app-keys";
+import { paced } from "../ui/motion";
+import { hover } from "../ui/states";
 
 export const turnKeys = { previous: "mod+alt+up", next: "mod+alt+down" };
 
@@ -16,9 +18,11 @@ export const previewOf = (text: string) => {
   return flat.length > previewLength ? `${flat.slice(0, previewLength - 1).trimEnd()}…` : flat || "Prompt with images";
 };
 
+/** The ticks that fit `height`, each a run of turns; none before the rail is measured, where a long session would
+ * otherwise make a tick for each of its turns only to merge them a layout later. */
 export function ticksOf(count: number, height: number): { first: number; last: number }[] {
-  const fit = height > 0 ? Math.max(2, Math.floor(height / leastRoom)) : count;
-  const ticks = Math.min(count, fit);
+  const ticks = Math.min(count, Math.max(2, Math.floor(height / leastRoom)));
+  if (height <= 0) return [];
   return Array.from({ length: ticks }, (_, tick) => ({ first: Math.floor((tick * count) / ticks), last: Math.floor(((tick + 1) * count) / ticks) - 1 }));
 }
 
@@ -67,10 +71,11 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
           if (next.steps) step(next.steps);
         }}
         onMouseLeave={() => hovered.set(undefined)}
-        class={`w-6 self-stretch justify-center px-1 opacity-50 hover:opacity-100 ${reduceMotion() ? "" : "transition-opacity duration-150"}`}
+        class={`w-6 self-stretch justify-center px-1 opacity-50 ${hover("hover:opacity-100")} transition-opacity ${paced.quick} motion-reduce:transition-none`}
       >
         <View class="max-h-full">
-          <Each of={ticks()} key={(tick) => `${tick.first}-${tick.last}`}>
+          {/* By place: a new turn moves every shared tick's range, and the ticks follow it in place instead of being remade. */}
+          <Each of={ticks()} key="index">
             {(tick, index) => {
               const turn = () => props.turns[turnOf(tick())];
               const current = () => index() === currentTick();

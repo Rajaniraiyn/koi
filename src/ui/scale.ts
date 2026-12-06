@@ -12,9 +12,8 @@ export const tiny = "h-(--control-xs) min-w-(--control-xs)";
 /** A list row; `rowLarge` one with a detail line. */
 export const row = "min-h-(--row)";
 export const rowLarge = "min-h-(--row-lg)";
-/** A bar over a page or panel, as tall as the scale's: `--bar`, `--bar-short` in a short room. */
+/** A bar over a page or panel, as tall as the scale's `--bar`, which is the short one in a short room (`roomTokens`). */
 export const bar = "min-h-(--bar)";
-export const shortBar = "min-h-(--bar-short)";
 /** A bar's row: its controls `--bar-inset` from its edges and `--bar-gap` apart. */
 export const barRow = "flex-row items-center px-(--bar-inset) gap-(--bar-gap)";
 
@@ -61,3 +60,8 @@ type Frame = "control" | "button" | "control-sm" | "control-xs" | "row";
 export const slopFor = (frame: Frame) => Math.max(0, (token("target") - token(frame)) / 2);
 /** A chip's (`control-xs`) slop. */
 export const hitSlop = () => token("hit-slop");
+
+/** A rounded thing nested in a rounded one (a tab on its island, a segment's thumb in its track, a row in a popover),
+ * `inset` from its edge: its radius, so the two curves share a centre. Past the outer radius the curve would vanish, so
+ * it keeps `least` (a control's softest corner). */
+export const concentric = (outer: number, inset: number, least = 4) => Math.max(least, outer - inset);

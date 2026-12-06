@@ -24,7 +24,9 @@ export const cells = platform.idiom === "terminal";
 
 // Services: what the platform really offers, not what a screen size suggests.
 
-/** The OS opens windows of the app's own (Settings in its own window, the last session reopened): the desktop OSes. */
+/** The OS opens windows of the app's own (Settings in its own window, the last session reopened) and has the window
+ * and menu APIs of `nsh/desktop` (its `isAvailable`): the desktop OSes, not a browser or a terminal. Read this, never
+ * `isAvailable`, so this module stays the one that knows the platform. */
 export const systemWindows = platform.desktop && os !== "web" && !cells;
 /** This machine runs agents and terminals of its own: the desktop OSes, in a window or a terminal. Phones, tablets and
  * browsers drive other machines. */
@@ -54,6 +56,9 @@ export const glass = (os === "ios" || os === "macos") && major >= 26;
 export const visualEffects = os === "macos";
 /** Surfaces are bounded by Material's elevation, not a hairline (Android). */
 export const elevation = os === "android";
+/** Bottom sheets are opaque, Material's surface container (Android): a sheet's popup draws no backdrop blur there, so
+ * the translucent sheet material would show the page through it. */
+export const opaqueSheets = os === "android";
 /** A backdrop blur draws: not in a terminal, not on Linux (GTK), not on Android before API 31. */
 export const blurs = !cells && os !== "linux" && !(os === "android" && major < 31);
 /** Backdrop blurs take a mask (a progressive blur from layers): not on Windows. */
@@ -75,8 +80,9 @@ export interface Conventions {
   largeTitles: boolean;
   /** How a short choice (the model picker) is offered: the system's own menu (iOS), else the app's popover or sheet. */
   picker: "system" | "drawn";
-  /** What a right click on an item opens: the OS's own context menu where it sits with the app (macOS, Windows), the
-   * app's drawn menu elsewhere (GTK's would not wear the app's theme). */
+  /** What a right click on an item opens: the OS's own context menu where it sits with the app (macOS, Windows, in a
+   * window of their own), the app's drawn menu elsewhere (GTK's would not wear the app's theme; a terminal or a browser
+   * has no system menus). */
   contextMenu: "system" | "drawn";
   /** Where transient notices appear: Material's snackbar at the bottom, a banner from the top elsewhere. */
   toast: "bottom" | "top";
@@ -93,6 +99,8 @@ export interface Conventions {
   windowControls: "inset" | "flush" | "system" | "none";
   /** An overflow menu's icon: Material's and GNOME's vertical dots, Apple's and Windows' horizontal ones. */
   overflowIcon: "horizontal" | "vertical";
+  /** The command that shows a file in its folder, by the file manager's name: Finder, Explorer, else the desktop's. */
+  revealLabel: string;
 }
 
 const common: Conventions = {
@@ -108,6 +116,7 @@ const common: Conventions = {
   closeHides: false,
   windowControls: systemWindows ? "system" : "none",
   overflowIcon: "horizontal",
+  revealLabel: "Open Containing Folder",
 };
 
 export const conventions: Conventions = {
@@ -115,8 +124,8 @@ export const conventions: Conventions = {
   ...platform.select<Partial<Conventions>>({
     ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive" },
     android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical" },
-    macos: { backIcon: "chevron", trayIcon: "template", contextMenu: "system", closeHides: true, windowControls: systemWindows ? "inset" : "none" },
-    windows: { dialogButtons: "primary-first", contextMenu: "system", windowControls: systemWindows ? "flush" : "none" },
+    macos: { backIcon: "chevron", trayIcon: "template", contextMenu: systemWindows ? "system" : "drawn", closeHides: true, windowControls: systemWindows ? "inset" : "none", revealLabel: "Show in Finder" },
+    windows: { dialogButtons: "primary-first", contextMenu: systemWindows ? "system" : "drawn", windowControls: systemWindows ? "flush" : "none", revealLabel: "Show in Explorer" },
     linux: { overflowIcon: "vertical" },
     default: {},
   }),

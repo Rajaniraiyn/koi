@@ -38,3 +38,19 @@ test("for a finger in a compact room it is a sheet whose header holds Add and th
   await app.press("role:button[Add me]");
   await app.waitFor("text:Chosen: /home/me");
 });
+
+// Input: the path takes the focus as the picker opens only while a hardware keyboard types, so a phone's soft keyboard
+// does not rise over the folders (and a phone with a keyboard, or a desktop, types at once).
+test("the path is focused on opening where a hardware keyboard types, not on a phone with only its soft keyboard", async () => {
+  // A key goes to the focused input, if there is one.
+  const mac = await open("./folder-picker.preview.tsx", desktop);
+  await mac.waitFor("text:projects");
+  const was = mac.value("label:Path");
+  await mac.keyboard.press("x");
+  expect(mac.value("label:Path")).toBe(`${was}x`);
+  const phone = await open("./folder-picker.preview.tsx", { platform: "android" });
+  await phone.waitFor("label:Add a workspace >> text:projects");
+  const before = phone.value("label:Path");
+  await phone.keyboard.press("x");
+  expect(phone.value("label:Path")).toBe(before);
+});

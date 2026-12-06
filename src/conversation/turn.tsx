@@ -14,7 +14,7 @@ import { Button } from "../ui/button";
 import { Glyph, Icon } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 import type { Approve } from "./approval";
 import { disclosure, stepsOpen } from "./disclosure";
 import { Counts } from "./file-changes";
@@ -125,7 +125,7 @@ function SummaryFace(props: { summary: Summary; live: boolean; open: boolean; op
       <If when={props.live} else={<Icon icon={ListChecks} size={iconSize.inline} class="text-muted-foreground" />}>
         <Spinner size={iconSize.inline} />
       </If>
-      <Text class={`text-sm text-muted-foreground tabular-nums ${props.opens ? "group-hover:text-foreground" : ""}`}>{props.summary.clause}</Text>
+      <Text class={`text-sm text-muted-foreground tabular-nums ${props.opens ? hover("group-hover:text-foreground") : ""}`}>{props.summary.clause}</Text>
       <If when={props.summary.detail.length ? props.summary.detail.join(" · ") : undefined}>
         {(detail) => <Text class="line-clamp-1 min-w-0 shrink text-sm text-muted-foreground tabular-nums">{`· ${detail()}`}</Text>}
       </If>
@@ -172,7 +172,7 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
             onPress={toggle}
             accessibilityLabel={summary().sentence}
             accessibilityState={{ expanded: open(), busy: props.live }}
-            class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center self-start rounded-(--radius-control) px-1.5 hover:bg-hover active:bg-selected ${focusRing}`}
+            class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
           >
             <SummaryFace summary={summary()} live={props.live} open={open()} opens />
           </Pressable>
@@ -215,10 +215,10 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
           <Pressable
             onPress={() => openPanel(at().host, at().session, { kind: "changes", turn: props.turnKey })}
             accessibilityLabel={`${said()}, ${props.files.added} lines added, ${props.files.removed} removed`}
-            class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 hover:bg-hover active:bg-selected ${focusRing}`}
+            class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
           >
             <Icon icon={FileDiff} size={iconSize.inline} class="text-muted-foreground" />
-            <Text class="text-xs text-foreground/80 group-hover:text-foreground">{said()}</Text>
+            <Text class={`text-xs text-foreground/80 ${hover("group-hover:text-foreground")}`}>{said()}</Text>
             <Counts added={props.files.added} removed={props.files.removed} />
           </Pressable>
         )}

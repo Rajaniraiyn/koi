@@ -1,7 +1,8 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type TouchPointer } from "nsh/test";
 
-// The form follows the gesture and the OS's conventions, never the device: the same Linux window gives a finger the
-// sheet and a mouse the drawn menu; macOS's right click is the system's menu; Android's long press is the app's sheet.
+// The form follows the gesture, the room and the OS's conventions, never the device: a finger gets the sheet only in a
+// compact room (`sheeted()`: Input and Space), so a touch laptop's or a tablet's long press gets the drawn menu at the
+// finger and a phone's the sheet; macOS's right click is the system's menu.
 const linux = { platform: "linux", width: 900, height: 700 } as const;
 const sheet = "label:Fix the build";
 
@@ -31,7 +32,7 @@ test("the item's sheet drags down to dismiss, and a hardware Escape closes it", 
   expect(app.shows("text:Chose: none")).toBe(true);
 });
 
-test("on Linux a right click with a mouse opens the drawn menu at the pointer, quick actions first; a long press there still gets the sheet", async () => {
+test("on Linux a right click with a mouse opens the drawn menu at the pointer, quick actions first; a touch laptop's long press gets the same menu", async () => {
   const app = await open("./actions.preview.tsx", linux);
   await app.rightClick("label:Session row");
   await app.waitFor("role:menuitem[Rename]");
@@ -43,9 +44,17 @@ test("on Linux a right click with a mouse opens the drawn menu at the pointer, q
   await app.press("role:menuitem[Rename]");
   await app.waitFor("text:Chose: rename");
   await app.waitFor("role:menuitem[Rename]", { state: "gone" });
-  // A touch screen on the same laptop.
+  // A touch screen on the same laptop: a wide room, so the drawn menu at the finger, never the sheet.
+  await app.longPress("label:Session row");
+  await app.waitFor("role:menuitem[Rename]");
+  expect(app.shows(sheet)).toBe(false);
+});
+
+test("a narrow desktop window: a touch screen's long press there gets the sheet, as a phone's does", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "linux", width: 390, height: 700 });
   await app.longPress("label:Session row");
   await app.waitFor(`${sheet} >> text:Rename`);
+  expect(app.menu()).toBeNull();
 });
 
 test("on macOS a right click opens the system's context menu, grouped by separators", async () => {
@@ -56,7 +65,7 @@ test("on macOS a right click opens the system's context menu, grouped by separat
   await app.waitFor("text:Chose: share");
 });
 
-test("a menu button gives a mouse the anchored menu and a finger the sheet", async () => {
+test("a menu button gives a mouse the anchored menu and a phone's finger the sheet", async () => {
   const app = await open("./actions.preview.tsx", linux);
   // Headless presses are a finger's: the keyboard opens it with the mouse still the pointer in use.
   await app.keyboard.press("tab");
@@ -104,4 +113,58 @@ test("a short picker takes the model picker's surface: anchored by a wide room, 
   // The system's button covers the trigger (it cannot be opened headless): no drawn menu is there.
   await ios.waitFor("label:Mode: ask");
   expect(ios.shows("role:menuitemradio[Accept edits]")).toBe(false);
+});
+
+// The axes, one at a time: the sheet is a finger's in a compact room, and nothing else's.
+const finger = (target: string): TouchPointer[] => [{ id: 1, actions: [{ type: "down", target }, { type: "up" }] }];
+
+test("a touch laptop: after a finger's tap the picker and the menu button still anchor (a wide room), the picker's rows lose the hover", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "linux", width: 1280, height: 800 });
+  await app.touch(finger("text:Fix the build"));
+  await app.waitFor("text:pointer touch");
+  await app.press("label:Mode: ask");
+  await app.waitFor("role:menuitemradio[Accept edits]");
+  expect(app.shows("label:Mode sheet height")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitemradio[Accept edits]", { state: "gone" });
+  await app.press("role:button[More]");
+  await app.waitFor("role:menuitem[Rename]");
+  expect(app.shows("label:More sheet height")).toBe(false);
+});
+
+test("a landscape phone: a finger's picker is a popover, the room is wide", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "android", width: 844, height: 390 });
+  await app.press("label:Mode: ask");
+  await app.waitFor("role:menuitemradio[Accept edits]");
+  expect(app.shows("label:Mode sheet height")).toBe(false);
+});
+
+test("a phone with a mouse: the surfaces anchor, the compact room alone does not make a sheet", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "android", width: 390, height: 844 });
+  await app.waitFor("text:surface sheet");
+  // A headless press is a finger's, so the probe reads the rule the surfaces open by.
+  await app.press("label:Use a mouse");
+  await app.waitFor("text:pointer mouse");
+  await app.waitFor("text:surface anchored");
+});
+
+test("selection precedence: a chosen picker row keeps its fill under the pointer, an unchosen one takes the hover's", async () => {
+  const app = await open("./actions.preview.tsx", linux);
+  await app.press("label:Mode: ask");
+  await app.waitFor("role:menuitemradio[Accept edits]");
+  const chosen = "role:menuitemradio[Ask first]";
+  const other = "role:menuitemradio[Accept edits]";
+  const fill = (selector: string) => app.viewStyle(selector)?.backgroundColor ?? undefined;
+  const selected = fill(chosen);
+  expect(selected).toBeDefined();
+  // The press was a finger's; a mouse that moves on the page after its echo brings the hover back.
+  await app.wait(1000);
+  await app.hover("text:Fix the build");
+  await app.waitFor("text:pointer mouse");
+  await app.hover(other);
+  await app.waitUntil(() => fill(other) !== undefined);
+  expect(fill(other)).not.toBe(selected);
+  await app.hover(chosen);
+  await app.waitUntil(() => fill(other) === undefined);
+  expect(fill(chosen)).toBe(selected);
 });

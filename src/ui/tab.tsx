@@ -1,0 +1,78 @@
+// A pane group's tab, on its rail on the window's ground. One look for every group (the center's, a dock's, the compact
+// strip's): as tall as a small control, its name one line in the controls' type that truncates (the whole of it in the
+// tooltip), its close button always laid out at its end so the tab never changes width, shown on the active tab and
+// under the pointer, and always with a finger; a middle click closes it too. The active tab wears the island's surface,
+// so it reads as the top of the card under it, and its corners nest in the card's: `tabGap` in from its side, the
+// card's radius less that.
+import { Text, token, View } from "nsh";
+import { Button } from "nsh/base";
+import { X } from "nsh-icon-lucide";
+import { cells } from "../lib/traits";
+import { Tip } from "./button";
+import { Icon } from "./glyph";
+import { concentric, iconSize, slopFor, small, tiny } from "./scale";
+import { focusRing, hover as hovering } from "./states";
+import { islands } from "./title-bar";
+import { type } from "./type";
+
+/** Between two tabs on a rail, and from the rail's ends to its first tab and its last control: one room. */
+export const tabGap = 4;
+/** On an island's rail, nested in the island's corner `tabGap` in; flush, a control's. */
+export const tabRadius = () => (islands() ? concentric(token("radius-pane"), tabGap) : token("radius-control"));
+/** The close button's room from the tab's end (and, centered, its top and bottom), for its corners to nest in the tab's. */
+const closeInset = () => (token("control-sm") - token("control-xs")) / 2;
+
+/** The tab's edge, inside which its padding lies. */
+const border = 1;
+
+/** A tab's name and mark, without its frame. On a rail they follow the tab's selection (the dock area's tab is the
+ * `group`, `aria-selected` on the active one, which outranks hover); `active` draws them selected outside a rail (the
+ * drag preview). */
+export const TabLabel = (props: { title: string; icon: string; active?: boolean }) => (
+  <>
+    <If when={!cells}>
+      <View class="size-(--icon-sm) items-center justify-center">
+        <Icon icon={props.icon} size={iconSize.inline} class={props.active ? "text-foreground" : "text-muted-foreground group-aria-selected:text-foreground"} />
+      </View>
+    </If>
+    <Text
+      class={`line-clamp-1 max-w-48 shrink ${type.label} font-medium ${
+        props.active ? "text-foreground" : `text-muted-foreground ${hovering("group-hover:text-foreground")} group-aria-selected:text-foreground`
+      }`}
+    >
+      {props.title}
+    </Text>
+  </>
+);
+
+export function Tab(props: { title: string; icon: string; closable: boolean; onClose: () => void; detail?: string }) {
+  return (
+    <View
+      testID="tab"
+      onMouseUp={(event) => event.button === "middle" && props.closable && props.onClose()}
+      tooltip={<Tip label={props.title} detail={props.detail} />}
+      // The mark's side reads heavier than the name's end, so the name's end keeps a little more room (2.5 to 2).
+      class={`${small} min-w-0 flex-row items-center gap-1.5 border border-transparent pl-2 transition-colors motion-reduce:transition-none ${props.closable ? "" : "pr-2.5"} ${hovering(
+        "group-hover:bg-hover",
+      )} group-aria-selected:border-line group-aria-selected:bg-background group-aria-selected:shadow-xs`}
+      style={{ borderRadius: tabRadius(), paddingRight: props.closable ? closeInset() - border : undefined }}
+    >
+      <TabLabel title={props.title} icon={props.icon} />
+      <If when={props.closable}>
+        {/* Laid out always; seen on the active tab, under the pointer and with the keyboard's focus (a finger sees it always). */}
+        <Button
+          onPress={props.onClose}
+          accessibilityLabel={`Close ${props.title}`}
+          hitSlop={slopFor("control-xs") || undefined}
+          tooltip={<Tip label={`Close ${props.title}`} />}
+          class={`group/close ${tiny} items-center justify-center ${hovering("hover:bg-hover")} active:bg-selected ${focusRing} ${hovering(
+            "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-aria-selected:opacity-100",
+          )}`}
+          style={{ borderRadius: concentric(tabRadius(), closeInset()) }}
+        >
+          <Icon icon={X} size={iconSize.inline} class={`text-muted-foreground ${hovering("group-hover/close:text-foreground")}`} />
+        </Button>
+      </If>
+    </View>
+  );
+}

@@ -16,8 +16,11 @@ export type PanelProps<P> = Where & {
   open: (panel: Panel) => void;
   /** Puts a panel in this one's place (the launcher's choice). */
   replace: (panel: Panel) => void;
-  /** Names the panel's tab while it shows (a page's title, a shell's) over its own; `undefined` gives its own back. */
-  retitle: (title?: string) => void;
+  /** Names the panel's tab while it shows (a page's title, a shell's folder) over its own, `detail` its tooltip's second
+   * line (the folder's whole path); `undefined` gives its own back. */
+  retitle: (title?: string, detail?: string) => void;
+  /** Closes the panel, as its tab's Close does (a shell that ended cleanly). */
+  close: () => void;
   /** Says how it takes the keyboard focus (a shell's input) when asked to (Mod+`), while it shows; returns the undoing. */
   focusable: (focus: () => void) => () => void;
 };

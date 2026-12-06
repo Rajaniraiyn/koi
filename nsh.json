@@ -6,6 +6,14 @@
   "entry": "app.tsx",
   "icon": "src/assets/icon.png",
   "theme": "theme.json",
+  "tailwind": {
+    "breakpoints": {
+      "medium": 600,
+      "expanded": 840,
+      "large": 1200,
+      "xlarge": 1600
+    }
+  },
   "schemes": [
     "koi"
   ],

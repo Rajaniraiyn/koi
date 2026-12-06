@@ -12,6 +12,7 @@
       "target": "24px",
       "row": "28px",
       "row-lg": "44px",
+      "row-gap": "2px",
       "bar": "40px",
       "bar-short": "32px",
       "bar-inset": "8px",
@@ -50,7 +51,6 @@
       "completion-width": "400px",
       "pane-inset": "8px",
       "blur-bar": "14px",
-      "compact-width": "600px",
       "compact-height": "500px"
     },
     "light": {

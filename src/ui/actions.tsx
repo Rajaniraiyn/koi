@@ -5,7 +5,8 @@
 //   from one list of grouped `Action`s.
 //   - With a pointer, a right click or the button opens an anchored menu: the OS's own context menu where it sits
 //     with the app (`conventions.contextMenu`: macOS, Windows), else the drawn menu in the popover material.
-//   - With a finger, a long press (or the button) opens the app's bottom sheet, Discord's way: optional quick actions
+//   - With a finger in a compact room (`sheeted()`), a long press (or the button) opens the app's bottom sheet,
+//     Discord's way (a finger in a wide room gets the drawn menu at the finger, as iPadOS and Android tablets do): optional quick actions
 //     on top, then the groups as cards, dragged down to dismiss, with a haptic where the OS has them. Never Android's
 //     popup menu, whose colours are the system's, not the app's.
 // - Choosing a value (a model, a permission mode, a workspace): `Picker` or `PickerPanel` (`picker.tsx`). It is an
@@ -16,11 +17,11 @@
 // - Going somewhere: a page pushed on the `NavStack` when the layout is stacked, a pane beside the content when there
 //   is room. Never a sheet or a menu.
 //
-// Each form is decided as it opens, from the gesture that opened it. A phone with a mouse gets the menu and a touch
-// laptop's long press gets the sheet.
+// Each form is decided as it opens, from the gesture that opened it and the room. A phone with a mouse gets the menu, a
+// phone's finger the sheet, and a touch laptop's or a tablet's long press the drawn menu at the finger.
 import { context, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 import { Button, ContextMenu as BaseContextMenu, Menu as BaseMenu, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
-import { isAvailable as hasSystemMenus, Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
+import { Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Haptics } from "nsh/mobile";
 import { Icon } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
@@ -29,6 +30,7 @@ import { cells, conventions, haptics } from "../lib/traits";
 import { material } from "./material";
 import { controlHeight, iconSize, row } from "./scale";
 import { BottomSheet } from "./sheet";
+import { stacked } from "./space";
 import { hover } from "./states";
 
 export type Action<Id extends string = string> = {
@@ -79,7 +81,13 @@ export const KeepsFocus = (props: { children: JSX.Element }) => <View focusable=
 /** A menu trigger inside `ActionsMenu` (`MenuTrigger`) reports its view here, so a choice hears where it came from. */
 export const ActionAnchor = context<((ref: ViewRef) => void) | undefined>(undefined);
 
-const systemContextMenu = hasSystemMenus && conventions.contextMenu === "system";
+/** OS: the OS's own context menu on a right click (macOS, Windows in a window of their own; `conventions.contextMenu`). */
+const systemContextMenu = conventions.contextMenu === "system";
+
+/** Whether a surface (a choice's, an item's actions) opens as the bottom sheet: a finger (Input: `coarse()`) in a compact
+ * room (Space: `stacked()`), which it reaches and drags away. A finger on a tablet, an unfolded foldable or a touch
+ * laptop gets the anchored popover or menu; so does a phone with a mouse. The one rule for every Koi surface. */
+export const sheeted = () => coarse() && stacked();
 
 /** The drawn menu's popup, of the popover material. Read in a binding: the material's blur reads the theme's tokens,
  * which a module's top level runs before (a `blur(NaNpx)` there). */
@@ -146,13 +154,13 @@ export function MenuRows<Id extends string>(props: { groups: readonly ActionGrou
                 checked={action().checked}
                 role={action().checked === undefined ? undefined : "menuitemradio"}
                 accessibilityLabel={action().accessibilityLabel ?? action().label}
-                class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 ${action().checked ? "bg-selected" : ""} ${hover("hover:bg-accent data-destructive:hover:bg-down-tint")} focus:bg-accent data-destructive:focus:bg-down-tint disabled:opacity-40`}
+                class={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 checked:bg-selected ${hover("hover:bg-accent data-destructive:hover:bg-down-tint")} focus:bg-accent data-destructive:focus:bg-down-tint disabled:opacity-40`}
               >
                 <If when={action().icon}>
                   {(icon) => <Icon icon={icon()} size={iconSize.control} class="text-muted-foreground group-data-destructive:text-destructive" />}
                 </If>
                 <View class="min-w-0 flex-1">
-                  <Text class={`text-sm text-popover-foreground group-data-destructive:text-destructive ${action().checked ? (cells ? "font-bold" : "font-medium") : ""}`}>{action().label}</Text>
+                  <Text class={`text-sm text-popover-foreground group-data-destructive:text-destructive ${cells ? "group-checked:font-bold" : "group-checked:font-medium"}`}>{action().label}</Text>
                   <If when={action().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
                 </View>
                 <If when={action().shortcut}>{(shortcut) => <Text class="text-xs text-faint">{keymap.label(shortcut())}</Text>}</If>
@@ -174,11 +182,11 @@ function SheetRow<Id extends string>(props: { action: Action<Id>; onSelect: (id:
       role={props.action.checked === undefined ? undefined : "menuitemradio"}
       accessibilityState={props.action.checked === undefined ? undefined : { checked: props.action.checked }}
       accessibilityLabel={props.action.accessibilityLabel ?? props.action.label}
-      class={`${row} flex-row items-center gap-3 px-4 py-2 ${props.action.checked ? "bg-selected" : ""} active:bg-selected disabled:opacity-40`}
+      class={`group ${row} flex-row items-center gap-3 px-4 py-2 checked:bg-selected active:bg-selected disabled:opacity-40`}
     >
       <If when={props.action.icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class={props.action.destructive ? "text-destructive" : "text-muted-foreground"} />}</If>
       <View class="min-w-0 flex-1">
-        <Text class={`text-base ${tone()} ${props.action.checked ? "font-medium" : ""}`}>{props.action.label}</Text>
+        <Text class={`text-base ${tone()} group-checked:font-medium`}>{props.action.label}</Text>
         <If when={props.action.detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
       </View>
     </Button>
@@ -242,8 +250,9 @@ export function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "on
 const buzz = () => haptics && Haptics.impact("medium");
 
 /**
- * The actions on an item: a right click opens them anchored at the pointer, a long press opens the sheet (with a
- * haptic). Keyboard users reach them with Shift+F10 or the Menu key where the OS has it (the drawn menu).
+ * The actions on an item: a right click opens them anchored at the pointer; a long press (with a haptic) opens the sheet
+ * in a compact room (`sheeted()`), else the drawn menu at the finger, as iPadOS and Android tablets do. Keyboard users
+ * reach them with Shift+F10 or the Menu key where the OS has it (the drawn menu).
  */
 export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?: boolean; children: JSX.Element }) {
   const menu = signal(false);
@@ -267,8 +276,11 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
         open={menu()}
         disabled={off()}
         onOpenChange={({ open, reason }) => {
-          // A held finger: the sheet, never the system's or a drawn popup.
-          if (open && reason === "longPress") return (buzz(), sheet.set(true));
+          // A held finger: never the system's popup. In a compact room the sheet, else the drawn menu at the finger.
+          if (open && reason === "longPress") {
+            buzz();
+            if (sheeted()) return sheet.set(true);
+          }
           menu.set(open);
         }}
         margin={8}
@@ -284,8 +296,9 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
 }
 
 /**
- * The actions behind a button (a "more" button, a menu of commands): the anchored drawn menu with a pointer, the sheet
- * with a finger, decided by the press that opens it. `onClose` hears which action closed it, none when dismissed.
+ * The actions behind a button (a "more" button, a menu of commands): the sheet for a finger in a compact room
+ * (`sheeted()`, as the pickers), else the anchored drawn menu, decided by the press that opens it. `onClose` hears
+ * which action closed it, none when dismissed.
  */
 export function ActionsMenu<Id extends string>(
   props: ActionsProps<Id> & {
@@ -293,8 +306,6 @@ export function ActionsMenu<Id extends string>(
     accessibilityLabel: string;
     placement?: "top" | "bottom";
     onClose?: (chosen?: Id) => void;
-    /** Whether a press opens the sheet rather than the menu (default: a finger pressed, `coarse()`). */
-    sheeted?: () => boolean;
   },
 ) {
   const menu = signal(false);
@@ -306,7 +317,6 @@ export function ActionsMenu<Id extends string>(
     chosen = id;
     props.onSelect(id, anchor);
   };
-  const sheeted = () => (props.sheeted ?? coarse)();
   // Each opening starts with nothing chosen.
   effect(() => {
     if (menu() || sheet()) chosen = undefined;

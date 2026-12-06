@@ -2,7 +2,7 @@
 // pushed over the shell elsewhere (`SettingsPage`, a route of `pages`): beside each other where there is room, the
 // list alone and each page pushed over it where the room is stacked. Which pages show follows the input (Keyboard,
 // while a hardware keyboard types), and how they group their rows follows the OS (`parts.tsx`).
-import { computed, keymap, safeArea, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { NavPage } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "../ui/glyph";
@@ -17,7 +17,7 @@ import { Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
 import { iconSize } from "../ui/scale";
-import { short, stacked } from "../ui/space";
+import { ownWidths, Region, short, stacked } from "../ui/space";
 import { TitleBar } from "../ui/title-bar";
 import { Appearance, AppearancePreview } from "./appearance";
 import { General, Provider } from "./general";
@@ -59,8 +59,8 @@ const body = (id: SettingsSection) => untracked(pageOf(id).body);
 
 /** The open page's name, which titles Settings' window. */
 export const settingsTitle = () => pageOf(settingsSection()).label;
-/** Below this width the list of pages shows as icons (a small window). */
-export const compactWidth = 640;
+/** Below this width the list of pages shows as icons (a small window); Settings' window is no narrower (`shell.tsx`). */
+export const compactWidth = ownWidths.settingsList;
 
 /** The page's description: lined up with its sections' titles on a page of its own (`inset`), under the page title
  * beside the list. */
@@ -114,7 +114,7 @@ export function SettingsPage(props: { section?: SettingsSection }) {
  * scale's height rather than the system header's, and the panes clear of the safe area (a camera cutout's side). */
 function Beside(props: { title: string }) {
   return (
-    <View class="flex-1" style={{ paddingTop: safeArea().top, paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
+    <View class="flex-1 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <Header title={props.title} onBack={() => pages.pop()} />
       <Panes />
     </View>
@@ -140,6 +140,7 @@ function PageList(props: { onOpen: (id: SettingsSection) => void }) {
  * close), or a pushed page's where there is room, whose header the page's. */
 function Panes(props: { window?: boolean }) {
   const width = signal(1000);
+  // Space: the panes' own width (a tablet's pane, a small window), with its own threshold (`ownWidths`).
   const iconsOnly = () => width() < compactWidth;
   const pageRows = new Map<SettingsSection, ViewRef>();
   if (props.window) {
@@ -187,7 +188,9 @@ function Panes(props: { window?: boolean }) {
           </Each>
         </Scroll>
       </View>
-      <View class={`flex-1 ${window ? "border-l border-line bg-background" : pageClass}`}>
+      {/* Space: the page measures its own room, so its rows' `compact()` reads the page (about 416 points in a 640-point
+          window), not the window around the list. */}
+      <Region class={`flex-1 ${window ? "border-l border-line bg-background" : pageClass}`}>
         <If when={window}>
           <TitleBar class="border-b border-line">
             <Text role="header" class="line-clamp-1 flex-1 pl-2 text-sm font-semibold text-foreground">{settingsTitle()}</Text>
@@ -206,7 +209,7 @@ function Panes(props: { window?: boolean }) {
             {body(settingsSection())}
           </View>
         </Scroll>
-      </View>
+      </Region>
     </View>
   );
 }

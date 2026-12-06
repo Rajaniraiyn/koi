@@ -7,7 +7,8 @@ import { followUp } from "../settings/preferences";
 import { approvalKeys, approvalPending, denyPending } from "../conversation/approval";
 import { overComposer } from "../ui/app-keys";
 import { Surface } from "../ui/material";
-import { short } from "../ui/space";
+import { durations, paced } from "../ui/motion";
+import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { browserChords, cells } from "../lib/traits";
 import { AttachButton, AttachmentStrip } from "./attachments";
@@ -21,15 +22,15 @@ import { holdStop, otherIntent, SendControls, type SendIntent } from "./send-con
 import type { ComposerSuggestions } from "./completions";
 import type { JSX } from "nsh/jsx-runtime";
 
-/** Card width in points under which the composer is compact: a pill at rest, a footer of compact chips. */
-const compactWidth = 480;
+/** Space: the card's own width in points under which the composer is compact (a pill at rest, a footer of compact
+ * chips). Its own threshold, not the window's: the card is narrower than the room it sits in. */
+const compactWidth = ownWidths.composer;
 /** Browsers keep Mod+L for the address bar. */
 const focusKey = browserChords ? "alt+l" : "mod+l";
 /** A press within the composer this recently took the focus from its text: the composer is still in use. */
 const pressReach = 600;
 /** Pill to card and back: one critically damped spring for the height, the corners following on the same beat. */
 const grow = { type: "spring", stiffness: 520, damping: 2 * Math.sqrt(520), mass: 1 } as const;
-const cornerMs = 260;
 
 export function Composer(props: {
   draft: string;
@@ -53,9 +54,10 @@ export function Composer(props: {
   /** The scroll view it floats over (iOS 26: its bottom edge effect takes the composer's shape). */
   scrollEdge?: ViewRef;
 }) {
-  // 0 until laid out; a finger starts compact.
+  // Space: 0 until laid out, when the nearest room's class (a Region's, else the window's) stands in, never the input.
   const width = signal(0);
-  const compact = () => (width() ? width() < compactWidth : coarse());
+  const room = roomCompact();
+  const compact = () => (width() ? width() < compactWidth : room());
   // A popover at the caret for a pointer with room; for a finger, a band of the card with rows to tap.
   const floatingList = () => !coarse() && !compact();
   const placement = () => (props.docked ? "top" : "bottom");
@@ -167,13 +169,14 @@ export function Composer(props: {
       onLayout={({ bounds }) => width.set(bounds.size.width)}
       edge={focused() && !coarse() ? "border-foreground/25" : undefined}
       scrollEdge={props.scrollEdge && { scrollView: props.scrollEdge, edge: "bottom" }}
-      class="overflow-hidden"
-      style={{ borderRadius: corners(), borderCurve: "continuous", transitionProperty: "borderRadius", transitionDuration: reduceMotion() ? 0 : cornerMs }}
+      // The corners' morph; reduced motion (Settings) snaps them.
+      class={`overflow-hidden transition-all ${paced.morph} motion-reduce:transition-none`}
+      style={{ borderRadius: corners(), borderCurve: "continuous" }}
     >
       <View onTouchStartCapture={() => (pressedAt = Date.now())}>
         {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
         <If when={field.showsList() && floatingList()}>
-          <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={4} margin={8} style={{ width: token("completion-width") }}>
+          <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={4} margin={8} class="w-(--completion-width)">
             {field.list(true)}
           </Overlay>
         </If>
@@ -220,7 +223,7 @@ export function Composer(props: {
 
 /** Controls that come in as the composer changes shape fade in a beat after the height starts moving. */
 function Appearing(props: { class: string; children: JSX.Element }) {
-  const motion = createMotion({ enter: "fadeIn", delay: 60 });
+  const motion = createMotion({ enter: "fadeIn", delay: durations.beat });
   return (
     <View class={props.class} style={motion.style}>
       {props.children}

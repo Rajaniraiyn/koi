@@ -140,13 +140,18 @@ export function showSession(host: Host, workspace: string, session?: string) {
   });
 }
 
-/** Titles panels give themselves while shown (a page's, a shell's), by workspace and key; they override the kind's own. */
-const titles = signal<Record<string, string>>({});
-export const panelTitle = (host: Host, workspace: string, key: string): string | undefined => titles()[`${workspaceKey(host, workspace)}\n${key}`];
-function setPanelTitle(host: Host, workspace: string, key: string, title?: string) {
+/** Titles panels give themselves while shown (a page's, a shell's folder), with a tooltip's detail, by workspace and
+ * key; they override the kind's own. */
+type Title = { title: string; detail?: string };
+const titles = signal<Record<string, Title>>({});
+const givenTitle = (host: Host, workspace: string, key: string): Title | undefined => titles()[`${workspaceKey(host, workspace)}\n${key}`];
+export const panelTitle = (host: Host, workspace: string, key: string) => givenTitle(host, workspace, key)?.title;
+export const panelDetail = (host: Host, workspace: string, key: string) => givenTitle(host, workspace, key)?.detail;
+function setPanelTitle(host: Host, workspace: string, key: string, title?: string, detail?: string) {
   const at = `${workspaceKey(host, workspace)}\n${key}`;
-  if (untracked(titles)[at] === title) return;
-  titles.update(({ [at]: _, ...rest }) => (title ? { ...rest, [at]: title } : rest));
+  const was = untracked(titles)[at];
+  if (was?.title === title && was?.detail === detail) return;
+  titles.update(({ [at]: _, ...rest }) => (title ? { ...rest, [at]: { title, detail } } : rest));
 }
 
 /** How each panel shown takes the keyboard focus (`PanelProps.focusable`), by workspace and key, and the one asked to
@@ -175,7 +180,8 @@ const hasFocus = (host: Host, workspace: string, key: string) => focusedAt === `
 export const panelActions = (host: Host, workspace: string, key: string) => ({
   open: (panel: Panel) => openPanelIn(host, workspace, panel),
   replace: (panel: Panel) => replacePanel(host, workspace, key, panel),
-  retitle: (title?: string) => setPanelTitle(host, workspace, key, title),
+  retitle: (title?: string, detail?: string) => setPanelTitle(host, workspace, key, title, detail),
+  close: () => closePanelIn(host, workspace, key),
   focusable: (focus: () => void) => {
     const at = `${workspaceKey(host, workspace)}\n${key}`;
     focusers.set(at, focus);

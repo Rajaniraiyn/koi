@@ -1,11 +1,11 @@
-import { appInfo, keymap, platform, Text, View } from "nsh";
+import { appInfo, keymap, Text, View } from "nsh";
 import { Icon } from "../ui/glyph";
 import { Monitor, Plus } from "nsh-icon-lucide";
 import { shortcuts } from "../app/commands";
 import { pairingDialog } from "../app/nav";
 import { QrCode } from "../app/qr-code";
 import { turnKeys } from "../conversation/turn-rail";
-import { inPage as web, hostsAgents as runsAgents } from "../lib/traits";
+import { deviceName, inPage as web, hostsAgents as runsAgents } from "../lib/traits";
 import { compact } from "../ui/space";
 import { rowLarge } from "../ui/scale";
 import { act, actionFor, kinds, type Tone } from "../sidebar/machine";
@@ -136,7 +136,7 @@ export function About() {
   return (
     <Section title="Koi">
       <Row label="Version" detail={version} />
-      <Row label="Platform" detail={platform.name} />
+      <Row label="Platform" detail={deviceName} />
       <If when={local}>{(host) => <Row label="This machine" detail={host().name} />}</If>
     </Section>
   );

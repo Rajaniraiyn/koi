@@ -1,8 +1,15 @@
 // The room the app has, measured: the window's, or a region's that measured itself. Layout decides by room, never by
 // device: a narrow desktop window and a phone share the stacked layout, an unfolded foldable, a phone in DeX or a wide
 // phone in landscape gets the wide one, and each follows the window live (a fold, a snap, a rotation).
-// One threshold per axis, the theme's `compact-width` and `compact-height`, read here and nowhere else.
+// One threshold per axis, read here and nowhere else in JS: the width's is nsh.json's `medium` breakpoint (Material 3's
+// compact/medium line, 600), the same value the `medium:` class variant reads, so classes and `stacked()` share it; the
+// height's is the theme's `compact-height` (there are no height variants).
+// Widening through [600, 624) the two disagree: `medium:` applies at 600, `stacked()` lets go only past the settle band.
+// So structure (the drawer or the sidebar, a dock or a page, a sheet or a popover) stays on `stacked()`, room tokens go
+// through `roomTokens` (fed by the same hysteretic class), and `medium:`/`expanded:` classes only tweak a look inside one
+// layout. Never use them inside a `Region`: breakpoints read the window.
 import { computed, context, signal, split, token, View, windowSize, type Accessor, type Size, type SizeClass, type ViewProps } from "nsh";
+import app from "../../nsh.json";
 
 export type { SizeClass };
 
@@ -17,13 +24,31 @@ export interface Space {
  * (and remount what it holds) at every step. */
 const settle = 24;
 
+/** Narrower than this is compact: nsh.json's `medium` breakpoint. */
+export const compactWidth = app.tailwind.breakpoints.medium;
+
+/**
+ * The few parts that measure their own width against a threshold of their own (a container query, which nsh lacks), all
+ * here so the app's width thresholds live in one module. Each is a part's own room, never the window's: inside a
+ * `Region` or a pane, a window breakpoint would be wrong.
+ */
+export const ownWidths = {
+  /** The composer's card: under it the composer rests as a pill and its chips go compact. */
+  composer: 480,
+  /** Settings' panes: under it the list of pages shows as icons (a small window or a tablet's narrow pane). */
+  settingsList: 640,
+  /** The launcher's tiles: a grid of two from the first, of three from the second. */
+  launcherTwo: 400,
+  launcherThree: 640,
+} as const;
+
 const along = (length: number, threshold: number, was?: SizeClass): SizeClass => (length < threshold + (was === "compact" ? settle : 0) ? "compact" : "regular");
 
 const sameSpace = (one: Space, other: Space) => one.width === other.width && one.height === other.height;
 
 /** The size class of `size`, given the one it had (for the settle band). */
 export const spaceOf = (size: Size, was?: Space): Space => ({
-  width: along(size.width, token("compact-width"), was?.width),
+  width: along(size.width, compactWidth, was?.width),
   height: along(size.height, token("compact-height"), was?.height),
 });
 

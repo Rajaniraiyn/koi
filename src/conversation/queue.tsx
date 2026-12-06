@@ -10,7 +10,7 @@ import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, small } from "../ui/scale";
 import { messageOf } from "../lib/errors";
 import { Button, IconButton } from "../ui/button";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 
 const shownRows = 3;
 
@@ -72,7 +72,7 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
             <Pressable
               onPress={() => props.onAction("send")}
               accessibilityLabel={`${sendLabel(props.busy)}: ${props.prompt.text}`}
-              class={`${small} flex-row items-center gap-1 rounded-(--radius-control) px-2 hover:bg-hover active:bg-selected ${focusRing}`}
+              class={`${small} flex-row items-center gap-1 rounded-(--radius-control) px-2 ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
             >
               <Icon icon={ArrowUp} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">{sendLabel(props.busy)}</Text>
@@ -119,7 +119,7 @@ export function QueueBar(props: { host: Host; session: string; busy: boolean; on
           <Pressable
             onPress={() => all.set(true)}
             accessibilityLabel={`Show ${queue().length - rows().length} more queued`}
-            class={`${small} flex-row items-center gap-1 self-start rounded-(--radius-control) px-3 hover:bg-hover active:opacity-70 ${focusRing}`}
+            class={`${small} flex-row items-center gap-1 self-start rounded-(--radius-control) px-3 ${hover("hover:bg-hover")} active:opacity-70 ${focusRing}`}
           >
             <Icon icon={ChevronDown} size={iconSize.mark} class="text-faint" />
             <Text class="text-xs text-muted-foreground">{queue().length - rows().length} more</Text>

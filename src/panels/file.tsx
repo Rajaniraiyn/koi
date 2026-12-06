@@ -74,7 +74,7 @@ function FilePanel(props: Where & { panel: FileData }) {
                 <If when={index() > 0}>
                   <Text class="text-xs text-faint">/</Text>
                 </If>
-                <Text class={`line-clamp-1 shrink text-xs ${index() === crumbs().length - 1 ? "font-medium text-foreground" : "text-muted-foreground"}`}>{crumb()}</Text>
+                <Text class="line-clamp-1 shrink text-xs text-muted-foreground last:font-medium last:text-foreground">{crumb()}</Text>
               </>
             )}
           </Each>

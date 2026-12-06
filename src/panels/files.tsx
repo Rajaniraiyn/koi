@@ -13,7 +13,8 @@ import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
 import { BarField, barInput, State } from "./parts";
 import { coarse } from "../lib/input";
-import { cells } from "../lib/traits";
+import { cells, conventions } from "../lib/traits";
+import { hover } from "../ui/states";
 
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };
 const matchLimit = 200;
@@ -123,7 +124,8 @@ export function FilesPanel(props: PanelProps<FilesData>) {
       : [
           ...(row.folder ? [] : [{ id: "open" as const, label: "Open" }]),
           { id: "copy", label: "Copy path" },
-          { id: "reveal", label: props.host.connection ? "Copy path to show it on its machine" : "Show in file manager", accessibilityLabel: "Show in file manager" },
+          // OS axis: the file manager's own name ("Show in Finder", "Show in Explorer").
+          { id: "reveal", label: props.host.connection ? "Copy path to show it on its machine" : conventions.revealLabel, accessibilityLabel: conventions.revealLabel },
         ];
 
   const renderItem = (entry: TreeEntry) => {
@@ -222,7 +224,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             accessibilityLabel="Files"
             class="flex-1"
             listClass="py-1"
-            itemClass={`group ${coarse() ? "h-10" : "h-7"} mx-1 rounded-(--radius-control) hover:bg-hover selected:bg-selected ${rowFocus}`}
+            itemClass={`group ${coarse() ? "h-10" : "h-7"} mx-1 rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${rowFocus}`}
             renderItem={renderItem}
             empty={
               <State

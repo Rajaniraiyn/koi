@@ -1,9 +1,10 @@
 // Test app: an item with actions (a right click's menu, a long press's sheet), a "more" button over the same actions,
 // and a picker of one value; each choice is written below.
 import { mount, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import { Copy, Pencil, Pin, Share, Shield, ShieldAlert, Trash2 } from "nsh-icon-lucide";
-import { inputListeners } from "../lib/input";
-import { type ActionGroup, Actions, ActionsMenu } from "./actions";
+import { inputListeners, notePointer, pointer } from "../lib/input";
+import { type ActionGroup, Actions, ActionsMenu, sheeted } from "./actions";
 import { MenuTrigger } from "./menu";
 import { Picker } from "./picker";
 
@@ -42,5 +43,10 @@ mount(() => (
       trigger={(open) => <MenuTrigger onPress={open} label={mode()} accessibilityLabel={`Mode: ${mode()}`} chevron />}
     />
     <Text class="text-foreground">{`Chose: ${chose()}`}</Text>
+    {/* A mouse on a phone: headless Android refuses a hover, so the test reports one as the root's listener would. */}
+    <Button accessibilityLabel="Use a mouse" onPress={() => setTimeout(() => notePointer("mouse"), 0)}>
+      <Text class="text-foreground">{`pointer ${pointer()}`}</Text>
+    </Button>
+    <Text class="text-foreground">{`surface ${sheeted() ? "sheet" : "anchored"}`}</Text>
   </View>
 ));

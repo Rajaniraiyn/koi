@@ -4,11 +4,11 @@
 // - side by side, the sidebar beside the main pane, resizable by its edge;
 // - stacked, the main pane alone under a header with the sessions button, the sessions in a drawer over the stack.
 // Settings is a window of its own where the OS opens windows. `app.tsx` owns the window and menus.
-import { safeArea, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
 import { PanelRight, SquarePen } from "nsh-icon-lucide";
-import { isAvailable as hasWindows, Window } from "nsh/desktop";
+import { Window } from "nsh/desktop";
 import type { Host } from "../host";
 // Side effect on purpose: address.ts exports nothing, it mirrors the shown page into the web URL fragment once loaded.
 import "./address";
@@ -17,27 +17,27 @@ import { requestComposerFocus } from "./focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { atHome, closeSettings, dragSidebar, drawerOpen, pages, picking, reopenLastSession, type Route, settingsOpen, shown, sidebarDocked, sidebarWidth, shownSession, watchUnread } from "./nav";
+import { atHome, closeSettings, dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, pages, picking, reopenLastSession, type Route, settingsOpen, shown, sidebarDocked, sidebarWidth, shownSession, watchUnread } from "./nav";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
-import { cells, conventions, inPage, systemWindows, windowMaterial } from "../lib/traits";
+import { conventions, inPage, systemWindows, windowMaterial } from "../lib/traits";
 import { Sidebar } from "../sidebar/sidebar";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
 import { draftTarget, newSession, targetName, targetOf } from "../sidebar/model";
 import { systemMenu } from "../ui/menu";
 import { shareAnchor } from "./share";
-import { compactWidth, Settings, SettingsPage, settingsTitle } from "../settings/settings";
+import { Settings, SettingsPage, settingsTitle } from "../settings/settings";
 import { dockControls, toggleDock } from "../panels";
 import { waitingCount } from "./presence";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { SignInSheet } from "./sign-in";
 import { Header, systemHeader } from "../ui/header";
 import { ResizeHandle } from "../ui/resize-handle";
-import { hiddenTitleBar } from "../ui/title-bar";
+import { gap, headerHeight, hiddenTitleBar, islands } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 import { IconButton } from "../ui/button";
 import { DrawerMenu } from "../ui/icons";
-import { stacked } from "../ui/space";
+import { ownWidths, stacked } from "../ui/space";
 import { type DrawerSwipe, SessionsDrawer } from "./sessions-drawer";
 
 const openDrawer = () => drawerOpen.set(true);
@@ -110,21 +110,20 @@ function Home(props: { swipe: DrawerSwipe }) {
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
       header={stacked() ? <Header title={title()} left={sessions()} right={right()} /> : undefined}
     >
-      <View
-        class="flex-1 flex-row"
-        style={{ paddingTop: stacked() ? 0 : safeArea().top, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
-      >
+      <View class={`flex-1 flex-row pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "" : "pt-[env(safe-area-inset-top)]"}`}>
         <If when={sidebarDocked()}>
           {/* A terminal's sidebar has no island beside it to set it apart: a divider does. */}
-          <View class={cells ? "border-r border-sidebar-border" : ""} style={{ width: sidebarWidth() }}>
+          <View class="terminal:border-r terminal:border-sidebar-border" style={{ width: sidebarWidth() }}>
             <Sidebar />
           </View>
         </If>
         <If when={!stacked()}>
-          <ResizeHandle label="Resize the sidebar" gap={!sidebarDocked()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} />
+          <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />
         </If>
         {/* The same view stacked or side by side, so the session in it stays mounted as the room changes. */}
-        <View testID="main-pane" {...props.swipe} class="min-w-0 flex-1">
+        {/* Beside islands the ground round them is the window's to drag, as the band is; the islands' content never is
+            (`island`), and what takes presses inside the ground (tabs, buttons, handles) keeps them. */}
+        <View testID="main-pane" {...props.swipe} desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
           <Workspace />
         </View>
       </View>
@@ -151,7 +150,7 @@ const SettingsWindow = () => (
     open={settingsOpen()}
     onOpenChange={({ open }) => !open && closeSettings()}
     defaultSize={{ width: 880, height: 640 }}
-    minSize={{ width: compactWidth, height: 420 }}
+    minSize={{ width: ownWidths.settingsList, height: 420 }}
     defaultPosition="parentCenter"
     restoreBounds
     titleBar={hiddenTitleBar()}
@@ -195,7 +194,7 @@ export function App() {
       <ConnectDialog />
       <SignInSheet />
       <CommandPalette />
-      <If when={systemWindows && hasWindows}>
+      <If when={systemWindows}>
         <SettingsWindow />
       </If>
       <Toasts />

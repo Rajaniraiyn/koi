@@ -1,4 +1,7 @@
+import { readdir, readFile } from "fs/promises";
 import { expect, open, test } from "nsh/test";
+import app from "../../nsh.json";
+import { compactWidth } from "./space";
 
 // The layout follows the room, not the device: a narrow desktop window and a phone share it, a wide phone gets the wide one.
 const preview = "./axes.preview.tsx";
@@ -63,4 +66,69 @@ test("a Region gives what it holds its own room; outside one the window's applie
   // The region is 288 points wide in a wide window: compact inside, regular outside.
   await app.waitFor("region compact");
   expect(app.texts().filter((text) => text === "region regular").length).toBe(1);
+});
+
+test("one width threshold: nsh.json's `medium` breakpoint is the one `stacked()` reads", () => {
+  expect(app.tailwind.breakpoints.medium).toBe(600);
+  expect(compactWidth).toBe(app.tailwind.breakpoints.medium);
+});
+
+test("widening through 600-624: `medium:` classes apply at 600, while the structure stays stacked until it settles", async () => {
+  const app = await open(preview, { platform: "macos", width: 590, height: 700 });
+  await app.waitFor("stacked");
+  expect(app.shows("text:medium room")).toBe(false);
+  await app.setViewport(610, 700);
+  await app.waitFor("text:medium room");
+  expect(app.shows("stacked")).toBe(true);
+  await app.setViewport(630, 700);
+  await app.waitFor("side by side");
+  expect(app.shows("text:medium room")).toBe(true);
+  // Narrowing, they agree.
+  await app.setViewport(599, 700);
+  await app.waitFor("stacked");
+  expect(app.shows("text:medium room")).toBe(false);
+});
+
+test("a narrow desktop window takes the stacked layout without becoming a phone: a mouse's targets, hover, a hardware keyboard", async () => {
+  const app = await open(preview, { platform: "macos", width: 390, height: 844 });
+  await app.waitFor("stacked");
+  expect(app.shows("pointer mouse")).toBe(true);
+  expect(app.shows("hovers")).toBe(true);
+  expect(app.shows("hardware keyboard")).toBe(true);
+  expect(app.layout("id:target")?.height).toBe(32);
+});
+
+test("a landscape phone is side by side and short, with a finger's targets", async () => {
+  const app = await open(preview, { platform: "android", width: 844, height: 390 });
+  await app.waitFor("side by side");
+  await app.waitFor("short");
+  expect(app.shows("pointer touch")).toBe(true);
+  expect(app.shows("medium room")).toBe(true);
+});
+
+/** Every class string in `src/` (`.tsx` and `.ts`), generated types left out. */
+async function sources(dir = ""): Promise<string[]> {
+  const root = new URL("..", import.meta.url).pathname;
+  const entries = await readdir(`${root}${dir}`, { withFileTypes: true });
+  const found = await Promise.all(
+    entries.map((entry) => {
+      const path = `${dir}${entry.name}`;
+      if (entry.isDirectory()) return entry.name === ".nsh" || entry.name === "node_modules" ? [] : sources(`${path}/`);
+      return /\.tsx?$/.test(path) && !path.endsWith(".test.tsx") && !path.endsWith(".test.ts") ? [`${root}${path}`] : [];
+    }),
+  );
+  return found.flat();
+}
+
+// nsh 0.8.1 applies `ios:` on the desktops too (upstream #4416, fixed by #4439 after 0.8.1): iOS looks stay in
+// `conventions` and the family tokens until Koi pins a release with the fix.
+test("no class uses the `ios:` variant while nsh leaks it onto the desktops", async () => {
+  const files = await sources();
+  expect(files.length).toBeGreaterThan(50);
+  const found: string[] = [];
+  for (const file of files) {
+    const text = await readFile(file, "utf8");
+    for (const match of text.matchAll(/(?<![\w-])ios:[\w\[(-]/g)) found.push(`${file}: ${match[0]}`);
+  }
+  expect(found).toEqual([]);
 });

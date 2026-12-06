@@ -58,6 +58,42 @@ pub fn environment(sys: &System, session: bool, vars: impl Iterator<Item = (OsSt
     .collect()
 }
 
+/// UTF-8 locales to offer a program that has none, best first.
+#[cfg(unix)]
+const UTF8_LOCALES: &[&str] = &["C.UTF-8", "en_US.UTF-8"];
+
+/// Whether a locale name (`en_US.UTF-8`, `C.utf8`) names a UTF-8 one.
+#[cfg(unix)]
+fn is_utf8(locale: &str) -> bool {
+    let codeset = locale.split_once('.').map_or("", |(_, codeset)| codeset.split('@').next().unwrap_or_default());
+    codeset.eq_ignore_ascii_case("utf-8") || codeset.eq_ignore_ascii_case("utf8")
+}
+
+/// Makes the locale `env` gives a program UTF-8: the variable that decides the character set (`LC_ALL`, else
+/// `LC_CTYPE`, else `LANG`) is set to the first of `UTF8_LOCALES` that `installed` lists, if it is not UTF-8 already.
+/// Nothing changes when none is installed (naming a missing locale would only make the program fall back to C).
+#[cfg(unix)]
+pub fn ensure_utf8(env: &mut Vec<(OsString, OsString)>, installed: impl FnOnce() -> Vec<String>) {
+    let value = |name: &str| env.iter().find(|(set, _)| set == name).map(|(_, value)| value.to_string_lossy().into_owned()).filter(|value| !value.is_empty());
+    let deciding = ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().find(|name| value(name).is_some()).unwrap_or("LANG");
+    if value(deciding).is_some_and(|locale| is_utf8(&locale)) {
+        return;
+    }
+    let installed = installed();
+    // `locale -a` spells the codeset as it likes (`C.utf8`): compare as locales do.
+    let has = |wanted: &str| installed.iter().any(|name| name.eq_ignore_ascii_case(wanted) || name.eq_ignore_ascii_case(&wanted.replace("UTF-8", "utf8")));
+    let Some(locale) = UTF8_LOCALES.iter().find(|locale| has(locale)) else { return };
+    env.retain(|(name, _)| name != deciding);
+    env.push((deciding.into(), (*locale).into()));
+}
+
+/// The locales this machine has, by `locale -a`; none when that cannot be asked.
+#[cfg(unix)]
+pub fn installed_locales() -> Vec<String> {
+    let output = std::process::Command::new("locale").arg("-a").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
+    output.map(|output| String::from_utf8_lossy(&output.stdout).lines().map(str::to_owned).collect()).unwrap_or_default()
+}
+
 /// `program`, once granted: by its name or by its path as given.
 pub fn grant_program(sys: &System, program: &str) -> Result<(), JsError> {
     let name = name(program);
@@ -148,6 +184,32 @@ mod tests {
         assert_eq!(child, ["PATH", "HOME", "LANG", "LC_ALL", "GRANTED"]);
         let session = names(environment(&sys, true, vars().into_iter()));
         assert_eq!(session, ["PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "GRANTED"]);
+    }
+
+    fn locale_after(vars: &[(&str, &str)], installed: &[&str]) -> Vec<(String, String)> {
+        let mut env: Vec<(OsString, OsString)> = vars.iter().map(|(name, value)| (name.into(), value.into())).collect();
+        ensure_utf8(&mut env, || installed.iter().map(ToString::to_string).collect());
+        env.into_iter().map(|(name, value)| (name.to_string_lossy().into_owned(), value.to_string_lossy().into_owned())).collect()
+    }
+
+    #[test]
+    fn a_program_without_a_utf8_locale_gets_one() {
+        let installed = ["C", "C.utf8", "en_US.utf8"];
+        // Unset, POSIX, or a legacy codeset: the deciding variable becomes UTF-8.
+        assert_eq!(locale_after(&[("PATH", "/bin")], &installed), [("PATH".into(), "/bin".into()), ("LANG".into(), "C.UTF-8".into())]);
+        assert_eq!(locale_after(&[("LANG", "C")], &installed), [("LANG".into(), "C.UTF-8".into())]);
+        assert_eq!(locale_after(&[("LANG", "de_DE.ISO-8859-1")], &["en_US.UTF-8"]), [("LANG".into(), "en_US.UTF-8".into())]);
+        // `LC_ALL` outranks `LANG`: it is the one replaced.
+        assert_eq!(locale_after(&[("LANG", "en_US.UTF-8"), ("LC_ALL", "C")], &installed), [("LANG".into(), "en_US.UTF-8".into()), ("LC_ALL".into(), "C.UTF-8".into())]);
+    }
+
+    #[test]
+    fn a_utf8_locale_stays_and_a_missing_one_is_not_named() {
+        let installed = ["C.utf8"];
+        for locale in ["en_US.UTF-8", "fr_FR.utf8", "de_DE.UTF-8@euro"] {
+            assert_eq!(locale_after(&[("LANG", locale)], &installed), [("LANG".into(), locale.into())]);
+        }
+        assert_eq!(locale_after(&[("LANG", "C")], &["C", "POSIX"]), [("LANG".into(), "C".into())]);
     }
 
     #[test]

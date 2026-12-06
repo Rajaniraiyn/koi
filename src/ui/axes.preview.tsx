@@ -25,6 +25,10 @@ function Main() {
       <Text>{coarse() ? "coarse" : "fine"}</Text>
       <Text>{hardwareKeyboard() ? "hardware keyboard" : "soft keyboard"}</Text>
       <Text>{`control ${token("control")}`}</Text>
+      {/* The window's `medium:` breakpoint as a class, beside `stacked()`'s hysteretic class (src/ui/space.test.tsx). */}
+      <View class="hidden medium:flex">
+        <Text>medium room</Text>
+      </View>
       <Button testID="target" accessibilityLabel="Target" class={`${control} items-center justify-center rounded-(--radius-control) bg-primary px-3`}>
         <Text class="text-primary-foreground">Go</Text>
       </Button>

@@ -2,8 +2,9 @@
 import { generateId } from "ai";
 import type { Pty } from "../native/pty";
 
-/** What a terminal's subscriber hears: output, then (last) how its shell exited. */
-export type TerminalEvent = { data: string } | { exit: number | null };
+/** What a terminal's subscriber hears: output, the folder its shell says it is in as that changes, then (last) how its
+ * shell exited. */
+export type TerminalEvent = { data: string } | { folder: string } | { exit: number | null };
 
 const scrollbackLength = 64 * 1024;
 
@@ -13,6 +14,8 @@ export class Scrollback {
   private start = 0;
   exit?: number | null;
   ended = false;
+  /** The folder the shell last said it is in. */
+  folder?: string;
 
   add(data: string) {
     this.text += data;
@@ -53,6 +56,11 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       pty.onData((data) => {
         created.output.add(data);
         created.listeners.forEach((listener) => listener({ data }));
+        // A shell says where it is (OSC 7) in its output, so a change shows after some.
+        const folder = pty.folder?.();
+        if (!folder || folder === created.output.folder) return;
+        created.output.folder = folder;
+        created.listeners.forEach((listener) => listener({ folder }));
       });
       pty.onExit((code) => {
         created.output.exit = code;
@@ -71,7 +79,7 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       if (!closing.output.ended) closing.listeners.forEach((listener) => listener({ exit: null }));
       closing.listeners.clear();
     },
-    /** Calls `listener` with the output after offset `from`, then live output and the exit; a closed terminal gets an exit at once. Returns the unsubscribe. */
+    /** Calls `listener` with the output after offset `from` and the folder, then live output, folders and the exit; a closed terminal gets an exit at once. Returns the unsubscribe. */
     subscribe(id: string, listener: (event: TerminalEvent) => void, from = 0) {
       const found = open.get(id);
       if (!found) {
@@ -80,6 +88,7 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       }
       const missed = found.output.since(from);
       if (missed) listener({ data: missed });
+      if (found.output.folder) listener({ folder: found.output.folder });
       if (found.output.ended) listener({ exit: found.output.exit ?? null });
       else found.listeners.add(listener);
       return () => void found.listeners.delete(listener);

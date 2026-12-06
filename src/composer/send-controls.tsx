@@ -5,7 +5,7 @@ import { ArrowUp } from "nsh-icon-lucide";
 import { followUp, sendKey } from "../settings/preferences";
 import { iconSize, slopFor } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
-import { focusRing } from "../ui/states";
+import { focusRing, hover } from "../ui/states";
 import { Tip } from "../ui/button";
 
 /** How long a pressed Stop holds while the turn goes on, before it can be pressed again. */
@@ -65,9 +65,10 @@ export function SendControls(props: {
             onPress={props.onSend}
             tooltip={<Tip label={props.busy ? intentLabel() : "Send"} shortcut={sendKey()} detail={props.busy && hardwareKeyboard() ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />}
             hitSlop={slopFor("control-sm")}
-            class={`${round} items-center justify-center rounded-full bg-primary hover:opacity-90 active:opacity-75 disabled:bg-selected ${focusRing}`}
+            class={`group ${round} items-center justify-center rounded-full bg-primary ${hover("hover:opacity-90")} active:opacity-75 disabled:bg-selected ${focusRing}`}
           >
-            <Icon icon={ArrowUp} size={iconSize.control} class={off() ? "text-muted-foreground" : "text-primary-foreground"} />
+            {/* Nothing to send is the button's disabled state (content/state): its ink follows it natively. */}
+            <Icon icon={ArrowUp} size={iconSize.control} class="text-primary-foreground group-disabled:text-muted-foreground" />
           </Button>
         }
       >
@@ -78,7 +79,7 @@ export function SendControls(props: {
           onPress={props.onStop}
           tooltip={<Tip label={props.stopping ? "Stopping…" : "Stop"} shortcut={props.stopping ? undefined : "escape"} />}
           hitSlop={slopFor("control-sm")}
-          class={`${round} items-center justify-center rounded-full bg-foreground hover:opacity-90 active:opacity-75 disabled:opacity-40 ${focusRing}`}
+          class={`${round} items-center justify-center rounded-full bg-foreground ${hover("hover:opacity-90")} active:opacity-75 disabled:opacity-40 ${focusRing}`}
         >
           <View class="size-2.5 rounded-xs bg-background" />
         </Button>

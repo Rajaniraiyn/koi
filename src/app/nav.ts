@@ -183,6 +183,15 @@ export function dragSidebar() {
   };
 }
 
+/** The sidebar back at the theme's width (a double press on its edge). */
+export const resetSidebar = () => layout.set({ shown: true });
+/** The sidebar's edge moved by `dx` at once (a screen reader's adjust), as a drag that ends there would. */
+export function nudgeSidebar(dx: number) {
+  const drag = dragSidebar();
+  drag.move(dx);
+  drag.end();
+}
+
 /** The machine whose folders the picker shows, while it is open. */
 export const picking = signal<Host>();
 /** The pairing dialog open: this machine's code, or adding a machine (a Koi by its code, an SSH machine). */

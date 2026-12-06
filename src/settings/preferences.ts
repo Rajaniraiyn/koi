@@ -1,10 +1,10 @@
 // Persisted settings: each signal is validated by a schema whose every field falls back to its own default (`.catch`).
-import { computed, effect, setColorScheme, setTheme, type SizeClass, type Theme } from "nsh";
+import { computed, effect, setColorScheme, setTheme, type Theme } from "nsh";
 import { z } from "zod";
 import base from "../../theme.json";
 import { pointer, type Pointer } from "../lib/input";
 import { persisted } from "../lib/persisted";
-import { stacked, windowClass } from "../ui/space";
+import { type Space, stacked, windowClass } from "../ui/space";
 import { cells, family, likelyPointer, os } from "../lib/traits";
 import { accentOf, accents, type Mode, paletteOf, palettes } from "./palettes";
 import { asVars, compactTargets, familyTokens, roomTokens, targetTokens } from "./tokens";
@@ -72,8 +72,10 @@ export const codeFonts: { family: string; label: string }[] = cells || !monoFont
 export const proseSizes = [13, 14, 15, 16, 17];
 export const codeSizes = [11, 12, 13, 14, 15];
 export const typeChoices = !cells;
-/** Offered where a pointer is the likely input; compact density applies only while one is in use (`themeOf`). */
-export const densityChoices = !cells && likelyPointer !== "touch";
+/** Input: offered where a pointer is the likely input (a desktop, its touch screen too: the row must not vanish under
+ * the finger tapping it) or is in use (a phone or tablet with a mouse). Compact density applies only while a pointer is
+ * in use (`themeOf`). Read it in a binding. */
+export const densityChoices = () => !cells && (likelyPointer !== "touch" || pointer() !== "touch");
 /** The main pane's inset and the conversation's width matter only side by side: a stacked page is the window. */
 export const paneChoices = () => !cells && !stacked();
 
@@ -116,9 +118,10 @@ const cornerTokens: Record<Corners, Record<string, string>> = {
 };
 const wideTokens = { "thread-width": "1040px", "content-width": "992px" };
 
-/** The theme for `chosen` with `input` in use: theme.json, the OS family's tokens, the input's targets and the window's
- * width class (`room`), then the look. */
-export function themeOf(chosen: Look, input: Pointer = pointer(), room: SizeClass = windowClass().width): Theme {
+/** The theme for `chosen` with `input` in use: theme.json, the OS family's tokens, the input's targets (at Appearance's
+ * density) and the window's room (`room`, its width and height classes), then the look. */
+export function themeOf(chosen: Look, input: Pointer = pointer(), room: Space = windowClass()): Theme {
+  const scale = { ...targetTokens(family, input), ...(chosen.density === "compact" && !cells && input !== "touch" ? compactTargets : {}) };
   const accent = accentOf(chosen.accent);
   const palette = paletteOf(chosen.palette);
   const mode = (name: Mode) => ({
@@ -133,10 +136,9 @@ export function themeOf(chosen: Look, input: Pointer = pointer(), room: SizeClas
     cssVars: {
       theme: {
         ...base.cssVars.theme,
-        ...asVars({ ...familyTokens[family], ...targetTokens(family, input), ...roomTokens(room, input) }),
+        ...asVars({ ...familyTokens[family], ...scale, ...roomTokens(room, input, scale) }),
         ...asVars({ "text-prose": chosen.proseSize, "text-code": chosen.codeSize }),
         ...(chosen.codeFont ? { "font-mono": chosen.codeFont } : {}),
-        ...(chosen.density === "compact" && !cells && input !== "touch" ? asVars(compactTargets) : {}),
         ...(chosen.width === "wide" ? wideTokens : {}),
         ...cornerTokens[chosen.corners],
         ...(chosen.pane === "flush" && paneChoices() ? { "pane-inset": "0px" } : {}),
@@ -161,7 +163,7 @@ effect(() => setColorScheme(look().scheme));
 queueMicrotask(() =>
   effect(() => {
     const chosen = look();
-    const theme = themeOf(chosen, pointer(), windowClass().width);
+    const theme = themeOf(chosen, pointer(), windowClass());
     setTheme(isOwn(chosen, theme) ? null : theme);
   }),
 );

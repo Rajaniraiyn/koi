@@ -123,10 +123,10 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
     return (
       <View class="flex-row items-center gap-1 border-b border-border p-1">
         <If when={!inCompact() || nav()?.canGoBack}>
-          <IconButton kind="chip" icon={ArrowLeft} label="Back" onPress={() => view?.goBack()} class={nav()?.canGoBack ? "" : "opacity-40"} />
+          <IconButton kind="chip" icon={ArrowLeft} label="Back" onPress={() => view?.goBack()} disabled={!nav()?.canGoBack} />
         </If>
         <If when={!inCompact()}>
-          <IconButton kind="chip" icon={ArrowRight} label="Forward" onPress={() => view?.goForward()} class={nav()?.canGoForward ? "" : "opacity-40"} />
+          <IconButton kind="chip" icon={ArrowRight} label="Forward" onPress={() => view?.goForward()} disabled={!nav()?.canGoForward} />
         </If>
         <BarField
           icon={secure() ? Lock : Globe}

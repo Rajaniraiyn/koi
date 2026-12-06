@@ -1,14 +1,15 @@
 // A shell on the workspace's machine (`host.openTerminal`), so a phone types into a desktop's shell. The shell
 // outlives its view (the host keeps its output tail); closing the panel ends it (`closed`).
-import { cleanup, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, SquareTerminal, TriangleAlert } from "nsh-icon-lucide";
 import { nameOf } from "../app/links";
 import { Button } from "../ui/button";
 import { iconSize, small } from "../ui/scale";
+import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
-import { coarse, hardwareKeyboard } from "../lib/input";
+import { hardwareKeyboard } from "../lib/input";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
 import { focusRing } from "../ui/states";
 
@@ -37,8 +38,16 @@ const keys = [
   { label: "Right", icon: ArrowRight, data: "\x1b[C" },
 ];
 
-/** A key bar key's least width: a finger's target, narrower for a pointer. */
-const keyWidth = () => (coarse() ? "min-w-11" : "min-w-8");
+/** A key bar key's least width: a control's, so a finger's target and a pointer's dense one. */
+const keyWidth = "min-w-(--control)";
+
+/** The least size worth telling a shell; a view measuring less is hidden, not small. */
+const minimum = { cols: 2, rows: 2 };
+
+/** A write the shell refused: it has not read the last 4 MiB typed (`Pty.write`'s `ERR_INPUT_FULL`). A paired machine's
+ * error comes as its message alone. */
+const inputFull = (error: unknown) =>
+  (typeof error === "object" && error !== null && "code" in error && error.code === "ERR_INPUT_FULL") || messageOf(error).includes("not reading its input");
 
 const exitMessage = (code: number | null) => (code === null ? "The shell was ended" : code === 0 ? "The shell exited" : `The shell exited with code ${code}`);
 
@@ -49,6 +58,18 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
   const exit = signal<{ code: number | null }>();
   const failure = signal<string>();
   const control = signal(false);
+  // The tab's name: the folder the shell says it is in (its whole path in the tooltip), else the title it sets.
+  const folder = signal<string>();
+  const title = signal<string>();
+  // Shown again, the replayed output names it again: until then the tab keeps the name it had.
+  let named = false;
+  effect(() => {
+    const path = folder();
+    const name = path ? nameOf(path) : title();
+    if (!name && !named) return;
+    named = true;
+    props.retitle(name, path);
+  });
   let size: { cols: number; rows: number } | undefined;
   let starting = false;
   let live = true;
@@ -58,6 +79,9 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     unsubscribe();
     unsubscribe = props.host.terminalOutput(terminal, (event) => {
       if ("data" in event) view?.write(event.data);
+      else if ("folder" in event) folder.set(event.folder);
+      // A shell that ended cleanly (`exit`, Ctrl+D) is done with: its panel closes. Otherwise the panel says how it ended.
+      else if (event.exit === 0) props.close();
       else exit.set({ code: event.exit });
     });
   }
@@ -97,6 +121,8 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
 
   // The first size starts the shell, or reattaches the one the panel had; later sizes resize it.
   function resized(cols: number, rows: number) {
+    // A hidden or collapsed panel measures nothing: the shell keeps the last good size (and never starts at none).
+    if (cols < minimum.cols || rows < minimum.rows) return;
     const first = !size;
     size = { cols, rows };
     const terminal = id();
@@ -116,7 +142,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       control.set(false);
       data = withControl(data);
     }
-    void props.host.writeTerminal(terminal, data).catch(() => {});
+    void props.host.writeTerminal(terminal, data).catch((error) => inputFull(error) && notify("Paste too large for the terminal right now.", { tone: "error" }));
   }
 
   const press = (data: string) => {
@@ -154,7 +180,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
         cursorClass={exit() ? "bg-transparent" : "bg-foreground/60"}
         onData={({ data }) => send(data)}
         onResize={({ cols, rows }) => resized(cols, rows)}
-        onTitleChange={({ title }) => props.retitle(title.trim() || undefined)}
+        onTitleChange={(event) => title.set(event.title.trim() || undefined)}
         class="flex-1 bg-background pl-2 pt-1"
       />
       <If when={ended()}>
@@ -164,7 +190,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
               <Icon icon={TriangleAlert} size={iconSize.inline} class="text-destructive" />
             </If>
             <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{state().message}</Text>
-            <Button variant="ghost" icon={RotateCw} label={state().action} onPress={restart} class="h-(--control-xs) min-h-0 px-2" />
+            <Button variant="ghost" size="chip" icon={RotateCw} label={state().action} onPress={restart} />
           </View>
         )}
       </If>
@@ -180,7 +206,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
               view?.focus();
             }}
             accessibilityLabel="Control, for the next key"
-            class={`group ${small} ${keyWidth()} items-center justify-center rounded-(--radius-control) px-2 aria-pressed:bg-primary ${focusRing}`}
+            class={`group ${small} ${keyWidth} items-center justify-center rounded-(--radius-control) px-2 aria-pressed:bg-primary ${focusRing}`}
           >
             <Text class="text-sm text-foreground group-aria-pressed:text-primary-foreground">Ctrl</Text>
           </Toggle>
@@ -199,7 +225,7 @@ function Key(props: { label: string; icon?: string; onPress: () => void }) {
     <Base
       onPress={props.onPress}
       accessibilityLabel={props.label}
-      class={`${small} ${keyWidth()} items-center justify-center rounded-(--radius-control) px-2 active:bg-selected ${focusRing}`}
+      class={`${small} ${keyWidth} items-center justify-center rounded-(--radius-control) px-2 active:bg-selected ${focusRing}`}
     >
       <If when={props.icon} else={<Text class="text-sm text-foreground">{props.label}</Text>}>
         {(icon) => <Icon icon={icon()} size={iconSize.control} class="text-foreground" />}

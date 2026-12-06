@@ -20,12 +20,25 @@ export const Tip = (props: { label: string; shortcut?: string; detail?: string }
   </Tooltip>
 );
 
-const looks = {
-  primary: [`bg-primary ${hover("hover:opacity-90")}`, "text-primary-foreground"],
-  secondary: [`border border-border bg-field ${hover("hover:bg-hover")}`, "text-foreground"],
-  ghost: [hover("hover:bg-hover"), "text-foreground"],
-  danger: [`border border-destructive ${hover("hover:bg-down-tint")}`, "text-destructive"],
-} as const;
+type Look = "primary" | "secondary" | "ghost" | "danger" | "plain";
+
+/** Each look's frame and ink. A function, read in the binding: the hover wash follows the input in use (Input axis), so
+ * a touch laptop's tap does not leave one, and a mouse on a phone gets it. */
+const looks = (look: Look): readonly [frame: string, ink: string] => {
+  switch (look) {
+    case "primary":
+      return [`bg-primary ${hover("hover:opacity-90")}`, "text-primary-foreground"];
+    case "secondary":
+      return [`border border-border bg-field ${hover("hover:bg-hover")}`, "text-foreground"];
+    case "ghost":
+      return [hover("hover:bg-hover"), "text-foreground"];
+    case "danger":
+      return [`border border-destructive ${hover("hover:bg-down-tint")}`, "text-destructive"];
+    case "plain":
+      // A text action in a bar (iOS's Done): no frame of its own, the accent's ink.
+      return [hover("hover:bg-hover"), "text-primary"];
+  }
+};
 
 /** A button's frame by size: `control` the default (a dialog's, a page's action, `--button`), `small` a row's or bar's
  * action (`--control-sm`), `chip` a compact one inside dense content (`--control-xs`). Each is drawn at its own size
@@ -40,7 +53,7 @@ const buttonFrames: Record<ButtonSize, { frame: "button" | "control-sm" | "contr
 export function Button(props: {
   label: string;
   onPress: () => void;
-  variant?: keyof typeof looks;
+  variant?: Look;
   size?: ButtonSize;
   icon?: string;
   disabled?: boolean;
@@ -48,7 +61,7 @@ export function Button(props: {
   class?: string;
   shortcut?: string;
 }) {
-  const look = () => looks[props.variant ?? "secondary"];
+  const look = () => looks(props.variant ?? "secondary");
   const size = () => buttonFrames[props.size ?? "control"];
   return (
     <Base
@@ -60,7 +73,8 @@ export function Button(props: {
       class={`${size().class} flex-row items-center justify-center rounded-(--radius-control) active:opacity-70 disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
     >
       <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.inline} class={look()[1]} />}</If>
-      <Text class={`${type.label} font-medium ${look()[1]}`}>{props.label}</Text>
+      {/* One line: a row of buttons wraps in a narrow room, never a button's label. */}
+      <Text class={`line-clamp-1 ${type.label} font-medium ${look()[1]}`}>{props.label}</Text>
     </Base>
   );
 }
@@ -75,16 +89,22 @@ const iconFrames: Record<IconButtonKind, { frame: "control" | "control-xs"; clas
   chip: { frame: "control-xs", class: tiny, icon: () => iconSize.inline },
 };
 
-/** `class` places it, and may reveal it (`states.revealed`). */
-export function IconButton(props: { icon: string; label: string; onPress: () => void; shortcut?: string; kind?: IconButtonKind; class?: string }) {
+/**
+ * `class` places it, and may reveal it (`states.reveal()`). `selected`: a toggle that is on (a sidebar shown), drawn
+ * as the selection and heard as a pressed toggle; its fill holds under the pointer (`aria-pressed:` outranks `hover:`).
+ * `disabled`: it takes no press, is dimmed and is heard as unavailable.
+ */
+export function IconButton(props: { icon: string; label: string; onPress: () => void; shortcut?: string; kind?: IconButtonKind; selected?: boolean; disabled?: boolean; class?: string }) {
   const kind = () => iconFrames[props.kind ?? "control"];
   return (
     <Base
       onPress={props.onPress}
+      disabled={props.disabled}
       accessibilityLabel={props.label}
+      accessibilityState={props.selected === undefined ? undefined : { pressed: props.selected }}
       hitSlop={slopFor(kind().frame) || undefined}
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-      class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover")} active:bg-selected ${focusRing} ${props.class ?? ""}`}
+      class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover")} active:bg-selected aria-pressed:bg-selected disabled:opacity-40 ${focusRing} ${props.class ?? ""}`}
     >
       <If when={glyph(props.icon)} else={<Icon icon={props.icon} size={kind().icon()} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />}>
         {(character) => <Text class="text-muted-foreground">{character()}</Text>}

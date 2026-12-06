@@ -8,10 +8,11 @@
 import { effect, keymap } from "nsh";
 import { Sheet, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { os } from "../lib/traits";
+import { opaqueSheets } from "../lib/traits";
 import { material, sheetCorners } from "./material";
 
-const surface = () => (os === "android" ? { class: "bg-popover", style: undefined } : material("sheet"));
+// OS: Android's sheets are opaque (`traits.opaqueSheets`).
+const surface = () => (opaqueSheets ? { class: "bg-popover", style: undefined } : material("sheet"));
 
 export function BottomSheet(props: {
   open: boolean;

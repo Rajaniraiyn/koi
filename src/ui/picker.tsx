@@ -27,22 +27,19 @@
 //   with the rows' real trailing content (a favorite's star, a shortcut).
 // - Screen readers still hear it: the rows are `menuitemradio` with `checked`. The OS's own menus (iOS's, macOS's and
 //   Windows' context menus) keep their system checkmark, which is theirs to draw.
-import { computed, effect, keymap, Scroll, signal, Text, View, type ViewRef, windowSize } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, token, View, type ViewRef, windowSize } from "nsh";
 import { Button, MenuButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
-import { coarse } from "../lib/input";
 import { conventions } from "../lib/traits";
-import { buttonItems, KeepsFocus } from "./actions";
+import { buttonItems, KeepsFocus, sheeted } from "./actions";
 import { Surface } from "./material";
-import { iconSize, row, rowLarge } from "./scale";
+import { concentric, iconSize, row, rowLarge } from "./scale";
 import { BottomSheet } from "./sheet";
-import { stacked } from "./space";
 import { hover, focusRing } from "./states";
 import { type } from "./type";
 
-/** A finger in a compact room gets a sheet, which it reaches and drags away. */
-export const sheeted = () => coarse() && stacked();
+export { sheeted };
 
 export type Choice<Id extends string = string> = {
   id: Id;
@@ -60,6 +57,10 @@ export type Choice<Id extends string = string> = {
   disabled?: boolean;
   accessibilityLabel?: string;
 };
+
+/** The rows' inset on the popover's surface (`PickerBody`'s `px-2`), and their corners, nested in the surface's. */
+const rowInset = 8;
+const rowRadius = () => concentric(token("radius"), rowInset);
 
 /**
  * A choice's row, inset on the surface with rounded corners: its icon, its name over one line of detail, its badge,
@@ -83,14 +84,17 @@ export function ChoiceRow<Id extends string>(props: {
       role="menuitemradio"
       accessibilityState={{ checked: props.checked, disabled: props.choice.disabled }}
       accessibilityLabel={props.choice.accessibilityLabel ?? props.choice.label}
-      class={`group ${props.choice.detail ? rowLarge : row} flex-row items-center gap-3 rounded-(--radius-control) px-3 py-2 ${props.checked ? "bg-selected" : `${hover("hover:bg-hover")} focus:bg-hover active:bg-selected`} disabled:opacity-40 ${focusRing}`}
+      // The chosen row keeps its fill under the pointer and the keyboard's focus: `aria-checked:` outranks `hover:`,
+      // `focus:` and `active:`.
+      class={`group ${props.choice.detail ? rowLarge : row} flex-row items-center gap-3 px-3 py-2 ${hover("hover:bg-hover")} focus:bg-hover active:bg-selected aria-checked:bg-selected disabled:opacity-40 ${focusRing}`}
+      style={{ borderRadius: rowRadius() }}
     >
       <If when={props.choice.icon}>
-        {(icon) => <Icon icon={icon()} size={iconSize.control} class={props.choice.destructive ? "text-destructive" : props.checked ? "text-foreground" : "text-muted-foreground"} />}
+        {(icon) => <Icon icon={icon()} size={iconSize.control} class={props.choice.destructive ? "text-destructive" : "text-muted-foreground group-aria-checked:text-foreground"} />}
       </If>
       <View class="min-w-0 flex-1">
         <View class="flex-row items-baseline gap-2">
-          <Text class={`line-clamp-1 shrink ${type.body} text-foreground ${props.checked ? "font-medium" : ""}`}>{props.choice.label}</Text>
+          <Text class={`line-clamp-1 shrink ${type.body} text-foreground group-aria-checked:font-medium`}>{props.choice.label}</Text>
           <If when={props.choice.badge}>{(badge) => <Text class={`${type.meta} ${props.choice.destructive ? "text-destructive" : "text-muted-foreground"}`}>{badge()}</Text>}</If>
         </View>
         <If when={props.choice.detail}>{(detail) => <Text class={`line-clamp-2 ${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
@@ -106,7 +110,8 @@ export function QuietRow(props: { label: string; onPress: () => void; accessibil
     <Button
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      class={`${row} flex-row items-center rounded-(--radius-control) px-3 ${hover("hover:bg-hover")} focus:bg-hover active:bg-selected ${focusRing}`}
+      class={`${row} flex-row items-center px-3 ${hover("hover:bg-hover")} focus:bg-hover active:bg-selected ${focusRing}`}
+      style={{ borderRadius: rowRadius() }}
     >
       <Text class={`line-clamp-1 ${type.body} text-muted-foreground`}>{props.label}</Text>
     </Button>

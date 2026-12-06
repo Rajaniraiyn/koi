@@ -60,6 +60,9 @@ export interface TargetTokens {
   /** A list row; `row-lg` a row with a detail line (settings, machines). */
   row: number;
   "row-lg": number;
+  /** Between the rows of one list group, so each selection and hover keeps its own shape: a finger's taller rows get a
+   * little more air. */
+  "row-gap": number;
   /** How far past its frame a chip (`control-xs`) still takes a press: `(target - control-xs) / 2`. `slopFor` gives
    * any other frame's. */
   "hit-slop": number;
@@ -171,6 +174,7 @@ const pointerTargets: TargetTokens = {
   target: 24,
   row: 28,
   "row-lg": 44,
+  "row-gap": 2,
   "hit-slop": 0,
   bar: 40,
   "bar-short": 32,
@@ -214,6 +218,7 @@ const touchTargets = (family: Family): TargetTokens => {
     target,
     row: target,
     "row-lg": 56,
+    "row-gap": 4,
     "hit-slop": (target - chip) / 2,
     bar,
     "bar-short": short,
@@ -235,9 +240,15 @@ const touchTargets = (family: Family): TargetTokens => {
 
 export const targetTokens = (family: Family, pointer: Pointer): TargetTokens => (pointer === "touch" ? touchTargets(family) : pointerTargets);
 
-/** The window's width class over the input's scale: Material's margins, 16dp in a compact window and 24dp from medium
- * up, for a finger; a pointer's dense 12 either way (a desktop's panes keep their own insets). */
-export const roomTokens = (width: SizeClass, pointer: Pointer): Partial<TargetTokens> => (pointer === "touch" && width === "regular" ? { "space-inset": 24 } : {});
+/** The window's room over the input's scale (`scale`: the input's targets, after Appearance's density):
+ * - its width: Material's margins, 16dp in a compact window and 24dp from medium up, for a finger; a pointer's dense 12
+ *   either way (a desktop's panes keep their own insets);
+ * - its height: in a short room (a phone on its side, a short window) every bar takes the short height, so headers read
+ *   `--bar` alone and follow the room as a class. */
+export const roomTokens = (room: { width: SizeClass; height: SizeClass }, pointer: Pointer, scale: TargetTokens): Partial<TargetTokens> => ({
+  ...(pointer === "touch" && room.width === "regular" ? { "space-inset": 24 } : {}),
+  ...(room.height === "compact" ? { bar: scale["bar-short"] } : {}),
+});
 
 /** Appearance's compact density, with a pointer only: a finger keeps its targets. */
 export const compactTargets: Partial<TargetTokens> = { control: 28, button: 28, "control-sm": 24, "control-xs": 20, row: 24, "row-lg": 40, bar: 36, "bar-short": 28 };

@@ -17,7 +17,7 @@ import { Button, IconButton } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
 import { type } from "../ui/type";
-import { insetPanes, paneClass, paneTop, TitleBar } from "../ui/title-bar";
+import { gap, islands, paneClass, TitleBar } from "../ui/title-bar";
 import { hardwareKeyboard } from "../lib/input";
 import { stacked } from "../ui/space";
 import { Draft } from "./draft";
@@ -32,7 +32,7 @@ function Leading() {
       <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
         <IconButton kind="bar" icon={PanelLeftOpen} label="Show sidebar" shortcut={keys.sidebar} onPress={toggleSidebar} />
         <IconButton kind="bar" icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
-        <ToolbarSeparator class="mx-1 h-4 w-px bg-line" />
+        <ToolbarSeparator class="h-(--icon-bar) w-px bg-line" />
       </Toolbar>
     </If>
   );
@@ -82,11 +82,11 @@ function SessionActions(props: { host: Host; id: string }) {
   );
 }
 
-/** The title bar row over the welcome, which has no dock. A stacked window has none: the shell's header is its bar. */
+/** The band's row over the welcome, which has no dock. A stacked window has none: the shell's header is its bar. */
 function Bar() {
   return (
     <If when={!stacked()}>
-      <TitleBar inset class="border-b border-line">
+      <TitleBar class={islands() ? "" : "border-b border-line"}>
         <Leading />
         <View class="flex-1" />
       </TitleBar>
@@ -94,10 +94,21 @@ function Bar() {
   );
 }
 
+/** The welcome's pane: the band's row on the ground, the welcome an island under it. */
 function Empty(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
   return (
-    <View class="flex-1">
+    <View class={`flex-1 ${islands() ? "" : "bg-background"}`}>
       <Bar />
+      <View testID="island" desktop={{ windowDrag: false }} class={`flex-1 ${paneClass()}`} style={{ marginRight: gap(), marginBottom: gap() }}>
+        <Page {...props} />
+      </View>
+    </View>
+  );
+}
+
+function Page(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
+  return (
+    <View class="flex-1">
       {/* One hero picture, a headline and a line of detail over the actions: no tile, no stacked margins. */}
       <View class="m-auto w-full max-w-md items-center px-(--space-section) pb-(--space-section)">
         <Icon icon={props.icon} size={iconSize.hero} class="mb-(--space-gap) text-faint" />
@@ -187,9 +198,7 @@ export function Workspace() {
       <If
         when={where()}
         else={
-          <View class={`flex-1 ${paneClass()}`} style={{ marginTop: insetPanes() ? paneTop() : 0 }}>
-            <Welcome />
-          </View>
+          <Welcome />
         }
       >
         {(key) => (

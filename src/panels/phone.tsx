@@ -13,7 +13,7 @@ import { drawerSpring } from "../app/sessions-drawer";
 import { coarse } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { IconButton } from "../ui/button";
-import { headerHeight } from "../ui/title-bar";
+import { bar } from "../ui/scale";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 
 /** How far ahead a flick carries the page when it decides open or shut (seconds of its release velocity). */
@@ -128,8 +128,9 @@ export function PhonePanels(props: {
           pan={{ x }}
           panActivation={{ ...swipe, direction: "right" }}
           onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
-          class="absolute inset-0 bg-background shadow-2xl"
-          style={{ translate: [offset(), 0], paddingTop: safeArea().top, paddingBottom: keyboardFrame().height || safeArea().bottom }}
+          class="absolute inset-0 bg-background pt-[env(safe-area-inset-top)] shadow-2xl"
+          // A class has no `max()` of the keyboard and the safe area: the bottom stays here.
+          style={{ translate: [offset(), 0], paddingBottom: keyboardFrame().height || safeArea().bottom }}
         >
           <Header panels={page.panels()} shown={page.shown()} title={props.title} icon={props.icon} onBack={back} onShow={page.show} onNew={props.onNew} onClose={close} />
           <View class="min-h-0 flex-1">
@@ -172,9 +173,9 @@ function Header(props: {
     if (props.shown) props.onClose(props.shown);
   };
   return (
-    // As tall as every header (`headerHeight`), the system's over the conversation among them: Material's top app bar,
+    // As tall as every header (`--bar`), the system's over the conversation among them: Material's top app bar,
     // UIKit's navigation bar. The page under it already starts below the status bar.
-    <View role="toolbar" accessibilityLabel="Panel" class="flex-row items-center gap-(--bar-gap) border-b border-line px-(--bar-inset)" style={{ minHeight: headerHeight() }}>
+    <View role="toolbar" accessibilityLabel="Panel" class={`${bar} flex-row items-center gap-(--bar-gap) border-b border-line px-(--bar-inset)`}>
       <IconButton icon={conventions.backIcon === "chevron" ? ChevronLeft : ArrowLeft} label="Back" onPress={props.onBack} />
       <View class={`min-w-0 flex-1 flex-row ${conventions.titleAlign === "center" ? "justify-center" : ""}`}>
         <Menu

@@ -12,8 +12,8 @@ import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { cardLook } from "./row";
 import { runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./runs";
-import { hover } from "../lib/input";
-import { focusRing } from "../ui/states";
+import { hover as hovers } from "../lib/input";
+import { focusRing, hover } from "../ui/states";
 
 const ends: Record<SubagentStatus, { icon: string; tone: string } | undefined> = {
   running: undefined,
@@ -64,7 +64,7 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
     <Pressable
       onPress={props.onOpen}
       accessibilityLabel={`${facts().name}: ${subagentStates[facts().status]}`}
-      class={`${small} max-w-64 flex-row items-center gap-1.5 rounded-full px-2.5 ${material("bar").class} hover:bg-hover active:bg-selected ${focusRing}`}
+      class={`${small} max-w-64 flex-row items-center gap-1.5 rounded-full px-2.5 ${material("bar").class} ${hover("hover:bg-hover")} active:bg-selected ${focusRing}`}
       style={material("bar").style}
     >
       <StatusMark status={facts().status} />
@@ -73,7 +73,7 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
     </Pressable>
   );
   return (
-    <If when={hover()} else={chip}>
+    <If when={hovers()} else={chip}>
       <HoverCard trigger={chip} placement="top" align="start" offset={6} margin={8} {...cardLook()}>
         <SubagentCard run={props.run} live now={props.now} workspace={props.workspace} onOpen={props.onOpen} />
       </HoverCard>

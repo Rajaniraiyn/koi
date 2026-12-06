@@ -39,7 +39,7 @@ const record = () => {
   const listener = (event: TerminalEvent) => {
     heard.events++;
     if ("data" in event) heard.text += event.data;
-    else heard.exit = event.exit;
+    else if ("exit" in event) heard.exit = event.exit;
   };
   return { heard, listener };
 };

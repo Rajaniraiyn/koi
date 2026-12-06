@@ -80,11 +80,13 @@ function Search() {
 
 /** Has no fill of its own: beside the session it shows the window's, in the stacked layout's drawer the page's blur.
  * `children` replace the machine list (previews). */
-export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
+export function Sidebar(props: { children?: JSX.Element }) {
   return (
     <View class="flex-1">
-      <TitleBar floating={props.floating}>
-        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() && coarse() ? type.title : "text-sm"}`}>Koi</Text>
+      <TitleBar>
+        {/* Space axis: the drawer is a stacked page's header and takes the family's title size; the sidebar beside the
+            content is a pane's and takes the label's. */}
+        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() ? type.title : type.label}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
           <If when={hasSessions() && !searchOpen() && !search()}>
             <IconButton kind="bar" icon={Magnifier} label="Search" onPress={() => searchOpen.set(true)} />

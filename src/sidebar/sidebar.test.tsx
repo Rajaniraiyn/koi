@@ -91,18 +91,21 @@ test("the sidebar's lines share one grid: one row height, the titles on their he
   expect(mark.x + mark.width).toBeLessThanOrEqual(heading.x + heading.width);
 });
 
-test("a long press on a session row opens its actions in the app's sheet, titled by the session, never Android's popup menu", async () => {
+// A finger in a wide room (an Android tablet, an unfolded foldable): the drawn menu at the finger, as Android's own
+// tablet apps do; a phone's compact room gets the sheet (src/ui/actions.test.tsx).
+test("on an Android tablet a long press on a session row opens its actions in the app's drawn menu, never Android's popup menu", async () => {
   const app = await open("./sidebar.preview.tsx", { platform: "android", width: 1000, height: 700 });
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitFor("text:now");
   await app.longPress("text:now");
-  await app.waitFor("label:Hello >> text:Delete session…");
+  await app.waitFor("role:menuitem[Delete session…]");
   expect(app.menu()).toBeNull();
+  expect(app.shows("label:Hello sheet height")).toBe(false);
   let asked = "";
   app.onDialog((dialog) => ((asked = dialog.title ?? ""), "Delete"));
-  await app.press("label:Hello >> role:button[Delete session…]");
+  await app.press("role:menuitem[Delete session…]");
   await app.waitUntil(() => asked === "Delete “Hello”?");
   await app.waitFor(row, { state: "gone" });
 });

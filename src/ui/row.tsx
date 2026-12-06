@@ -9,11 +9,10 @@ import { Glyph } from "./glyph";
 import { row } from "./scale";
 import { focusRing, hover } from "./states";
 import { type } from "./type";
-import { coarse } from "../lib/input";
 import { cells } from "../lib/traits";
 
-/** The list's geometry. The gaps follow the input: a finger's taller rows get a little more air between them. Read the
- * getters in a binding (a JSX `class`). */
+/** The list's geometry. The gaps follow the input (the `row-gap` token): a finger's taller rows get a little more air
+ * between them. */
 export const list = {
   /** From the sidebar's edges to its rows, fields and cards. */
   inset: "px-(--pane-inset)",
@@ -27,9 +26,7 @@ export const list = {
   /** The mark column: an inline icon's width (`iconSize.inline`). */
   mark: "w-(--icon-sm) items-center justify-center",
   /** Between the rows of one group, so each selection and hover keeps its own shape. */
-  get rows() {
-    return coarse() ? "gap-1" : "gap-0.5";
-  },
+  rows: "gap-(--row-gap)",
   /** Between a list's groups (workspaces): the rhythm's gap. */
   groups: "gap-(--space-gap)",
   /** Between its sections (machines): the rhythm's section. */
@@ -62,7 +59,8 @@ const labelClass = (props: RowProps) => {
   if (props.kind === "group") return `${type.meta} font-medium text-muted-foreground ${hover("group-hover:text-sidebar-foreground")}`;
   if (props.tone === "faint") return `${type.body} text-faint`;
   if (props.tone === "strong") return `${type.body} font-medium text-sidebar-foreground`;
-  return `${type.body} ${props.selected ? "text-sidebar-foreground" : "text-sidebar-foreground/80"}`;
+  // The chosen item's label is full strength: the state lives on the row's Button (`group/item`).
+  return `${type.body} text-sidebar-foreground/80 group-selected/item:text-sidebar-foreground`;
 };
 
 export function Row(props: RowProps) {
@@ -92,7 +90,7 @@ export function Row(props: RowProps) {
           selected={props.selected}
           expanded={props.expanded}
           accessibilityLabel={props.accessibilityLabel}
-          class={`${inner} active:bg-selected ${focusRing}`}
+          class={`group/item ${inner} active:bg-selected ${focusRing}`}
         >
           {content}
         </Button>
@@ -116,7 +114,8 @@ export function SidebarRow(props: { selected?: boolean; onPress: () => void; acc
       onPress={props.onPress}
       selected={props.selected}
       accessibilityLabel={props.accessibilityLabel}
-      class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} active:bg-selected selected:bg-selected ${focusRing}`}
+      // The selection holds under the pointer, as `Row`'s does: `aria-selected:` outranks `hover:` (`selected:` would not).
+      class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} active:bg-selected aria-selected:bg-selected ${focusRing}`}
     >
       <If when={cells}>
         <Text class="font-bold text-primary">{props.selected ? "▌" : " "}</Text>

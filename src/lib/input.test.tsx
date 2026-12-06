@@ -41,10 +41,18 @@ test("the input switches on a clear change, and the target tokens follow it", ()
 });
 
 test("the margins follow the window's width class for a finger: Material's 16 compact, 24 from medium up", () => {
-  const inset = (input: "touch" | "mouse", room: "compact" | "regular") => (themeOf(look(), input, room).cssVars.theme ?? {})["space-inset"];
+  const inset = (input: "touch" | "mouse", room: "compact" | "regular") => (themeOf(look(), input, { width: room, height: "regular" }).cssVars.theme ?? {})["space-inset"];
   expect(inset("touch", "compact")).toBe("16px");
   expect(inset("touch", "regular")).toBe("24px");
   expect(inset("mouse", "compact")).toBe(inset("mouse", "regular"));
+});
+
+test("in a short room every bar is the short one, at the input's and the density's scale", () => {
+  const bar = (chosen: ReturnType<typeof look>, input: "touch" | "mouse", height: "compact" | "regular") => (themeOf(chosen, input, { width: "regular", height }).cssVars.theme ?? {}).bar;
+  expect(bar(look(), "mouse", "regular")).toBe(`${targetTokens(family, "mouse").bar}px`);
+  expect(bar(look(), "mouse", "compact")).toBe(`${targetTokens(family, "mouse")["bar-short"]}px`);
+  expect(bar(look(), "touch", "compact")).toBe(`${targetTokens(family, "touch")["bar-short"]}px`);
+  expect(bar({ ...look(), density: "compact" }, "mouse", "compact")).toBe(`${compactTargets["bar-short"]}px`);
 });
 
 test("compact density applies with a pointer only: a finger keeps its targets", () => {
