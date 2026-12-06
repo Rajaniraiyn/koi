@@ -12,6 +12,7 @@ fn native(registry: &mut Registry) {
     registry.class::<FolderPicker>();
 }
 
+/// The system's folder dialog.
 #[class]
 pub struct FolderPicker;
 
