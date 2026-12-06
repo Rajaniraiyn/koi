@@ -55,7 +55,9 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
             /** The model the agent says the turn runs, where none was chosen. */
             let reported: string | undefined;
             const runs = subagentRuns((chunk) => writer.write(chunk));
-            const emit = (part: HarnessV1StreamPart) => {
+            const known = whole();
+            const emit = (each: HarnessV1StreamPart) => known(each).forEach(take);
+            const take = (part: HarnessV1StreamPart) => {
               if (part.type === "stream-start") reported = part.modelId;
               if (part.type === "raw" && isSubagentEvent(part.rawValue)) return runs.change(part.rawValue);
               if (part.type === "finish") {
@@ -111,6 +113,39 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     setPermissionMode: (mode: string) => session?.then((open) => open.setPermissionMode(mode)),
     close: () => void session?.then((open) => open.doDestroy()),
   } satisfies ChatTransport<AgentMessage> & Record<string, unknown>;
+}
+
+/**
+ * A turn's parts as the AI SDK takes them: a part about a call or a text the reply has not started (a result for a call
+ * it never saw, an approval asked before its call came, words after their text ended) would fail the whole turn there
+ * ("No tool invocation found"), its status an error and every word after it lost. Such a call gets its start first (a
+ * dynamic call where its name is unknown, so an approval can still be answered), such words theirs, and the rest of a
+ * call or a text that never started (its input's pieces, its end) is dropped.
+ */
+function whole() {
+  const calls = new Set<string>();
+  const texts = new Set<string>();
+  return (part: HarnessV1StreamPart): HarnessV1StreamPart[] => {
+    switch (part.type) {
+      case "tool-input-start": calls.add(part.id); return [part];
+      case "tool-call": calls.add(part.toolCallId); return [part];
+      case "tool-input-delta": case "tool-input-end": return calls.has(part.id) ? [part] : [];
+      case "tool-result": case "tool-approval-request": {
+        if (calls.has(part.toolCallId)) return [part];
+        calls.add(part.toolCallId);
+        const toolName = part.type === "tool-result" ? part.toolName : "tool";
+        return [{ type: "tool-call", toolCallId: part.toolCallId, toolName, input: "{}", providerExecuted: true }, part];
+      }
+      case "text-start": case "reasoning-start": texts.add(part.id); return [part];
+      case "text-delta": case "reasoning-delta": {
+        if (texts.has(part.id)) return [part];
+        texts.add(part.id);
+        return [{ type: part.type === "text-delta" ? "text-start" : "reasoning-start", id: part.id, harnessMetadata: part.harnessMetadata }, part];
+      }
+      case "text-end": case "reasoning-end": return texts.delete(part.id) ? [part] : [];
+      default: return [part];
+    }
+  };
 }
 
 /**

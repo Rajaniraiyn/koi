@@ -391,11 +391,13 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
   const tasks = new Map<string, string>();
   /** Subagents' calls already sent, so a call that asked first is not sent again. */
   const sent = new Set<string>();
-  const call = (parent: string, id: string, name: string, input: unknown) => {
+  /** A subagent's call, under its parent; none: among the main agent's calls. */
+  const call = (parent: string | undefined, id: string, name: string, input: unknown) => {
     if (sent.has(id)) return;
     sent.add(id);
     toolNames.set(id, name);
-    emit(nestUnder({ type: "tool-call", toolCallId: id, ...nameTool(name), input: JSON.stringify(input), providerExecuted: true }, parent));
+    const part = { type: "tool-call", toolCallId: id, ...nameTool(name), input: JSON.stringify(input), providerExecuted: true } as const;
+    emit(parent ? nestUnder(part, parent) : part);
     if (agentTools.includes(name)) started(id, name, input);
   };
   function started(id: string, name: string, input: unknown) {
@@ -452,8 +454,9 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
     started,
     /** A subagent's call asks for approval: its part, if its message has not come yet, under the subagent whose task asks. */
     asking(name: string, input: unknown, id: string, agentID: string | undefined) {
-      const parent = agentID ? tasks.get(agentID) : undefined;
-      if (parent) call(parent, id, name, input);
+      // A subagent whose task is not known yet asks among the main agent's calls: an approval with no call to stand
+      // on would fail the turn.
+      if (agentID) call(tasks.get(agentID), id, name, input);
     },
     returned,
   };
@@ -560,13 +563,13 @@ async function commands(sandbox: SandboxSession, workDir: string, settings: Opti
   }
 }
 
-/** `claude --version` and `claude auth status`: no session, nothing billed. */
+/** `claude --version` and `claude auth status`, at once: no session, nothing billed. */
 async function health(sandbox: SandboxSession, settings: Options): Promise<Health> {
   const claude = settings.pathToClaudeCodeExecutable ?? "claude";
-  const version = await Promise.resolve(sandbox.run({ command: `${claude} --version` })).catch(() => undefined);
+  const run = (command: string) => Promise.resolve(sandbox.run({ command })).catch(() => undefined);
+  const [version, status] = await Promise.all([run(`${claude} --version`), run(`${claude} auth status`)]);
   if (!version || version.exitCode !== 0) return { installed: false, message: "Install Claude Code: npm install -g @anthropic-ai/claude-code" };
   const installed = { installed: true, version: version.stdout.trim().split(" ")[0] };
-  const status = await Promise.resolve(sandbox.run({ command: `${claude} auth status` })).catch(() => undefined);
   try {
     const { loggedIn } = JSON.parse(status?.stdout ?? "") as { loggedIn?: boolean };
     return { ...installed, signedIn: Boolean(loggedIn), message: loggedIn ? "Ready" : "Sign in: run `claude` in a terminal and /login" };

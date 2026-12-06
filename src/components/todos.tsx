@@ -27,8 +27,18 @@ export type Todo = { text: string; status: TodoStatus };
 /** A to-do list as one call wrote it: Codex adds why it changed. */
 export type Plan = { toolCallId: string; todos: Todo[]; explanation?: string };
 
-/** The list a call of the main agent writes (Claude's TodoWrite, Codex's plan), once its input is whole; none for any other part. */
+/**
+ * The list a call of the main agent writes (Claude's TodoWrite, Codex's plan), once its input is whole; none for any
+ * other part. The same part (the chat keeps a part the stream did not change) gives the same list, so the card and the
+ * panel see no change while the reply streams on.
+ */
 export function planIn(part: AgentPart): Plan | undefined {
+  if (!plans.has(part)) plans.set(part, readPlan(part));
+  return plans.get(part);
+}
+const plans = new WeakMap<AgentPart, Plan | undefined>();
+
+function readPlan(part: AgentPart): Plan | undefined {
   if (parentOf(part) || !("state" in part) || part.state === "input-streaming") return;
   if (part.type === "tool-TodoWrite") {
     const todos = (part.input?.todos ?? []).map((todo): Todo => ({ text: (todo.status === "in_progress" && todo.activeForm) || todo.content, status: todo.status }));

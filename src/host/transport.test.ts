@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { defineHarness, finishTurn, noHostTools, startTurn } from "../harness/define";
 import { echoHarnesses, until } from "../sync/testing";
 import { createHost } from ".";
 import { parentOf, subagentsIn } from "./messages";
@@ -49,4 +50,40 @@ test("a subagent's steps are the reply's parts under its call, and its run a dat
   expect(codex.steps.map((part) => part.type)).toEqual(["tool-bash", "text"]);
   // One part a run, replaced in place.
   expect(message.parts.filter((part) => part.type === "data-subagent").length).toBe(2);
+});
+
+test("a part about a call or a text the reply never started cannot end the turn short", async () => {
+  // A result for a call this reply never saw, an approval before its call, words after their text ended: each would
+  // fail the AI SDK's whole turn ("No tool invocation found"), every word after it lost.
+  const stray = defineHarness("stray", () => ({
+    async promptTurn(options) {
+      const { emit } = options;
+      startTurn(options, "stray");
+      emit({ type: "text-start", id: "t" });
+      emit({ type: "text-delta", id: "t", delta: "before " });
+      emit({ type: "tool-result", toolCallId: "ghost", toolName: "bash", result: { stdout: "x", stderr: "", interrupted: false }, isError: false });
+      emit({ type: "tool-input-delta", id: "nobody", delta: "{" });
+      emit({ type: "text-delta", id: "t", delta: "after" });
+      emit({ type: "text-end", id: "t" });
+      emit({ type: "text-delta", id: "late", delta: "late" });
+      emit({ type: "tool-approval-request", approvalId: "q", toolCallId: "asked" });
+      let answer!: () => void;
+      const done = new Promise<void>((resolve) => (answer = resolve)).then(() => finishTurn(emit, { unified: "stop", raw: "stop" }));
+      return { done, submitToolApproval: async () => answer(), submitUserMessage: async () => {}, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }));
+  const host = createHost("desk", { "claude-code": { harness: stray }, codex: { harness: stray } });
+  const id = await host.createSession("/work");
+  const chat = host.chat(id);
+  await host.send(id, "go");
+  const parts = () => chat.messages.at(-1)?.parts ?? [];
+  // The approval stands on a call of its own, and is answered.
+  await until(() => parts().some((part) => part.type === "dynamic-tool" && part.state === "approval-requested"));
+  await host.approve(id, "q", "allow");
+  await until(() => chat.status !== "submitted" && chat.status !== "streaming");
+  expect(chat.status).toBe("ready");
+  expect(parts().flatMap((part) => (part.type === "text" ? [part.text] : []))).toEqual(["before after", "late"]);
+  expect(parts().find((part) => "toolCallId" in part && part.toolCallId === "ghost")).toMatchObject({ state: "output-available" });
 });

@@ -247,3 +247,69 @@ function agents(emit: Emit, sessionId: string) {
   })();
   return { done, submitToolApproval: async ({ approved }: Answer) => decide(approved), submitUserMessage: async () => {}, submitToolResult: noHostTools };
 }
+
+/**
+ * `flood`'s reply: `words` words of Markdown (headings, paragraphs, lists, code blocks) in `pieces` of about three
+ * words (as Claude's deltas come), a finished Read (`fileLines` lines of output) or Bash call after every `every` words,
+ * each in a text part of its own as Claude's messages are. `text` is all the words, for a test to compare.
+ */
+export function floodScript(words = 3000, every = 150, fileLines = 400) {
+  const vocabulary = "the stream keeps every word it was given and shows them in order while the agent works through the files".split(" ");
+  const blocks: ({ kind: "text"; pieces: string[] } | { kind: "tool"; index: number })[] = [];
+  let pieces: string[] = [];
+  let line = 0;
+  for (let i = 0; i < words; i++) {
+    const word = `${vocabulary[i % vocabulary.length]}${i}`;
+    // A heading every 60 words, a list every 45, a code block every 100: the Markdown a long reply has.
+    const lead = i % 100 === 50 ? "\n\n```ts\nconst x = " : i % 60 === 0 ? "\n\n## Part " : i % 45 === 0 ? "\n\n- " : i % 15 === 0 ? "\n\n" : " ";
+    const tail = i % 100 === 50 ? ";\n```\n\n" : "";
+    pieces.push(`${i === 0 ? "" : lead}${word}${tail}`);
+    if ((i + 1) % every === 0 || i === words - 1) {
+      blocks.push({ kind: "text", pieces: Array.from({ length: Math.ceil(pieces.length / 3) }, (_, n) => pieces.slice(n * 3, n * 3 + 3).join("")) });
+      pieces = [];
+      if (i < words - 1) blocks.push({ kind: "tool", index: line++ });
+    }
+  }
+  const file = Array.from({ length: fileLines }, (_, n) => `export const line${n} = "${"x".repeat(60)}";`).join("\n");
+  const text = blocks.flatMap((block) => (block.kind === "text" ? [block.pieces.join("")] : []));
+  return { blocks, file, text };
+}
+
+/** Streams `floodScript`'s reply a piece every `pace` ms: a long, fast turn to measure and to check that it arrives whole. */
+export const flood = (words = 3000, pace = 10, every = 150, fileLines = 400) =>
+  defineHarness("flood", (start) => ({
+    async promptTurn(options) {
+      const { emit } = options;
+      const wait = () => new Promise((resolve) => setTimeout(resolve, pace));
+      startTurn(options, "flood");
+      const { blocks, file } = floodScript(words, every, fileLines);
+      const done = (async () => {
+        let n = 0;
+        for (const block of blocks) {
+          if (block.kind === "text") {
+            const id = `t${n++}`;
+            emit({ type: "text-start", id });
+            for (const piece of block.pieces) (await wait(), emit({ type: "text-delta", id, delta: piece }));
+            emit({ type: "text-end", id });
+            continue;
+          }
+          const id = `c${block.index}`;
+          const read = block.index % 2 === 0;
+          const input = read ? { file_path: `/work/src/file${block.index}.ts` } : { command: `bun test ${block.index}` };
+          emit({ type: "tool-input-start", id, toolName: read ? "read" : "bash", providerExecuted: true });
+          emit({ type: "tool-input-delta", id, delta: JSON.stringify(input) });
+          emit({ type: "tool-input-end", id });
+          emit({ type: "tool-call", toolCallId: id, toolName: read ? "read" : "bash", input: JSON.stringify(input), providerExecuted: true });
+          await wait();
+          const result = read
+            ? { type: "text", file: { filePath: input.file_path ?? "", content: file, numLines: fileLines, startLine: 1, totalLines: fileLines } }
+            : { stdout: file.slice(0, 4000), stderr: "", interrupted: false };
+          emit({ type: "tool-result", toolCallId: id, toolName: read ? "read" : "bash", result, isError: false });
+        }
+        finishTurn(emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(start.sessionId));
+      })();
+      return { done, submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }), { builtinTools: { bash: claudeCodeTools.bash, read: claudeCodeTools.read }, permissionModes: claudePermissionModes });

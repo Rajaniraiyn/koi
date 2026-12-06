@@ -14,7 +14,7 @@
 // has the same actions. A subagent's call (Claude's Agent, Codex's spawned
 // agent) is its run in a line: its status, its steps, its last one, Open.
 import { isTextUIPart, isToolUIPart } from "ai";
-import { Clipboard, context, effect, keymap, signal, Text, token, untracked, View } from "nsh";
+import { Clipboard, computed, context, effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { display } from "../settings";
 import { Button as Pressable, Collapsible, DiffView, HoverCard, Terminal, type TerminalRef, TextView, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -371,8 +371,12 @@ export function Row(props: {
   );
 }
 
-/** A file row's actions, where the row is in a session: open the file, view what this reply changed in it, copy its path. */
-function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: string; changed?: boolean } | undefined, turn: string | undefined) {
+/**
+ * A file row's actions, where the row is in a session: open the file, view what this reply changed in it, copy its path.
+ * `turn`, the reply it is in, is looked up when View diff is chosen: read as the row draws, the chat's messages would
+ * draw the row again at every streamed word.
+ */
+function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: string; changed?: boolean } | undefined, turn: () => string | undefined) {
   if (!scope || !file) return undefined;
   const items: MenuAction[] = [
     { id: "open", label: "Open", icon: PanelRight },
@@ -381,7 +385,7 @@ function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: string; 
   ];
   const onSelect = (id: string) => {
     if (id === "open") openPanel(scope.host, scope.session, { kind: "file", path: file.path });
-    else if (id === "diff") openPanel(scope.host, scope.session, { kind: "changes", path: file.path, turn });
+    else if (id === "diff") openPanel(scope.host, scope.session, { kind: "changes", path: file.path, turn: turn() });
     else void Clipboard.writeText(file.path);
   };
   return { items, onSelect };
@@ -479,19 +483,21 @@ export const runLive = (scope: { host: Host; session: string }, run: SubagentRun
  */
 function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
+  // Its run is read again at each change of the chat (each streamed word); what the row shows follows it only as it
+  // changes (`computed` keeps an equal value).
   const run = () => (scope ? subagentRun(scope.host.chat(scope.session).messages, props.part.toolCallId) : undefined);
-  const live = () => {
+  const live = computed(() => {
     const shown = run();
     return !!scope && !!shown && runLive(scope, shown);
-  };
+  });
   const now = ticking(() => live() && run()?.info?.status === "running");
   const facts = () => {
     const shown = run();
     return shown ? runFacts(shown, live(), now(), workspaceIn(scope)) : undefined;
   };
   const opened = signal(false);
-  const report = () => run()?.info?.result ?? run()?.info?.error;
-  const prompt = () => run()?.info?.prompt;
+  const report = computed(() => run()?.info?.result ?? run()?.info?.error);
+  const prompt = computed(() => run()?.info?.prompt);
   return (
     <If when={facts()} else={<Plain part={props.part} onApprove={props.onApprove} />}>
       {(facts) => (
@@ -577,8 +583,10 @@ function Plain(props: { part: ToolPart; onApprove: Approve }) {
   const opened = signal<boolean | undefined>(undefined);
   /** Closed to its line, unless it needs the user (an approval), or until they close it: a failure, a plan or a question. */
   const open = () => approval() !== null || (opened() ?? (error() !== null || shown().open === true || display().expandTools));
-  const shown = () => look(props.part, workspaceIn(scope));
-  const actions = () => fileActions(scope, shown().file, turnOf(scope, props.part.toolCallId));
+  // Kept while the part and the workspace stay the same: its views (a card, a terminal) are made once, not again at
+  // each streamed word elsewhere in the reply.
+  const shown = computed(() => look(props.part, workspaceIn(scope)));
+  const actions = computed(() => fileActions(scope, shown().file, () => turnOf(scope, props.part.toolCallId)));
   const running = () => props.part.state === "input-streaming" || props.part.state === "input-available" || props.part.state === "approval-responded";
   const counts = () => {
     const counts = shown().file?.changed && props.part.state !== "approval-requested" ? countsOf(props.part) : undefined;

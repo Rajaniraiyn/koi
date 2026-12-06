@@ -20,7 +20,7 @@ import { type Approve, changesOf, elapsed, Row, Tool, type ToolPart } from "./to
 export { elapsed };
 
 type Step = ToolPart | ReasoningUIPart;
-export type Segment = { kind: "text"; text: string; streaming: boolean } | { kind: "work"; steps: Step[] } | { kind: "steer"; text: string };
+export type Segment = { kind: "text"; text: string; streaming: boolean; part?: object } | { kind: "work"; steps: Step[] } | { kind: "steer"; text: string; part?: object };
 
 const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";
 
@@ -34,6 +34,31 @@ const standsAlone = (part: ToolPart) =>
  * started. In the main agent's, a subagent's call waiting for approval stands among them too.
  */
 export function segments(parts: AgentPart[], parent?: string): Segment[] {
+  return built(parts, parent).map(kept);
+}
+
+/**
+ * The segments made before, by their first part: a part the chat did not change is the same object (`keep` in
+ * chat-state.ts), so a segment whose parts are all as before is given back as it was, and its views (a group's rows, a
+ * text's Markdown) see no change while another part streams.
+ */
+const made = new WeakMap<object, Segment>();
+const firstOf = (segment: Segment): object | undefined => (segment.kind === "work" ? segment.steps[0] : segment.part);
+function kept(segment: Segment): Segment {
+  const first = firstOf(segment);
+  if (!first) return segment;
+  const before = made.get(first);
+  const same =
+    before?.kind === segment.kind &&
+    (segment.kind === "work"
+      ? before.kind === "work" && before.steps.length === segment.steps.length && before.steps.every((step, index) => step === segment.steps[index])
+      : before.kind !== "work" && before.text === segment.text && (segment.kind !== "text" || (before.kind === "text" && before.streaming === segment.streaming)));
+  if (same) return before;
+  made.set(first, segment);
+  return segment;
+}
+
+function built(parts: AgentPart[], parent?: string): Segment[] {
   const out: Segment[] = [];
   let group: Step[] | undefined;
   for (const part of parts) {
@@ -45,10 +70,10 @@ export function segments(parts: AgentPart[], parent?: string): Segment[] {
     }
     if (isTextUIPart(part)) {
       group = undefined;
-      if (part.text.trim()) out.push({ kind: "text", text: part.text, streaming: part.state === "streaming" });
+      if (part.text.trim()) out.push({ kind: "text", text: part.text, streaming: part.state === "streaming", part });
     } else if (part.type === "steering-message") {
       group = undefined;
-      out.push({ kind: "steer", text: part.parts.flatMap((each) => (each.type === "text" ? [each.text] : [])).join("\n") });
+      out.push({ kind: "steer", text: part.parts.flatMap((each) => (each.type === "text" ? [each.text] : [])).join("\n"), part });
     } else if (isToolUIPart(part) && standsAlone(part)) {
       group = undefined;
       out.push({ kind: "work", steps: [part] });
