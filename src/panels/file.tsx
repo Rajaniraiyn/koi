@@ -8,31 +8,22 @@
 // again. A binary file, one too large to show, a folder and a missing file
 // each say so.
 import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, token, View } from "nsh";
-import { display, proseText } from "../settings";
-import { Editor, type EditorRef, TextView, Toggle, ToggleGroup } from "nsh/base";
-import type { JSX } from "nsh/jsx-runtime";
-import { Icon } from "nsh-icon";
+import { Editor, type EditorRef, TextView } from "nsh/base";
 import { Copy, ExternalLink, FileQuestion, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { FileContent, Host } from "../host";
 import { followLink, folderOf, nameOf, normalize, openExternally } from "../links";
+import { display } from "../settings";
 import { Button } from "../ui/button";
-import { focusRing } from "../ui/focus-ring";
 import { IconButton } from "../ui/icon-button";
-import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import type { Panel } from ".";
+import { messageOf, PanelBar, prose, Segmented, State } from "./parts";
 
-/** Markdown as replies show it: body at 14pt, code in quiet bordered boxes. */
-const prose = () => ({
-  root: `${proseText()} text-foreground`,
-  heading1: "text-xl font-semibold",
-  heading2: "text-lg font-semibold",
-  heading3: "text-base font-semibold",
-  code: "rounded-sm bg-muted px-1 font-mono text-xs",
-  codeBlock: "overflow-hidden rounded-lg border border-border bg-card",
-  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
-});
+const views = [
+  { label: "Preview", value: false },
+  { label: "Source", value: true },
+];
 
 const markdown = /\.(md|markdown|mdx|mdown)$/i;
 
@@ -54,18 +45,6 @@ export function crumbsOf(path: string, workspace: string, home: string) {
   return root ? [label, ...rest] : rest;
 }
 
-/** A centered state of the panel: what it shows instead of the file, and what can be done. */
-function State(props: { icon?: string; title: string; detail?: string; children?: JSX.Element }) {
-  return (
-    <View class="flex-1 items-center justify-center gap-2 p-6">
-      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.base * 1.5} class="text-faint" />}</If>
-      <Text class="text-center text-sm font-medium text-foreground">{props.title}</Text>
-      <If when={props.detail}>{(detail) => <Text class="text-center text-xs text-muted-foreground">{detail()}</Text>}</If>
-      {props.children}
-    </View>
-  );
-}
-
 export function FilePanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "file" }> }) {
   // A value of its own: the panel opened again at another line reads the file once.
   const path = computed(() => normalize(props.panel.path));
@@ -85,12 +64,12 @@ export function FilePanel(props: { host: Host; session: string; panel: Extract<P
   };
   const failure = () => {
     const error = file.error();
-    return error === undefined ? undefined : error instanceof Error ? error.message : String(error);
+    return error === undefined ? undefined : messageOf(error);
   };
 
   return (
     <View class="flex-1 bg-background">
-      <View class={`${small} flex-row items-center gap-1 border-b border-border pl-3 pr-1`}>
+      <PanelBar class="gap-1">
         <View accessibilityLabel={path()} class="flex-1 flex-row items-center gap-1 overflow-hidden">
           <Each of={crumbs()} key="index">
             {(crumb, index) => (
@@ -104,24 +83,12 @@ export function FilePanel(props: { host: Host; session: string; panel: Extract<P
           </Each>
         </View>
         <If when={isMarkdown() && file()?.kind === "text"}>
-          <ToggleGroup axis="horizontal" class="flex-row rounded-(--radius-control) bg-muted p-0.5">
-            <Each of={[{ label: "Preview", value: false }, { label: "Source", value: true }]} key={(option) => option.label}>
-              {(option) => (
-                <Toggle
-                  pressed={source() === option().value}
-                  onChange={() => source.set(option().value)}
-                  class={`group rounded-(--radius-control) px-2 py-0.5 aria-pressed:bg-background ${focusRing}`}
-                >
-                  <Text class="text-xs text-muted-foreground group-aria-pressed:text-foreground">{option().label}</Text>
-                </Toggle>
-              )}
-            </Each>
-          </ToggleGroup>
+          <Segmented options={views} value={source()} onChange={source.set} />
         </If>
         <IconButton small icon={Copy} label="Copy path" onPress={() => void copyPath()} />
         <IconButton small icon={ExternalLink} label={props.host.connection ? `Copy path (the file is on ${props.host.name})` : "Open in default app"} onPress={() => void openExternally(props.host, path())} />
         <IconButton small icon={RotateCw} label="Reload" onPress={file.refetch} />
-      </View>
+      </PanelBar>
       <If
         when={file()}
         else={

@@ -2,23 +2,17 @@
 // far it got, why it last changed (Codex says), and every step, following the
 // agent live as the card over the composer does (src/components/todos.tsx).
 import { Scroll, Text, View } from "nsh";
-import { Icon } from "nsh-icon";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../components/todos";
 import type { Host } from "../host";
-import { iconSize } from "../ui/scale";
+import { State } from "./parts";
 
 export function PlanPanel(props: { host: Host; session: string }) {
   const plan = () => latestPlan(props.host.chat(props.session).messages);
   return (
     <If
       when={plan()}
-      else={
-        <View class="flex-1 items-center justify-center gap-2 p-6">
-          <Icon icon={ListTodo} size={iconSize.base * 1.5} class="text-faint" />
-          <Text class="text-center text-sm text-muted-foreground">The agent has made no plan in this session yet.</Text>
-        </View>
-      }
+      else={<State icon={ListTodo} title="No plan yet" detail="The agent has made no plan in this session yet." />}
     >
       {(shown) => (
         <View accessibilityLabel="Plan panel" class="flex-1">

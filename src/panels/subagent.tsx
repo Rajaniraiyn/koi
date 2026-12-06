@@ -4,10 +4,8 @@
 // (the same tool rows, its words as Markdown), and its report. It follows the
 // run live; its calls waiting for approval are answered here as anywhere.
 import { Scroll, signal, Text, View } from "nsh";
-import { proseText } from "../settings";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
-import { Icon } from "nsh-icon";
 import type { Host } from "../host";
 import { subagentRun } from "../host/messages";
 import { StatusMark } from "../components/subagents";
@@ -17,14 +15,7 @@ import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
 import { iconSize } from "../ui/scale";
 import type { Panel } from ".";
-
-/** Markdown as replies show it. */
-const prose = () => ({
-  root: `${proseText()} text-foreground`,
-  code: "rounded-sm bg-muted px-1 font-mono text-xs",
-  codeBlock: "overflow-hidden rounded-lg border border-border bg-card",
-  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
-});
+import { prose, State } from "./parts";
 
 /** The task it was given: a few lines, opening to all of it when it is long. */
 function Task(props: { prompt: string }) {
@@ -74,12 +65,7 @@ export function SubagentPanel(props: { host: Host; session: string; panel: Extra
   return (
     <If
       when={run()}
-      else={
-        <View class="flex-1 items-center justify-center gap-2 p-6">
-          <Icon icon={Bot} size={iconSize.base * 1.5} class="text-faint" />
-          <Text class="text-center text-sm text-muted-foreground">This subagent's work is not in the conversation.</Text>
-        </View>
-      }
+      else={<State icon={Bot} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}
     >
       {(run) => {
         const facts = () => runFacts(run(), live(), now(), workspace());

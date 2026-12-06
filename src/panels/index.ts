@@ -27,6 +27,9 @@ export type Panel =
   /** The agent's to-do list (Claude's TodoWrite, Codex's plan), its latest, live. */
   | { kind: "plan" };
 
+/** Whether `panel` is of `kind`. */
+export const isKind = <K extends Panel["kind"]>(panel: Panel | undefined, kind: K): panel is Extract<Panel, { kind: K }> => panel?.kind === kind;
+
 /** The conversation's key in the layout: the center's one panel, never closed. */
 export const conversationKey = "conversation";
 

@@ -22,21 +22,21 @@ import { Icon } from "nsh-icon";
 import { Bot, FileDiff, FileText, Globe, ListTodo, Maximize2, MessageSquare, Minimize2, PanelBottomClose, PanelRightClose, Plus, SquareTerminal, X } from "nsh-icon-lucide";
 import { keys } from "../components/command-palette";
 import type { Host } from "../host";
+import { nameOf, normalize } from "../links";
 import { phone, touch } from "../nav";
 import { focusRing } from "../ui/focus-ring";
-import { glyph, terminal } from "../ui/glyph";
+import { Glyph, terminal } from "../ui/glyph";
 import { IconButton, Tip } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { BrowserPanel } from "./browser";
 import { ChangesPanel } from "./changes";
 import { FilePanel } from "./file";
-import { conversationKey, dockControls, keysIn, newPanelId, openPanel, type Panel, panelsOf, panelTitle, requested, setPanels, type Side } from "./index";
+import { conversationKey, dockControls, isKind, keysIn, newPanelId, openPanel, type Panel, panelsOf, panelTitle, requested, setPanels, type Side } from "./index";
+import { gripClass } from "./parts";
 import { PlanPanel } from "./plan";
 import { SubagentPanel } from "./subagent";
 import { TerminalPanel } from "./terminal";
 
-/** A file's name: the path's last part. */
-const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 /** A page's host (`localhost:3000`), or the address as given when it is not a URL. */
 const pageName = (url: string) => {
   try {
@@ -47,10 +47,10 @@ const pageName = (url: string) => {
 };
 
 /** A panel's own title, from what it shows (a panel's live title, `setPanelTitle`, goes over it). */
-export function titleOf(panel: Panel | undefined): string {
+function titleOf(panel: Panel | undefined): string {
   switch (panel?.kind) {
     case "file":
-      return baseName(panel.path);
+      return nameOf(normalize(panel.path));
     case "changes":
       return panel.turn ? "Turn changes" : "Changes";
     case "browser":
@@ -67,7 +67,7 @@ export function titleOf(panel: Panel | undefined): string {
 }
 
 /** A panel's icon by its kind; the conversation's a speech bubble. */
-export function iconOf(panel: Panel | undefined): string {
+function iconOf(panel: Panel | undefined): string {
   switch (panel?.kind) {
     case "file":
       return FileText;
@@ -92,34 +92,19 @@ const hovers = !touch && !terminal;
 /** The panel's content, by its key: the component its kind's owner draws, following the panel as it changes (a file at another line). */
 function Content(props: { host: Host; session: string; id: string }) {
   const panel = () => panelsOf(props.host, props.session).panels[props.id];
-  const file = () => {
-    const shown = panel();
-    return shown?.kind === "file" ? shown : undefined;
-  };
-  const changes = () => {
-    const shown = panel();
-    return shown?.kind === "changes" ? shown : undefined;
-  };
-  const browser = () => {
-    const shown = panel();
-    return shown?.kind === "browser" ? shown : undefined;
-  };
-  const shell = () => {
-    const shown = panel();
-    return shown?.kind === "terminal" ? shown : undefined;
-  };
-  const subagent = () => {
-    const shown = panel();
-    return shown?.kind === "subagent" ? shown : undefined;
+  /** The panel, while it is of `kind`. */
+  const shown = <K extends Panel["kind"]>(kind: K) => {
+    const now = panel();
+    return isKind(now, kind) ? now : undefined;
   };
   return (
     <View class="flex-1 bg-background">
-      <If when={file()}>{(shown) => <FilePanel host={props.host} session={props.session} panel={shown()} />}</If>
-      <If when={changes()}>{(shown) => <ChangesPanel host={props.host} session={props.session} panel={shown()} />}</If>
-      <If when={browser()}>{(shown) => <BrowserPanel host={props.host} session={props.session} panel={shown()} />}</If>
-      <If when={shell()}>{(shown) => <TerminalPanel host={props.host} session={props.session} panel={shown()} />}</If>
-      <If when={subagent()}>{(shown) => <SubagentPanel host={props.host} session={props.session} panel={shown()} />}</If>
-      <If when={panel()?.kind === "plan"}>
+      <If when={shown("file")}>{(file) => <FilePanel host={props.host} session={props.session} panel={file()} />}</If>
+      <If when={shown("changes")}>{(changes) => <ChangesPanel host={props.host} session={props.session} panel={changes()} />}</If>
+      <If when={shown("browser")}>{(page) => <BrowserPanel host={props.host} session={props.session} panel={page()} />}</If>
+      <If when={shown("terminal")}>{(shell) => <TerminalPanel host={props.host} session={props.session} panel={shell()} />}</If>
+      <If when={shown("subagent")}>{(run) => <SubagentPanel host={props.host} session={props.session} panel={run()} />}</If>
+      <If when={shown("plan")}>
         <PlanPanel host={props.host} session={props.session} />
       </If>
     </View>
@@ -136,9 +121,7 @@ function Tab(props: { title: string; icon: string; active: boolean; closable: bo
       hitSlop={4}
       class={`items-center justify-center rounded-sm hover:bg-hover active:bg-selected ${focusRing} ${place}`}
     >
-      <If when={glyph(X)} else={<Icon icon={X} size={iconSize.tiny} class="text-muted-foreground hover:text-foreground" />}>
-        {(character) => <Text class="text-muted-foreground">{character()}</Text>}
-      </If>
+      <Glyph icon={X} size={iconSize.tiny} class="text-muted-foreground hover:text-foreground" />
     </Button>
   );
   return (
@@ -268,9 +251,10 @@ export function PanelDock(props: { host: Host; session: string; conversation: ()
       <DockArea
         ref={(ref) => {
           area = ref;
-          // The layout as the area holds it, its nodes' ids assigned, before the app edits it: nsh 0.8.1's area given
-          // a layout without them builds its groups again, and the conversation's views, moved into the new ones, no
-          // longer take presses. Edits of a reported layout keep the ids (`showIn`).
+          // Works around nsh 0.8.1: given a layout whose groups lack the ids it assigned, the area makes its groups
+          // again, and the conversation's views, moved into the new ones, take no more presses. So the session's
+          // layout becomes the area's own, ids and all, before anything edits it; `showIn` keeps them. Drop this once
+          // nsh keeps a group whose id the app left out (dock.test.tsx: "with a panel open the conversation…").
           void ref.layout().then((layout) => setPanels(props.host, props.session, { ...untracked(state), layout }));
         }}
         class="flex-1"
@@ -287,7 +271,7 @@ export function PanelDock(props: { host: Host; session: string; conversation: ()
         dockClass="bg-background"
         // Quiet: a hairline in the line color; under the pointer its grip grows in, and lengthens while dragged.
         handleClass="bg-line"
-        handleThumbClass="h-11 w-[3px] scale-y-0 rounded-full bg-muted-foreground opacity-0 transition duration-150 ease-out group-hover:scale-y-[0.45] group-hover:opacity-40 group-active:scale-y-100 group-active:opacity-80"
+        handleThumbClass={gripClass}
         handleAccessibilityLabel="Resize the panel"
         dropIndicatorClass="m-1 rounded-(--radius) border border-ring bg-primary/10"
         drawerClass="border-l border-border bg-background shadow-2xl"

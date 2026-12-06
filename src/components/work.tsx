@@ -9,10 +9,11 @@ import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } f
 import { signal, Text, View } from "nsh";
 import { display } from "../settings";
 import { Button as Pressable, Collapsible, TextView, Tooltip } from "nsh/base";
-import { Icon } from "nsh-icon";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { type AgentMetadata, type AgentPart, parentOf, startsSubagent } from "../host/messages";
 import { focusRing } from "../ui/focus-ring";
+import { Glyph } from "../ui/glyph";
+import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { type Approve, changesOf, elapsed, Row, Tool, type ToolPart } from "./tool";
 
@@ -104,8 +105,10 @@ function Thought(props: { step: ReasoningUIPart }) {
 }
 
 function StepRow(props: { step: Step; onApprove: Approve }) {
+  const tool = () => (isTool(props.step) ? props.step : null);
+  const thought = () => (isTool(props.step) ? null : props.step);
   return (
-    <If when={isTool(props.step) ? props.step : null} else={<Thought step={props.step as ReasoningUIPart} />}>
+    <If when={tool()} else={<If when={thought()}>{(step) => <Thought step={step()} />}</If>}>
       {(part) => <Tool part={part()} onApprove={props.onApprove} />}
     </If>
   );
@@ -129,9 +132,9 @@ export function Work(props: { steps: Step[]; onApprove: Approve }) {
           </View>
         }
       >
-        <Pressable onPress={() => open.set(!open())} accessibilityLabel={label()} class={`h-7 -mx-1.5 flex-row items-center gap-1.5 self-start rounded-md px-1.5 active:opacity-60 ${focusRing}`}>
-          <Icon icon={open() ? ChevronDown : ChevronRight} size={14} class="text-muted-foreground" />
-          <Text class="text-sm text-muted-foreground">{label()}</Text>
+        <Pressable onPress={() => open.set(!open())} accessibilityLabel={label()} class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 hover:bg-hover active:bg-selected ${focusRing}`}>
+          <Glyph icon={open() ? ChevronDown : ChevronRight} size={iconSize.small} class="text-muted-foreground" />
+          <Text class="text-sm text-muted-foreground group-hover:text-foreground">{label()}</Text>
         </Pressable>
       </Collapsible>
     </If>
@@ -146,9 +149,6 @@ export const compact = (n: number) => {
 
 /** Dollars as a status line says them: "$0.08", "$1.20", and under a cent "<$0.01". */
 export const dollars = (usd: number) => (usd > 0 && usd < 0.005 ? "<$0.01" : `$${usd.toFixed(2)}`);
-
-/** The state of a turn waiting on the user, as the app names it everywhere. */
-export const needsApproval = "Needs approval";
 
 /**
  * A finished turn's usage as one line ("12.4k tokens · $0.08 · Opus 5.5 · 42s") and its breakdown, line by line;
@@ -203,13 +203,11 @@ export function TurnUsage(props: { metadata: AgentMetadata | undefined; modelNam
 }
 
 /** The timeline's last line while the agent works: a turning ring and how long it has been at it. */
-export function Working(props: { seconds: number; waiting?: boolean }) {
+export function Working(props: { seconds: number }) {
   return (
-    <View accessibilityLiveRegion="polite" class="h-7 flex-row items-center gap-2">
-      <If when={!props.waiting} else={<View class="size-3.5 items-center justify-center"><View class="size-2 rounded-full bg-warn" /></View>}>
-        <Spinner />
-      </If>
-      <Text class="text-sm text-muted-foreground tabular-nums">{props.waiting ? needsApproval : `Working for ${elapsed(props.seconds)}`}</Text>
+    <View accessibilityLiveRegion="polite" class={`${smallHeight} flex-row items-center gap-2`}>
+      <Spinner />
+      <Text class="text-sm text-muted-foreground tabular-nums">{`Working for ${elapsed(props.seconds)}`}</Text>
     </View>
   );
 }

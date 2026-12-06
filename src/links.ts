@@ -3,8 +3,9 @@
 // resolved against the session's workspace, on the machine that runs the
 // agent, and opens beside the conversation (its file panel, at its line), on a
 // phone or another machine's mirror too: the host reads it. A page of a dev
-// server (localhost, this network's addresses) opens in the browser panel; a
-// web or mail link anywhere else opens in its app (`openUrl`).
+// server (localhost, this network's addresses) opens in the browser panel, on
+// a mirror at the host's address; a web or mail link anywhere else opens in its
+// app (`openUrl`).
 // A file panel also opens its file in the system's default app
 // (`openExternally`), as a file manager's double click does (`gio open`,
 // macOS's `open`); a file that could run as a program (a script, an app, a
@@ -85,6 +86,27 @@ export function isLocalPage(url: string) {
   return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
 }
 
+/** Whether `url` names this device itself: `localhost`, a loopback address, `0.0.0.0`. */
+function isLoopback(url: string) {
+  try {
+    const name = new URL(url).hostname.replace(/^\[|\]$/g, "");
+    return name === "localhost" || name.endsWith(".localhost") || name === "0.0.0.0" || name === "::1" || /^127\./.test(name);
+  } catch {
+    return false;
+  }
+}
+
+/** `url` as this device reaches it: a mirrored host's `localhost` page is at the host's address (`Host.address`). */
+export function pageUrl(host: Pick<Host, "address">, url: string) {
+  if (!host.address || !isLoopback(url)) return url;
+  const parsed = new URL(url);
+  parsed.hostname = host.address.includes(":") ? `[${host.address}]` : host.address;
+  return parsed.toString();
+}
+
+/** Whether `url` is the session's machine's own page, which this device, a mirror without the host's address, cannot reach. */
+export const unreachable = (host: Pick<Host, "connection" | "address">, url: string) => !!host.connection && !host.address && isLoopback(url);
+
 export const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 export const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
@@ -139,9 +161,10 @@ export async function followLink(host: Host, session: string, url: string, folde
   if (target.kind === "anchor") return;
   if (target.kind === "file") return openPanel(host, session, { kind: "file", path: target.path, line: target.line });
   if (isLocalPage(url)) {
+    const page = pageUrl(host, url);
     // The page again shows its panel, rather than another.
-    const open = Object.values(panelsOf(host, session).panels).find((panel) => panel.kind === "browser" && panel.url === url);
-    return openPanel(host, session, open ?? { kind: "browser", url, id: newPanelId() });
+    const open = Object.values(panelsOf(host, session).panels).find((panel) => panel.kind === "browser" && panel.url === page);
+    return openPanel(host, session, open ?? { kind: "browser", url: page, id: newPanelId() });
   }
   await openInBrowser(url);
 }

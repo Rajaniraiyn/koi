@@ -4,30 +4,29 @@
 // a browser's bar: back, forward, reload (stop while it loads), the address,
 // which takes what is typed (`https://` assumed, `http://` for this machine's
 // and the network's own servers), and opening the page in the system's
-// browser. The page's title names the tab (`browserTitle`). A page that does
+// browser. The page's title names the tab (`setPanelTitle`). A page that does
 // not load says why, and where no web view shows pages (a terminal, a system
 // without a web engine) the panel offers the system's browser instead.
 //
 // The page shows on the device in front of you, not the session's machine: on
-// a phone driving a desktop, `localhost` is the phone, which the bar says.
+// a phone driving a desktop over the network, the desktop's `localhost` is at
+// its address there (`pageUrl`); where the mirror has none, `localhost` is the
+// phone, which the bar says.
 import { cleanup, effect, openUrl, platform, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, TriangleAlert, X } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { isLocalPage } from "../links";
+import { isLocalPage, pageUrl, unreachable } from "../links";
 import { touch } from "../nav";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { iconSize, small } from "../ui/scale";
 import { keyOf, type Panel, panelsOf, setPanelTitle } from ".";
+import { State } from "./parts";
 
 /** Where each browser panel is (by its id), so a panel shown again opens the page it left. */
 const pages = new Map<string, string>();
-const titles = signal<Record<string, string>>({});
-
-/** The title of browser panel `id`'s page, while one shows (reactive). */
-export const browserTitle = (id: string): string | undefined => titles()[id];
 
 /** What was typed as an address: a URL as written, else a host with `https://` (`http://` for a local server). */
 export function addressOf(typed: string): string {
@@ -58,7 +57,7 @@ export function BrowserPanel(props: { host: Host; session: string; panel: Extrac
   const id = props.panel.id;
   let view: WebViewRef | undefined;
   /** What the web view loads; navigating within the page leaves it, so it is the last address asked for. */
-  const src = signal(pages.get(id) ?? addressOf(props.panel.url));
+  const src = signal(pages.get(id) ?? pageUrl(props.host, addressOf(props.panel.url)));
   const nav = signal<WebViewNavigation>();
   const failure = signal<{ message: string; code?: string }>();
   /** What the bar shows: the page's address, or what is being typed. */
@@ -72,7 +71,7 @@ export function BrowserPanel(props: { host: Host; session: string; panel: Extrac
   const loading = () => nav()?.loading ?? false;
 
   function go(typed: string) {
-    const next = addressOf(typed);
+    const next = pageUrl(props.host, addressOf(typed));
     typing.set(false);
     if (!next) return void address.set(url());
     failure.set(undefined);
@@ -93,9 +92,7 @@ export function BrowserPanel(props: { host: Host; session: string; panel: Extrac
     nav.set(event);
     if (event.url) pages.set(id, event.url);
     if (!typing()) address.set(event.url || src());
-    const title = event.title.trim() || undefined;
-    titles.update(({ [id]: _, ...rest }) => (title ? { ...rest, [id]: title } : rest));
-    setPanelTitle(props.host, props.session, key, title);
+    setPanelTitle(props.host, props.session, key, event.title.trim() || undefined);
   };
 
   cleanup(() => {
@@ -103,14 +100,13 @@ export function BrowserPanel(props: { host: Host; session: string; panel: Extrac
     setTimeout(() => {
       if (panelsOf(props.host, props.session).panels[key]) return;
       pages.delete(id);
-      titles.update(({ [id]: _, ...rest }) => rest);
       setPanelTitle(props.host, props.session, key, undefined);
     }, 0);
   });
 
   const openOutside = () => void openUrl(url()).catch(() => {});
-  /** The page is served on the session's machine, which is not this device. */
-  const elsewhere = () => !!props.host.connection && isLocalPage(url());
+  /** The page is the session's machine's own, which this device cannot reach. */
+  const elsewhere = () => unreachable(props.host, url());
   const shown = () => {
     const error = failure();
     if (error) return failureOf(error);
@@ -167,16 +163,15 @@ export function BrowserPanel(props: { host: Host; session: string; panel: Extrac
         </If>
         <If when={shown()}>
           {(state) => (
-            <View class="absolute inset-0 items-center justify-center gap-2 bg-background p-6">
-              <Icon icon={TriangleAlert} size={iconSize.base * 1.5} class="text-faint" />
-              <Text class="text-center text-sm font-medium text-foreground">{state().title}</Text>
-              <Text class="text-center text-xs text-muted-foreground">{state().detail}</Text>
-              <View class="flex-row gap-2 pt-1">
-                <If when={available()}>
-                  <Button label="Reload" icon={RotateCw} onPress={() => (failure.set(undefined), view?.reload())} />
-                </If>
-                <Button label="Open in browser" icon={ExternalLink} onPress={openOutside} />
-              </View>
+            <View class="absolute inset-0 bg-background">
+              <State icon={TriangleAlert} title={state().title} detail={state().detail}>
+                <View class="flex-row gap-2 pt-1">
+                  <If when={available()}>
+                    <Button label="Reload" icon={RotateCw} onPress={() => (failure.set(undefined), view?.reload())} />
+                  </If>
+                  <Button label="Open in browser" icon={ExternalLink} onPress={openOutside} />
+                </View>
+              </State>
             </View>
           )}
         </If>

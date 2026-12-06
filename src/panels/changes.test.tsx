@@ -70,3 +70,18 @@ test("the changes are read again on Refresh and when a turn ends", async () => {
   // The session's two panels (here and on the mirror) read again.
   await shown.waitFor("text:Asked 7 times");
 });
+
+test("narrow, the file list above the diff is as tall as its rows; wide, it sits beside the diff", async () => {
+  const shown = await app();
+  await shown.waitFor("id:phone >> text:5 files");
+  const list = shown.layout("id:phone >> label:Changed files");
+  const row = shown.layout("id:phone >> role:button[src/a.ts]");
+  expect(list?.height).toBe(5 * (row?.height ?? 0));
+  // Wide, beside the diff; narrowed, above it again.
+  const wide = shown.layout("id:wide >> label:Changed files");
+  expect(wide?.width).toBe(240);
+  await shown.setViewport(700, 1000);
+  // Its border aside, the pane's whole width.
+  await shown.waitUntil(() => shown.layout("id:wide >> label:Changed files")?.width === (shown.layout("id:wide")?.width ?? 0) - 2);
+  expect(shown.shows("id:wide >> role:button[Split]")).toBe(false);
+});

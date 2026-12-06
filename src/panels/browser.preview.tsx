@@ -3,8 +3,8 @@
 import { mount, signal, Text, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { BrowserPanel, browserTitle } from "./browser";
-import { openPanel, type Panel } from "./index";
+import { BrowserPanel } from "./browser";
+import { keyOf, openPanel, type Panel, panelTitle } from "./index";
 
 const host = createHost("preview", echoHarnesses);
 const panel: Extract<Panel, { kind: "browser" }> = { kind: "browser", url: "localhost:3000", id: "b1" };
@@ -16,7 +16,7 @@ host.createSession("/work").then((id) => {
 
 mount(() => (
   <View class="flex-1 bg-background">
-    <Text>{`Title ${browserTitle(panel.id) ?? "none"}`}</Text>
+    <Text>{`Title ${panelTitle(host, session() ?? "", keyOf(panel)) ?? "none"}`}</Text>
     <View class="flex-1">
       <If when={session()}>{(id) => <BrowserPanel host={host} session={id()} panel={panel} />}</If>
     </View>

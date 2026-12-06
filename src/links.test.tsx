@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { isLocalPage, linkTarget, normalize } from "./links";
+import { isLocalPage, linkTarget, normalize, pageUrl } from "./links";
 
 test("a reply's links point at pages, at the workspace's files (lines too) or at places in the reply", () => {
   const at = (url: string) => linkTarget(url, "/work/koi", "/home/me");
@@ -40,6 +40,16 @@ async function withLinks(links: string) {
   await app.waitFor("id:phone >> text:Needs approval");
   return { app, opened };
 }
+
+test("a mirror reaches its host's own pages at the host's address; other pages, and the host itself, as they are", () => {
+  const mirror = { address: "192.168.1.20" };
+  expect(pageUrl(mirror, "http://localhost:3000/app?x=1")).toBe("http://192.168.1.20:3000/app?x=1");
+  expect(pageUrl(mirror, "http://127.0.0.1:5173/")).toBe("http://192.168.1.20:5173/");
+  expect(pageUrl({ address: "fe80::1" }, "http://[::1]:8080/")).toBe("http://[fe80::1]:8080/");
+  expect(pageUrl(mirror, "http://192.168.1.30:3000/")).toBe("http://192.168.1.30:3000/");
+  expect(pageUrl(mirror, "https://example.com/")).toBe("https://example.com/");
+  expect(pageUrl({}, "http://localhost:3000/")).toBe("http://localhost:3000/");
+});
 
 test("a web link in a reply opens in the browser", async () => {
   const { app } = await withLinks("See [nsh](https://example.com/nsh)");

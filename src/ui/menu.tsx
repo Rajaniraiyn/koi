@@ -12,7 +12,7 @@
 // menu gives the focus back to the composer as it closes, however it closed
 // (a choice, Escape, a press outside), as the picker's and the palette's do:
 // `focusComposer` (a no-op on touch screens, whose menus are the system's).
-import { platform, Text, View } from "nsh";
+import { platform, Text, View, type ViewRef } from "nsh";
 import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuButton, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
 import { isAvailable as hasSystemMenus, Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "nsh-icon";
@@ -159,10 +159,12 @@ export const ContextMenu = <Id extends string>(props: Props<Id> & { children: JS
 
 /**
  * What opens a menu or popover: an icon, an optional label and a chevron, quiet until hovered. `tooltip` names it (and
- * its shortcut) on the desktops, where a pointer rests on it; touch screens read `accessibilityLabel`.
+ * its shortcut) on the desktops, where a pointer rests on it; touch screens read `accessibilityLabel`. `ref`: the
+ * trigger itself, for what a choice opens to point at it (a share sheet's popover).
  */
-export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: string; accessibilityLabel: string; chevron?: boolean; tooltip?: JSX.Element; class?: string; children?: JSX.Element }) => (
+export const MenuTrigger = (props: { label?: string; icon?: string; iconClass?: string; accessibilityLabel: string; chevron?: boolean; tooltip?: JSX.Element; class?: string; ref?: (ref: ViewRef) => void; children?: JSX.Element }) => (
   <View
+    ref={props.ref}
     role="button"
     accessibilityLabel={props.accessibilityLabel}
     tooltip={props.tooltip}

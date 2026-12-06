@@ -1,31 +1,44 @@
 // The workspace's changes beside the conversation, as T3 Code's diff panel:
 // what git sees uncommitted (untracked files as added), in nsh's `DiffView`,
 // with a list of the files (status, lines added and deleted) that scrolls the
-// diff to one. Unified, or side by side where the panel is wide; each file
-// collapses under its header, which also opens the file. It reads git again on
-// Refresh and whenever the session's turn ends (the agent changed files).
+// diff to one: above the diff, as tall as its rows up to five, where the panel
+// is narrow, beside it where it is wide, a handle between them sharing the
+// room. Unified, or side by side where the panel is wide; each file collapses
+// under its header, which also opens the file. It reads git again on Refresh
+// and whenever the session's turn ends (the agent changed files).
 // With a turn, it shows that reply's edits instead: its tool calls' (Claude's
 // Edit and Write, Codex's file changes; a subagent's among them), as the agent
 // made them, live while the turn runs.
 import { computed, effect, resource, Scroll, signal, Text, token, View } from "nsh";
-import { display } from "../settings";
-import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, Toggle, ToggleGroup } from "nsh/base";
+import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronRight, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
-import type { JSX } from "nsh/jsx-runtime";
+import { Counts, shortPath } from "../components/tool";
 import type { ChangedFile, Changes, Host } from "../host";
 import { patchFiles } from "../host/files";
 import type { AgentPart } from "../host/messages";
-import { nameOf, normalize } from "../links";
+import { folderOf, nameOf, normalize } from "../links";
+import { touch } from "../nav";
+import { display } from "../settings";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { IconButton } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { openPanel, type Panel } from ".";
+import { gripClass, messageOf, PanelBar, Segmented, State } from "./parts";
 
 /** How wide the panel is before the diff shows side by side, and before the file list sits beside it. */
 const splitWidth = 760;
+/** The file list's rows shown above the diff before it scrolls, where the panel is narrow. */
+const listRows = 5;
+/** The file list's width beside the diff, where the panel is wide, and the least the user can make it. */
+const listWidth = { size: 240, least: 160 };
+
+const layouts = [
+  { label: "Unified", value: "unified" },
+  { label: "Split", value: "split" },
+] as const;
 
 /** A status as git's letter, and its color. */
 const statuses: Record<ChangedFile["status"], [string, string]> = {
@@ -35,9 +48,6 @@ const statuses: Record<ChangedFile["status"], [string, string]> = {
   renamed: ["R", "text-info"],
   copied: ["C", "text-info"],
 };
-
-/** `path` from `workspace` when it is in it; else as it is. */
-const relative = (path: string, workspace: string) => (path.startsWith(`${workspace}/`) ? path.slice(workspace.length + 1) : path);
 
 /** A text's lines, without the empty one after its last line break. */
 const linesOf = (text: string) => {
@@ -59,7 +69,7 @@ const hunk = (deleted: string[], added: string[], at: number) =>
 export function turnPatch(parts: AgentPart[], workspace: string) {
   const files = new Map<string, { header: string; hunks: string[]; next: number }>();
   const file = (path: string, header = "") => {
-    const name = relative(normalize(path), workspace);
+    const name = shortPath(normalize(path), workspace);
     const found = files.get(name) ?? { header: "", hunks: [], next: 1 };
     found.header ||= header;
     files.set(name, found);
@@ -85,7 +95,7 @@ export function turnPatch(parts: AgentPart[], workspace: string) {
         else if (kind === "delete") file(change.path, "deleted file mode 100644\n").hunks.push(hunk(linesOf(change.diff ?? ""), [], 1));
         else {
           const moved = change.kind?.type === "update" ? change.kind.move_path : null;
-          const target = file(moved ?? change.path, moved ? `rename from ${relative(change.path, workspace)}\nrename to ${relative(moved, workspace)}\n` : "");
+          const target = file(moved ?? change.path, moved ? `rename from ${shortPath(change.path, workspace)}\nrename to ${shortPath(moved, workspace)}\n` : "");
           // Its hunks as they are: a diff's own `---`/`+++` lines are this patch's.
           const body = (change.diff ?? "").replace(/^(---|\+\+\+) .*\n/gm, "");
           if (body.trim()) target.hunks.push(body.endsWith("\n") ? body : `${body}\n`);
@@ -99,25 +109,6 @@ export function turnPatch(parts: AgentPart[], workspace: string) {
     return `diff --git a/${old ?? path} b/${path}\n${header}${hunks.length ? `--- ${old ? `a/${old}` : from}\n+++ ${to}\n${hunks.join("")}` : ""}`;
   }).join("");
 }
-
-/** A centered state of the panel: what it shows instead of a diff. */
-function State(props: { icon?: string; title: string; detail?: string; children?: JSX.Element }) {
-  return (
-    <View class="flex-1 items-center justify-center gap-2 p-6">
-      <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.base * 1.5} class="text-faint" />}</If>
-      <Text class="text-center text-sm font-medium text-foreground">{props.title}</Text>
-      <If when={props.detail}>{(detail) => <Text class="text-center text-xs text-muted-foreground">{detail()}</Text>}</If>
-      {props.children}
-    </View>
-  );
-}
-
-const Counts = (props: { added: number; deleted: number }) => (
-  <View class="flex-row gap-1">
-    <Text class="text-xs text-up">+{props.added}</Text>
-    <Text class="text-xs text-down">−{props.deleted}</Text>
-  </View>
-);
 
 export function ChangesPanel(props: { host: Host; session: string; panel: Extract<Panel, { kind: "changes" }> }) {
   const info = () => props.host.sessions().find((session) => session.id === props.session);
@@ -157,18 +148,18 @@ export function ChangesPanel(props: { host: Host; session: string; panel: Extrac
   const layout = () => (wide() ? chosenLayout() : "unified");
   const failure = () => {
     const error = changes.error();
-    return error === undefined ? undefined : error instanceof Error ? error.message : String(error);
+    return error === undefined ? undefined : messageOf(error);
   };
 
   return (
     <View class="flex-1 bg-background" onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <View class={`${small} flex-row items-center gap-2 border-b border-border pl-3 pr-1`}>
+      <PanelBar>
         <Text class="text-xs font-medium text-foreground">{props.panel.turn ? "Changes in this turn" : "Uncommitted changes"}</Text>
         <If when={repo()?.files.length}>
           {(count) => (
             <View class="flex-row items-center gap-2">
               <Text class="text-xs text-muted-foreground">{`${count()} ${count() === 1 ? "file" : "files"}`}</Text>
-              <Counts added={total("added")} deleted={total("deleted")} />
+              <Counts added={total("added")} removed={total("deleted")} />
             </View>
           )}
         </If>
@@ -177,24 +168,12 @@ export function ChangesPanel(props: { host: Host; session: string; panel: Extrac
           <Spinner label="Refreshing" />
         </If>
         <If when={wide()}>
-          <ToggleGroup axis="horizontal" class="flex-row rounded-(--radius-control) bg-muted p-0.5">
-            <Each of={["unified", "split"] as const}>
-              {(option) => (
-                <Toggle
-                  pressed={chosenLayout() === option()}
-                  onChange={() => chosenLayout.set(option())}
-                  class={`group rounded-(--radius-control) px-2 py-0.5 aria-pressed:bg-background ${focusRing}`}
-                >
-                  <Text class="text-xs text-muted-foreground group-aria-pressed:text-foreground">{option() === "unified" ? "Unified" : "Split"}</Text>
-                </Toggle>
-              )}
-            </Each>
-          </ToggleGroup>
+          <Segmented options={layouts} value={chosenLayout()} onChange={chosenLayout.set} />
         </If>
         <If when={!props.panel.turn}>
           <IconButton small icon={RotateCw} label="Refresh" onPress={changes.refetch} />
         </If>
-      </View>
+      </PanelBar>
       <If
         when={shown()}
         else={
@@ -236,7 +215,7 @@ function Review(props: { host: Host; session: string; workspace: string; changes
   // The panel's file, once the diff has it (and again when the panel is opened at another).
   effect(() => {
     const ref = diff();
-    const path = props.path && relative(normalize(props.path), props.workspace);
+    const path = props.path && shortPath(normalize(props.path), props.workspace);
     if (ref && path && props.changes.files.some((file) => file.path === path)) setTimeout(() => show(path), 0);
   });
   const open = (path: string) => openPanel(props.host, props.session, { kind: "file", path: `${props.workspace}/${path}` });
@@ -245,7 +224,7 @@ function Review(props: { host: Host; session: string; workspace: string; changes
       <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.tiny} class="text-muted-foreground" />
       <Text class={`font-mono text-xs ${statuses[file.status][1]}`}>{statuses[file.status][0]}</Text>
       <Text class="line-clamp-1 flex-1 text-xs font-medium text-foreground">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</Text>
-      <If when={file.binary} else={<Counts added={file.added} deleted={file.deleted} />}>
+      <If when={file.binary} else={<Counts added={file.added} removed={file.deleted} />}>
         <Text class="text-xs text-muted-foreground">Binary</Text>
       </If>
       <If when={file.status !== "deleted"}>
@@ -253,35 +232,49 @@ function Review(props: { host: Host; session: string; workspace: string; changes
       </If>
     </Pressable>
   );
+  /** A row's height, a pointer's or a finger's: the narrow list is as tall as its rows, up to `listRows` of them. */
+  const row = () => token(touch ? "control-sm-touch" : "control-sm");
+  /** The list's size as the user left it, by axis: dragged beside the diff or above it. */
+  const sizes = signal<{ wide?: number; narrow?: number }>({});
+  const listSize = () => (props.wide ? (sizes().wide ?? listWidth.size) : (sizes().narrow ?? Math.min(props.changes.files.length, listRows) * row()));
   return (
-    <View class={`flex-1 ${props.wide ? "flex-row" : ""}`}>
-      <Scroll accessibilityLabel="Changed files" class={props.wide ? "w-60 border-r border-border" : "max-h-40 grow-0 border-b border-border"}>
-        <Each of={props.changes.files} key={(file) => file.path}>
-          {(file) => (
-            <Pressable
-              onPress={() => show(file().path)}
-              accessibilityLabel={file().path}
-              class={`${small} flex-row items-center gap-2 px-3 hover:bg-hover ${selected() === file().path ? "bg-selected" : ""} ${focusRing}`}
-            >
-              <Text class={`w-3 font-mono text-xs ${statuses[file().status][1]}`}>{statuses[file().status][0]}</Text>
-              <Text class="line-clamp-1 shrink text-xs text-foreground">{nameOf(file().path)}</Text>
-              <Text class="line-clamp-1 flex-1 text-xs text-faint">{file().path.includes("/") ? file().path.slice(0, file().path.lastIndexOf("/")) : ""}</Text>
-              <If when={file().binary} else={<Counts added={file().added} deleted={file().deleted} />}>
-                <Text class="text-xs text-faint">bin</Text>
-              </If>
-            </Pressable>
-          )}
-        </Each>
-      </Scroll>
-      <DiffView
-        ref={(ref) => diff.set(ref)}
-        patch={props.changes.patch}
-        layout={props.layout}
-        softWrap={props.layout === "unified" && display().wrapLines}
-        fontSize={token("text-code")}
-        renderFileHeader={header}
-        class="flex-1"
-      />
-    </View>
+    <ResizablePanelGroup axis={props.wide ? "horizontal" : "vertical"} handleClass="bg-border" handleThumbClass={gripClass} handleAccessibilityLabel="Resize the file list" class="flex-1">
+      <ResizablePanel
+        size={listSize()}
+        minSize={props.wide ? listWidth.least : row()}
+        maxSize={props.wide ? undefined : props.changes.files.length * row()}
+        onResize={({ size }) => sizes.update((was) => ({ ...was, [props.wide ? "wide" : "narrow"]: size }))}
+      >
+        <Scroll accessibilityLabel="Changed files" class="flex-1">
+          <Each of={props.changes.files} key={(file) => file.path}>
+            {(file) => (
+              <Pressable
+                onPress={() => show(file().path)}
+                accessibilityLabel={file().path}
+                class={`${small} flex-row items-center gap-2 px-3 hover:bg-hover ${selected() === file().path ? "bg-selected" : ""} ${focusRing}`}
+              >
+                <Text class={`w-3 font-mono text-xs ${statuses[file().status][1]}`}>{statuses[file().status][0]}</Text>
+                <Text class="line-clamp-1 shrink text-xs text-foreground">{nameOf(file().path)}</Text>
+                <Text class="line-clamp-1 flex-1 text-xs text-faint">{file().path.includes("/") ? folderOf(file().path) : ""}</Text>
+                <If when={file().binary} else={<Counts added={file().added} removed={file().deleted} />}>
+                  <Text class="text-xs text-faint">bin</Text>
+                </If>
+              </Pressable>
+            )}
+          </Each>
+        </Scroll>
+      </ResizablePanel>
+      <ResizablePanel minSize={120}>
+        <DiffView
+          ref={(ref) => diff.set(ref)}
+          patch={props.changes.patch}
+          layout={props.layout}
+          softWrap={props.layout === "unified" && display().wrapLines}
+          fontSize={token("text-code")}
+          renderFileHeader={header}
+          class="flex-1"
+        />
+      </ResizablePanel>
+    </ResizablePanelGroup>
   );
 }

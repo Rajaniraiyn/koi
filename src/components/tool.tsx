@@ -19,7 +19,7 @@ import { display } from "../settings";
 import { Button as Pressable, Collapsible, DiffView, HoverCard, Terminal, type TerminalRef, TextView, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
-  Bot, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDot, Copy, FileDiff, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, PanelRight, Plug,
+  Bot, ChevronDown, ChevronRight, Copy, FileDiff, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, PanelRight, Plug,
   Terminal as TerminalIcon, Wrench,
 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
@@ -27,6 +27,7 @@ import type { ApprovalDecision, Host } from "../host";
 import { type AgentPart, type SubagentRun, type SubagentStatus, startsSubagent, statusOf, stepCalls, subagentRun, type ToolPart } from "../host/messages";
 import { touch } from "../nav";
 import { openPanel } from "../panels";
+import { type Todo, TodoList } from "./todos";
 import { Button, inDialogOrder } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { Glyph } from "../ui/glyph";
@@ -73,6 +74,7 @@ function Output(props: { text: string }) {
         view?.write(text());
       }}
       accessibilityLabel="Command output"
+      fontSize={token("text-code")}
       cursorClass="opacity-0"
       class={`${frame} px-2`}
       style={{ height: fit(props.text.trimEnd().split("\n").length, 18, 240) }}
@@ -148,22 +150,6 @@ const data = (value: unknown) => command(typeof value === "string" ? value : JSO
 const fields = (entries: [string, unknown][]) => command(entries.map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n"));
 /** Paths a search found. */
 const files = (paths: string[]) => (paths.length ? <Text class="font-mono text-xs text-foreground/80">{paths.join("\n")}</Text> : undefined);
-
-/** A to-do list (Claude Code's TodoWrite, Codex's plan): each step with its state's mark, the current one in full. */
-type Todo = { text: string; status: "pending" | "in_progress" | "completed" };
-const marks = { pending: Circle, in_progress: CircleDot, completed: CircleCheck };
-const todos = (items: Todo[]) => (
-  <View accessibilityLabel="To-dos" class="gap-1">
-    <Each of={items} key="index">
-      {(todo) => (
-        <View class="flex-row items-start gap-2">
-          <Icon icon={marks[todo().status]} size={iconSize.small} class={todo().status === "in_progress" ? "text-foreground" : "text-muted-foreground"} />
-          <Text class={`shrink text-sm ${todo().status === "completed" ? "text-muted-foreground line-through" : todo().status === "in_progress" ? "text-foreground" : "text-foreground/80"}`}>{todo().text}</Text>
-        </View>
-      )}
-    </Each>
-  </View>
-);
 
 /** Pages a web search found. */
 type Hit = { title: string; url: string };
@@ -292,11 +278,11 @@ function look(part: ToolPart, workspace?: string): Look {
       return { icon: Bot, title, detail: report ? words(report) : undefined };
     }
     case "tool-TodoWrite":
-      return { icon: ListTodo, title: "Plan", open: true, detail: todos((part.input?.todos ?? []).map((todo) => ({ text: (todo?.status === "in_progress" && todo.activeForm) || (todo?.content ?? ""), status: todo?.status ?? "pending" }))) };
+      return { icon: ListTodo, title: "Plan", open: true, detail: <TodoList todos={(part.input?.todos ?? []).map((todo) => ({ text: (todo?.status === "in_progress" && todo.activeForm) || (todo?.content ?? ""), status: todo?.status ?? "pending" }))} /> };
     case "tool-update_plan": {
       const steps = (part.input?.plan ?? []).map((step): Todo => ({ text: step?.step ?? "", status: step?.status === "inProgress" ? "in_progress" : (step?.status ?? "pending") }));
       const explanation = part.input?.explanation;
-      return { icon: ListTodo, title: "Plan", open: true, detail: <View class="gap-2">{explanation ? words(explanation) : undefined}{todos(steps)}</View> };
+      return { icon: ListTodo, title: "Plan", open: true, detail: <View class="gap-2">{explanation ? words(explanation) : undefined}<TodoList todos={steps} /></View> };
     }
     case "tool-AskUserQuestion":
       return { icon: MessageCircleQuestion, title: part.input?.questions?.[0]?.question ?? "Question", open: true, detail: lines((part.input?.questions?.[0]?.options ?? []).map((option) => option?.label ?? "")) };
@@ -535,7 +521,7 @@ function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
               variant="ghost"
               accessibilityLabel={`Open ${facts().name}`}
               onPress={() => scope && openPanel(scope.host, scope.session, { kind: "subagent", toolCallId: props.part.toolCallId })}
-              class="h-7 px-2"
+              class="px-2"
             />
           </View>
           <If when={facts().status === "running" ? facts().last : undefined}>

@@ -16,15 +16,12 @@ import { phone, sidebarDocked, sidebarWidth } from "../nav";
 import { iconSize } from "./scale";
 
 export type Tone = "error";
-type Notice = { text: string; tone?: Tone };
 
 /** How long each tone shows, in milliseconds. */
 export const toastTimeout: Record<Tone | "done", number> = { done: 2000, error: 5000 };
 
 const manager = new ToastManager();
 const entries = signal(manager.visible(3));
-/** Each toast's text and tone, by its id. */
-const notices = new Map<string, Notice>();
 let paused = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 let next = 0;
@@ -32,8 +29,6 @@ let next = 0;
 function tick() {
   manager.advance(paused);
   entries.set(manager.visible(3));
-  const mounted = new Set(manager.entries().map((entry) => entry.id));
-  for (const id of notices.keys()) if (!mounted.has(id)) notices.delete(id);
   if (manager.isEmpty() && timer) {
     clearInterval(timer);
     timer = undefined;
@@ -42,10 +37,9 @@ function tick() {
 
 /** Shows `text` for two seconds; an error (`tone: "error"`) for five. */
 export function notify(text: string, options?: { tone?: Tone }) {
-  const id = `toast-${next++}`;
-  const tone = options?.tone;
-  notices.set(id, { text, tone });
-  manager.push(id, text, { timeout: toastTimeout[tone ?? "done"] });
+  // Its tone in its id: the manager keeps the text.
+  const tone = options?.tone ?? "done";
+  manager.push(`${tone}-${next++}`, text, { timeout: toastTimeout[tone] });
   entries.set(manager.visible(3));
   timer ??= setInterval(tick, 50);
 }
@@ -91,18 +85,18 @@ export function Toasts() {
         >
           <Each of={entries()} key={(entry) => entry.id}>
             {(entry) => {
-              const notice = () => notices.get(entry().id) ?? { text: String(entry().value) };
-              const error = () => notice().tone === "error";
+              const text = () => String(entry().value);
+              const error = () => entry().id.startsWith("error-");
               return (
                 <Toast
                   transitionStatus={entry().status}
-                  accessibilityLabel={notice().text}
+                  accessibilityLabel={text()}
                   onDismissRequest={() => (manager.dismiss(entry().id), tick())}
                   swipeDirection={snackbar ? "down" : "up"}
                   class="flex-row items-center gap-2 rounded-(--radius) border border-border bg-popover px-3.5 py-2.5 shadow-lg"
                 >
                   <Icon icon={error() ? AlertCircle : Check} size={iconSize.small} label={error() ? "Error" : undefined} class={error() ? "text-destructive" : "text-up"} />
-                  <Text class="shrink text-sm text-popover-foreground">{notice().text}</Text>
+                  <Text class="shrink text-sm text-popover-foreground">{text()}</Text>
                 </Toast>
               );
             }}
