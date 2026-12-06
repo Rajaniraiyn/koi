@@ -15,7 +15,10 @@ import {
   type Health,
   type PermissionMode,
 } from "../harness";
+import { type Pty, spawnShell } from "../terminal/pty";
 import { Chat, type ChatView } from "./chat-state";
+import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
+import { type TerminalEvent, terminals } from "./terminals";
 import { harnessTransport } from "./transport";
 
 /** The agents a host runs; each harness serves every session of its kind. */
@@ -26,6 +29,8 @@ export const agents = {
 export type Agent = keyof typeof agents;
 export const agentIds = ["claude-code", "codex"] as const satisfies Agent[];
 export type { ApprovalDecision, Health, HarnessModel, PermissionMode };
+export type { ChangedFile, Changes, FileContent } from "./files";
+export type { TerminalEvent } from "./terminals";
 
 /** `agent`'s own permission modes (Claude Code's, or Codex's approval presets), for a picker. */
 export const permissionModesOf = (agent: Agent): readonly PermissionMode[] => agents[agent].harness.permissionModes;
@@ -112,6 +117,17 @@ export type Actions = {
   setDefaults(change: DefaultsChange): Promise<void>;
   /** Whether each agent's CLI is installed and signed in; cached, asked again with `refresh`. */
   health(refresh?: boolean): Promise<Record<Agent, Health>>;
+  /** The file at `path` on this machine: its text (`fileLimits`), an image's bytes, or that it is binary or too large; fails for a folder or a missing file. */
+  readFile(path: string): Promise<FileContent>;
+  /** `workspace`'s uncommitted changes as git sees them (untracked files as added), or that it is no git repository. */
+  changes(workspace: string): Promise<Changes>;
+  /** Starts a shell of `cols` by `rows` in `workspace`, on this machine: its id. Fails where the machine runs no shells. */
+  openTerminal(workspace: string, cols: number, rows: number): Promise<string>;
+  /** Types `data` (keys, a paste) into the terminal. */
+  writeTerminal(id: string, data: string): Promise<void>;
+  resizeTerminal(id: string, cols: number, rows: number): Promise<void>;
+  /** Ends the terminal's shell and forgets it. */
+  closeTerminal(id: string): Promise<void>;
 };
 
 export type Host = Actions & {
@@ -121,6 +137,11 @@ export type Host = Actions & {
   sessions: Accessor<SessionInfo[]>;
   /** A session's chat, read reactively. */
   chat(session: string): ChatView;
+  /**
+   * Calls `listener` with what the terminal wrote (the tail it keeps, as one `{ data }`), then its output as it comes,
+   * and last how it exited (`{ exit }`); a closed or unknown terminal's at once. Returns the unsubscribe.
+   */
+  terminalOutput(id: string, listener: (event: TerminalEvent) => void): () => void;
   /** A remote host's connection. */
   connected?: Accessor<boolean>;
   /** A remote host's connection: up, being retried (calls wait), or given up on (calls fail at once). */
@@ -136,7 +157,8 @@ export type Connection = "connected" | "reconnecting" | "offline";
 /** What a host's observers hear: its lists changed, or a turn started in a session. */
 export type HostEvent = { type: "lists" } | { type: "turn"; session: string };
 
-export function createHost(name: string, harnesses: Record<Agent, { harness: Harness }> = agents) {
+/** `system.spawnShell`: how the host starts its terminals' shells (tests give their own). */
+export function createHost(name: string, harnesses: Record<Agent, { harness: Harness }> = agents, system: { spawnShell(cwd: string, cols: number, rows: number): Promise<Pty> } = { spawnShell }) {
   const home = homedir();
   // One sandbox for the machine: Codex's app-server, started once, serves every workspace.
   const sandboxSession = createNshSandbox({ workDir: home });
@@ -146,6 +168,7 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
   const tell = (event: HostEvent) => observers.forEach((observer) => observer(event));
   const listsChanged = () => tell({ type: "lists" });
   const chats = new Map<string, { chat: Chat; transport: ReturnType<typeof harnessTransport> }>();
+  const shells = terminals(system.spawnShell);
   Storage.getItem("workspaces").then((saved) => saved && workspaces.set(JSON.parse(saved)));
   const saveWorkspaces = (next: string[]) => (workspaces.set(next), listsChanged(), Storage.setItem("workspaces", JSON.stringify(next)));
   const setInfo = (id: string, change: Partial<SessionInfo>) => {
@@ -326,6 +349,18 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
       }
       return checked;
     },
+    readFile: readFileContent,
+    changes: workspaceChanges,
+    openTerminal: (workspace, cols, rows) => shells.open(workspace, cols, rows),
+    async writeTerminal(id, data) {
+      shells.write(id, data);
+    },
+    async resizeTerminal(id, cols, rows) {
+      shells.resize(id, cols, rows);
+    },
+    async closeTerminal(id) {
+      shells.close(id);
+    },
   };
 
   return {
@@ -335,6 +370,9 @@ export function createHost(name: string, harnesses: Record<Agent, { harness: Har
     workspaces,
     sessions,
     chat: (id: string): ChatView => open(id).chat,
+    terminalOutput: (id: string, listener: (event: TerminalEvent) => void) => shells.subscribe(id, listener),
+    /** As `terminalOutput`, from `from` (what a mirror already has), and where the output ends now: what a mirror resumes a terminal from. */
+    followTerminal: (id: string, listener: (event: TerminalEvent) => void, from?: number) => ({ stop: shells.subscribe(id, listener, from), end: shells.end(id) }),
     /** The session's messages, and its running turn's chunks from its start (then live; none when no turn runs): what a mirror resumes from. */
     resume(id: string) {
       const { chat, transport } = open(id);

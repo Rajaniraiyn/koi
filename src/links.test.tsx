@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { linkTarget, normalize } from "./links";
+import { isLocalPage, linkTarget, normalize } from "./links";
 
 test("a reply's links point at pages, at the workspace's files (lines too) or at places in the reply", () => {
   const at = (url: string) => linkTarget(url, "/work/koi", "/home/me");
@@ -18,58 +18,90 @@ test("a reply's links point at pages, at the workspace's files (lines too) or at
   expect(normalize("C:\\work\\koi\\..\\a.md")).toBe("C:/work/a.md");
 });
 
-const desktop = { platform: "linux", width: 1400, height: 800 } as const;
+test("pages a dev server serves (this machine, its network) are told from the web's", () => {
+  const local = ["http://localhost:3000/", "http://127.0.0.1:5173", "https://app.localhost", "http://[::1]:8080/", "http://192.168.1.20:3000", "http://10.0.0.5", "http://172.20.1.1:4000", "http://studio.local:3000", "http://0.0.0.0:8000"];
+  const web = ["https://example.com", "http://172.32.0.1", "https://fcbarcelona.com", "mailto:me@example.com", "http://8.8.8.8"];
+  expect(local.filter(isLocalPage)).toEqual(local);
+  expect(web.filter(isLocalPage)).toEqual([]);
+});
 
-/** Opens the session shown by its host and its mirror, the system's opener recorded instead of run. */
-async function withLinks() {
+const desktop = { platform: "linux", width: 1600, height: 900 } as const;
+
+/** Opens the session shown by its host and its mirror, with a reply of links; the system's opener recorded instead of run. */
+async function withLinks(links: string) {
   const opened: { command: string; args: string[] }[] = [];
   const app = await open("./links.preview.tsx", {
     ...desktop,
     modules: { process: { run: (command: string, args: string[]) => (opened.push({ command, args }), { code: 0, stdout: "", stderr: "" }) } },
   });
   await app.waitFor("id:phone >> text:Ask anything");
-  await app.type("id:desk >> text:Ask anything", "See [the readme](README.md), [principles](docs/principles.md:3), [setup](scripts/setup.sh) and [nsh](https://example.com/nsh)");
+  await app.type("id:desk >> text:Ask anything", links);
   await app.press("id:desk >> role:button[Send]");
   await app.waitFor("id:phone >> text:Needs approval");
   return { app, opened };
 }
 
 test("a web link in a reply opens in the browser", async () => {
-  const { app } = await withLinks();
+  const { app } = await withLinks("See [nsh](https://example.com/nsh)");
   await app.press("id:desk >> text:nsh");
   expect(app.openedUrls()).toEqual(["https://example.com/nsh"]);
 });
 
-test("a file's link opens it from the session's workspace, on the machine that runs the agent", async () => {
-  const { app, opened } = await withLinks();
-  await app.press("id:desk >> text:the readme");
-  await app.press("id:desk >> text:principles");
-  // A script would run: its folder opens instead.
-  await app.press("id:desk >> text:setup");
-  expect(opened).toEqual([
-    { command: "gio", args: ["open", "/work/koi/README.md"] },
-    { command: "gio", args: ["open", "/work/koi/docs/principles.md"] },
-    { command: "gio", args: ["open", "/work/koi/scripts"] },
-  ]);
+test("a dev server's link opens in the browser panel, not the system's browser", async () => {
+  const { app } = await withLinks("Running at [the preview](http://localhost:5173/)");
+  await app.press("id:desk >> text:the preview");
+  await app.waitFor("id:desk >> text:localhost:5173");
   expect(app.openedUrls()).toEqual([]);
 });
 
-test("on a mirror a file's link copies its path and says which machine has it", async () => {
-  const { app, opened } = await withLinks();
+// Once a panel is open, presses in the conversation do not land in headless runs (the dock's): each test presses one link.
+test("a file's link opens it beside the conversation, Markdown rendered with its source a toggle away", async () => {
+  const { app, opened } = await withLinks("See [the readme](README.md)");
+  await app.press("id:desk >> text:the readme");
+  await app.waitFor("id:desk >> text:/A native home for coding agents/");
+  await app.press("id:desk >> role:button[Source]");
+  await app.waitFor("id:desk >> text:/# Koi/");
+  expect(opened).toEqual([]);
+  expect(app.openedUrls()).toEqual([]);
+});
+
+test("a code file's link opens it at its line", async () => {
+  const { app } = await withLinks("See [the app](src/app.ts:75)");
+  await app.press("id:desk >> text:the app");
+  await app.waitFor("id:desk >> text:app.ts");
+  await app.waitFor("id:desk >> text:/line75 = 75/");
+});
+
+test("a link in a Markdown file opens its target from the file's folder", async () => {
+  const { app } = await withLinks("See [the readme](README.md)");
+  await app.press("id:desk >> text:the readme");
+  await app.press("id:desk >> text:the principles");
+  await app.waitFor("id:desk >> text:Nothing billed in tests");
+});
+
+test("a file panel opens its file in the system's app", async () => {
+  const { app, opened } = await withLinks("See [the readme](README.md)");
+  await app.press("id:desk >> text:the readme");
+  await app.waitFor("id:desk >> text:/A native home for coding agents/");
+  await app.press("id:desk >> role:button[Open in default app]");
+  expect(opened).toEqual([{ command: "gio", args: ["open", "/work/koi/README.md"] }]);
+});
+
+test("on a mirror a file's link opens it too, read from the machine that has it", async () => {
+  const { app, opened } = await withLinks("See [the readme](README.md)");
   await app.press("id:phone >> text:the readme");
+  await app.waitFor("id:phone >> text:/A native home for coding agents/");
+  // Its app is on the other machine: the path is copied instead.
+  await app.press("id:phone >> role:button[Copy path (the file is on studio)]");
   await app.waitFor("text:README.md is on studio · Path copied");
   expect(app.clipboard()).toBe("/work/koi/README.md");
   expect(opened).toEqual([]);
 });
 
-test("a file that will not open says so", async () => {
-  const app = await open("./links.preview.tsx", {
-    ...desktop,
-    modules: { process: { run: () => ({ code: 2, stdout: "", stderr: "gio: file does not exist" }) } },
-  });
-  await app.waitFor("id:desk >> text:Ask anything");
-  await app.type("id:desk >> text:Ask anything", "See [gone](gone.md)");
-  await app.press("id:desk >> role:button[Send]");
-  await app.press("id:desk >> text:gone");
-  await app.waitFor("text:Couldn't open gone.md");
+test("a file that can't be shown says why", async () => {
+  for (const [link, says] of [["gone.md", "Couldn't open gone.md"], ["koi.db", "Binary file"], ["dump.log", "Too large to preview"]]) {
+    const { app } = await withLinks(`See [it](${link})`);
+    await app.press("id:desk >> text:it");
+    await app.waitFor(`id:desk >> text:${says}`);
+  }
 });

@@ -1,8 +1,12 @@
-// The links in an agent's reply. A web or mail link opens in its app
-// (`openUrl`). A file's (`README.md`, `docs/principles.md`, `src/app.ts:12`,
-// `src/app.ts#L12`, an absolute path, a `file:` URL) is resolved against the
-// session's workspace, on the machine that runs the agent: there it opens in
-// the system's default app, as a file manager's double click does (`gio open`,
+// The links in an agent's reply. A file's (`README.md`, `docs/principles.md`,
+// `src/app.ts:12`, `src/app.ts#L12`, an absolute path, a `file:` URL) is
+// resolved against the session's workspace, on the machine that runs the
+// agent, and opens beside the conversation (its file panel, at its line), on a
+// phone or another machine's mirror too: the host reads it. A page of a dev
+// server (localhost, this network's addresses) opens in the browser panel; a
+// web or mail link anywhere else opens in its app (`openUrl`).
+// A file panel also opens its file in the system's default app
+// (`openExternally`), as a file manager's double click does (`gio open`,
 // macOS's `open`); a file that could run as a program (a script, an app, a
 // launcher; one without an extension) is shown in its folder instead, and
 // Windows always shows it selected in Explorer. nsh has no call that opens a
@@ -12,6 +16,7 @@
 import { Clipboard, openUrl, platform } from "nsh";
 import { run } from "process";
 import type { Host } from "./host";
+import { newPanelId, openPanel, panelsOf } from "./panels";
 import { notify } from "./ui/toast";
 
 /** What a link points at: a page or app outside Koi, a file of the workspace's machine, or a place in the reply. */
@@ -63,8 +68,25 @@ export function linkTarget(url: string, workspace: string, home: string): LinkTa
 /** Whether `url` is one `openUrl` opens. */
 export const opensOutside = (url: string) => schemes.some((scheme) => url.toLowerCase().startsWith(scheme));
 
-const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
-const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
+/** Whether `url` is a page served on this machine or its network (a dev server's): `localhost`, a loopback, private or link-local address, a `.local` name. */
+export function isLocalPage(url: string) {
+  let host: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    return false;
+  }
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "::1" || host === "0.0.0.0") return true;
+  const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
+  if (!ip) return host.includes(":") && /^(f[cd]|fe80:)/.test(host); // IPv6 unique local and link-local
+  const [a, b] = [Number(ip[1]), Number(ip[2])];
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+export const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
+export const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 /** Files the system would run rather than show: opened, they would act. Shown in their folder instead. */
 const runs = /\.(app|command|tool|sh|bash|zsh|fish|desktop|appimage|run|bin|exe|msi|bat|cmd|com|ps1|vbs|js|jse|wsf|lnk|scpt|jar|py|pl|rb)$/i;
@@ -90,23 +112,36 @@ async function openFile(path: string, home: string) {
   }
 }
 
-/**
- * Follows `url`, a link pressed in a reply of a session in `workspace` on `host`: a web or mail link in its app, a
- * file on the machine that runs the agent (when that is this one), else its path copied with where it is said.
- */
-export async function followLink(host: Host, workspace: string, url: string) {
-  const target = linkTarget(url, workspace, host.home);
-  if (target.kind === "anchor") return;
-  if (target.kind === "url") {
-    if (!opensOutside(url)) return notify(`Koi doesn't open ${url.split(":")[0]} links`, { tone: "error" });
-    const { opened } = await openUrl(url).catch(() => ({ opened: false }));
-    if (!opened) notify(`No app opens ${url}`, { tone: "error" });
-    return;
-  }
-  // A mirror's files are on the machine it drives.
+/** Opens `url` in the system's browser (or mail app), or says why it could not. */
+export async function openInBrowser(url: string) {
+  if (!opensOutside(url)) return notify(`Koi doesn't open ${url.split(":")[0]} links`, { tone: "error" });
+  const { opened } = await openUrl(url).catch(() => ({ opened: false }));
+  if (!opened) notify(`No app opens ${url}`, { tone: "error" });
+}
+
+/** Opens `path`, a file of `host`'s machine, in its default app there; a mirror's is elsewhere: its path is copied, and where it is said. */
+export async function openExternally(host: Host, path: string) {
   if (host.connection) {
-    await Clipboard.writeText(target.path);
-    return notify(`${nameOf(target.path)} is on ${host.name} · Path copied`);
+    await Clipboard.writeText(path);
+    return notify(`${nameOf(path)} is on ${host.name} · Path copied`);
   }
-  await openFile(target.path, host.home);
+  await openFile(path, host.home);
+}
+
+/**
+ * Follows `url`, a link pressed in a reply of `session` on `host` (or in a file of it in `folder`, which a relative
+ * link starts from instead of the workspace): a file of the workspace's machine or a dev server's page in a panel
+ * beside the conversation, another page or a mail link in its app.
+ */
+export async function followLink(host: Host, session: string, url: string, folder?: string) {
+  const workspace = host.sessions().find((info) => info.id === session)?.workspace ?? host.home;
+  const target = linkTarget(url, folder ?? workspace, host.home);
+  if (target.kind === "anchor") return;
+  if (target.kind === "file") return openPanel(host, session, { kind: "file", path: target.path, line: target.line });
+  if (isLocalPage(url)) {
+    // The page again shows its panel, rather than another.
+    const open = Object.values(panelsOf(host, session).panels).find((panel) => panel.kind === "browser" && panel.url === url);
+    return openPanel(host, session, open ?? { kind: "browser", url, id: newPanelId() });
+  }
+  await openInBrowser(url);
 }

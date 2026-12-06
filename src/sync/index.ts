@@ -2,10 +2,13 @@
 // a device mirrors it as a `Host` of its own: the same lists, the same actions
 // (sent as calls), and each chat an AI SDK chat of its own, which resumes the
 // host's: its messages, then its running turn's chunks, replayed and followed.
+// A terminal the device shows is followed the same way: its kept output, then
+// what it writes, as `terminal` events; reconnected, from where it left off.
 import { type ChatTransport, generateId, type UIMessageChunk, type WebSocketChatTransportResponse } from "ai";
 import { type Accessor, signal, untracked } from "nsh";
-import type { Actions, Connection, Host, LocalHost, SessionInfo } from "../host";
+import type { Actions, Connection, Host, LocalHost, SessionInfo, TerminalEvent } from "../host";
 import { Chat } from "../host/chat-state";
+import { Scrollback } from "../host/terminals";
 import type { AgentMessage } from "../host/messages";
 
 /** One connection: text in both directions. */
@@ -26,6 +29,9 @@ type Remote = Actions & {
    * start. A turn that starts later is told (`turn`), to resume again.
    */
   resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean }>;
+  /** Sends the terminal's output after `from` (what the device has), then as it comes, as `terminal` events: how far it is now. */
+  followTerminal(id: string, from: number): Promise<number>;
+  unfollowTerminal(id: string): Promise<void>;
 };
 type Call = { [K in keyof Remote]: { id: number; call: K; args: Parameters<Remote[K]> } }[keyof Remote];
 type Reply = { id: number; result?: unknown; error?: string };
@@ -40,9 +46,10 @@ type Event =
   | ({ event: "lists" } & Lists)
   | { event: "pairing"; pairing: Pairing | undefined }
   | { event: "turn"; session: string }
+  | ({ event: "terminal"; id: string } & TerminalEvent)
   | ({ event: "stream" } & StreamFrame);
 
-const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSession", "createScratchSession", "removeSession", "send", "approve", "stop", "models", "setModel", "setAgent", "setPermissionMode", "workspaceDefaults", "defaults", "setDefaults", "health"] as const satisfies (keyof Actions)[];
+const actionNames = ["folders", "addWorkspace", "removeWorkspace", "createSession", "createScratchSession", "removeSession", "send", "approve", "stop", "models", "setModel", "setAgent", "setPermissionMode", "workspaceDefaults", "defaults", "setDefaults", "health", "readFile", "changes", "openTerminal", "writeTerminal", "resizeTerminal", "closeTerminal"] as const satisfies (keyof Actions)[];
 
 /** Decides a hello: the device's lasting token, or none for a wrong secret. */
 export type Admit = (secret: string) => string | undefined;
@@ -61,6 +68,8 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, pairing?:
   const stops = new Set<() => void>();
   /** The chats this connection resumed, each with the turn it follows, if one runs. */
   const following = new Map<string, ReadableStreamDefaultReader<UIMessageChunk> | undefined>();
+  /** The terminals this connection follows, each with its unsubscribe. */
+  const terminals = new Map<string, () => void>();
   let paired = false;
 
   async function forward(reader: ReadableStreamDefaultReader<UIMessageChunk>, requestId: string) {
@@ -97,6 +106,16 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, pairing?:
       if (reader) void forward(reader, requestId);
       return { messages, streaming: Boolean(reader) };
     },
+    async followTerminal(id, from) {
+      terminals.get(id)?.();
+      const { stop, end } = host.followTerminal(id, (event) => send({ event: "terminal", id, ...event }), from);
+      terminals.set(id, stop);
+      return end;
+    },
+    async unfollowTerminal(id) {
+      terminals.get(id)?.();
+      terminals.delete(id);
+    },
   };
 
   channel.onMessage(async (text) => {
@@ -112,6 +131,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, pairing?:
   channel.onClose(() => {
     stops.forEach((stop) => stop());
     following.forEach((reader) => void reader?.cancel());
+    terminals.forEach((stop) => stop());
   });
 }
 
@@ -171,6 +191,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
     if (now === "offline") return Promise.reject(new OfflineError(name));
     return new Promise<void>((resolve, reject) => void waiting.add({ resolve, reject }));
   };
+  /** The terminals shown here: their listeners, the output kept for the next, and how far into the host's it is. */
+  const terminals = new Map<string, { listeners: Set<(event: TerminalEvent) => void>; output: Scrollback; received: number }>();
   const pairing = signal<Pairing>();
   const closeListeners = new Set<() => void>();
   let current: { channel: Channel; call: <K extends keyof Remote>(name: K, ...args: Parameters<Remote[K]>) => Promise<Awaited<ReturnType<Remote[K]>>> };
@@ -178,6 +200,28 @@ export async function connect(channel: Channel, secret: string, options: { retry
 
   /** Takes up the host's chat: its messages, then its running turn (replayed from its start, then live). Disconnected, the reconnect does. */
   const resume = (session: string) => void untracked(() => connection() === "connected" && chats.get(session)?.resumeStream());
+
+  /** Follows the host's terminal from what it has: disconnected, the reconnect does. */
+  const followTerminal = (id: string) => {
+    const shown = terminals.get(id);
+    if (!shown || untracked(connection) !== "connected") return;
+    current.call("followTerminal", id, shown.received).then(
+      (end) => void (shown.received = end),
+      () => {},
+    );
+  };
+  const terminalEvent = (id: string, event: TerminalEvent) => {
+    const shown = terminals.get(id);
+    if (!shown) return;
+    if ("data" in event) {
+      shown.received += event.data.length;
+      shown.output.add(event.data);
+    } else {
+      shown.output.ended = true;
+      shown.output.exit = event.exit;
+    }
+    shown.listeners.forEach((listener) => listener(event));
+  };
 
   const received = (frame: StreamFrame) => {
     const request = requests.get(frame.requestId);
@@ -219,6 +263,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
         if (message.event === "lists") (workspaces.set(message.workspaces), sessions.set(message.sessions));
         else if (message.event === "pairing") pairing.set(message.pairing);
         else if (message.event === "turn") resume(message.session);
+        else if (message.event === "terminal") terminalEvent(message.id, "data" in message ? { data: message.data } : { exit: message.exit });
         else received(message);
         return;
       }
@@ -274,9 +319,30 @@ export async function connect(channel: Channel, secret: string, options: { retry
       await attach(channel, hello.token);
       closed = false;
       for (const session of chats.keys()) resume(session);
+      for (const id of terminals.keys()) followTerminal(id);
     },
     setRetrying(retrying) {
       if (connection() !== "connected" && !closed) settle(retrying ? "reconnecting" : "offline");
+    },
+    terminalOutput(id, listener) {
+      let shown = terminals.get(id);
+      if (!shown) {
+        shown = { listeners: new Set(), output: new Scrollback(), received: 0 };
+        terminals.set(id, shown);
+        followTerminal(id);
+      } else {
+        const kept = shown.output.since();
+        if (kept) listener({ data: kept });
+        if (shown.output.ended) listener({ exit: shown.output.exit ?? null });
+      }
+      shown.listeners.add(listener);
+      const following = shown;
+      return () => {
+        following.listeners.delete(listener);
+        if (following.listeners.size || terminals.get(id) !== following) return;
+        terminals.delete(id);
+        if (untracked(connection) === "connected") current.call("unfollowTerminal", id).catch(() => {});
+      };
     },
     chat(session) {
       let chat = chats.get(session);
