@@ -13,7 +13,6 @@
 // spawned agent; both stream their steps a little apart. `/plan` writes a
 // to-do list (Claude's TodoWrite) before its command and moves it on after.
 // It lists a few slash commands, as the agents' would.
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk/browser";
 import { claudeCodeTools, claudePermissionModes, subagentSteps, toolResult as claudeResult } from "./claude-code";
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
@@ -36,7 +35,7 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
   return {
     async promptTurn(options) {
       const { emit } = options;
-      let decide!: (answer: Answer) => void;
+      let decide = (_answer: Answer) => {};
       const steers: { text: string; taken: () => void }[] = [];
       startTurn(options, "echo");
       const text = promptContent(options.prompt);
@@ -190,11 +189,6 @@ export const slow = (words = 20, pace = 25) =>
 /** Both agents as `slow`. */
 export const slowHarnesses = (words?: number, pace?: number) => ({ "claude-code": { harness: slow(words, pace) }, codex: { harness: slow(words, pace) } });
 
-/** A Claude Code CLI message, as the Agent SDK types it (only what the adapter reads is filled in). */
-const sdk = (message: object) => message as SDKMessage;
-const said = (uuid: string, parent: string, content: object[]) => sdk({ type: "assistant", uuid, parent_tool_use_id: parent, message: { id: uuid, content } });
-const answered = (parent: string, content: object[], result?: unknown) => sdk({ type: "user", parent_tool_use_id: parent, message: { role: "user", content }, tool_use_result: result });
-
 /**
  * `/agents`: Claude's Agent call "a1" (an Explore agent that reads a file, says what it found, then runs a command that
  * waits for approval) and Codex's spawned agent "s1" (which runs a command and ends), their steps a little apart.
@@ -202,7 +196,7 @@ const answered = (parent: string, content: object[], result?: unknown) => sdk({ 
 function agents(emit: Emit, sessionId: string) {
   const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
   const steps = subagentSteps(emit, new Map());
-  let decide!: (approved: boolean) => void;
+  let decide = (_approved: boolean) => {};
   const answer = new Promise<boolean>((resolve) => (decide = resolve));
   const done = (async () => {
     emit({ type: "text-start", id: "t" });
@@ -211,30 +205,33 @@ function agents(emit: Emit, sessionId: string) {
     const input = { description: "Find the login bug", subagent_type: "Explore", prompt: "Find where the login form posts, and why it fails." };
     emit({ type: "tool-call", toolCallId: "a1", toolName: "Agent", input: JSON.stringify(input), providerExecuted: true });
     steps.started("a1", "Agent", input);
-    steps.message(sdk({ type: "system", subtype: "task_started", task_id: "k1", tool_use_id: "a1", description: input.description, subagent_type: "Explore", prompt: input.prompt }));
+    steps.task({ subtype: "task_started", task_id: "k1", tool_use_id: "a1", description: input.description, subagent_type: "Explore", prompt: input.prompt });
     // Codex's spawned agent, as its adapter maps it.
     emit({ type: "tool-call", toolCallId: "s1", toolName: "spawnAgent", input: JSON.stringify({ prompt: "Check the tests", model: "gpt-6.2-sol", reasoningEffort: null }), providerExecuted: true });
     emit(subagentPart("s1", { status: "running", prompt: "Check the tests", model: "gpt-6.2-sol", description: "tester" }));
     emit({ type: "tool-result", toolCallId: "s1", toolName: "spawnAgent", result: { status: "completed", receiverThreadIds: ["th2"] }, isError: false });
     await pause();
-    steps.message(said("u1", "a1", [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "/work/src/login.ts" } }]));
-    steps.message(answered("a1", [{ type: "tool_result", tool_use_id: "r1", content: "export function login() {}" }]));
+    steps.said("a1", "u1", [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "/work/src/login.ts" } }]);
+    steps.answered("a1", { message: { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: "export function login() {}" }] } });
     for (const part of [
       { type: "tool-call", toolCallId: "x9", toolName: "bash", input: JSON.stringify({ command: "bun test" }), providerExecuted: true },
       { type: "tool-result", toolCallId: "x9", toolName: "bash", result: { output: "3 pass\n", exitCode: 0, status: "completed" }, isError: false },
     ] satisfies Parameters<Emit>[0][]) emit(nestUnder(part, "s1"));
     await pause();
-    steps.message(said("u2", "a1", [{ type: "text", text: "The form posts to **/api/login**." }]));
+    steps.said("a1", "u2", [{ type: "text", text: "The form posts to **/api/login**." }]);
     for (const part of [{ type: "text-start", id: "c1" }, { type: "text-delta", id: "c1", delta: "All tests pass." }, { type: "text-end", id: "c1" }] satisfies Parameters<Emit>[0][]) emit(nestUnder(part, "s1"));
     emit(subagentPart("s1", { status: "done", result: "All tests pass.", usage: { totalTokens: 900 } }));
     // A subagent's command asks before its message comes: its part comes first, then the approval.
     steps.asking("Bash", { command: "curl localhost:3000/api/login" }, "b1", "k1");
     emit({ type: "tool-approval-request", approvalId: "b1", toolCallId: "b1" });
     const approved = await answer;
-    steps.message(said("u3", "a1", [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "curl localhost:3000/api/login" } }]));
-    steps.message(answered("a1", [{ type: "tool_result", tool_use_id: "b1", content: approved ? "401" : "The user denied this.", is_error: !approved }], approved ? { stdout: "401", stderr: "", interrupted: false } : undefined));
+    steps.said("a1", "u3", [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "curl localhost:3000/api/login" } }]);
+    steps.answered("a1", {
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "b1", content: approved ? "401" : "The user denied this.", is_error: !approved }] },
+      tool_use_result: approved ? { stdout: "401", stderr: "", interrupted: false } : undefined,
+    });
     await pause();
-    steps.message(sdk({ type: "system", subtype: "task_notification", task_id: "k1", tool_use_id: "a1", status: "completed", summary: "The login API answers 401.", output_file: "", usage: { total_tokens: 4200, tool_uses: 2, duration_ms: 3000 } }));
+    steps.task({ subtype: "task_notification", task_id: "k1", tool_use_id: "a1", status: "completed", summary: "The login API answers 401.", output_file: "", usage: { total_tokens: 4200, tool_uses: 2, duration_ms: 3000 } });
     const output = { agentId: "k1", status: "completed", prompt: input.prompt, content: [{ type: "text", text: "The login API answers **401**: the token is not sent." }], totalToolUseCount: 2, totalDurationMs: 3000, totalTokens: 4200, usage: {} };
     const result = claudeResult("Agent", { type: "tool_result", tool_use_id: "a1", content: "", is_error: false }, output);
     const returned = { type: "tool-result", toolCallId: "a1", toolName: "Agent", ...result } as const;

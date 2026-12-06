@@ -6,6 +6,11 @@
 //! on macOS), so the engine thread keeps running while it is open. iOS,
 //! Android and the web have no folder dialog: `available()` is false and
 //! `pick` resolves to nothing, as a cancel does.
+//!
+//! On Linux rfd asks the portal, else zenity, and a desktop with neither looks
+//! like a cancel too: `available()` cannot tell beforehand, the portal being
+//! started on demand by D-Bus (its name unowned until then) and rfd's D-Bus
+//! client its own.
 
 use nsh_core::prelude::*;
 

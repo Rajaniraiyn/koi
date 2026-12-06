@@ -2,13 +2,14 @@
 // packages (the Agent SDK's tool types, Codex's generated protocol), so the UI
 // renders `tool-<name>` parts typed end to end, and nothing is restated.
 import type { HARNESS_V1_BUILTIN_TOOLS, HarnessV1BuiltinToolName, HarnessV1BuiltinToolUseKind } from "@ai-sdk/harness";
-import { type InferToolInput, jsonSchema, type Tool, type ToolSet } from "ai";
+import { type InferToolInput, jsonSchema, type ToolSet } from "ai";
 
 /**
- * A tool only this agent has, keyed by its native name. The one cast: `Tool<I, O>`'s `NeverOptional<O, …>` is a
- * conditional type no generic `O` resolves, so no object literal can be checked against it.
+ * A tool only this agent has, keyed by its native name: its input and output types, as schemas that check nothing
+ * (the agent runs it). Not declared a `Tool<I, O>`, whose output half is a conditional type no generic `O` resolves:
+ * the harness's tools are checked as a `ToolSet` where they are listed, with their types known.
  */
-export const native = <I, O = unknown>() => ({ inputSchema: jsonSchema<I>({}), outputSchema: jsonSchema<O>({}) }) as unknown as Tool<I, O>;
+export const native = <I, O = unknown>() => ({ inputSchema: jsonSchema<I>({}), outputSchema: jsonSchema<O>({}) });
 
 /**
  * A tool the AI SDK names in common across harnesses (`bash`, `edit`, …), with

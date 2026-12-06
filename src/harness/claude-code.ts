@@ -193,32 +193,22 @@ export const createClaudeCode = (settings: Options = {}) =>
     (start, resumed, events) => {
       let sessionId = resumed?.claudeSessionId;
       let model = settings.model;
-      let session: Query | undefined;
+      /** The running CLI and its own mailbox: a message sent to it goes when it goes. */
+      type Cli = { query: Query; send: (message: SDKUserMessage) => void };
+      let cli: Cli | undefined;
       let mode: ClaudePermissionMode = settings.permissionMode ?? (start.permissionMode ? specModes[start.permissionMode] : "default");
       let turn: AdapterTurn | undefined;
       /** Results the CLI still owes for turns stopped here: they come after the stop, with what it said before them. */
       let owed = 0;
       let warnings: HarnessV1CallWarning[] = [];
-      const inbox: SDKUserMessage[] = [];
-      let wake = () => {};
       const approvals = new Map<string, (answer: { approved: boolean; reason?: string; session?: boolean }) => void>();
       const toolNames = new Map<string, string>(); // native names by tool call id
       const subagents = subagentSteps((part) => turn?.emit(part), toolNames);
       const blocks = new Map<number, { kind: "text" | "reasoning" | "tool"; id: string }>();
       let messageId = "";
 
-      /** Steers sent and not folded in yet, by uuid: their echo resolves them. */
-      const steers = new Map<string, () => void>();
-      const send = (content: SDKUserMessage["message"]["content"], uuid?: SDKUserMessage["uuid"]) => {
-        inbox.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
-        wake();
-      };
-      async function* prompts() {
-        while (true) {
-          for (let next; (next = inbox.shift()); ) yield next;
-          await new Promise<void>((resolve) => (wake = resolve));
-        }
-      }
+      const send = (content: SDKUserMessage["message"]["content"], uuid?: SDKUserMessage["uuid"]) =>
+        cli?.send({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
 
       // Asks the host, through the turn's stream, before Claude runs a tool.
       const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID }) =>
@@ -249,29 +239,43 @@ export const createClaudeCode = (settings: Options = {}) =>
         const sdkServers = Object.entries(options.mcpServers ?? {}).filter(([, server]) => server.type === "sdk");
         const command = [options.pathToClaudeCodeExecutable ?? "claude", ...args];
         const { abortController, canUseTool, hooks, onElicitation, onUserDialog, supportedDialogKinds, promptSuggestions } = options;
+        const inbox = mailbox<SDKUserMessage>();
         const opened = query({
           abortController, canUseTool, hooks, onElicitation, onUserDialog, supportedDialogKinds, promptSuggestions,
-          prompt: prompts(),
+          prompt: inbox.messages(),
           mcpServers: Object.fromEntries(sdkServers),
           jsonSchema: options.outputFormat?.type === "json_schema" ? options.outputFormat.schema : undefined,
           websocket: { url: sandboxSocketUrl(start.sandboxSession, command, options.cwd, options.stderr) },
         });
-        session = opened;
+        const current = (cli = { query: opened, send: inbox.push });
         owed = 0;
-        void listen(opened);
+        void listen(current);
       }
 
-      /** Follows the CLI until it exits: a turn it leaves running fails with why (the SDK's error, else that it exited). */
-      async function listen(current: Query) {
+      /**
+       * Follows the CLI until it exits: a turn it leaves running fails with why (the SDK's error, else that it exited).
+       * One closed here (`quit`) is followed no more.
+       */
+      async function listen(current: Cli) {
         let failure: unknown = new Error("Claude Code exited mid-turn");
         try {
-          for await (const message of current) handle(message);
+          for await (const message of current.query) {
+            if (cli !== current) return;
+            handle(message);
+          }
         } catch (error) {
           failure = error;
         }
-        if (session === current) session = undefined;
+        if (cli !== current) return;
+        cli = undefined;
         turn?.fail(failure);
         turn = undefined;
+      }
+
+      /** Ends the CLI, and with it every message it holds; the next turn starts another, resuming the session. */
+      function quit() {
+        cli?.query.close();
+        cli = undefined;
       }
 
       function handle(message: SDKMessage | SessionTitleChanged) {
@@ -319,8 +323,7 @@ export const createClaudeCode = (settings: Options = {}) =>
             if (block) emit({ type: block.kind === "tool" ? "tool-input-end" : `${block.kind}-end`, id: block.id });
           }
         } else if (message.type === "user" && "isReplay" in message) {
-          steers.get(message.uuid)?.();
-          steers.delete(message.uuid);
+          turn?.took(message.uuid);
         } else if (message.type === "assistant") {
           for (const block of message.message.content) {
             if (block.type !== "tool_use") continue;
@@ -332,7 +335,7 @@ export const createClaudeCode = (settings: Options = {}) =>
           for (const part of toolResults(message, toolNames)) (emit(part), subagents.returned(part));
         } else if (message.type === "result") {
           // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
-          if (steers.size || !turn) return;
+          if (!turn || turn.unread) return;
           const ending = turn;
           turn = undefined;
           if (message.subtype !== "success") ending.emit({ type: "error", error: new Error(message.errors.join("\n") || message.subtype) });
@@ -349,17 +352,19 @@ export const createClaudeCode = (settings: Options = {}) =>
       }
 
       async function promptTurn(options: HarnessV1PromptTurnOptions) {
-        if (!session) open(options);
-        else if (options.model && options.model !== model) await session.setModel((model = options.model));
+        if (!cli) open(options);
+        else if (options.model && options.model !== model) await cli.query.setModel((model = options.model));
         const current = (turn = adapterTurn(options));
         startTurn(options, model, warnings);
         warnings = [];
-        // Stopped, the CLI is interrupted and still owes the turn's result.
-        current.onStop(() => {
+        current.onStop((unread) => {
           if (turn === current) turn = undefined;
+          // Steers the CLI holds unread would start a turn of their own once this one stops (an interrupt leaves them
+          // queued): the CLI goes, and they with it (the turn gave them back to the user).
+          if (unread.length) return quit();
+          // Else it is interrupted, and still owes the turn's result.
           owed++;
-          steers.clear();
-          void session?.interrupt().catch(() => {});
+          void cli?.query.interrupt().catch(() => {});
         });
         send(toContent(options.prompt));
         return {
@@ -369,12 +374,12 @@ export const createClaudeCode = (settings: Options = {}) =>
             approvals.delete(approvalId);
           },
           // Steering: Claude reads a message sent mid-turn at its next step, and echoes it then.
-          submitUserMessage: (text: string) =>
-            new Promise<void>((taken) => {
-              const uuid = crypto.randomUUID();
-              steers.set(uuid, taken);
-              send(text, uuid);
-            }),
+          submitUserMessage(text: string) {
+            const uuid = crypto.randomUUID();
+            const taken = current.steer(uuid);
+            if (!current.ended) send(text, uuid);
+            return taken;
+          },
           submitToolResult: noHostTools,
         };
       }
@@ -383,12 +388,13 @@ export const createClaudeCode = (settings: Options = {}) =>
         promptTurn,
         async setPermissionMode(next) {
           mode = next;
-          await session?.setPermissionMode(next);
+          await cli?.query.setPermissionMode(next);
         },
         state: () => ({ claudeSessionId: sessionId }),
         close: () => {
-          session?.close();
-          session = undefined;
+          turn?.fail(new Error("The session closed mid-turn"));
+          turn = undefined;
+          quit();
         },
         async compact(instructions) {
           const control = await promptTurn({ prompt: `/compact ${instructions ?? ""}`.trim(), emit: () => {}, tools: [], skills: [] });
@@ -399,18 +405,46 @@ export const createClaudeCode = (settings: Options = {}) =>
     { builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes, models: (sandbox) => models(sandbox, settings), health: (sandbox) => health(sandbox, settings), commands: (sandbox, workDir) => commands(sandbox, workDir, settings) },
   );
 
+/** Messages for one reader, in order: `push` them, and it reads `messages()` as they come. */
+function mailbox<T>() {
+  const queue: T[] = [];
+  let wake = () => {};
+  return {
+    push(message: T) {
+      queue.push(message);
+      wake();
+    },
+    async *messages() {
+      while (true) {
+        for (let next; (next = queue.shift()); ) yield next;
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+    },
+  };
+}
+
 /** Claude Code's tools that start a subagent: Agent, once Task. */
 const agentTools = ["Agent", "Task"];
 type TaskMessage = Extract<SDKMessage, { type: "system"; subtype: "task_started" | "task_progress" | "task_updated" | "task_notification" }>;
+/** A task message, as much of it as a subagent's run reads. */
+type TaskNews = TaskMessage extends infer M ? (M extends TaskMessage ? Omit<M, "type" | "uuid" | "session_id"> : never) : never;
 const isTask = (message: SDKMessage | SessionTitleChanged): message is TaskMessage =>
   message.type === "system" && ["task_started", "task_progress", "task_updated", "task_notification"].includes(message.subtype);
+type AssistantBlock = Extract<SDKMessage, { type: "assistant" }>["message"]["content"][number];
+/** An assistant message's block, as much of it as a subagent's step reads: its words, its thoughts, its calls; other kinds by their type alone. */
+type StepBlock =
+  | Pick<Extract<AssistantBlock, { type: "text" }>, "type" | "text">
+  | Pick<Extract<AssistantBlock, { type: "thinking" }>, "type" | "thinking">
+  | Pick<Extract<AssistantBlock, { type: "tool_use" }>, "type" | "id" | "name" | "input">
+  | { type: Exclude<AssistantBlock["type"], "text" | "thinking" | "tool_use"> };
 const field = (value: unknown, key: string): unknown => (typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
 
 /**
  * A turn's subagents: their messages (with a `parent_tool_use_id`) as steps under the Agent call that started them
  * (`nestUnder`), whole (the CLI streams no subagent's deltas); and what the Agent call, its result and the task_*
- * messages say of each run (`subagentPart`). `toolNames` is the adapter's, by call id.
+ * messages say of each run (`subagentPart`). `toolNames` is the adapter's, by call id. `message` takes the CLI's
+ * messages; `task`, `said` and `answered` are what it makes of them, each typed by only what it reads.
  */
 export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
   /** The Agent calls of the session, and the call of each task (a subagent's `agentID` is its task's id). */
@@ -434,25 +468,43 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
     emit(subagentPart(id, { status: "running", description: text(field(input, "description")), agentType: subagentType, prompt: text(field(input, "prompt")), model: text(field(input, "model")) }));
   }
   /** A task's news, for the run of the Agent call it belongs to. */
-  function task(message: TaskMessage) {
-    const id = message.subtype === "task_started" || message.subtype === "task_progress" || message.subtype === "task_notification" ? (message.tool_use_id ?? tasks.get(message.task_id)) : tasks.get(message.task_id);
+  function task(news: TaskNews) {
+    const id = news.subtype === "task_updated" ? tasks.get(news.task_id) : (news.tool_use_id ?? tasks.get(news.task_id));
     if (!id || !calls.has(id)) return;
-    tasks.set(message.task_id, id);
+    tasks.set(news.task_id, id);
     const usage = (reported: { total_tokens: number; tool_uses: number; duration_ms: number } | undefined) =>
       reported && { totalTokens: reported.total_tokens, toolUses: reported.tool_uses, durationMs: reported.duration_ms };
-    switch (message.subtype) {
+    switch (news.subtype) {
       case "task_started":
-        return emit(subagentPart(id, { description: message.description || undefined, agentType: message.subagent_type, prompt: message.prompt, background: message.is_backgrounded }));
+        return emit(subagentPart(id, { description: news.description || undefined, agentType: news.subagent_type, prompt: news.prompt, background: news.is_backgrounded }));
       case "task_progress":
-        return emit(subagentPart(id, { usage: usage(message.usage), summary: message.summary }));
+        return emit(subagentPart(id, { usage: usage(news.usage), summary: news.summary }));
       case "task_updated": {
-        const { status, is_backgrounded, error } = message.patch;
+        const { status, is_backgrounded, error } = news.patch;
         const ended = status === "completed" ? "done" : status === "failed" ? "failed" : status === "killed" ? "stopped" : undefined;
         return emit(subagentPart(id, { status: ended, background: is_backgrounded, error }));
       }
       case "task_notification":
-        return emit(subagentPart(id, { status: message.status === "completed" ? "done" : message.status, result: text(message.summary), usage: usage(message.usage) }));
+        return emit(subagentPart(id, { status: news.status === "completed" ? "done" : news.status, result: text(news.summary), usage: usage(news.usage) }));
     }
+  }
+  /** What a subagent said (its message `uuid`): its words and thoughts, and its calls. */
+  function said(parent: string, uuid: string, blocks: readonly StepBlock[]) {
+    blocks.forEach((block, index) => {
+      const id = `${uuid}:${index}`;
+      const words = (kind: "text" | "reasoning", delta: string) => {
+        emit(nestUnder({ type: `${kind}-start`, id }, parent));
+        emit(nestUnder({ type: `${kind}-delta`, id, delta }, parent));
+        emit(nestUnder({ type: `${kind}-end`, id }, parent));
+      };
+      if (block.type === "text" && block.text) words("text", block.text);
+      else if (block.type === "thinking" && block.thinking) words("reasoning", block.thinking);
+      else if (block.type === "tool_use") call(parent, block.id, block.name, block.input);
+    });
+  }
+  /** What a subagent's calls returned. */
+  function answered(parent: string, message: ToolResultsMessage) {
+    for (const part of toolResults(message, toolNames)) (emit(nestUnder(part, parent)), returned(part));
   }
   return {
     /** A message of a subagent, or of its task: true once handled (the main conversation's own are not). */
@@ -460,23 +512,13 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
       if (isTask(message)) return (task(message), true);
       const parent = "parent_tool_use_id" in message ? message.parent_tool_use_id : null;
       if (!parent) return false;
-      if (message.type === "assistant") {
-        message.message.content.forEach((block, index) => {
-          const id = `${message.uuid}:${index}`;
-          const said = (kind: "text" | "reasoning", delta: string) => {
-            emit(nestUnder({ type: `${kind}-start`, id }, parent));
-            emit(nestUnder({ type: `${kind}-delta`, id, delta }, parent));
-            emit(nestUnder({ type: `${kind}-end`, id }, parent));
-          };
-          if (block.type === "text" && block.text) said("text", block.text);
-          else if (block.type === "thinking" && block.thinking) said("reasoning", block.thinking);
-          else if (block.type === "tool_use") call(parent, block.id, block.name, block.input);
-        });
-      } else if (message.type === "user") {
-        for (const part of toolResults(message, toolNames)) (emit(nestUnder(part, parent)), returned(part));
-      }
+      if (message.type === "assistant") said(parent, message.uuid, message.message.content);
+      else if (message.type === "user") answered(parent, message);
       return true;
     },
+    task,
+    said,
+    answered,
     /** The main agent called `name`: an Agent call starts a run. */
     started,
     /** A subagent's call asks for approval: its part, if its message has not come yet, under the subagent whose task asks. */
@@ -513,13 +555,15 @@ type SessionTitleChanged = { type: "system"; subtype: "session_title_changed"; t
 type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
 type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
 type ToolResultPart = Extract<HarnessV1StreamPart, { type: "tool-result" }>;
+/** A user message, as much of it as its tool results need: its content, and the CLI's structured result. */
+type ToolResultsMessage = Pick<Extract<SDKMessage, { type: "user" }>, "message" | "tool_use_result">;
 
 /**
  * A user message's tool results, the main agent's or a subagent's, as `tool-result` parts named as the harness
  * declares their tools; each call's name is forgotten from `toolNames` (the adapter's, by call id). The CLI's
  * structured result (`BashOutput`, …) belongs to the message's only tool result.
  */
-function toolResults(message: Extract<SDKMessage, { type: "user" }>, toolNames: Map<string, string>): ToolResultPart[] {
+function toolResults(message: ToolResultsMessage, toolNames: Map<string, string>): ToolResultPart[] {
   const content = message.message.content;
   const blocks = Array.isArray(content) ? content.flatMap((block) => (block.type === "tool_result" ? [block] : [])) : [];
   return blocks.map((block) => {

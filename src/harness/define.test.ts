@@ -57,3 +57,25 @@ test("an adapter's turn ends once: stopped by the host it is interrupted, the ag
   expect(parts).toEqual(["finish-step", "finish"]);
   expect(turn.ended).toBe(true);
 });
+
+test("an adapter's turn refuses the steers the agent has not taken in when it ends, and tells the stop which they were", async () => {
+  const outcome = (steered: Promise<void>) => steered.then(() => "taken", () => "refused");
+  const stop = new AbortController();
+  const turn = adapterTurn({ prompt: "", tools: [], skills: [], emit: () => {}, abortSignal: stop.signal });
+  let unread: string[] = [];
+  turn.onStop((ids) => (unread = ids));
+  const [read, ignored] = [outcome(turn.steer("a")), outcome(turn.steer("b"))];
+  turn.took("a");
+  expect(turn.unread).toBe(1);
+  stop.abort();
+  expect([await read, await ignored]).toEqual(["taken", "refused"]);
+  expect(unread).toEqual(["b"]);
+  // Ended, a steer is refused at once.
+  expect(await outcome(turn.steer("c"))).toBe("refused");
+
+  // A turn that finishes or fails refuses its unread steers too.
+  const failing = adapterTurn({ prompt: "", tools: [], skills: [], emit: () => {} });
+  const late = outcome(failing.steer("d"));
+  failing.fail(new Error("gone"));
+  expect(await late).toBe("refused");
+});

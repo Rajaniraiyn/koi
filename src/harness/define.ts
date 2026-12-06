@@ -95,20 +95,30 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   commands(sandbox: SandboxSession, workDir: string): Promise<SlashCommand[]>;
 };
 
-export function defineHarness<TOOLS extends ToolSet = {}, MODE extends string = string, STATE extends JSONObject = {}>(
+/** What a harness offers besides its sessions; each is optional. */
+type Features<MODE extends string, STATE extends JSONObject> = {
+  supportsBuiltinToolApprovals?: boolean;
+  /** Validates the resume state's `data` that `state()` wrote. */
+  lifecycleStateSchema?: z.ZodType<STATE>;
+  models?: Harness["models"];
+  permissionModes?: readonly PermissionMode<MODE>[];
+  health?: Harness["health"];
+  commands?: Harness["commands"];
+};
+type Start<MODE extends string, STATE extends JSONObject> = (options: HarnessV1StartOptions, resumed: STATE | undefined, events: SessionEvents) => Adapter<MODE, STATE>;
+
+/** A harness of `start`'s sessions, typed by the agent's own tools (`builtinTools`); none: it declares no tools. */
+export function defineHarness<TOOLS extends ToolSet, MODE extends string = string, STATE extends JSONObject = {}>(
   harnessId: string,
-  start: (options: HarnessV1StartOptions, resumed: STATE | undefined, events: SessionEvents) => Adapter<MODE, STATE>,
-  features: {
-    builtinTools?: TOOLS;
-    supportsBuiltinToolApprovals?: boolean;
-    /** Validates the resume state's `data` that `state()` wrote. */
-    lifecycleStateSchema?: z.ZodType<STATE>;
-    models?: Harness["models"];
-    permissionModes?: readonly PermissionMode<MODE>[];
-    health?: Harness["health"];
-    commands?: Harness["commands"];
-  } = {},
-): Harness<TOOLS> {
+  start: Start<MODE, STATE>,
+  features: Features<MODE, STATE> & { builtinTools: TOOLS },
+): Harness<TOOLS>;
+export function defineHarness<MODE extends string = string, STATE extends JSONObject = {}>(harnessId: string, start: Start<MODE, STATE>, features?: Features<MODE, STATE>): Harness<{}>;
+export function defineHarness<MODE extends string, STATE extends JSONObject>(
+  harnessId: string,
+  start: Start<MODE, STATE>,
+  features: Features<MODE, STATE> & { builtinTools?: ToolSet } = {},
+): Harness {
   const unsupported = (message: string) => new HarnessCapabilityUnsupportedError({ message: `The ${harnessId} harness cannot ${message}.`, harnessId });
   const cannot = (what: string) => async (): Promise<never> => {
     throw unsupported(what);
@@ -118,7 +128,7 @@ export function defineHarness<TOOLS extends ToolSet = {}, MODE extends string = 
     harnessId,
     supportsBuiltinToolApprovals: features.supportsBuiltinToolApprovals,
     lifecycleStateSchema: features.lifecycleStateSchema,
-    builtinTools: features.builtinTools ?? ({} as TOOLS),
+    builtinTools: features.builtinTools ?? {},
     models: features.models ?? (async () => []),
     permissionModes: features.permissionModes ?? [],
     health: features.health ?? (async () => ({ installed: true, message: "Ready" })),
@@ -196,29 +206,35 @@ export function finishTurn(
 }
 
 /**
- * An adapter's running turn: where its parts go, and its end, which comes once: the agent's finish, its failure, or
- * the host stopping it (the turn's `abortSignal`), which ends it at once as `interrupted` and runs what `onStop` set to
- * stop the agent. Ended, what the agent still sends of it is dropped, and `done` resolves.
+ * An adapter's running turn: where its parts go, the messages it is steered with, and its end, which comes once: the
+ * agent's finish, its failure, or the host stopping it (the turn's `abortSignal`), which ends it at once as
+ * `interrupted` and runs what `onStop` set to stop the agent. Ended, what the agent still sends of it is dropped, `done`
+ * resolves, and every steer the agent has not taken in is refused: it goes back to the user, never into another turn.
  */
 export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
   let ended = false;
   let resolve = () => {};
   const done = new Promise<void>((settle) => (resolve = settle));
-  let stopAgent = () => {};
-  /** The host stopped it (perhaps before the adapter could say how to stop the agent). */
-  let stopping = false;
+  let stopAgent = (_unread: string[]) => {};
+  /** The host stopped it (perhaps before the adapter could say how to stop the agent), with these steers unread. */
+  let stopping: string[] | undefined;
+  /** Steers sent and not taken in yet, by the adapter's id for each. */
+  const steers = new Map<string, { taken: () => void; refused: (error: Error) => void }>();
   const finish = (finishReason: LanguageModelV4FinishReason, usage?: LanguageModelV4Usage, harnessMetadata?: Record<string, Record<string, JSONValue>>) => {
     if (ended) return;
     finishTurn(emit, finishReason, usage, harnessMetadata);
     ended = true;
     abortSignal?.removeEventListener("abort", stopped);
+    const why = new Error(stopping ? "Stopped before the agent read it" : "The turn ended before the agent read it");
+    steers.forEach(({ refused }) => refused(why));
+    steers.clear();
     resolve();
   };
   function stopped() {
     if (ended) return;
-    stopping = true;
+    const unread = (stopping = [...steers.keys()]);
     finish({ unified: "interrupted", raw: "stopped" });
-    stopAgent();
+    stopAgent(unread);
   }
   abortSignal?.addEventListener("abort", stopped, { once: true });
   return {
@@ -234,10 +250,31 @@ export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
       emit({ type: "error", error });
       finish({ unified: "error", raw: "error" });
     },
-    /** How to stop the agent's turn once the host stops it (at once, if it already has). */
-    onStop(stop: () => void) {
+    /**
+     * A steer the adapter sends the agent as `id`: resolves once the agent takes it in (`took`), and is refused if the
+     * turn ends first (at once, if it has).
+     */
+    steer: (id: string) =>
+      new Promise<void>((taken, refused) => {
+        if (ended) refused(new Error("The turn has ended"));
+        else steers.set(id, { taken, refused });
+      }),
+    /** The agent took in the steer `id`. */
+    took(id: string) {
+      steers.get(id)?.taken();
+      steers.delete(id);
+    },
+    /** How many steers the agent has not taken in yet. */
+    get unread() {
+      return steers.size;
+    },
+    /**
+     * How to stop the agent's turn once the host stops it (at once, if it already has), told which steers the agent
+     * had not read: refused here, but perhaps still held by the agent.
+     */
+    onStop(stop: (unread: string[]) => void) {
       stopAgent = stop;
-      if (stopping) stop();
+      if (stopping) stop(stopping);
       else if (abortSignal?.aborted) stopped();
     },
   };

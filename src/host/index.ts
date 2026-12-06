@@ -9,7 +9,7 @@ import type { Accessor } from "nsh";
 import { homedir } from "os";
 import { createNshSandbox } from "../harness";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
-import { type FileEntry, type FileMatch, findFiles, listFiles } from "../native/find";
+import { createFinder, type FileEntry, type FileMatch } from "../native/find";
 import { spawnShell } from "../native/pty";
 import type { Pty } from "../native/pty";
 import { type Agent, agents, type Harnesses } from "./agents";
@@ -148,6 +148,7 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
   const sessions = createSessions(harnesses, sandbox, events, defaults);
   const prompts = createPrompts(sessions);
   const shells = terminals(system.spawnShell);
+  const finder = createFinder();
 
   const actions: Actions = {
     folders,
@@ -156,6 +157,7 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
     },
     async removeWorkspace(path) {
       workspaces.remove(path);
+      finder.close(path);
     },
     async createSession(workspace) {
       await defaults.loaded;
@@ -214,8 +216,8 @@ export function createHost(name: string, harnesses: Harnesses = agents, system: 
     async closeTerminal(id) {
       shells.close(id);
     },
-    findFiles,
-    listFiles,
+    findFiles: finder.find,
+    listFiles: finder.list,
     slashCommands: catalog.slashCommands,
   };
 

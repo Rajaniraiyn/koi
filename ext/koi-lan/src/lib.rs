@@ -54,6 +54,7 @@ type Outboxes = Arc<Mutex<HashMap<u32, std::sync::mpsc::Sender<Outgoing>>>>;
 type Outboxes = Arc<Mutex<HashMap<u32, ()>>>;
 
 /// Events waiting for the engine, before the readers stall.
+#[cfg(not(target_arch = "wasm32"))]
 const BACKLOG: usize = 256;
 
 /// The instance lock this process holds, kept open while it runs.
