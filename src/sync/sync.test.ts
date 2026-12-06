@@ -125,11 +125,12 @@ test("each workspace remembers the agent, model and mode its sessions last used,
   expect(session(third)?.model).toBeUndefined();
 });
 
-test("a host reports each agent's health, cached", async () => {
-  const host = createHost("desk", echoHarnesses);
-  const first = await host.health();
-  expect(first.codex.installed).toBe(true);
-  expect(await host.health()).toBe(first);
+test("a host reports each agent's health, asked once per launch", async () => {
+  const host = createHost("health-desk", echoHarnesses);
+  // This launch's answer, once it came, is what every later ask gets (until a refresh).
+  const fresh = await host.health(false, true);
+  expect(fresh.codex.installed).toBe(true);
+  expect(await host.health()).toBe(fresh);
 });
 
 test("the agent's own title replaces the first prompt's, on the host and its mirror", async () => {

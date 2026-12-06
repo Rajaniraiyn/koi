@@ -4,8 +4,10 @@
 // tries), then with a token of its own to reconnect with, kept as
 // "device-tokens".
 import { LanServer } from "koi-lan";
-import { signal, Storage } from "nsh";
+import { signal } from "nsh";
+import { z } from "zod";
 import type { LocalHost } from "../host";
+import { persisted } from "../lib/persisted";
 import { type Channel, type Pairing, type PairingFeed, serve } from ".";
 
 /** Koi's usual port. */
@@ -22,7 +24,8 @@ export function listen(host: LocalHost, port = defaultPort) {
   const pairing = signal<Pairing>();
   const watchers = new Set<() => void>();
   const feed: PairingFeed = { current: pairing, observe: (watcher) => (watchers.add(watcher), () => void watchers.delete(watcher)) };
-  const tokens = new Set<string>();
+  /** The devices' lasting tokens. */
+  const tokens = persisted("device-tokens", [], z.array(z.string()));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let address = "";
   let failures = 0;
@@ -35,7 +38,7 @@ export function listen(host: LocalHost, port = defaultPort) {
     timer = setTimeout(renew, lifetime);
   };
   const admit = (secret: string) => {
-    if (tokens.has(secret)) return secret;
+    if (tokens().includes(secret)) return secret;
     const current = pairing();
     if (!current || secret !== current.code || Date.now() > current.expires) {
       if (++failures >= maxFailures) renew(); // guessing: a new code
@@ -43,13 +46,12 @@ export function listen(host: LocalHost, port = defaultPort) {
     }
     renew();
     const token = newToken();
-    tokens.add(token);
-    void Storage.setItem("device-tokens", JSON.stringify([...tokens]));
+    tokens.update((all) => [...all, token]);
     return token;
   };
 
   (async () => {
-    JSON.parse((await Storage.getItem("device-tokens")) ?? "[]").forEach((token: string) => tokens.add(token));
+    await tokens.loaded;
     let server: LanServer;
     try {
       server = new LanServer(port);

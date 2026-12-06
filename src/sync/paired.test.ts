@@ -1,8 +1,8 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
 import { type Admit, type Channel, loopback, OfflineError, serve } from ".";
-import { type Pairing, pairedMachines } from "./paired";
-import { echoHarnesses, until } from "./testing";
+import { pairedMachines } from "./paired";
+import { echoHarnesses, memoryStore, until } from "./testing";
 
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 
@@ -31,21 +31,15 @@ function network() {
   };
 }
 
-const saving = () => {
-  const saved: Pairing[][] = [];
-  return { saved, save: async (list: Pairing[]) => void saved.push(list) };
-};
-
 test("a pairing made before the saved ones load (a link that launched the app) keeps them", async () => {
   const net = network();
   net.add("a:1", "old");
   net.add("b:1", "new");
-  let finishLoading!: (list: Pairing[]) => void;
-  const { saved, save } = saving();
-  const paired = pairedMachines({ open: net.open, load: () => new Promise((resolve) => (finishLoading = resolve)), save });
+  const { store, saved, load } = memoryStore([{ address: "a:1", token: "token" }], true);
+  const paired = pairedMachines({ open: net.open, store });
   const pairing = paired.pair("b:1", "424242");
   await until(() => Boolean(paired.remotes()["b:1"]?.host));
-  finishLoading([{ address: "a:1", token: "token" }]);
+  load();
   const host = await pairing;
   expect(host.name).toBe("new");
   expect(saved.at(-1)?.map((each) => each.address).sort()).toEqual(["a:1", "b:1"]);
@@ -56,8 +50,7 @@ test("a pairing made before the saved ones load (a link that launched the app) k
 test("while a lost machine is retried a send waits for it; once the tries run out it fails at once", async () => {
   const net = network();
   net.add("a:1", "desk");
-  const { save } = saving();
-  const paired = pairedMachines({ open: net.open, load: async () => [], save, delay: () => 20, attempts: 2 });
+  const paired = pairedMachines({ open: net.open, store: memoryStore().store, delay: () => 20, attempts: 2 });
   const host = await paired.pair("a:1", "424242");
   const id = await host.createSession("/work");
 
@@ -94,8 +87,7 @@ test("while a lost machine is retried a send waits for it; once the tries run ou
 test("a call made while the channel is closed never hangs: Reconnect (the mirror's retry) brings it back", async () => {
   const net = network();
   net.add("a:1", "desk");
-  const { save } = saving();
-  const paired = pairedMachines({ open: net.open, load: async () => [], save, delay: () => 5, attempts: 1 });
+  const paired = pairedMachines({ open: net.open, store: memoryStore().store, delay: () => 5, attempts: 1 });
   const host = await paired.pair("a:1", "424242");
   net.set("a:1", false);
   await until(() => host.connection() === "offline");
@@ -103,4 +95,19 @@ test("a call made while the channel is closed never hangs: Reconnect (the mirror
   host.retry?.();
   await until(() => host.connection() === "connected");
   expect(await host.folders("/")).toBeTruthy();
+});
+
+test("a machine that forgot this device refuses its token: it is unpaired, not retried, and its pairing is dropped", async () => {
+  const net = network();
+  net.add("a:1", "desk");
+  const { store, saved } = memoryStore([{ address: "a:1", token: "stale" }]);
+  const paired = pairedMachines({ open: net.open, store, delay: () => 5 });
+  await until(() => paired.remotes()["a:1"]?.unpaired === true);
+  expect(paired.remotes()["a:1"]).toMatchObject({ error: "Wrong or expired pairing code", retrying: false });
+  expect(paired.pairings()).toEqual([]);
+  expect(saved.at(-1)).toEqual([]);
+  // Paired again with the code, it is a machine like any other.
+  const host = await paired.pair("a:1", "424242");
+  expect(host.connected()).toBe(true);
+  expect(paired.remotes()["a:1"]?.unpaired).toBe(false);
 });
