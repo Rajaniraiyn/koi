@@ -1,5 +1,4 @@
-// A test-only app: a session on a mirrored host whose connection the test drops, gives up on and brings back, as a
-// phone's to a desktop that went away. The agent is the echo harness (bills nothing).
+// A session on a mirrored host whose connection the test drops and restores.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";

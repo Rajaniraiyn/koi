@@ -1,6 +1,3 @@
-// The line over the composer that says what keeps a prompt from going as it
-// should (the machine offline or reconnecting, a send that failed, an agent that
-// cannot run) and what to do about it ("Reconnect", "Check again").
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { Host } from "../host";
@@ -32,7 +29,6 @@ export function ComposerNotice(props: { notice: Notice }) {
   );
 }
 
-/** A remote machine's connection, as the composer says it: a send waits while it reconnects; offline, Send is off until it is back. */
 export function connectionNotice(host: Host): Notice | undefined {
   const connection = host.connection?.();
   if (connection === "reconnecting") return { text: `Reconnecting to ${host.name}…`, tone: "waiting" };

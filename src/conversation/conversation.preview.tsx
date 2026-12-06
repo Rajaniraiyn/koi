@@ -1,8 +1,4 @@
-// A test-only app: the main pane (the draft, then the session it makes) over a
-// host whose agent bills nothing: it answers each prompt with a few paragraphs
-// at once, and to `/wait` it works on until stopped. Buttons seed a long and a
-// short session and switch between them, and ask for the composer's focus as a
-// phone's New session does. Its toasts show, as the app's.
+// Main pane over a free host: prompts get a few paragraphs, `/wait` runs until stopped; buttons seed and switch sessions.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Workspace } from "../app/workspace";

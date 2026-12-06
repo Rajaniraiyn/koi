@@ -1,8 +1,4 @@
-// The subagents at work in the running turn, as T3 Code shows them over its
-// composer: a chip each (its name, a turning ring or how it ended, how long it
-// has been at it). On the desktops resting on a chip shows a hover card with
-// its live last steps; pressing one opens its panel, at once on a touch screen
-// (which has no hover). Nothing shows while no subagent runs in the turn.
+// Chips over the composer for the running turn's subagents; pointer devices get a hover card, touch opens the panel.
 import { Text, View } from "nsh";
 import { Button as Pressable, HoverCard } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -18,7 +14,6 @@ import { runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./runs"
 import { pointer } from "../lib/platform";
 import { focusRing } from "../ui/states";
 
-/** How a run ended, as a mark: a check, a cross, a stop (none while it runs). */
 const ends: Record<SubagentStatus, { icon: string; tone: string } | undefined> = {
   running: undefined,
   done: { icon: Check, tone: "text-up" },
@@ -27,7 +22,6 @@ const ends: Record<SubagentStatus, { icon: string; tone: string } | undefined> =
   background: { icon: Bot, tone: "text-muted-foreground" },
 };
 
-/** A run's status as a mark: a turning ring while it runs. */
 export function StatusMark(props: { status: SubagentStatus }) {
   return (
     <If when={ends[props.status]} else={<Spinner size={iconSize.small} />}>
@@ -36,10 +30,8 @@ export function StatusMark(props: { status: SubagentStatus }) {
   );
 }
 
-/** How many of a run's last steps its card lists. */
 const recent = 5;
 
-/** What resting on a subagent shows: its name and status, its last steps as they come, Open. */
 function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; workspace?: string; onOpen: () => void }) {
   const facts = () => runFacts(props.run, props.live, props.now, props.workspace);
   const last = () => props.run.steps.map((part) => stepTitle(part, props.workspace)).filter(Boolean).slice(-recent);
@@ -65,7 +57,6 @@ function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; wor
   );
 }
 
-/** A subagent's chip: its mark, its name, its elapsed time; a hover card on the desktops; Open when pressed. */
 function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen: () => void }) {
   const facts = () => runFacts(props.run, true, props.now, props.workspace);
   const chip = (
@@ -88,7 +79,6 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
   );
 }
 
-/** The subagents of the running turn, over the composer; nothing once the turn ends or while it has none. */
 export function SubagentBar(props: { host: Host; session: string }) {
   const chat = () => props.host.chat(props.session);
   const live = () => chat().status === "streaming" || chat().status === "submitted";

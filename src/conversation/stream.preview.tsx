@@ -1,6 +1,4 @@
-// A test-only app: a session's conversation over the flood harness (bills nothing), which streams a long, fast reply
-// of Markdown and tool calls. Its size comes from storage (`flood`: "words,pace,every,fileLines"); Go sends the prompt.
-// Once the turn ends, `result` in storage says whether every word arrived, for a test to check.
+// A conversation over the flood harness. Size comes from storage (`flood`: "words,pace,every,fileLines"); `result` reports whether every word arrived.
 import { mount, signal, Storage, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { flood, floodScript } from "../harness/echo";

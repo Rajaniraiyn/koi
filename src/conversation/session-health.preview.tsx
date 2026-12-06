@@ -1,5 +1,4 @@
-// A test-only app: a new session on a machine where Claude Code is not signed in and Codex is not installed (the echo
-// harness, reporting so; it bills nothing).
+// A new session on a machine without Claude Code signed in or Codex installed.
 import { mount, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

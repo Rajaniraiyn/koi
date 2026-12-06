@@ -1,7 +1,4 @@
-// A conversation as turns: a prompt and what the agent did with it, the list's
-// rows. The chat shares every message a chunk did not change, so a turn whose
-// messages are the same is given back as it was (`before`): the list sees one
-// changed row while a reply streams, the rail and the prompt history none.
+// A turn is a prompt and the agent's reply. Unchanged turns are returned as in `before`, so only the streaming row changes.
 import type { AgentMessage } from "../host/messages";
 import { parentOf } from "../host/messages";
 
@@ -9,7 +6,6 @@ export type Turn = { key: string; messages: AgentMessage[] };
 
 const sameTurn = (a: Turn, b: Turn) => a.key === b.key && a.messages.length === b.messages.length && a.messages.every((message, index) => message === b.messages[index]);
 
-/** Messages as turns: each user message starts one. */
 export function turnsOf(messages: readonly AgentMessage[], before: readonly Turn[] = []): Turn[] {
   const turns: Turn[] = [];
   for (const message of messages) {
@@ -24,11 +20,9 @@ export function turnsOf(messages: readonly AgentMessage[], before: readonly Turn
   });
 }
 
-/** Whether two lists of turns are the same turns. */
 export const sameTurns = (a: readonly Turn[], b: readonly Turn[]) => a.length === b.length && a.every((turn, index) => turn === b[index]);
 
-/** A message's own words: not a subagent's, whose steps sit in it marked with their parent tool call. */
+/** A message's own text, excluding subagent steps. */
 export const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" && !parentOf(part) ? [part.text] : [])).join("\n\n").trim();
 
-/** The last prompt the user sent. */
 export const lastPrompt = (messages: readonly AgentMessage[]) => messages.findLast((message) => message.role === "user");

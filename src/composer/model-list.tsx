@@ -1,8 +1,4 @@
-// The model picker's list: a rail of agents (and favorites) at the left and a
-// searchable list of the tab's models, older versions folded under a row of
-// their own. Search covers every agent. `grouped` (a phone's sheet) has no rail:
-// every agent's models under its own heading, favorites first. An agent that
-// cannot run says why in place of its models.
+// The model picker's list: a rail of agents and favorites beside a searchable list. `grouped` (a phone's sheet) has no rail.
 import { signal, Text, View } from "nsh";
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -16,9 +12,8 @@ import { terminal } from "../lib/platform";
 import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, toggleFavorite } from "./models";
 import { Tip } from "../ui/button";
 
-/** A favorite's row in a list that also has it under its agent: its own id, so the two differ. */
+/** Gives a favorite's row an id apart from its agent's row. */
 const favoritePrefix = "favorite\n";
-/** A row's model key, whether it is a favorite's row or its agent's. */
 export const keyOfRow = (id: string) => (id.startsWith(favoritePrefix) ? id.slice(favoritePrefix.length) : id);
 export const favoriteRow = (key: string) => favoritePrefix + key;
 export const legacyRow = "\nolder";
@@ -27,7 +22,6 @@ const lockedReason = "Start a new session to switch agents";
 
 type Tab = Agent | "favorites";
 
-/** An agent that cannot run, in place of its models: why, Check again, and Settings' Providers. */
 function AgentIssue(props: { agent: Agent; text: string; onCheckAgain: () => void }) {
   return (
     <View accessibilityLiveRegion="polite" class="items-center gap-3 px-4 py-6">
@@ -44,14 +38,13 @@ function AgentIssue(props: { agent: Agent; text: string; onCheckAgain: () => voi
   );
 }
 
-/** A section's mark: favorites' star, an agent's maker's. */
 function groupIcon(heading: string) {
   if (heading === favoritesLabel) return Star;
   const agent = agentIds.find((each) => agents[each].label === heading);
   return agent && agentIcons[agent];
 }
 
-/** The rail's tabs: favorites (once there are any), then each agent. A terminal draws no marks: its rail names the agents. */
+/** A terminal draws no marks: its rail names the agents. */
 function AgentRail(props: { tab: Tab; searching: boolean; locked: (agent: Agent) => boolean; onPick: (tab: Tab) => void }) {
   const tabs = (): Tab[] => [...(favorites().length ? (["favorites"] as const) : []), ...agentIds];
   return (
@@ -97,7 +90,6 @@ export function ModelList(props: {
   const tab = signal<Tab>(props.agent);
   const query = signal("");
   const searching = () => query().trim() !== "";
-  /** Older models shown: from the start when the chosen one is older. */
   const older = signal(Boolean(chosenModel()?.legacy));
   let command: CommandRef | undefined;
   const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
@@ -111,13 +103,11 @@ export function ModelList(props: {
     disabled: locked(agent),
   });
   const olderToggle = (count: number, group?: string) => ({ id: legacyRow, label: older() ? "Hide older models" : `Older models (${count})`, group, keywords: [], checked: false, disabled: false });
-  /** The favorites' rows, each under the favorites' own id. */
   const favoriteItems = (group?: string) =>
     favorites().flatMap((key) => {
       const found = byKey().get(key);
       return found ? [{ ...item(found.agent, found.model, group), id: favoriteRow(key) }] : [];
     });
-  /** The tab's agent cannot run: why, in place of its (empty) list. */
   const issue = () => {
     const at = tab();
     const text = !searching() && at !== "favorites" ? props.agentIssues?.issues[at] : undefined;
@@ -172,7 +162,7 @@ export function ModelList(props: {
           if (found && !locked(found.agent)) props.onChange(found.agent, found.model.id);
         }}
         onCancel={props.onClose}
-        // A phone's sheet opens to the list: the keyboard would cover it.
+        // The keyboard would cover a phone sheet's list.
         autoFocus={!props.grouped}
         placeholder={placeholder()}
         accessibilityLabel="Models"

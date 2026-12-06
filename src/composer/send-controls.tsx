@@ -1,8 +1,3 @@
-// The composer's round buttons: Stop while the agent works (a typed prompt can
-// still be sent beside it, and follows up on the running turn), Send otherwise.
-// A pressed Stop holds, off and saying "Stopping…", until the turn has ended
-// (or, should the stop go unheard, for `stopGrace`), so a second press cannot
-// land on the Send that takes its place.
 import { cleanup, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -13,7 +8,7 @@ import { touch } from "../lib/platform";
 import { focusRing } from "../ui/states";
 import { Tip } from "../ui/button";
 
-/** How long a pressed Stop holds while the turn goes on, before it can be pressed again (T3 Code's pending stop). */
+/** How long a pressed Stop holds while the turn goes on, before it can be pressed again. */
 const stopGrace = 5000;
 /** Sends what is typed as the other follow-up while the agent works (queued instead of steering, or the other way). */
 const otherIntentKey = "alt+enter";
@@ -21,10 +16,9 @@ const otherIntentKey = "alt+enter";
 /** What a send asks for: a prompt now, or while the agent works, to steer its turn or to wait for the next. */
 export type SendIntent = "send" | "steer" | "queue";
 
-/** The follow-up Settings does not choose. */
 export const otherIntent = (): SendIntent => (followUp() === "steer" ? "queue" : "steer");
 
-/** Stop with its hold: `stop` asks once, `stopping` holds until the turn ends. */
+/** Stop with a hold, so a second press cannot land on the Send that takes its place. */
 export function holdStop(busy: () => boolean, onStop: () => (() => void) | undefined) {
   const stopping = signal(false);
   let unheard: ReturnType<typeof setTimeout> | undefined;
@@ -46,10 +40,9 @@ export function holdStop(busy: () => boolean, onStop: () => (() => void) | undef
 
 export function SendControls(props: {
   busy: boolean;
-  /** Nothing to send. */
   empty: boolean;
   disabled?: boolean;
-  /** Whether Stop can be asked at all (a draft has no turn to stop). */
+  /** A draft has no turn to stop. */
   stoppable: boolean;
   stopping: boolean;
   onStop: () => void;

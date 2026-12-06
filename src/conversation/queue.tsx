@@ -1,11 +1,4 @@
-// The prompts queued while the agent works, over the composer, as T3 Code's
-// queued runs and opencode's queue: each goes as a turn of its own once the
-// running one ends, in order. The host keeps the queue (src/host/index.ts), so
-// it goes on with this device gone, and every device shows the same rows. A row
-// sends now (into the running turn, or as a turn when none runs), opens to edit
-// its words in place, or goes; its menu (right-click on the desktops, a long
-// press on touch screens) also moves it up or down. After a stopped or failed
-// turn the queue waits, and says so, until the user sends one.
+// Prompts queued while the agent works; the host keeps the queue (src/host/index.ts), so every device shows it.
 import { signal, Text, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -18,17 +11,15 @@ import { messageOf } from "../lib/errors";
 import { Button, IconButton } from "../ui/button";
 import { focusRing } from "../ui/states";
 
-/** How many rows show before "N more". */
 const shownRows = 3;
 
 type Action = "send" | "edit" | "up" | "down" | "remove";
 
-/** What a queued prompt's Send does: steers the running turn, or starts one. */
 const sendLabel = (busy: boolean) => (busy ? "Send now" : "Send");
 
 function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: boolean; onAction: (action: Action) => void; onEdit: (text: string) => void }) {
   const editing = signal<string>();
-  /** A prompt with images cannot join a running turn: it waits for its own. */
+  // A prompt with images cannot join a running turn.
   const sendable = () => !(props.busy && props.prompt.images);
   const items = (): MenuAction<Action>[] => [
     ...(sendable() ? [{ id: "send" as const, label: sendLabel(props.busy), icon: ArrowUp }] : []),
@@ -94,7 +85,6 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
   );
 }
 
-/** The session's queue over the composer; nothing while it is empty. `onError` hears why an action failed. */
 export function QueueBar(props: { host: Host; session: string; busy: boolean; onError: (message: string) => void }) {
   const queue = () => props.host.sessions().find((session) => session.id === props.session)?.queue ?? [];
   const all = signal(false);

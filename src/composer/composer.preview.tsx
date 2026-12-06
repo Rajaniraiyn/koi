@@ -1,12 +1,4 @@
-// A test-only app: the composer alone, over no host, in a wide and a narrow
-// card. Busy, its Stop is heard ("Stop asked") but the turn ends only when
-// "End turn" is pressed, as an agent's does a moment after it is stopped. A
-// third card, idle, lists made-up commands and files after `/` and `@`, and
-// says what each send asked for and with what text, as Claude Code gets it
-// and as the Codex adapter writes it. An app chord (Mod+K) counts its
-// presses, and a note editor of its own keeps its keys while it has the focus.
-// Last, a narrow draft's composer whose agent lists no commands and whose
-// workspace can't be searched.
+// Test-only app: the composer over no host in a wide and a narrow card (Stop is counted, "End turn" ends the turn), an idle card with made-up commands and files, and a draft whose agent lists nothing.
 import { mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../ui/app-keys";
@@ -66,7 +58,6 @@ function Card(props: { name: string; width: number }) {
   );
 }
 
-/** An agent with no commands, over a workspace that can't be searched: the list says so. */
 const troubled: ComposerSuggestions = {
   agent: "Codex",
   commands: async () => [],
@@ -75,7 +66,6 @@ const troubled: ComposerSuggestions = {
   },
 };
 
-/** A draft's composer (not docked), narrow: its list is part of the card, under the text. */
 function Troubled() {
   const draft = signal("");
   return (

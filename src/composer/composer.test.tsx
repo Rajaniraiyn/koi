@@ -1,4 +1,3 @@
-// The composer's rich text: `/` and `@` lists, chips, its keys.
 import { expect, open, test } from "nsh/test";
 
 const openComposer = async () => {

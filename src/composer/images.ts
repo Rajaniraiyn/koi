@@ -1,9 +1,4 @@
-// Images a prompt carries, waiting to be sent: per session (or draft), on this
-// device, in memory only (they are too large for Storage, and a photo picked
-// is quick to pick again). They come from the system's photo picker (the open
-// dialog on the desktops, the photo library on phones, a file input on the
-// web) or, on phones, the camera, scaled down natively to what the agents read
-// at full detail, and travel to the host as base64 with the prompt.
+// Images waiting to go with a prompt, per session or draft, in memory only (too large for Storage).
 import { type PickedImage, Picker, signal } from "nsh";
 import { Camera } from "nsh-extra";
 import { type Host, type ImageAttachment, imageLimits } from "../host";
@@ -19,7 +14,6 @@ const quality = 0.85;
 const pending = signal<Record<string, ImageAttachment[]>>({});
 const key = (host: Host, session: string) => `${host.id}\n${session}`;
 
-/** The images waiting to go with `session`'s next prompt. */
 export const attachmentsOf = (host: Host, session: string): ImageAttachment[] => pending()[key(host, session)] ?? [];
 
 export function setAttachments(host: Host, session: string, images: ImageAttachment[]) {
@@ -27,10 +21,9 @@ export function setAttachments(host: Host, session: string, images: ImageAttachm
   pending.set(images.length ? { ...rest, [key(host, session)]: images.slice(0, imageLimits.count) } : rest);
 }
 
-/** Whether images can be picked here: every platform but the terminal, which has no picker to show. */
+/** Every platform but the terminal has a picker. */
 export const canPickImages = !terminal;
 
-/** Whether the camera takes photos here (iOS and Android devices with one), asked once. */
 export const cameraAvailable = signal(false);
 if (mobile) Camera.available().then(cameraAvailable.set, () => {});
 
@@ -41,7 +34,6 @@ export async function pickImages(room: number): Promise<ImageAttachment[]> {
   return Promise.all(picked.slice(0, room).map(toAttachment));
 }
 
-/** A photo the user takes with the camera; none when they cancel. */
 export async function takePhoto(): Promise<ImageAttachment[]> {
   const photo = await Camera.takePhoto({ maxDimension, quality });
   return photo ? [await toAttachment(photo)] : [];
@@ -79,5 +71,4 @@ function base64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-/** An image as a URL an `Image` shows. */
 export const imageUrl = (image: ImageAttachment) => `data:${image.mediaType};base64,${image.data}`;

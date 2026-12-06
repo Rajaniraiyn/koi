@@ -1,5 +1,4 @@
-// A test-only app: a session's conversation over the echo harness (bills nothing), and
-// beside it the subagent panel the session last asked to open.
+// Echo-harness conversation beside the subagent panel the session last asked to open.
 import { mount, signal, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

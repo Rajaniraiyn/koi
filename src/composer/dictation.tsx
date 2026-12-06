@@ -1,9 +1,4 @@
-// Dictation: a microphone button that turns what the user says into the
-// prompt, through the platform's own recognizer (nsh-extra's `Speech`: macOS,
-// iOS, Android, Windows and browsers with the Web Speech API). It shows only
-// where speech is recognized (not on Linux or in a terminal). What is said
-// joins what was typed before it, growing as the recognizer hears; a second
-// press stops listening and keeps the transcript.
+// Dictation through the platform's recognizer (nsh-extra `Speech`); shown only where speech is recognized.
 import { cleanup, signal } from "nsh";
 import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
@@ -14,7 +9,6 @@ import { notify } from "../ui/toast";
 import { focusRing } from "../ui/states";
 import { Tip } from "../ui/button";
 
-/** Whether speech is recognized here, asked once. */
 const available = signal(false);
 Speech.available().then(available.set, () => {});
 

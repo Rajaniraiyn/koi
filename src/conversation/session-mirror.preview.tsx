@@ -1,5 +1,4 @@
-// A test-only app: one session shown twice, by its host and by a mirror of it (as a phone would), the mirror opened
-// mid-turn. The agent is the slow harness (bills nothing).
+// One session shown by its host and by a mirror opened mid-turn, over the slow harness.
 import { mount, signal, View } from "nsh";
 import { slowHarnesses } from "../harness/echo";
 import { createHost, type Host } from "../host";

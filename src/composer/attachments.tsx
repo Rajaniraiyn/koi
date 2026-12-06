@@ -1,8 +1,3 @@
-// The composer's images: `AttachButton` adds them (the system's picker; on
-// phones a menu also offers the camera), `AttachmentStrip` shows the ones
-// waiting as thumbnails above the prompt, each with a button that removes it,
-// and `MessageImages` shows those a sent prompt carried. `ImageDrop` takes
-// images dropped on a session's pane (desktops and the web), as noop's window.
 import { Image, signal, Text, type ViewStyle, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "nsh/base";
@@ -51,11 +46,9 @@ export function AttachButton(props: { count: number; onAttach: Add; disabled?: b
   );
 }
 
-/** The images waiting to be sent, each removable. */
 export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (index: number) => void }) {
   return (
     <If when={props.images.length}>
-      {/* In line with the prompt's text under them. */}
       <View class="flex-row flex-wrap gap-2 px-4 pt-3">
         <Each of={props.images}>
           {(image, index) => (
@@ -78,7 +71,6 @@ export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (i
   );
 }
 
-/** The images a sent prompt carried (its `file` parts), as thumbnails. */
 export function MessageImages(props: { message: AgentMessage }) {
   const images = () => props.message.parts.flatMap((part) => (part.type === "file" && part.mediaType.startsWith("image/") ? [part] : []));
   return (
@@ -92,13 +84,9 @@ export function MessageImages(props: { message: AgentMessage }) {
   );
 }
 
-/** Where files can be dropped on a view: desktops and the web, not touch screens or a terminal. */
 const dropsFiles = !touch && !terminal;
 
-/**
- * A pane images can be dropped on, for a prompt that has `count` already: while files are dragged over it a quiet
- * overlay says what a drop does; dropped, the images `imageLimits` takes are attached and the rest refused in a toast.
- */
+/** A pane images can be dropped on, for a prompt that has `count` already; what `imageLimits` refuses gets a toast. */
 export function ImageDrop(props: { count: number; onAttach: Add; class?: string; style?: ViewStyle; children: JSX.Element }) {
   const over = signal(false);
   if (!dropsFiles) return <View class={props.class} style={props.style}>{props.children}</View>;

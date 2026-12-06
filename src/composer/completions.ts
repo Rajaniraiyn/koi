@@ -1,10 +1,4 @@
-// What `/` and `@` offer in the composer, as the editor's suggestion plugins
-// report them: `/` starting the prompt lists the agent's commands, skills and
-// built-ins; `@` the workspace's files, and Claude's subagents. Each list is
-// filtered as one types. What is still coming, matches nothing or fails is a
-// quiet note beside the rows. Rows arrive as their sources answer (the files
-// never wait for the agent's CLI, nor its subagents for a workspace's first
-// walk) and an answer for an older query is dropped.
+// What `/` and `@` list in the composer. Rows arrive as their sources answer; an answer for an older query is dropped.
 import { signal } from "nsh";
 import { chain, deleteRange, insertContent, replaceSuggestion, type RichEditorSession, type RichRange, setSuggestionOpen } from "nsh/base";
 import type { Agent, FileMatch, Host, SlashCommand } from "../host";
@@ -13,34 +7,29 @@ import { messageOf } from "../lib/errors";
 import { fuzzyMatch, type Mention } from "./mentions";
 import type { Suggestion } from "./suggestions";
 
-/** How many files `@` lists. */
 const fileLimit = 30;
-/** The keys a list takes from the text while it shows a row. */
+/** Keys a list takes from the text while it shows a row. */
 export const listKeys = ["ArrowUp", "ArrowDown", "Enter", "Tab"];
 
-/** What `/` and `@` offer: the session agent's commands, skills and subagents, and the files of its workspace. */
 export type ComposerSuggestions = {
-  /** The agent's name, as the list's notes say it ("No commands from Claude Code"); its commands are asked once per name. */
+  /** Named in the list's notes; its commands are asked once per name. */
   agent: string;
   commands: () => Promise<SlashCommand[]>;
   files: (query: string) => Promise<FileMatch[]>;
 };
 
-/** What `agent` offers after `/` and the files after `@`, in `workspace` on `host`: a session's composer and a draft's alike. */
 export const suggestionsFor = (host: Host, agent: Agent, workspace: string): ComposerSuggestions => ({
   agent: agents[agent].label,
   commands: () => host.slashCommands(agent, workspace),
   files: (query) => host.findFiles(workspace, query, fileLimit),
 });
 
-/** What `/` or `@` is listing: which, where its trigger and query are, and the query. */
 type Listing = { kind: "slash" | "mention"; range: RichRange; query: string };
 type Row = { item: Suggestion; pick: () => void };
 
-/** Why a search failed, in a few words: the error's message (a mirror's says why its host refused). */
 const reason = (error: unknown) => messageOf(error).replace(/\.$/, "");
 
-/** `values` whose `name` matches `query`, best first, with where. */
+/** `values` whose `name` matches `query`, best first. */
 function ranked<T>(values: T[], query: string, name: (value: T) => string) {
   return values
     .flatMap((value) => {
@@ -50,7 +39,6 @@ function ranked<T>(values: T[], query: string, name: (value: T) => string) {
     .sort((a, b) => b.score - a.score);
 }
 
-/** A file's row: its name, then its folder, each with the characters matched. */
 function fileRow(match: FileMatch, mention: (chip: Mention) => () => void): Row {
   const slash = match.path.lastIndexOf("/") + 1;
   const indices = match.indices ?? [];
@@ -67,7 +55,6 @@ function fileRow(match: FileMatch, mention: (chip: Mention) => () => void): Row 
   };
 }
 
-/** A command's, skill's or built-in's row; picking it writes `/name ` in the trigger's place. */
 const commandRow = (editor: RichEditorSession, { value, indices }: { value: SlashCommand; indices: number[] }): Row => ({
   item: { id: `${value.kind}:${value.name}`, kind: value.kind, label: `/${value.name}`, labelIndices: indices.map((at) => at + 1), detail: value.description, hint: value.argumentHint },
   pick: () => editor.run(replaceSuggestion(`/${value.name} `, "slash")),
@@ -76,12 +63,10 @@ const commandRow = (editor: RichEditorSession, { value, indices }: { value: Slas
 export function completions(editor: RichEditorSession, suggestions: () => ComposerSuggestions | undefined) {
   const listing = signal<Listing>();
   const items = signal<Suggestion[]>([]);
-  /** A quiet line under the rows, or alone: what is still coming, that nothing matched, or why nothing could. */
   const note = signal<string>();
   const highlighted = signal(0);
-  /** What a row inserts, by the row's id. */
   let picks = new Map<string, () => void>();
-  /** The agent's commands, asked once per agent (a draft's agent can change); a failure is asked again next time. */
+  // Asked once per agent (a draft's agent can change); a failure is asked again.
   let commands: { agent: string; list: Promise<SlashCommand[]> } | undefined;
   const commandList = (source: ComposerSuggestions) => {
     if (commands?.agent !== source.agent) {
@@ -91,9 +76,7 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     }
     return commands.list;
   };
-  /** The query the rows are for, so an answer for an older one is dropped. */
   let asked = "";
-  /** The files' search running now, which the next waits for. */
   let searching: Promise<unknown> = Promise.resolve();
 
   const show = (query: string, rows: Row[], done: boolean, said?: string) => {
@@ -107,7 +90,7 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
   };
 
   const listCommands = (now: Listing, source: ComposerSuggestions, query: string, loaded: Promise<{ all: SlashCommand[]; failure?: string }>) => {
-    // The first time, the agent's CLI starts to answer: a moment.
+    // The agent's CLI takes a moment to answer the first time.
     if (!items().length) note.set(`Asking ${source.agent} for its commands…`);
     void loaded.then(({ all, failure }) => {
       const offered = all.filter((each) => each.kind !== "agent");
@@ -119,7 +102,6 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
   const listMentions = (now: Listing, source: ComposerSuggestions, query: string, loaded: Promise<{ all: SlashCommand[] }>) => {
     const mention = (chip: Mention) => () =>
       editor.run(chain([deleteRange({ from: now.range.from, to: now.range.to }), insertContent([{ type: "mention", attrs: chip }, { type: "text", text: " " }])]));
-    // Claude's subagents first, as `@agent-name`; then the files, as the host's index ranks them.
     const agentRows = loaded.then(({ all }) =>
       ranked(all.filter((each) => each.kind === "agent"), now.query, (each) => each.name).map(({ value, indices }): Row => ({
         item: { id: `agent:${value.name}`, kind: "agent", label: value.name, labelIndices: indices, detail: value.description },
@@ -160,7 +142,7 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
   const close = () => {
     listing.set(undefined);
     if (!asked) return;
-    // The next list starts empty, saying what it waits for, rather than showing this one's rows.
+    // The next list starts empty rather than showing these rows.
     asked = "";
     items.set([]);
     note.set(undefined);
@@ -178,7 +160,6 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     else if (key === "Enter" || key === "Tab") choose(highlighted());
   };
 
-  /** How many of each plugin's keys were seen, to act on the new ones. */
   const seenKeys = { slash: 0, mention: 0 };
   return {
     items,
@@ -186,12 +167,10 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     highlighted,
     choose,
     listed,
-    /** The trigger the list is for, if one is open. */
     listing,
-    /** The list shows: rows, or only a note (searching, nothing found, a failure). */
     shows: () => Boolean(listing() && (items().length || note())),
     label: () => (listing()?.kind === "slash" ? "Commands" : "Files and subagents"),
-    /** After each of the editor's transactions: which trigger is active, what it queries, and the keys it took. */
+    /** Call after each editor transaction. */
     follow() {
       let now: Listing | undefined;
       for (const kind of ["slash", "mention"] as const) {

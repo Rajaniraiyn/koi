@@ -1,4 +1,4 @@
-// A test-only app: a session's conversation over a host whose agent is the echo harness (bills nothing).
+// A session's conversation over the echo harness.
 import { mount, signal, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

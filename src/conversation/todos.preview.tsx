@@ -1,6 +1,4 @@
-// A test-only app: a session's conversation over the echo harness (bills nothing), a
-// prompt sent while it works queued (the follow-up setting), and beside it the
-// plan panel once the session asks to open it.
+// Echo-harness conversation with queued follow-ups, beside the plan panel once opened.
 import { mount, signal, View } from "nsh";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";

@@ -1,10 +1,4 @@
-// An agent's work between its words, as T3 Code shows it: consecutive tool
-// calls (and the reasoning among them) fold into one group, collapsed under a
-// summary ("Ran 3 commands and changed 2 files"); while it runs, the group
-// says "Working…". A call that needs the user (an approval, a question, the
-// plan) or failed stands alone and open (`segments.ts` decides). One call is its
-// own row. A subagent's steps are not the main agent's: they show in its panel,
-// its call a line of its own, save one waiting for approval, which stands here too.
+// A group of consecutive tool calls folds under a summary ("Ran 3 commands and changed 2 files"); one call is its own row.
 import type { ReasoningUIPart } from "ai";
 import { signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView } from "nsh/base";
@@ -21,7 +15,7 @@ import { focusRing } from "../ui/states";
 
 const running = (step: Step) => isTool(step) && (step.state === "input-streaming" || step.state === "input-available" || step.state === "approval-responded");
 
-/** What a group's calls did, as T3 Code buckets them, most telling first. */
+// Buckets of what a group did, most telling first.
 const actions = [
   { types: ["tool-bash"], say: (n: number) => `ran ${n} command${n === 1 ? "" : "s"}` },
   { types: ["tool-write", "tool-edit", "tool-fileChange"], files: true, say: (n: number) => `changed ${n} file${n === 1 ? "" : "s"}` },
@@ -30,7 +24,7 @@ const actions = [
   { types: ["tool-webSearch", "tool-WebFetch"], say: (n: number) => `searched the web ${n === 1 ? "once" : `${n} times`}` },
 ];
 
-/** A group's summary: its two weightiest actions, then the rest as other tools. Edits count files, not calls. */
+/** The two weightiest actions, then the rest as other tools. Edits count files, not calls. */
 export function summary(steps: Step[]) {
   const tools = steps.filter(isTool);
   if (!tools.length) return "Thought";
@@ -46,10 +40,8 @@ export function summary(steps: Step[]) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-/** A thought's Markdown (Codex's summaries open with a bold title), muted. */
 const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)" };
 
-/** Reasoning as a muted line that opens to the thought: "Thinking" while it streams. */
 function Thought(props: { step: ReasoningUIPart }) {
   const open = signal(false);
   return (
@@ -73,7 +65,6 @@ function StepRow(props: { step: Step; onApprove: Approve }) {
   );
 }
 
-/** A group's rows, kept by call: a streamed chunk updates the row of its own call and no other. */
 function Steps(props: { steps: Step[]; onApprove: Approve }) {
   return (
     <Each of={props.steps} key={stepKey}>
@@ -82,10 +73,8 @@ function Steps(props: { steps: Step[]; onApprove: Approve }) {
   );
 }
 
-/** A group of work: one call as itself; several under a summary that opens them. Its rows are kept by call. */
 export function Work(props: { steps: Step[]; onApprove: Approve }) {
   const open = signal(display().expandTools);
-  /** Reasoning among them unless Appearance hides it. */
   const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
   const live = () => steps().findLast(running);
   const label = () => (live() ? "Working…" : summary(steps()));

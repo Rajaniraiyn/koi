@@ -1,15 +1,11 @@
-// A reply's parts as the timeline shows them: words, work and steers, in order.
-// This is the one mapping from an AI SDK part type to what draws it:
-//   text                    -> a `text` segment (Markdown, streaming while it writes)
-//   steering-message        -> a `steer` segment (the user's words, sent mid-turn, in a bubble)
-//   tool-*, dynamic-tool    -> a step of a `work` segment (`tool-views.tsx` has each tool's look);
-//   reasoning                  consecutive steps fold into one group, collapsed under a summary
-//   data-steer              -> `untaken` below, a bubble until a `steering-message` answers it
-//   data-subagent           -> the subagent's run: its call's row, the bar over the composer, its panel
-//   data-file-change        -> nothing of its own: the tool call that made the change shows it
-//   file, source, step-start -> not part of the timeline (images show in the prompt's bubble)
-// Every segment has a key from its first part (a call's id, else the part's position, which only ever grows by
-// appending), so a view of it is the same view for as long as the reply goes on.
+// Maps AI SDK part types to timeline segments:
+//   text                     -> `text`
+//   steering-message         -> `steer`
+//   tool-*, dynamic-tool,    -> steps of a `work` segment; consecutive steps fold into one group
+//   reasoning
+//   data-steer               -> `untaken` until a `steering-message` answers it
+//   data-subagent, data-file-change, file, source, step-start -> not drawn here
+// Segment keys come from the first part (call id, else position), so views stay stable while the reply grows.
 import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import { parentOf, startsSubagent } from "../host/messages";
@@ -22,10 +18,9 @@ export type Segment =
 
 export const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";
 
-/** A step's key within its group: a call's id; a thought's place. */
 export const stepKey = (step: Step, index: number) => (isTool(step) ? step.toolCallId : `thought:${index}`);
 
-/** Calls the user must see, and subagents' (a run of their own): never folded away. */
+/** Calls never folded into a group: subagents and ones the user must see. */
 const standsAlone = (part: ToolPart) =>
   startsSubagent(part) ||
   part.state === "approval-requested" || part.state === "output-error" || part.type === "tool-TodoWrite" || part.type === "tool-update_plan" || part.type === "tool-AskUserQuestion";
@@ -37,7 +32,7 @@ function built(parts: readonly AgentPart[], parent?: string): Segment[] {
   let group: Step[] | undefined;
   parts.forEach((part, index) => {
     if (parentOf(part) !== parent) {
-      // A subagent's call waiting for approval stands among the main agent's steps too.
+      // A subagent's call awaiting approval also shows among the main agent's steps.
       if (parent || !isToolUIPart(part) || part.state !== "approval-requested") return;
       group = undefined;
       out.push({ key: workKey(part, index), kind: "work", steps: [part] });
@@ -58,20 +53,13 @@ function built(parts: readonly AgentPart[], parent?: string): Segment[] {
   return out;
 }
 
-/**
- * Whether `next` shows what `before` did. The chat shares every part a chunk did not change (`keep` in
- * chat-state.ts), so identity is the whole test: a segment whose parts are the same is the same segment.
- */
+// The chat shares unchanged parts (`keep` in chat-state.ts), so identity is the whole test.
 function same(before: Segment, next: Segment) {
   if (before.kind === "work") return next.kind === "work" && before.steps.length === next.steps.length && before.steps.every((step, index) => step === next.steps[index]);
   return next.kind !== "work" && before.kind === next.kind && before.part === next.part;
 }
 
-/**
- * A message's parts as segments: the main agent's, or with `parent` the steps of the subagent that call started. With
- * `before` (the segments it made last), one that did not change is given back as it was, so its views see no change
- * while another part streams.
- */
+/** Segments of the main agent's parts, or with `parent` the steps of that subagent call; unchanged ones from `before` are reused. */
 export function segments(parts: readonly AgentPart[], parent?: string, before: readonly Segment[] = []): Segment[] {
   const prior = new Map(before.map((segment) => [segment.key, segment]));
   return built(parts, parent).map((segment) => {
@@ -80,10 +68,9 @@ export function segments(parts: readonly AgentPart[], parent?: string, before: r
   });
 }
 
-/** Whether two lists of segments are the same segments. */
 export const sameSegments = (a: readonly Segment[], b: readonly Segment[]) => a.length === b.length && a.every((segment, index) => segment === b[index]);
 
-/** The steers sent in a reply that the agent has not taken in (`data-steer` parts no `steering-message` answers). */
+/** `data-steer` parts no `steering-message` answers yet. */
 export function untaken(message: AgentMessage) {
   const taken = new Set(message.parts.flatMap((part) => (part.type === "steering-message" ? [part.id] : [])));
   return message.parts.flatMap((part) => (part.type === "data-steer" && !taken.has(part.id ?? "") ? [{ key: part.id ?? "", text: part.data.text }] : []));

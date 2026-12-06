@@ -1,11 +1,5 @@
-// The composer's text area, in the two forms a platform has. The rich one is
-// nsh's RichEditor: `/` and `@` open lists (`completions.ts`), a mention is a
-// chip deleted as one character, `code` between backticks takes the code font,
-// and its own keys (Return, Alt+Return, Up and Down at the text's edges) run in
-// the editor, so they wait for no JS and an input method's Return stays its
-// own. A terminal gets a plain text field: what is typed there is sent as it is.
-// Either way the draft stays plain text (`@path`), so drafts, history and
-// dictation keep working on it. The composer drives both through `Field`.
+// The composer's text area: nsh's RichEditor (chips, code, `/` and `@` lists), or a plain field in a terminal.
+// Either way the draft stays plain text (`@path`).
 import { effect, type InputRef, keymap, signal, Text, View } from "nsh";
 import {
   Code,
@@ -37,33 +31,27 @@ import { contentSize, docOf, textOf } from "./mentions";
 import { SuggestionList } from "./suggestions";
 import { Tip } from "../ui/button";
 
-/** The text area: two lines at first, growing to this, then scrolling. */
+/** The text area grows from two lines to this, then scrolls. */
 const lines = { min: 48, max: 208 };
 
 type Caret = "start" | "end";
 
-/** What a field reads of the composer, and what it asks of it. */
 type FieldInput = {
   draft: string;
   onDraft: (text: string) => void;
   suggestions?: ComposerSuggestions;
-  /** Return (or Alt+Return, `sendOther`): send, if there is anything to send. */
   send: () => void;
   sendOther: () => void;
-  /** Images pasted into the text: none where the composer takes none. */
+  /** Absent where the composer takes no images. */
   paste?: (files: File[], tooLarge: { name: string; type: string; size: number }[]) => void;
 };
 
-/** The text area, as the composer drives it. */
 type Field = {
   view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void }) => JSX.Element;
-  /** The list of `/` or `@`, while `showsList`: floating at the caret, or part of the card. */
   list: (floating: boolean) => JSX.Element;
-  /** Where the list's trigger (`/`, `@`) is on the page, to float the list at; none before the editor is measured. */
+  /** Page box of the list's trigger; none before the editor is measured. */
   listAnchor: () => { origin: { x: number; y: number }; size: { width: number; height: number } } | undefined;
-  /** The list shows: rows, or only a note (searching, nothing found, a failure). */
   showsList: () => boolean;
-  /** A list with rows is open: its keys are the list's. */
   listing: () => boolean;
   focus: () => void;
   setText: (text: string) => void;
@@ -74,11 +62,9 @@ type Field = {
   bindKey: (key: "up" | "down", run: () => void) => () => void;
 };
 
-/** A terminal's text field: plain text, `@path` and `/command` typed as they are. */
 function plainField(input: FieldInput): Field {
   let node: InputRef | undefined;
   const height = signal(lines.min);
-  /** The caret (or selection), as the text area last reported it; at the end at first. */
   const caret = signal({ start: input.draft.length, end: input.draft.length });
   const inDraft = () => ({ start: Math.min(caret().start, input.draft.length), end: Math.min(caret().end, input.draft.length) });
   const autoFocus = takeFocusOnShow();
@@ -119,9 +105,8 @@ function plainField(input: FieldInput): Field {
   };
 }
 
-/** The rich editor: chips for mentions, code in the code font, the lists of `/` and `@`. */
 function richField(input: FieldInput): Field {
-  // Its own keys, in the editor. Each takes its key only while `capturing`.
+  // Keys run in the editor, so they wait for no JS and an input method's Return stays its own. Each captures only while `capturing`.
   const enterKey = new RichEditorPlugin("send").captureKeys(["Enter"], () => input.send());
   const otherKey = new RichEditorPlugin("send-other").captureKeys(["Alt-Enter"], () => input.sendOther());
   const historyKeys = { up: new RichEditorPlugin("history-up"), down: new RichEditorPlugin("history-down") };
@@ -149,7 +134,6 @@ function richField(input: FieldInput): Field {
   });
   const lists = completions(editor, () => input.suggestions);
 
-  /** The draft as the editor last wrote it or was given it. */
   let shown = input.draft;
   const size = signal(contentSize(editor.getJSON()));
   const caret = signal({ from: 1, to: 1 });
@@ -158,19 +142,18 @@ function richField(input: FieldInput): Field {
     editor.setContent(docOf(text));
   };
   const placeCaret = (at: Caret) => {
-    // The size as it is now: a text just set has not been followed yet.
+    // Read fresh: text just set has not been followed yet.
     const pos = at === "start" ? 1 : contentSize(editor.getJSON()) - 1;
     editor.run(setTextSelection(pos));
     caret.set({ from: pos, to: pos });
   };
-  // A draft set from outside (another session's, a dictation, a sent prompt cleared): the editor shows it, the caret after it.
+  // A draft set from outside: show it, the caret after it.
   effect(() => {
     const draft = input.draft;
     if (draft === shown) return;
     setText(draft);
     placeCaret("end");
   });
-  // What the editor did: the draft, its size, and the lists.
   editor.on("transaction", () => {
     const doc = editor.getJSON();
     size.set(contentSize(doc));
@@ -207,7 +190,7 @@ function richField(input: FieldInput): Field {
     list: (floating) => <SuggestionList items={lists.items()} note={lists.note()} highlighted={lists.highlighted()} onChoose={lists.choose} label={lists.label()} floating={floating} />,
     listAnchor: () => {
       const from = lists.listing()?.range.from;
-      // A list the text just left (a sent prompt cleared) has a trigger past its end for a moment.
+      // A cleared prompt leaves the trigger past the end for a moment.
       const box = from === undefined || from > size() ? undefined : editor.pageCoordsAtPos(from);
       return isBox(box) ? { origin: { x: box.x, y: box.y }, size: { width: box.width, height: box.height } } : undefined;
     },
@@ -230,15 +213,12 @@ function richField(input: FieldInput): Field {
   };
 }
 
-/** The text area for this platform: a terminal's plain field, else the rich editor. */
 export const createField = (input: FieldInput, plain: boolean): Field => (plain ? plainField(input) : richField(input));
 
-/** Whether `value` is a box as the editor measures one (`pageCoordsAtPos`). */
 function isBox(value: unknown): value is { x: number; y: number; width: number; height: number } {
   return typeof value === "object" && value !== null && "x" in value && "y" in value && "width" in value && "height" in value;
 }
 
-/** A mention in the text: a file's name (its path in the tooltip) or a subagent's, as one chip. */
 const MentionChip = defineExtension({
   name: "mention",
   node: {

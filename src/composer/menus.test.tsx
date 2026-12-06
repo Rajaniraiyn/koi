@@ -1,7 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-// The system's menus on iOS and Android (MenuButton, ContextMenu with items) are the OS's own: a headless run shows
-// their triggers but cannot open them, so these check what the app draws around them.
+// iOS and Android system menus cannot be opened headless: these check what the app draws around them.
 
 test("on iOS the model and permission pickers are the system's menus, not drawn popups", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "ios" });

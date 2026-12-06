@@ -1,8 +1,4 @@
-// How each tool call looks as a row: its icon, title, status and what opening it
-// shows, by the tool's name. A tool is one entry of `views`; the typed parts come
-// from the adapters' `builtinTools` and a new tool fails `bun check` until it has
-// one. Other (dynamic, MCP) tools show their arguments and what they returned. A
-// call's error is a short message (the row says it), never its data.
+// One `views` entry per tool; a new builtin tool fails `bun check` until it has one.
 import { Bot, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, Plug, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
 import { View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
@@ -12,17 +8,12 @@ import { commandCard, command, diffs, fields, fileCard, files, hits, hitsOf, lin
 import { resolvePath, shortPath } from "./scope";
 import { type Todo, TodoList } from "./todos";
 
-/**
- * A call's row: `status` says how a finished call ended where that is news (a command's exit code); `open`: shown open
- * (a plan, a question). `file`: the file it is about (`changed`: it changed it); `card`: what resting on it previews.
- */
+/** A call's row. `status` is news about a finished call (an exit code); `open` shows it expanded; `file` is its file; `card` its hover preview. */
 export type Look = { icon: string; title: string; status?: string; detail?: JSX.Element; open?: boolean; file?: { path: string; changed?: boolean }; card?: JSX.Element };
 
-/** Each tool's part, by its type. */
 type ByType = { [P in ToolPart["type"]]: Extract<ToolPart, { type: P }> };
 type Views = { [P in keyof ByType]: (part: ByType[P], workspace?: string) => Look };
 
-/** A file call's look: its verb and path (relative to the workspace), its card the full path. */
 function fileLook(icon: string, verb: string, path: string, workspace: string | undefined, changed: ToolPart | undefined, detail?: JSX.Element): Look {
   const full = resolvePath(path, workspace);
   return { icon, title: `${verb} ${shortPath(full, workspace)}`, detail, file: path ? { path: full, changed: !!changed } : undefined, card: path ? fileCard(full, changed && countsOf(changed)) : undefined };
@@ -32,10 +23,10 @@ const views: Views = {
   "tool-bash"(part) {
     const title = part.input?.command ?? "";
     const card = title.length > 60 || title.includes("\n") ? commandCard(title) : undefined;
-    // Asking to run, the whole command, wrapped, so a long `rm` or `git push --force` is read before it is allowed.
+    // Show the whole command so it is read before it is allowed.
     if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: command(title) };
     if (part.state !== "output-available") return { icon: TerminalIcon, title, card };
-    // A command that exited non-zero still ran: its output, and its exit code as a quiet status.
+    // A non-zero exit still ran: show its output, with the exit code as status.
     const { text, status } = ran(part.output);
     return { icon: TerminalIcon, title, status, card, detail: text.trim() ? shell(text) : undefined };
   },
@@ -61,7 +52,7 @@ const views: Views = {
     const title = input?.query ? `Search the web: ${input.query}` : page ? `Open ${page}` : "Search the web";
     if (part.state !== "output-available") return { icon: Globe, title };
     const found = hitsOf(part.output.results ?? []);
-    // Claude Code's results also hold its words about them.
+    // Claude Code's results also hold prose.
     const said = "action" in part.output ? [] : part.output.results.flatMap((result) => (typeof result === "string" ? [result] : []));
     return { icon: Globe, title, detail: found.length || said.length ? <View class="gap-2">{hits(found)}{said.length ? words(said.join("\n\n")) : undefined}</View> : undefined };
   },
@@ -114,7 +105,6 @@ const views: Views = {
   },
 };
 
-/** The look of a call, from its tool's entry of `views`. */
 function viewOf<P extends keyof ByType>(type: P, part: ByType[P], workspace?: string): Look {
   return views[type](part, workspace);
 }

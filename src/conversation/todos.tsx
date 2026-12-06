@@ -1,13 +1,5 @@
-// The agent's to-do list over the composer, as T3 Code and opencode keep it in
-// view: Claude Code's TodoWrite and Codex's plan (`update_plan`), each update
-// a call of its own in the reply (`tool-views.tsx` draws each there),
-// the latest of the turn shown here live. Closed it is one line, how far it
-// got and the step in hand ("2 of 3 · Fixing the bug"); pressed, it opens to
-// the whole list, each step's mark easing to its new state as the agent moves
-// on (at once with reduced motion). It stays once the turn ends, until the next
-// prompt's turn or the user closes it; on the desktops and the web it also
-// opens as a panel beside the conversation (src/panels/plan.tsx). Phones open
-// it in place: a sheet would cover the conversation it summarizes.
+// The turn's latest to-do list (Claude's TodoWrite, Codex's update_plan) over the composer. Desktops and web can also
+// open it as a panel (src/panels/plan.tsx); phones expand in place since a sheet would cover the conversation.
 import { reduceMotion, signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -22,16 +14,10 @@ import { focusRing } from "../ui/states";
 import { IconButton } from "../ui/button";
 
 type TodoStatus = "pending" | "in_progress" | "completed";
-/** A step: its words (the step in hand in its present tense, where the agent gave one) and how it stands. */
 export type Todo = { text: string; status: TodoStatus };
-/** A to-do list as one call wrote it: Codex adds why it changed. */
 export type Plan = { toolCallId: string; todos: Todo[]; explanation?: string };
 
-/**
- * The list a call of the main agent writes (Claude's TodoWrite, Codex's plan), once its input is whole; none for any
- * other part. The same part (the chat keeps a part the stream did not change) gives the same list, so the card and the
- * panel see no change while the reply streams on.
- */
+/** The list a main-agent call writes, once its input is whole. Memoized per part so streaming elsewhere changes nothing. */
 export function planIn(part: AgentPart): Plan | undefined {
   if (!plans.has(part)) plans.set(part, readPlan(part));
   return plans.get(part);
@@ -50,7 +36,6 @@ function readPlan(part: AgentPart): Plan | undefined {
   }
 }
 
-/** The latest list in `messages`, the newest first. */
 export function latestPlan(messages: AgentMessage[]): Plan | undefined {
   for (let index = messages.length - 1; index >= 0; index--) {
     const parts = messages[index].parts;
@@ -61,19 +46,17 @@ export function latestPlan(messages: AgentMessage[]): Plan | undefined {
   }
 }
 
-/** The latest list of the last turn (after its prompt): a new prompt's turn starts without one. */
+/** The latest list after the last prompt; a new turn starts without one. */
 export function turnPlan(messages: AgentMessage[]) {
   return latestPlan(messages.slice(messages.findLastIndex((message) => message.role === "user") + 1));
 }
 
-/** How far a list got, and the step it is on: the one in progress, else the next, else none (all done). */
 export function progressOf(todos: Todo[]) {
   const done = todos.filter((todo) => todo.status === "completed").length;
   const current = todos.find((todo) => todo.status === "in_progress") ?? todos.find((todo) => todo.status === "pending");
   return { done, total: todos.length, current };
 }
 
-/** A list's line: "2 of 3 · Fixing the bug", or "3 of 3 · Done". */
 export const summaryOf = (todos: Todo[]) => {
   const { done, total, current } = progressOf(todos);
   return `${done} of ${total} · ${current?.text ?? "Done"}`;
@@ -82,9 +65,7 @@ export const summaryOf = (todos: Todo[]) => {
 const marks: Record<TodoStatus, string> = { pending: Circle, in_progress: CircleDot, completed: CircleCheck };
 const said: Record<TodoStatus, string> = { pending: "To do", in_progress: "In progress", completed: "Done" };
 
-/** The whole list: each step's mark and words, the one in hand in full strength, those done struck through. */
 export function TodoList(props: { todos: Todo[] }) {
-  // Each step eases to its new look as the agent moves on, unless the system asks for less motion.
   const eased = () => (reduceMotion() ? "" : "transition-colors duration-200");
   return (
     <View accessibilityLabel="To-dos" class="gap-1.5">
@@ -102,12 +83,10 @@ export function TodoList(props: { todos: Todo[] }) {
   );
 }
 
-/** The lists the user closed, by session: closed until the agent writes another. */
+// Plans the user closed, by session; reopens when the agent writes another.
 const closed = signal<Record<string, string>>({});
-/** Whether each session's card is open, kept while the app runs. */
 const opened = signal<Record<string, boolean>>({});
 
-/** The turn's to-do list over the composer; nothing while the turn has none, or once the user closed it. */
 export function TodoCard(props: { host: Host; session: string }) {
   const plan = () => {
     const shown = turnPlan(props.host.chat(props.session).messages);

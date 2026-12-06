@@ -1,5 +1,3 @@
-// Unsent prompts, per session and kept on this device: leaving a session keeps
-// what was typed, and the sidebar shows it.
 import { z } from "zod";
 import type { Host } from "../host";
 import { persisted } from "../lib/persisted";

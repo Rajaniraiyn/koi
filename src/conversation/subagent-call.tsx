@@ -1,8 +1,4 @@
-// A subagent's call (Claude's Agent, Codex's spawned agent): its run in a line (a
-// turning ring while it runs, its name, how many steps, how long), its last step
-// under it while it runs, Open into its panel; opening the row shows its task
-// and its report. Outside a session, or before its run is known, the call as any
-// other.
+// A subagent call (Claude's Agent, Codex's spawnAgent) as its run; falls back to a plain tool row without a known run.
 import { computed, signal, Text, View } from "nsh";
 import { Bot } from "nsh-icon-lucide";
 import { subagentRun, type ToolPart } from "../host/messages";
@@ -17,8 +13,6 @@ import { ToolRow } from "./tool-row";
 
 export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
-  // Its run is read again at each change of the chat; what the row shows follows it only as it changes (`computed`
-  // keeps an equal value).
   const run = () => (scope ? subagentRun(scope.host.chat(scope.session).messages, props.part.toolCallId) : undefined);
   const live = computed(() => {
     const shown = run();

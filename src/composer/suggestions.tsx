@@ -1,12 +1,4 @@
-// The list the composer shows after `/` and `@`, as T3 Code's and opencode's
-// command menus: a row per command, skill, subagent or file, its icon, its
-// name with the typed characters in the foreground, and after it what it is
-// (a command's description and its arguments, a file's folder), muted; under
-// the rows, or alone, a quiet note (still searching, nothing matched, why
-// nothing could). The keyboard stays in the text: Up and Down move the
-// highlighted row, kept in view, Return or Tab takes it, Escape closes the
-// list; a press takes a row too. Floating, it is a popover at the caret; in
-// the composer's card (narrow, touch), a part of the card.
+// The `/` and `@` list: a row per command, skill, subagent or file, then a quiet note. Floating it is a popover at the caret; narrow, part of the card.
 import { effect, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -15,7 +7,7 @@ import type { SlashCommand } from "../host";
 import { iconSize } from "../ui/scale";
 import { focusRing } from "../ui/states";
 
-/** A row: what it shows, the characters of `label` and `detail` the query matched (UTF-16 offsets). */
+/** A row; `labelIndices` and `detailIndices` are the matched characters (UTF-16 offsets). */
 export type Suggestion = {
   id: string;
   kind: "file" | SlashCommand["kind"];
@@ -33,7 +25,7 @@ const kinds: Record<Suggestion["kind"], string> = { file: "File", agent: "Subage
 
 export function SuggestionList(props: { items: Suggestion[]; note?: string; highlighted: number; onChoose: (index: number) => void; label: string; floating: boolean }) {
   let scrollTo: ((y: number) => void) | undefined;
-  /** Each row's top and height in the list, the list's height and where it is scrolled to: what keeps the highlighted row in view. */
+  // Row extents and scroll state, to keep the highlighted row in view.
   const rows: { y: number; height: number }[] = [];
   const view = signal({ height: 0, offset: 0 });
   effect(() => {
@@ -85,7 +77,6 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
   );
 }
 
-/** `text` with the characters at `indices` stressed. */
 function Highlighted(props: { text: string; indices?: number[]; class: string }) {
   const runs = () => runsOf(props.text, props.indices ?? []);
   return (
@@ -97,7 +88,6 @@ function Highlighted(props: { text: string; indices?: number[]; class: string })
   );
 }
 
-/** `text` cut into runs of matched and unmatched characters. */
 function runsOf(text: string, indices: readonly number[]) {
   const matched = new Set(indices);
   const runs: { text: string; matched: boolean }[] = [];

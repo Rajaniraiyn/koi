@@ -1,6 +1,4 @@
-// A test-only app: two turn rails beside stand-in conversations, one of a few
-// turns in a tall pane, one of many more turns than its short pane holds, each
-// saying which turn it shows.
+// Two turn rails over stand-in conversations: a few turns in a tall pane, and many in a short one.
 import { mount, signal, Text, View } from "nsh";
 import { TurnRail } from "./turn-rail";
 

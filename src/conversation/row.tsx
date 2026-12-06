@@ -1,7 +1,3 @@
-// One line of the timeline: an icon (a turning ring while it runs), a title, and
-// what opening it shows; one that opens is lit under the pointer. On the desktops,
-// resting on it shows a hover card; a context menu (the system's: right-click,
-// long press) has the same actions. A touch screen's press opens the row.
 import { Text, View } from "nsh";
 import { Button as Pressable, Collapsible, HoverCard } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -14,16 +10,10 @@ import { Spinner } from "../ui/spinner";
 import { pointer } from "../lib/platform";
 import { focusRing } from "../ui/states";
 
-/** The status's color: a failure's, one waiting on the user's (the sidebar's mark for it), else muted. */
 const statusTone = { failed: "text-destructive", waiting: "text-warn", none: "text-muted-foreground" };
-/** A hover card's look: the app's popover surface. */
 export const cardClass = "max-w-[28rem] gap-2 rounded-(--radius) border border-border bg-popover p-3 shadow-lg";
 
-/**
- * One line of the timeline: an icon (a turning ring while it runs), a title, and what opening it shows; one that opens
- * is lit under the pointer. `trailing`: after its status (a change's counts); `card`: what resting on it shows, on the
- * desktops (a touch screen's press opens the row); `menu`: its context menu's actions.
- */
+/** A timeline line. `trailing` follows the status; `card` is the hover card (pointer devices); `menu` the context menu. */
 export function Row(props: {
   icon: string;
   title: string;

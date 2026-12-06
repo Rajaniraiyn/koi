@@ -1,27 +1,19 @@
-// What the composer's text is made of, as the prompt that is sent: words,
-// mentions and inline code. The draft is plain text, as Claude Code reads a
-// prompt: a file mentioned is `@path` (`@"a path"` when it has spaces), a
-// Claude subagent `@agent-name`, code between backticks. The composer shows
-// mentions as chips and code in the code font, reading them back from the
-// text each time it is set from outside (a recalled prompt, a dictation, a
-// draft of another session). The mentions are the harness's
-// (`harness/mentions.ts`), whose Codex adapter writes them as Codex takes them.
+// The draft is plain text: a file mention is `@path` (`@"a path"` with spaces), a Claude subagent `@agent-name`, code between backticks.
+// The composer shows them as chips and code.
 import type { RichNodeJSON } from "nsh/base";
 import { agentPrefix, mentionPattern } from "../harness/mentions";
 
 /** A chip in the text: a file of the workspace (its path from there) or a Claude subagent (its name). */
 export type Mention = { kind: "file" | "agent"; path: string };
 
-/** `` `code` `` on one line. */
 const codePattern = /`([^`\n]+)`/g;
 
-/** A mention as the draft writes it. */
 function mentionText({ kind, path }: Mention) {
   if (kind === "agent") return `@${agentPrefix}${path}`;
   return /\s/.test(path) ? `@"${path}"` : `@${path}`;
 }
 
-/** The draft's text as a document of the composer's schema: a paragraph per line, its mentions as chips and its code marked. */
+/** A paragraph per line, mentions as chips, code marked. */
 export function docOf(text: string): RichNodeJSON {
   return { type: "doc", content: text.split("\n").map((line) => ({ type: "paragraph", content: lineContent(line) })) };
 }
@@ -54,7 +46,6 @@ function codeContent(text: string): RichNodeJSON[] {
   return content;
 }
 
-/** A document of the composer's schema as the draft's text. */
 export function textOf(doc: RichNodeJSON): string {
   return (doc.content ?? []).map((paragraph) => (paragraph.content ?? []).map(inlineText).join("")).join("\n");
 }
@@ -65,12 +56,12 @@ function inlineText(node: RichNodeJSON): string {
   return node.marks?.some((mark) => mark.type === "code") ? `\`${text}\`` : text;
 }
 
-/** How many positions a document's content spans, as ProseMirror counts them: a text its UTF-16 units, a chip one, a paragraph its content and two. */
+/** Positions a document's content spans, as ProseMirror counts them: text its UTF-16 units, a chip one, a paragraph its content plus two. */
 export function contentSize(doc: RichNodeJSON): number {
   return (doc.content ?? []).reduce((size, paragraph) => size + 2 + (paragraph.content ?? []).reduce((inline, node) => inline + (node.text?.length ?? 1), 0), 0);
 }
 
-/** Where `query`'s characters are in `text` in order, ignoring case, scored (a start of a word and a run score more), or `undefined` when they are not all there. */
+/** Where `query`'s characters appear in `text` in order, ignoring case; word starts and runs score more. `undefined` when not all are there. */
 export function fuzzyMatch(query: string, text: string): { score: number; indices: number[] } | undefined {
   const needle = query.toLowerCase();
   const haystack = text.toLowerCase();

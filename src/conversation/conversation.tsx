@@ -1,21 +1,6 @@
-// One session: its messages, as the AI SDK's UI parts, and the composer, which
-// floats over the conversation: it scrolls on under the composer, fading into a
-// blur (src/ui/progressive-blur.tsx), in a column a step wider than the
-// composer's so it shows past its sides. In a terminal the composer sits below
-// it. Phones keep the composer above the keyboard, and dragging the
-// conversation puts the keyboard away (interactively on iOS, as Messages does).
-// With a pointer a rail of the turns runs down the conversation's left
-// (`turn-rail.tsx`), following the turn read and jumping to one; the subagents
-// at work show over the composer (`subagents.tsx`), with the turn's to-do list
-// (`todos.tsx`) and the prompts queued for after it (`queue.tsx`). A prompt sent
-// while the agent works steers its turn or is queued, as the user's follow-up
-// setting says (Alt+Return does the other).
-//
-// The views bind to the chat's state, which shares what a chunk did not change
-// and publishes at most every 50 ms (`src/host/chat-state.ts`): what is derived
-// from the messages is derived once (`computed`, equal while its content is), and
-// every list is kept by ids (a turn's first message, a segment's first part, a
-// call's id), so a streamed word reaches only the text view of its own part.
+// One session. The composer floats over the scrolling conversation (below it in a terminal). Chat state shares
+// unchanged parts and publishes at most every 50 ms (`src/host/chat-state.ts`); derived values use `computed` with
+// equality and lists are keyed, so a streamed word reaches only its own text view.
 import { computed, keyboardFrame, List, reduceMotion, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
@@ -48,39 +33,33 @@ import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models
 import { folderName } from "../sidebar/model";
 import { focusRing } from "../ui/states";
 
-/** The composer's permission picker: the session's agent's modes, once the session is listed. */
 const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
   session && { modes: permissionModesOf(session.agent), value: session.permissionMode, onChange: (mode: string) => host.setPermissionMode(id, mode) };
 
-
-/** A model's label from the catalog, any agent's; its id when the catalog does not list it. */
+/** A model's label from any agent's catalog; its id when unlisted. */
 const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string) =>
   agentIds.flatMap((agent) => catalog?.[agent] ?? []).find((model) => model.id === id)?.label ?? id;
 
-/** Room above the first turn, under the last, and between turns (the spacing scale's 24, 16 and 32). */
+// Room above the first turn, under the last, and between turns.
 const top = 24;
 const bottom = 16;
 const between = 32;
-/** How far the blur behind the floating composer reaches above it (its `-top-12`, 48): the end rests clear of it. */
+// Reach of the blur above the composer (`-top-12`, 48), kept clear at the end.
 const reach = 48;
 
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((text, index) => text === b[index]);
 
-/** A session's messages and composer: a phone's page, the desktop's main pane. */
 export function Conversation(props: { host: Host; id: string }) {
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
   const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
   const busy = computed(() => chat().status === "submitted" || chat().status === "streaming");
   const started = computed(() => messages().length > 0);
-  /** The turns: a turn whose messages did not change is the same turn, so only the streaming one's row sees the reply. */
   const turns = computed<Turn[]>((before) => turnsOf(messages(), before), { equals: sameTurns });
-  /** The turn rail's ticks and the composer's Up-key history: each changes only when a prompt is sent. */
   const prompts = computed(() => turns().map((turn) => textOf(turn.messages[0])), { equals: sameStrings });
   const history = computed(() => messages().flatMap((message) => (message.role === "user" ? [textOf(message)] : [])), { equals: sameStrings });
   const railTurns = computed(() => turns().map((turn, index) => ({ key: turn.key, text: prompts()[index] })), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick.key === b[index].key && tick.text === b[index].text) });
 
-  /** Every agent's models. A started session keeps its agent. */
   const catalog = modelCatalog(() => props.host);
   const health = agentHealth(() => props.host, catalog);
   const agent = (): Agent => info()?.agent ?? "claude-code";
@@ -92,12 +71,9 @@ export function Conversation(props: { host: Host; id: string }) {
 
   const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: () => turns().length });
   const seconds = turnClock(messages, busy);
-  /** The composer floats over the conversation, which scrolls under it: once started, but in a terminal. */
   const floating = () => started() && floats;
-  /** The floating composer's height, with its blur's reach: the room kept under the last turn so it rests clear of both. */
   const dock = signal(0);
   const under = () => (floating() ? dock() + reach : 0);
-  /** The software keyboard's height over the window (phones), which the composer stays above. */
   const keyboard = () => keyboardFrame().height;
 
   const agentNotice = (): Notice | undefined => {
@@ -107,15 +83,13 @@ export function Conversation(props: { host: Host; id: string }) {
   const sender = promptSender({ host: () => props.host, key: () => props.id, issue: agentNotice });
   const send = (intent: SendIntent = "send") => {
     const queue = busy() && (intent === "send" ? followUp() : intent) === "queue";
-    // A steer waits at the end of the turn until the agent takes it in; a queued prompt waits over the composer.
+    // Steers wait at the end of the turn; queued prompts wait over the composer.
     if (!queue) position.toEnd();
-    // Images go with a new turn: a steer leaves them for the next, a queued prompt takes them along.
+    // A steer leaves images for the next turn.
     return sender.submit(({ text, images }) => (queue ? props.host.queue : props.host.send)(props.id, text, images), { images: queue || !busy() });
   };
-  /** A failed turn's Retry: the host runs its turn again, for the same prompt. */
   const retry = () => void sender.run(() => props.host.regenerate(props.id)).then((sent) => sent && position.toEnd());
   const approve: Approve = (approvalId, decision) => props.host.approve(props.id, approvalId, decision);
-  /** A link pressed in a reply: resolved against the session's workspace (`links.ts`). */
   const followIn = (url: string) => void followLink(props.host, workspace(), url);
   const modelName = computed(() => modelNameIn(catalog()));
 
@@ -146,7 +120,7 @@ export function Conversation(props: { host: Host; id: string }) {
                   <Each of={turn().messages} key={(message) => message.id}>
                     {(message) => <Message message={message()} onApprove={approve} modelName={modelName()} onLink={followIn} />}
                   </Each>
-                  {/* Waiting on an approval, the tool's row says so and holds its actions: no second line under it. */}
+                  {/* An approval's own row says it is waiting, so no Working line. */}
                   <If when={busy() && !info()?.waiting && last()}>
                     <Working seconds={seconds()} />
                   </If>
@@ -160,19 +134,17 @@ export function Conversation(props: { host: Host; id: string }) {
           </List>
         </ToolScope.Provider>
       </If>
-      {/* Down the conversation's left, clear of the composer's column; at the end of a reply's turn, the last turn is read. */}
       <If when={railed && started()}>
         <View class="absolute top-0 left-0 justify-center" style={{ bottom: under(), pointerEvents: "box-none" }}>
           <TurnRail turns={railTurns()} current={position.reading()} onJump={position.jump} />
         </View>
       </If>
-      {/* Over the home indicator; with the keyboard up, over the keyboard (whose height takes the inset's place). */}
+      {/* Sits above the home indicator, or above the keyboard when it is up. */}
       <View
         onLayout={({ bounds }) => dock.set(bounds.size.height)}
         style={{ pointerEvents: "box-none", paddingBottom: keyboard() || undefined }}
         class={`${keyboard() ? "" : "pb-[env(safe-area-inset-bottom)]"} ${floating() ? "absolute inset-x-0 bottom-0" : started() ? "" : "flex-1 justify-center"}`}
       >
-        {/* Behind the composer, reaching a little above it: what scrolls under it blurs more the lower it goes. */}
         <If when={floating()}>
           <ProgressiveBlur class="absolute inset-x-0 -top-12 bottom-0" />
         </If>
@@ -181,7 +153,7 @@ export function Conversation(props: { host: Host; id: string }) {
             <Button
               accessibilityLabel="Scroll to end"
               onPress={position.toEnd}
-              // Liquid Glass on iOS 26 and macOS 26; elsewhere the blur, where the platform blurs.
+              // Liquid Glass on iOS/macOS 26, else blur where supported.
               style={blurs ? { backdropFilter: `blur(${token("blur-bar")}px)`, glassEffect: "regular" } : undefined}
               class={`${small} flex-row items-center gap-1.5 rounded-full border border-border px-3 shadow-sm hover:bg-accent active:bg-selected ${focusRing} ${blurs ? "bg-popover/80" : "bg-popover"}`}
             >

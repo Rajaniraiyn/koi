@@ -1,8 +1,4 @@
-// What sending a prompt is, once, for a session's composer and a draft's alike:
-// the prompt leaves the composer only once the host took it. While the machine
-// reconnects it waits; when it fails (offline, refused) the text and images stay
-// and why shows over the composer, ahead of whatever else the composer has to
-// say (`issue`: an agent that cannot run). `sending` and `offline` switch Send off.
+// Sending a prompt, for a session's composer and a draft's alike: the prompt leaves the composer only once the host took it.
 import { effect, signal, untracked } from "nsh";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
@@ -15,15 +11,12 @@ export type Prompt = { text: string; images?: ImageAttachment[] };
 
 export function promptSender(options: {
   host: () => Host;
-  /** Where the draft and its images are kept: the session's id, or a draft's key. */
   key: () => string;
-  /** What else the composer says while nothing else is wrong (an agent's health). */
   issue?: () => Notice | undefined;
 }) {
   const sending = signal(false);
   const failure = signal<string>();
   const offline = () => options.host().connection?.() === "offline";
-  // Once the machine is back, what failed before is stale.
   effect(() => {
     if (options.host().connection?.() === "connected") untracked(() => failure.set(undefined));
   });
@@ -52,7 +45,6 @@ export function promptSender(options: {
     /** Says why something failed that was not a send (a queue action). */
     fail: (message: string) => failure.set(message),
     run,
-    /** The draft and the images waiting for it. */
     draft: () => draftOf(options.host(), options.key()),
     images: () => attachmentsOf(options.host(), options.key()),
     setImages: (next: ImageAttachment[]) => setAttachments(options.host(), options.key(), next),
