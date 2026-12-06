@@ -4,7 +4,14 @@
 // no environment variables to children.
 import * as fs from "fs/promises";
 import { spawn as spawnChild } from "process";
-import type { Experimental_SandboxProcess as SandboxProcess, Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type {
+  Experimental_SandboxProcess as SandboxProcess,
+  Experimental_SandboxSession as SandboxSession,
+  Experimental_SandboxSpawnOptions as SpawnOptions,
+  Experimental_SandboxSpawnOptionsWithStdin as SpawnWithStdin,
+  Experimental_SandboxSpawnOptionsWithoutStdin as SpawnWithoutStdin,
+  Experimental_WritableSandboxProcess as WritableProcess,
+} from "@ai-sdk/provider-utils";
 
 const encoder = new TextEncoder();
 
@@ -12,7 +19,11 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
   const at = (path: string) => (path.startsWith("/") ? path : `${workDir}/${path}`);
   const orNull = <T>(read: Promise<T>) => read.catch(() => null);
 
-  async function spawn({ command, workingDirectory, stdin, abortSignal }: Parameters<SandboxSession["spawn"]>[0]) {
+  // With `stdin`, the process takes input (`WritableProcess`); without, it has none.
+  function spawn(options: SpawnWithStdin): Promise<WritableProcess>;
+  function spawn(options: SpawnWithoutStdin): Promise<SandboxProcess>;
+  function spawn(options: SpawnOptions): Promise<SandboxProcess | WritableProcess>;
+  async function spawn({ command, workingDirectory, stdin, abortSignal }: SpawnOptions): Promise<SandboxProcess | WritableProcess> {
     const [program, ...args] = splitCommand(command);
     // nsh splits output into lines natively; each chunk is one line, `\n` restored.
     const child = spawnChild(program, args, { cwd: at(workingDirectory ?? workDir), stdin: stdin ? "pipe" : "null", lines: true });
@@ -39,7 +50,7 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
 
   return {
     description: `nsh sandbox in ${workDir}`,
-    readFile: ({ path }) => orNull(fs.readFile(at(path)).then((bytes) => new Response(bytes).body!)),
+    readFile: ({ path }) => orNull(fs.readFile(at(path)).then((bytes) => new Response(bytes).body)),
     readBinaryFile: ({ path }) => orNull(fs.readFile(at(path))),
     readTextFile: ({ path, startLine, endLine }) =>
       orNull(fs.readFile(at(path), "utf8")).then((text) =>
@@ -55,7 +66,7 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
         (entries) => entries?.map((entry) => ({ name: entry.name, type: entry.isDirectory() ? "directory" : "file" })) ?? null,
       ),
     deleteFile: ({ path }) => fs.unlink(at(path)).then(() => true, () => false),
-    spawn: spawn as SandboxSession["spawn"],
+    spawn,
     async run(options) {
       const child = await spawn(options);
       const [stdout, stderr, { exitCode }] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.wait()]);
@@ -69,7 +80,7 @@ export async function* lines(output: ReadableStream<Uint8Array>) {
   let rest = "";
   for await (const text of output.pipeThrough(new TextDecoderStream())) {
     const split = (rest + text).split("\n");
-    rest = split.pop()!;
+    rest = split.pop() ?? "";
     yield* split.filter(Boolean);
   }
   if (rest) yield rest;

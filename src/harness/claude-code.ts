@@ -3,12 +3,11 @@
 // SDK's `Options`; `routes` says where each one goes. A subagent's messages
 // (`parent_tool_use_id`) are steps under its Agent call, and its task_* news
 // its run's (`subagents`).
-import { HarnessCapabilityUnsupportedError, type HarnessV1Prompt, type HarnessV1PromptTurnOptions, type HarnessV1StreamPart } from "@ai-sdk/harness";
-import type { JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
+import { HarnessCapabilityUnsupportedError, type HarnessV1CallWarning, type HarnessV1Prompt, type HarnessV1PromptTurnOptions, type HarnessV1StreamPart } from "@ai-sdk/harness";
+import type { JSONValue } from "@ai-sdk/provider";
 import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
 import type { Options, PermissionMode as ClaudePermissionMode, PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
 import {
-  type BrowserQueryOptions,
   type CanUseTool,
   query,
   type Query,
@@ -19,28 +18,33 @@ import type * as Tools from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 import type { ToolSet } from "ai";
 import { Ban, ListChecks, Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
-import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, type SlashCommand, startTurn, subagentPart, unsupportedSetting } from "./define";
+import { type AdapterTurn, adapterTurn, defineHarness, type Emit, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, type SlashCommand, startTurn, subagentPart, unsupportedSetting } from "./define";
 import { common, native, toolNamer } from "./tools";
 import { sandboxSocketUrl } from "./socket";
 
-type Route<K extends keyof Options> =
-  | `--${string}` // a CLI flag: `true` alone, arrays joined by commas, objects as JSON
-  | ((value: NonNullable<Options[K]>) => string[]) // the CLI flags it needs
-  | (K extends keyof BrowserQueryOptions ? "query" : never) // passed to `query()` as is
-  | "adapter" // read below
-  | null; // a Node SDK setting a sandboxed CLI cannot take: an `unsupported-setting` warning
+/**
+ * What an Agent SDK option becomes: its CLI flags; none where `query()` or the adapter takes it (`passed`); or, for a
+ * Node SDK setting a sandboxed CLI cannot take, an `unsupported-setting` warning.
+ */
+type Route<K extends keyof Options> = (value: NonNullable<Options[K]>) => string[] | "unsupported";
+/** A CLI flag: `true` alone, arrays joined by commas, objects as JSON. */
+const flag = (name: `--${string}`) => (value: unknown) =>
+  value === true ? [name] : value === false ? [] : [name, Array.isArray(value) ? value.join(",") : typeof value === "object" ? JSON.stringify(value) : String(value)];
+/** Passed to `query()` as is, or read by the adapter (`open`). */
+const passed = () => [];
+const unsupported = () => "unsupported" as const;
 
 /** Where each Agent SDK option goes. Exhaustive: an option a new SDK adds fails `bun check` until it is placed. */
-const routes = {
-  model: "--model",
-  fallbackModel: "--fallback-model",
-  effort: "--effort",
-  agent: "--agent",
-  agents: "--agents",
-  betas: "--betas",
-  maxTurns: "--max-turns",
-  maxBudgetUsd: "--max-budget-usd",
-  maxThinkingTokens: "--max-thinking-tokens",
+const routes: { [K in keyof Options]: Route<K> } = {
+  model: flag("--model"),
+  fallbackModel: flag("--fallback-model"),
+  effort: flag("--effort"),
+  agent: flag("--agent"),
+  agents: flag("--agents"),
+  betas: flag("--betas"),
+  maxTurns: flag("--max-turns"),
+  maxBudgetUsd: flag("--max-budget-usd"),
+  maxThinkingTokens: flag("--max-thinking-tokens"),
   taskBudget: ({ total }) => ["--task-budget", String(total)],
   thinking: (thinking) => [
     ...(thinking.type === "enabled" && thinking.budgetTokens !== undefined
@@ -53,84 +57,91 @@ const routes = {
     : prompt.type === "custom" ? ["--system-prompt", [prompt.prompt].flat().join("\n")]
     : [...(prompt.append ? ["--append-system-prompt", prompt.append] : []), ...(prompt.excludeDynamicSections ? ["--exclude-dynamic-system-prompt-sections"] : [])],
   tools: (tools) => ["--tools", Array.isArray(tools) ? tools.join(",") : "default"],
-  allowedTools: "--allowedTools",
-  disallowedTools: "--disallowedTools",
+  allowedTools: flag("--allowedTools"),
+  disallowedTools: flag("--disallowedTools"),
   mcpServers: (servers) => {
     const external = Object.fromEntries(Object.entries(servers).filter(([, server]) => server.type !== "sdk"));
     return Object.keys(external).length ? ["--mcp-config", JSON.stringify({ mcpServers: external })] : [];
   },
-  strictMcpConfig: "--strict-mcp-config",
+  strictMcpConfig: flag("--strict-mcp-config"),
   plugins: (plugins) => plugins.flatMap((plugin) => ("path" in plugin ? ["--plugin-dir", plugin.path] : [])),
-  settings: "--settings",
+  settings: flag("--settings"),
   sandbox: (sandbox) => ["--settings", JSON.stringify({ sandbox })],
-  managedSettings: "--managed-settings",
-  settingSources: "--setting-sources",
+  managedSettings: flag("--managed-settings"),
+  settingSources: flag("--setting-sources"),
   additionalDirectories: (dirs) => dirs.flatMap((dir) => ["--add-dir", dir]),
-  projectConfigRoot: "--project-config-root",
-  permissionMode: "--permission-mode",
-  allowDangerouslySkipPermissions: "--allow-dangerously-skip-permissions",
-  permissionPromptToolName: "--permission-prompt-tool",
-  permissionPrompts: "--permission-prompts",
-  resume: "--resume",
-  continue: "--continue",
-  forkSession: "--fork-session",
-  sessionId: "--session-id",
-  resumeSessionAt: "--resume-session-at",
-  resumeDropsTurn: "--resume-drops-turn",
+  projectConfigRoot: flag("--project-config-root"),
+  permissionMode: flag("--permission-mode"),
+  allowDangerouslySkipPermissions: flag("--allow-dangerously-skip-permissions"),
+  permissionPromptToolName: flag("--permission-prompt-tool"),
+  permissionPrompts: flag("--permission-prompts"),
+  resume: flag("--resume"),
+  continue: flag("--continue"),
+  forkSession: flag("--fork-session"),
+  sessionId: flag("--session-id"),
+  resumeSessionAt: flag("--resume-session-at"),
+  resumeDropsTurn: flag("--resume-drops-turn"),
   persistSession: (persist) => (persist ? [] : ["--no-session-persistence"]),
-  includeHookEvents: "--include-hook-events",
-  forwardSubagentText: "--forward-subagent-text",
-  title: "--name",
-  debug: "--debug",
-  debugFile: "--debug-file",
+  includeHookEvents: flag("--include-hook-events"),
+  forwardSubagentText: flag("--forward-subagent-text"),
+  title: flag("--name"),
+  debug: flag("--debug"),
+  debugFile: flag("--debug-file"),
   extraArgs: (extra) => Object.entries(extra).flatMap(([flag, value]) => (value === null ? [`--${flag}`] : [`--${flag}`, value])),
-  abortController: "query",
-  canUseTool: "query",
-  hooks: "query",
-  onElicitation: "query",
-  onUserDialog: "query",
-  supportedDialogKinds: "query",
-  promptSuggestions: "query",
-  cwd: "adapter",
-  stderr: "adapter",
-  outputFormat: "adapter",
-  pathToClaudeCodeExecutable: "adapter",
-  includePartialMessages: "adapter",
-  env: null,
-  executable: null,
-  executableArgs: null,
-  spawnClaudeCodeProcess: null,
-  sessionStore: null,
-  sessionStoreFlush: null,
-  loadTimeoutMs: null,
-  toolAliases: null,
-  toolConfig: null,
-  enableFileCheckpointing: null,
-  perTaskStopAffordance: null,
-  verbatimPrompts: null,
-  planModeInstructions: null,
-  agentProgressSummaries: null,
-  mcpServersDelivery: null,
-  pluginDelivery: null,
-  skills: null,
+  abortController: passed,
+  canUseTool: passed,
+  hooks: passed,
+  onElicitation: passed,
+  onUserDialog: passed,
+  supportedDialogKinds: passed,
+  promptSuggestions: passed,
+  cwd: passed,
+  stderr: passed,
+  outputFormat: passed,
+  pathToClaudeCodeExecutable: passed,
+  includePartialMessages: passed,
+  env: unsupported,
+  executable: unsupported,
+  executableArgs: unsupported,
+  spawnClaudeCodeProcess: unsupported,
+  sessionStore: unsupported,
+  sessionStoreFlush: unsupported,
+  loadTimeoutMs: unsupported,
+  toolAliases: unsupported,
+  toolConfig: unsupported,
+  enableFileCheckpointing: unsupported,
+  perTaskStopAffordance: unsupported,
+  verbatimPrompts: unsupported,
+  planModeInstructions: unsupported,
+  agentProgressSummaries: unsupported,
+  mcpServersDelivery: unsupported,
+  pluginDelivery: unsupported,
+  skills: unsupported,
 } satisfies { [K in keyof Options]-?: Route<K> };
 
+/** An object's own keys, typed as its keys. */
+function keysOf<T extends object>(value: T) {
+  const keys: Extract<keyof T, string>[] = [];
+  for (const key in value) keys.push(key);
+  return keys;
+}
+
+/** The CLI flags of `options`, and a warning for each setting a sandboxed CLI cannot take. */
 function route(options: Options) {
   // `--replay-user-messages`: the CLI echoes each message it takes into the conversation, a steer once it folds it in.
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages"];
-  const forQuery: Record<string, unknown> = {};
-  const warnings = [];
+  const warnings: HarnessV1CallWarning[] = [];
   if (options.canUseTool) args.push("--permission-prompt-tool", "stdio");
-  for (const [key, value] of Object.entries(options) as [keyof Options, unknown][]) {
-    const to = routes[key] as `--${string}` | "query" | "adapter" | null | ((value: unknown) => string[]);
-    if (value === undefined || to === "adapter") continue;
-    if (to === null) warnings.push(unsupportedSetting(key, "a sandboxed claude CLI cannot take this Node SDK setting"));
-    else if (to === "query") forQuery[key] = value;
-    else if (typeof to === "function") args.push(...to(value));
-    else if (value === true) args.push(to);
-    else if (value !== false) args.push(to, Array.isArray(value) ? value.join(",") : typeof value === "object" ? JSON.stringify(value) : String(value));
+  const place = <K extends keyof Options>(key: K, value: NonNullable<Options[K]>) => {
+    const flags = routes[key]?.(value) ?? [];
+    if (flags === "unsupported") warnings.push(unsupportedSetting(key, "a sandboxed claude CLI cannot take this Node SDK setting"));
+    else args.push(...flags);
+  };
+  for (const key of keysOf(options)) {
+    const value = options[key];
+    if (value !== undefined) place(key, value);
   }
-  return { args, forQuery, warnings };
+  return { args, warnings };
 }
 
 /** Claude Code's own permission modes, described as the Agent SDK documents them. */
@@ -184,8 +195,10 @@ export const createClaudeCode = (settings: Options = {}) =>
       let model = settings.model;
       let session: Query | undefined;
       let mode: ClaudePermissionMode = settings.permissionMode ?? (start.permissionMode ? specModes[start.permissionMode] : "default");
-      let turn: { emit: Emit; finished: () => void } | undefined;
-      let warnings: ReturnType<typeof route>["warnings"] = [];
+      let turn: AdapterTurn | undefined;
+      /** Results the CLI still owes for turns stopped here: they come after the stop, with what it said before them. */
+      let owed = 0;
+      let warnings: HarnessV1CallWarning[] = [];
       const inbox: SDKUserMessage[] = [];
       let wake = () => {};
       const approvals = new Map<string, (answer: { approved: boolean; reason?: string; session?: boolean }) => void>();
@@ -231,45 +244,51 @@ export const createClaudeCode = (settings: Options = {}) =>
         options.canUseTool ??= askHost;
         // A subagent's words and thoughts too, not only its calls: its panel shows its whole transcript.
         options.forwardSubagentText ??= true;
-        const { args, forQuery, warnings: unsupported } = route(options);
+        const { args, warnings: unsupported } = route(options);
         warnings = unsupported;
         const sdkServers = Object.entries(options.mcpServers ?? {}).filter(([, server]) => server.type === "sdk");
         const command = [options.pathToClaudeCodeExecutable ?? "claude", ...args];
-        session = query({
-          ...forQuery,
+        const { abortController, canUseTool, hooks, onElicitation, onUserDialog, supportedDialogKinds, promptSuggestions } = options;
+        const opened = query({
+          abortController, canUseTool, hooks, onElicitation, onUserDialog, supportedDialogKinds, promptSuggestions,
           prompt: prompts(),
           mcpServers: Object.fromEntries(sdkServers),
           jsonSchema: options.outputFormat?.type === "json_schema" ? options.outputFormat.schema : undefined,
           websocket: { url: sandboxSocketUrl(start.sandboxSession, command, options.cwd, options.stderr) },
-        } as BrowserQueryOptions);
-        listen(session);
+        });
+        session = opened;
+        owed = 0;
+        void listen(opened);
       }
 
+      /** Follows the CLI until it exits: a turn it leaves running fails with why (the SDK's error, else that it exited). */
       async function listen(current: Query) {
+        let failure: unknown = new Error("Claude Code exited mid-turn");
         try {
           for await (const message of current) handle(message);
         } catch (error) {
-          turn?.emit({ type: "error", error });
+          failure = error;
         }
-        end({ unified: "error", raw: "session-ended" });
-        session = undefined;
-      }
-
-      function end(finishReason: LanguageModelV4FinishReason, usage?: LanguageModelV4Usage, metadata?: ClaudeCodeFinishMetadata) {
-        if (!turn) return;
-        finishTurn(turn.emit, finishReason, usage, metadata && { "claude-code": metadata });
-        turn.finished();
+        if (session === current) session = undefined;
+        turn?.fail(failure);
         turn = undefined;
       }
 
       function handle(message: SDKMessage | SessionTitleChanged) {
         if (message.type === "system" && message.subtype === "session_title_changed") return events.title(message.title);
-        if (subagents.message(message)) return;
-        const emit: Emit = (part) => turn?.emit(part);
         if (message.type === "system" && message.subtype === "init") {
           sessionId = message.session_id;
           model = message.model;
-        } else if (message.type === "system" && message.subtype === "compact_boundary") {
+          return;
+        }
+        // What a stopped turn still sends, up to its result, is dropped.
+        if (owed) {
+          if (message.type === "result") owed--;
+          return;
+        }
+        if (subagents.message(message)) return;
+        const emit: Emit = (part) => turn?.emit(part);
+        if (message.type === "system" && message.subtype === "compact_boundary") {
           const { trigger, pre_tokens, post_tokens } = message.compact_metadata;
           emit({ type: "compaction", trigger, summary: "", tokensBefore: pre_tokens, tokensAfter: post_tokens });
         } else if (message.type === "stream_event") {
@@ -313,30 +332,38 @@ export const createClaudeCode = (settings: Options = {}) =>
           for (const part of toolResults(message, toolNames)) (emit(part), subagents.returned(part));
         } else if (message.type === "result") {
           // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
-          if (steers.size) return;
-          if (message.subtype !== "success") emit({ type: "error", error: new Error(message.errors.join("\n") || message.subtype) });
+          if (steers.size || !turn) return;
+          const ending = turn;
+          turn = undefined;
+          if (message.subtype !== "success") ending.emit({ type: "error", error: new Error(message.errors.join("\n") || message.subtype) });
           const { input_tokens, output_tokens, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite } = message.usage;
-          end(
+          ending.finish(
             { unified: message.subtype === "success" ? "stop" : message.subtype === "error_max_turns" ? "length" : "error", raw: message.subtype },
             {
               inputTokens: { total: input_tokens + (cacheRead ?? 0) + (cacheWrite ?? 0), noCache: input_tokens, cacheRead: cacheRead ?? undefined, cacheWrite: cacheWrite ?? undefined },
               outputTokens: { total: output_tokens, text: undefined, reasoning: undefined },
             },
-            { sessionId: message.session_id, costUsd: message.total_cost_usd, durationMs: message.duration_ms, numTurns: message.num_turns },
+            { "claude-code": { sessionId: message.session_id, costUsd: message.total_cost_usd, durationMs: message.duration_ms, numTurns: message.num_turns } satisfies ClaudeCodeFinishMetadata },
           );
         }
       }
 
       async function promptTurn(options: HarnessV1PromptTurnOptions) {
-        const done = new Promise<void>((finished) => (turn = { emit: options.emit, finished }));
         if (!session) open(options);
         else if (options.model && options.model !== model) await session.setModel((model = options.model));
+        const current = (turn = adapterTurn(options));
         startTurn(options, model, warnings);
         warnings = [];
-        options.abortSignal?.addEventListener("abort", () => (steers.clear(), session?.interrupt()), { once: true });
+        // Stopped, the CLI is interrupted and still owes the turn's result.
+        current.onStop(() => {
+          if (turn === current) turn = undefined;
+          owed++;
+          steers.clear();
+          void session?.interrupt().catch(() => {});
+        });
         send(toContent(options.prompt));
         return {
-          done,
+          done: current.done,
           submitToolApproval: async ({ approvalId, approved, reason, session }: { approvalId: string; approved: boolean; reason?: string; session?: boolean }) => {
             approvals.get(approvalId)?.({ approved, reason, session });
             approvals.delete(approvalId);
@@ -512,8 +539,10 @@ function toolResults(message: Extract<SDKMessage, { type: "user" }>, toolNames: 
  */
 export function toolResult(nativeName: string, block: ToolResultBlock, structured: unknown): { result: NonNullable<JSONValue>; isError: boolean } {
   const text = typeof block.content === "string" ? block.content : (block.content ?? []).map((part) => ("text" in part ? part.text : "")).join("");
-  // The CLI's results are JSON.
-  if (!block.is_error) return { result: (structured ?? text) as NonNullable<JSONValue>, isError: false };
+  if (!block.is_error) {
+    const json = z.json().safeParse(structured);
+    return { result: json.success && json.data !== null ? json.data : text, isError: false };
+  }
   const message = text.replace(/<\/?tool_use_error>/g, "").replace(/^Error: /, "").trim();
   const exited = nativeName === "Bash" ? /^Exit code (\d+)\n?/.exec(message) : null;
   if (!exited) return { result: message || "The tool failed", isError: true };
@@ -563,6 +592,17 @@ async function commands(sandbox: SandboxSession, workDir: string, settings: Opti
   }
 }
 
+/** What `claude auth status` prints, of what Koi reads. */
+const authStatus = z.object({ loggedIn: z.boolean().optional() });
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
 /** `claude --version` and `claude auth status`, at once: no session, nothing billed. */
 async function health(sandbox: SandboxSession, settings: Options): Promise<Health> {
   const claude = settings.pathToClaudeCodeExecutable ?? "claude";
@@ -570,10 +610,8 @@ async function health(sandbox: SandboxSession, settings: Options): Promise<Healt
   const [version, status] = await Promise.all([run(`${claude} --version`), run(`${claude} auth status`)]);
   if (!version || version.exitCode !== 0) return { installed: false, message: "Install Claude Code: npm install -g @anthropic-ai/claude-code" };
   const installed = { installed: true, version: version.stdout.trim().split(" ")[0] };
-  try {
-    const { loggedIn } = JSON.parse(status?.stdout ?? "") as { loggedIn?: boolean };
-    return { ...installed, signedIn: Boolean(loggedIn), message: loggedIn ? "Ready" : "Sign in: run `claude` in a terminal and /login" };
-  } catch {
-    return { ...installed, message: "Ready" };
-  }
+  const auth = authStatus.safeParse(parseJson(status?.stdout ?? ""));
+  if (!auth.success) return { ...installed, message: "Ready" };
+  const signedIn = auth.data.loggedIn === true;
+  return { ...installed, signedIn, message: signedIn ? "Ready" : "Sign in: run `claude` in a terminal and /login" };
 }

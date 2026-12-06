@@ -16,17 +16,34 @@ import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
 import type {
   ApprovalsReviewer, AskForApproval, CollabAgentStatus, CommandExecutionApprovalDecision, FileChangeApprovalDecision, GetAccountResponse, ModelListResponse, SandboxMode, SandboxPolicy,
   SkillMetadata, SkillsListResponse, ThreadItem, ThreadResumeResponse, ThreadStartParams, ThreadStartResponse, TokenUsageBreakdown, TurnPlanUpdatedNotification, TurnStartResponse,
-  TurnSteerResponse, UserInput,
+  ThreadCompactStartResponse, ThreadUnsubscribeResponse, TurnInterruptResponse, TurnSteerResponse, UserInput,
 } from "./codex-protocol/v2";
-import { defineHarness, type Emit, finishTurn, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
+import { type AdapterTurn, adapterTurn, defineHarness, type Emit, type Health, nestUnder, noHostTools, type PermissionMode, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 import { codexMentions } from "./mentions";
 import { lines } from "./sandbox";
 import { common, native, toolNamer } from "./tools";
 
-type Method = ClientRequest["method"];
 type Params<M extends Method> = Extract<ClientRequest, { method: M }>["params"];
 type Incoming = ServerNotification | ServerRequest;
 type Reply = { id: number; result?: unknown; error?: { message: string } };
+/** What each request Koi sends answers (the protocol has no map from method to response). */
+type Responses = {
+  initialize: InitializeResponse;
+  "thread/start": ThreadStartResponse;
+  "thread/resume": ThreadResumeResponse;
+  "thread/unsubscribe": ThreadUnsubscribeResponse;
+  "thread/compact/start": ThreadCompactStartResponse;
+  "turn/start": TurnStartResponse;
+  "turn/steer": TurnSteerResponse;
+  "turn/interrupt": TurnInterruptResponse;
+  "model/list": ModelListResponse;
+  "skills/list": SkillsListResponse;
+  "account/read": GetAccountResponse;
+};
+type Method = keyof Responses & ClientRequest["method"];
+/** The turn a notification or request is about, where it names one. */
+const turnIdOf = (message: Incoming) =>
+  message.method === "turn/completed" ? message.params.turn.id : message.params && "turnId" in message.params ? message.params.turnId : undefined;
 
 /** One `codex app-server` per sandbox, shared by every Codex session in it. */
 const servers = new WeakMap<SandboxSession, ReturnType<typeof connect>>();
@@ -35,15 +52,15 @@ async function connect(sandbox: SandboxSession) {
   const child = await sandbox.spawn({ command: "codex app-server", stdin: true });
   const stdin = child.stdin.getWriter();
   const write = (message: object) => stdin.write(new TextEncoder().encode(`${JSON.stringify(message)}\n`));
-  const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+  // Each reply's result is the response its request's method gives (`Responses`): the JSON line is typed where it is read.
+  const pending = new Map<number, { resolve(result: unknown): void; reject(error: Error): void }>();
   const threads = new Map<string, (message: Incoming) => void>();
   let next = 0;
 
-  /** `R`: the method's response type (the protocol has no map from method to response). */
-  const request = <M extends Method, R = unknown>(method: M, params: Params<M>) =>
-    new Promise<R>((resolve, reject) => {
+  const request = <M extends Method>(method: M, params: Params<M>) =>
+    new Promise<Responses[M]>((resolve, reject) => {
       const id = next++;
-      pending.set(id, { resolve: (result) => resolve(result as R), reject });
+      pending.set(id, { resolve, reject });
       write({ id, method, params });
     });
 
@@ -68,7 +85,7 @@ async function connect(sandbox: SandboxSession) {
     for (const { reject } of pending.values()) reject(new Error("codex app-server exited"));
   })();
 
-  const initialized = await request<"initialize", InitializeResponse>("initialize", { clientInfo: { name: "koi", title: "Koi", version: "0.1.0" }, capabilities: null });
+  const initialized = await request("initialize", { clientInfo: { name: "koi", title: "Koi", version: "0.1.0" }, capabilities: null });
   write({ method: "initialized" });
   return {
     /** The server's `codex_cli_rs/<version> (...)` user agent. */
@@ -130,6 +147,17 @@ const nameTool = toolNamer(codexTools);
 
 const lifecycleStateSchema = z.object({ threadId: z.string().optional() });
 
+type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; seen?: number; plans: number };
+
+/** A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its last words, its report. */
+type Child = { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string };
+
+/** A JSON schema as the JSON Codex takes; none where it is not JSON. */
+function jsonOf(schema: unknown): JsonValue | undefined {
+  const json = z.json().safeParse(schema);
+  return json.success ? json.data : undefined;
+}
+
 /** The `harnessMetadata.codex` of a turn's `finish`. */
 export type CodexFinishMetadata = { threadId: string; turnId: string };
 
@@ -140,16 +168,16 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       let threadId = resumed?.threadId;
       let model = settings.model ?? undefined;
       let opened: Promise<{ codex: Server; threadId: string }> | undefined;
-      let turn: { emit: Emit; finished: () => void; usage?: TokenUsageBreakdown; seen?: number; plans?: number } | undefined;
+      /** The running turn: its id once `turn/start` answers, the usage summed so far, its plan updates. */
+      let turn: CodexTurn | undefined;
+      /** Turns stopped here: what Codex still sends of them is dropped. */
+      const stopped = new Set<string>();
       let stopListening = () => {};
       let compacting = false;
       const streaming = new Set<string>(); // text and reasoning items mid-stream
       const approvals = new Map<string, ServerRequest["id"]>();
-      /**
-       * Spawned agents' threads, by id: the spawn call their steps go under (none until known: their notifications
-       * wait in `early`), and their last words, their report.
-       */
-      const children = new Map<string, { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string }>();
+      /** Spawned agents' threads, by id. */
+      const children = new Map<string, Child>();
       /** Spawn calls whose agent's thread is not known yet, oldest first. */
       const spawning: string[] = [];
       /** Steers Codex accepted and has not reported taking in, by their `clientUserMessageId`. */
@@ -162,8 +190,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           const codex = await server(start.sandboxSession);
           const params = { ...presets[mode], ...settings, cwd: start.sessionWorkDir, developerInstructions: settings.developerInstructions ?? instructions };
           const response = await (threadId
-            ? codex.request<"thread/resume", ThreadResumeResponse>("thread/resume", { ...params, threadId })
-            : codex.request<"thread/start", ThreadStartResponse>("thread/start", params));
+            ? codex.request("thread/resume", { ...params, threadId })
+            : codex.request("thread/start", params));
           threadId = response.thread.id;
           model = response.model;
           if (response.thread.name) events.title(response.thread.name);
@@ -177,20 +205,22 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
 
       /** Follows a spawned agent's thread (once), its notifications held until its spawn call is known. */
       function adopt(codex: Server, child: string) {
-        if (children.has(child)) return children.get(child);
-        const entry = { early: [] as Incoming[], stop: () => {} } as NonNullable<ReturnType<typeof children.get>>;
+        const known = children.get(child);
+        if (known) return known;
+        const early: Incoming[] = [];
+        const entry: Child = { early, stop: () => {} };
         children.set(child, entry);
-        entry.stop = codex.listen(child, (message) => (entry.parent ? handle(codex, message, entry.parent) : entry.early.push(message)));
+        entry.stop = codex.listen(child, (message) => (entry.parent ? handle(codex, message, entry.parent) : early.push(message)));
         return entry;
       }
       /** Puts a spawned agent's thread under its spawn call, with what it heard meanwhile. */
       function link(codex: Server, child: string, parent: string) {
         const entry = adopt(codex, child);
-        if (!entry || entry.parent) return;
+        if (entry.parent) return;
         entry.parent = parent;
         const waiting = spawning.indexOf(parent);
         if (waiting >= 0) spawning.splice(waiting, 1);
-        if (entry.nickname) turn?.emit(subagentPart(parent, { description: entry.nickname }));
+        if (entry.nickname) turn?.run.emit(subagentPart(parent, { description: entry.nickname }));
         entry.early.splice(0).forEach((message) => handle(codex, message, parent));
       }
       const parentOf = (child: string) => children.get(child)?.parent;
@@ -224,14 +254,20 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         }
         if (message.method === "thread/started") {
           const { id, agentNickname, agentRole } = message.params.thread;
-          const entry = adopt(codex, id);
-          if (entry) entry.nickname = agentNickname ?? agentRole ?? undefined;
+          adopt(codex, id).nickname = agentNickname ?? agentRole ?? undefined;
           const waiting = spawning[0];
           if (waiting) link(codex, id, waiting);
           return;
         }
+        const turnId = turnIdOf(message);
+        // A turn stopped here, or one that is not the running turn: Codex's requests about it are refused.
+        if (!parent && turnId && (stopped.has(turnId) || (turn?.id && turn.id !== turnId))) {
+          if (message.method === "turn/completed") stopped.delete(turnId);
+          if ("id" in message) codex.reject(message.id, "the turn was stopped");
+          return;
+        }
         if (!turn) return;
-        const main = turn.emit;
+        const main = turn.run.emit;
         // A spawned agent's steps go under its spawn call; what is about its run goes as it is.
         const emit: Emit = parent ? (part) => main(nestUnder(part, parent)) : main;
         if (parent && child(message, parent)) return;
@@ -275,7 +311,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           // Its to-do list (its `update_plan` tool), each update a call of its own, as Claude Code's TodoWrite.
           case "turn/plan/updated": {
             const { explanation, plan, turnId } = message.params;
-            const toolCallId = `plan:${turnId}:${(turn.plans = (turn.plans ?? 0) + 1)}`;
+            const toolCallId = `plan:${turnId}:${++turn.plans}`;
             emit({ type: "tool-call", toolCallId, ...nameTool("update_plan"), input: JSON.stringify({ explanation, plan }), providerExecuted: true });
             emit({ type: "tool-result", toolCallId, toolName: "update_plan", result: { plan }, isError: false });
             return;
@@ -293,12 +329,13 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             return;
           case "turn/completed": {
             const { id, status, error } = message.params.turn;
-            if (error) emit({ type: "error", error: new Error(error.message) });
+            // A failed turn always says why, so the reply ends as an error.
+            if (error || status === "failed") emit({ type: "error", error: new Error(error?.message || "The turn failed") });
             const unified = status === "completed" ? "stop" : status === "interrupted" ? "interrupted" : "error";
             const metadata: CodexFinishMetadata = { threadId: message.params.threadId, turnId: id };
-            const { finished, usage } = turn;
+            const { run, usage } = turn;
             turn = undefined;
-            const finish = () => (finishTurn(emit, { unified, raw: status }, usage && toUsage(usage), { codex: metadata }), finished());
+            const finish = () => run.finish({ unified, raw: status }, usage && toUsage(usage), { codex: metadata });
             // A completed turn took in every steer Codex accepted: one it did not report joins the reply before its end.
             if (!steers.size || status !== "completed") return (steers.clear(), finish());
             steers.forEach((taken) => taken());
@@ -335,7 +372,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
        * nested (and its own spawns nest under it in turn).
        */
       function child(message: Incoming, parent: string) {
-        const emit = (change: Parameters<typeof subagentPart>[1]) => turn?.emit(subagentPart(parent, change));
+        const emit = (change: Parameters<typeof subagentPart>[1]) => turn?.run.emit(subagentPart(parent, change));
         const entry = [...children.values()].find((each) => each.parent === parent);
         switch (message.method) {
           case "item/completed":
@@ -364,20 +401,32 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         const { codex, threadId } = await thread(options.instructions);
         startTurn(options, options.model ?? model);
         // Set before `turn/start` answers: the turn's first notifications may come first.
-        const done = new Promise<void>((finished) => (turn = { emit: options.emit, finished }));
-        const { turn: started } = await codex.request<"turn/start", TurnStartResponse>("turn/start", {
+        const current: CodexTurn = { run: adapterTurn(options), plans: 0 };
+        turn = current;
+        const started = await codex.request("turn/start", {
           threadId,
           input: await withSkills(codex, start.sessionWorkDir, toInput(promptContent(options.prompt))),
           model: options.model,
           approvalPolicy: presets[mode].approvalPolicy,
           approvalsReviewer: presets[mode].approvalsReviewer,
           sandboxPolicy: sandboxPolicy(presets[mode].sandbox),
-          // A JSON schema is JSON.
-          outputSchema: options.responseFormat?.type === "json" ? (options.responseFormat.schema as JsonValue | undefined) : undefined,
+          outputSchema: options.responseFormat?.type === "json" ? jsonOf(options.responseFormat.schema) : undefined,
+        }).then(
+          (response) => response.turn,
+          (error) => {
+            if (turn === current) turn = undefined;
+            throw error;
+          },
+        );
+        current.id = started.id;
+        // Stopped, Codex is asked to interrupt the turn, and what it still sends of it is dropped.
+        current.run.onStop(() => {
+          if (turn === current) turn = undefined;
+          stopped.add(started.id);
+          codex.request("turn/interrupt", { threadId, turnId: started.id }).catch(() => {});
         });
-        options.abortSignal?.addEventListener("abort", () => codex.request("turn/interrupt", { threadId, turnId: started.id }), { once: true });
         return {
-          done,
+          done: current.run.done,
           submitToolApproval: async ({ approvalId, approved, session }: { approvalId: string; approved: boolean; session?: boolean }) => {
             const id = approvals.get(approvalId);
             approvals.delete(approvalId);
@@ -388,7 +437,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           submitUserMessage: async (text: string) => {
             const clientUserMessageId = crypto.randomUUID();
             const taken = new Promise<void>((resolve) => steers.set(clientUserMessageId, resolve));
-            await codex.request<"turn/steer", TurnSteerResponse>("turn/steer", { threadId, expectedTurnId: started.id, clientUserMessageId, input: toInput(text) }).catch((error) => {
+            await codex.request("turn/steer", { threadId, expectedTurnId: started.id, clientUserMessageId, input: toInput(text) }).catch((error) => {
               steers.delete(clientUserMessageId);
               throw error;
             });
@@ -408,7 +457,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           stopListening();
           children.forEach((child) => child.stop());
           children.clear();
-          opened?.then(({ codex, threadId }) => codex.request("thread/unsubscribe", { threadId }));
+          opened?.then(({ codex, threadId }) => codex.request("thread/unsubscribe", { threadId })).catch(() => {});
           opened = undefined;
         },
         async compact() {
@@ -433,7 +482,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         const models = [];
         let cursor: string | null = null;
         do {
-          const page: ModelListResponse = await codex.request<"model/list", ModelListResponse>("model/list", { cursor });
+          const page: ModelListResponse = await codex.request("model/list", { cursor });
           models.push(...page.data);
           cursor = page.nextCursor;
         } while (cursor);
@@ -450,7 +499,7 @@ function toInput(content: ReturnType<typeof promptContent>): UserInput[] {
 
 /** The enabled skills Codex finds for `cwd` (its own, the user's, the repository's, plugins'). */
 async function skillsIn(codex: Server, cwd: string | undefined): Promise<SkillMetadata[]> {
-  const { data } = await codex.request<"skills/list", SkillsListResponse>("skills/list", { cwds: cwd ? [cwd] : [] });
+  const { data } = await codex.request("skills/list", { cwds: cwd ? [cwd] : [] });
   return data.flatMap((entry) => entry.skills).filter((skill) => skill.enabled);
 }
 
@@ -550,7 +599,7 @@ async function health(sandbox: SandboxSession): Promise<Health> {
     return { installed: false, message: "Install Codex: npm install -g @openai/codex" };
   }
   const version = codex.userAgent.match(/\/([\w.+-]+)/)?.[1];
-  const { account, requiresOpenaiAuth } = await codex.request<"account/read", GetAccountResponse>("account/read", {});
+  const { account, requiresOpenaiAuth } = await codex.request("account/read", {});
   const signedIn = account !== null || !requiresOpenaiAuth;
   return { installed: true, version, signedIn, message: signedIn ? "Ready" : "Sign in: run `codex login` in a terminal" };
 }

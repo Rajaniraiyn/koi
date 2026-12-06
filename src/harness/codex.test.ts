@@ -202,3 +202,37 @@ test("an agent Codex spawns is a spawnAgent call, its thread's items steps under
   ]);
   await session.doDestroy();
 });
+
+test("a stopped Codex turn ends at once and what Codex still sends of it is dropped; a failed turn always says why", async () => {
+  let turns = 0;
+  const { sandbox, received } = fakeAppServer((message, send) => {
+    const threadId = "th1";
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: threadId, name: null }, model: "gpt-x" } });
+    if (message.method === "turn/interrupt") send({ id: message.id, result: {} });
+    if (message.method !== "turn/start") return;
+    const turnId = `tu${++turns}`;
+    send({ id: message.id, result: { turn: { id: turnId } } });
+    if (turns === 1) return send({ method: "item/agentMessage/delta", params: { threadId, turnId, itemId: "m1", delta: "Hi" } });
+    // The first turn's late news, then the second's failure without an error.
+    send({ method: "item/agentMessage/delta", params: { threadId, turnId: "tu1", itemId: "m1", delta: " late" } });
+    send({ method: "turn/completed", params: { threadId, turn: { id: "tu1", status: "interrupted", error: null } } });
+    send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "failed", error: null } } });
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const first: HarnessV1StreamPart[] = [];
+  const stop = new AbortController();
+  const stopped = await session.doPromptTurn({ prompt: "one", tools: [], skills: [], abortSignal: stop.signal, emit: (part) => first.push(part) });
+  while (!first.some((part) => part.type === "text-delta")) await new Promise((resolve) => setTimeout(resolve, 1));
+  stop.abort();
+  await stopped.done;
+  expect(first.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "interrupted" } });
+  expect(received.some((message) => message.method === "turn/interrupt" && message.params.turnId === "tu1")).toBe(true);
+
+  const second: HarnessV1StreamPart[] = [];
+  const failed = await session.doPromptTurn({ prompt: "two", tools: [], skills: [], emit: (part) => second.push(part) });
+  await failed.done;
+  expect(first.filter((part) => part.type === "text-delta").length).toBe(1);
+  expect(second.map((part) => part.type)).toEqual(["stream-start", "error", "finish-step", "finish"]);
+  expect(second.at(-1)).toMatchObject({ finishReason: { unified: "error", raw: "failed" } });
+});

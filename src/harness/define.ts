@@ -195,6 +195,55 @@ export function finishTurn(
   emit({ type: "finish", finishReason, totalUsage: usage, harnessMetadata });
 }
 
+/**
+ * An adapter's running turn: where its parts go, and its end, which comes once: the agent's finish, its failure, or
+ * the host stopping it (the turn's `abortSignal`), which ends it at once as `interrupted` and runs what `onStop` set to
+ * stop the agent. Ended, what the agent still sends of it is dropped, and `done` resolves.
+ */
+export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
+  let ended = false;
+  let resolve = () => {};
+  const done = new Promise<void>((settle) => (resolve = settle));
+  let stopAgent = () => {};
+  /** The host stopped it (perhaps before the adapter could say how to stop the agent). */
+  let stopping = false;
+  const finish = (finishReason: LanguageModelV4FinishReason, usage?: LanguageModelV4Usage, harnessMetadata?: Record<string, Record<string, JSONValue>>) => {
+    if (ended) return;
+    finishTurn(emit, finishReason, usage, harnessMetadata);
+    ended = true;
+    abortSignal?.removeEventListener("abort", stopped);
+    resolve();
+  };
+  function stopped() {
+    if (ended) return;
+    stopping = true;
+    finish({ unified: "interrupted", raw: "stopped" });
+    stopAgent();
+  }
+  abortSignal?.addEventListener("abort", stopped, { once: true });
+  return {
+    done,
+    get ended() {
+      return ended;
+    },
+    emit: (part: HarnessV1StreamPart) => void (ended || emit(part)),
+    finish,
+    /** The turn failed: its error, then its end. */
+    fail(error: unknown) {
+      if (ended) return;
+      emit({ type: "error", error });
+      finish({ unified: "error", raw: "error" });
+    },
+    /** How to stop the agent's turn once the host stops it (at once, if it already has). */
+    onStop(stop: () => void) {
+      stopAgent = stop;
+      if (stopping) stop();
+      else if (abortSignal?.aborted) stopped();
+    },
+  };
+}
+export type AdapterTurn = ReturnType<typeof adapterTurn>;
+
 export const emptyUsage: LanguageModelV4Usage = {
   inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: undefined, text: undefined, reasoning: undefined },

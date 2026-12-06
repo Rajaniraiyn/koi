@@ -1,9 +1,11 @@
 import { expect, test } from "nsh/test";
-import { defineHarness, finishTurn, noHostTools, startTurn } from "../harness/define";
+import { defineHarness, type Emit, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
+import { createNshSandbox } from "../harness/sandbox";
 import { echoHarnesses, until } from "../sync/testing";
 import { createHost } from ".";
+import { Chat } from "./chat-state";
 import { parentOf, subagentsIn } from "./messages";
-import { errorText } from "./transport";
+import { errorText, harnessTransport } from "./transport";
 
 test("a failed tool's error is a short message, never its data", () => {
   expect(errorText("String to replace not found in file.")).toBe("String to replace not found in file.");
@@ -86,4 +88,90 @@ test("a part about a call or a text the reply never started cannot end the turn 
   expect(chat.status).toBe("ready");
   expect(parts().flatMap((part) => (part.type === "text" ? [part.text] : []))).toEqual(["before after", "late"]);
   expect(parts().find((part) => "toolCallId" in part && part.toolCallId === "ghost")).toMatchObject({ state: "output-available" });
+});
+
+/**
+ * A harness whose turns stream a word, then fail as `fail` says, and run on until told to stop: it records each
+ * turn's prompt, whether it was told to stop, and every steer it was sent.
+ */
+function failing(fail: (emit: Emit) => Promise<void> | void) {
+  const turns: { prompt: string; stopped: boolean }[] = [];
+  const steers: string[] = [];
+  const harness = defineHarness("failing", () => ({
+    async promptTurn(options) {
+      const { emit } = options;
+      const turn = { prompt: String(promptContent(options.prompt)), stopped: false };
+      turns.push(turn);
+      startTurn(options, "failing");
+      emit({ type: "text-start", id: "t" });
+      emit({ type: "text-delta", id: "t", delta: "working" });
+      // Runs on until it is told to stop, as an agent whose turn failed part-way may.
+      const done = new Promise<void>((resolve) => options.abortSignal?.addEventListener("abort", () => ((turn.stopped = true), resolve()), { once: true }));
+      const failed = Promise.resolve().then(() => fail(emit));
+      return { done: Promise.all([done, failed]).then(() => {}), submitToolApproval: async () => {}, submitUserMessage: async (text: string) => void steers.push(text), submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }));
+  return { harness, turns, steers };
+}
+
+const hooks = { settings: () => ({}), onTitle: () => {}, onTurn: () => {} };
+
+test("a turn that errs part-way ends there: no longer running, its harness stopped, its readers closed", async () => {
+  const { harness, turns } = failing((emit) => emit({ type: "error", error: new Error("The agent crashed") }));
+  const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, hooks);
+  const chat = new Chat("s", transport, () => {}, 0);
+  void chat.sendMessage({ text: "go" });
+  await until(() => turns.length === 1 && chat.status === "error");
+  expect(transport.running()).toBe(false);
+  expect(turns[0].stopped).toBe(true);
+  expect(transport.replay()).toBe(null);
+  expect(chat.error?.message).toBe("The agent crashed");
+  // A steer has no turn to join.
+  expect(await transport.steer("more")).toBe(false);
+});
+
+test("a turn whose harness fails mid-turn ends with its error, as one that errs does", async () => {
+  const { harness, turns } = failing(() => new Promise((_, reject) => setTimeout(() => reject(new Error("The CLI exited")), 30)));
+  const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, hooks);
+  const chat = new Chat("s", transport, () => {}, 0);
+  void chat.sendMessage({ text: "go" });
+  // A reader that follows the turn live (a mirror) sees it end too.
+  await until(() => transport.running());
+  const mirror = transport.replay();
+  if (!mirror) throw new Error("no turn to replay");
+  const read: string[] = [];
+  const following = mirror.pipeTo(new WritableStream({ write: (chunk) => void read.push(chunk.type) }));
+  await until(() => chat.status === "error");
+  await following;
+  expect(transport.running()).toBe(false);
+  expect(turns[0].stopped).toBe(true);
+  expect(read.at(-1)).toBe("error");
+  expect(chat.messages.at(-1)?.parts.find((part) => part.type === "text")).toMatchObject({ text: "working" });
+});
+
+test("after a turn errs, the next message starts a turn of its own rather than steering the dead one", async () => {
+  const { harness, turns, steers } = failing((emit) => emit({ type: "error", error: new Error("The agent crashed") }));
+  const host = createHost("desk", { "claude-code": { harness }, codex: { harness } });
+  const id = await host.createSession("/work");
+  const chat = host.chat(id);
+  await host.send(id, "first");
+  await until(() => chat.status === "error");
+  await host.send(id, "second");
+  await until(() => turns.length === 2);
+  expect(turns.map((turn) => turn.prompt)).toEqual(["first", "second"]);
+  expect(steers).toEqual([]);
+});
+
+test("a stopped turn ends at once, and its harness is told to stop", async () => {
+  const { harness, turns } = failing(() => {});
+  const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, hooks);
+  const chat = new Chat("s", transport, () => {}, 0);
+  void chat.sendMessage({ text: "go" });
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "text") === true);
+  await chat.stop();
+  expect(transport.running()).toBe(false);
+  await until(() => turns[0].stopped);
+  expect(chat.status).toBe("ready");
 });

@@ -2,14 +2,15 @@
 // a `ws://sandbox/<n>` WebSocket is that process, its stdin and stdout lines
 // the frames. Every other URL still opens a real WebSocket.
 import type { Experimental_SandboxSession as SandboxSession, Experimental_WritableSandboxProcess as Process } from "@ai-sdk/provider-utils";
+import { messageOf } from "../lib/errors";
 import { joinCommand, lines } from "./sandbox";
 
 type Launch = { sandbox: SandboxSession; command: string; cwd?: string; stderr?: (data: string) => void };
 
 const prefix = "ws://sandbox/";
 const launches = new Map<string, Launch>();
-const scope = globalThis as unknown as { WebSocket?: new (url: string) => object };
-const NativeWebSocket = scope.WebSocket;
+/** The runtime's own WebSocket (nsh's), which every other URL still opens; the global is untyped here (no DOM lib). */
+const NativeWebSocket: unknown = Reflect.get(globalThis, "WebSocket");
 let next = 0;
 
 /** A `query({ websocket: { url } })` URL that runs `argv` in `sandbox` when the SDK connects. */
@@ -36,8 +37,8 @@ class SandboxSocket {
     const id = url.slice(prefix.length);
     const launch = url.startsWith(prefix) ? launches.get(id) : undefined;
     if (!launch) {
-      if (!NativeWebSocket) throw new Error(`No WebSocket for ${url}`);
-      return new NativeWebSocket(url) as SandboxSocket;
+      if (typeof NativeWebSocket !== "function") throw new Error(`No WebSocket for ${url}`);
+      return Reflect.construct(NativeWebSocket, [url]);
     }
     launches.delete(id);
     this.#start(launch);
@@ -59,7 +60,7 @@ class SandboxSocket {
       this.#closed(exitCode === 0 ? 1000 : 1011, exitCode === 0 ? "" : tail.trim() || `exited with ${exitCode}`);
     } catch (error) {
       this.onerror?.(error);
-      this.#closed(1011, String(error));
+      this.#closed(1011, messageOf(error));
     }
   }
 
@@ -79,4 +80,4 @@ class SandboxSocket {
   }
 }
 
-scope.WebSocket = SandboxSocket;
+Reflect.set(globalThis, "WebSocket", SandboxSocket);

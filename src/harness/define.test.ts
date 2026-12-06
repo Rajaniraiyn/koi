@@ -1,7 +1,7 @@
 import { HarnessCapabilityUnsupportedError } from "@ai-sdk/harness";
 import { expect, test } from "nsh/test";
 import { claudeCodeTools } from "./claude-code";
-import { promptContent } from "./define";
+import { adapterTurn, promptContent } from "./define";
 import { echo } from "./echo";
 import { toolNamer } from "./tools";
 
@@ -40,4 +40,20 @@ test("a runtime's tool is named by its harness key, and one the harness does not
   expect(name("Bash")).toEqual({ toolName: "bash", nativeName: "Bash", dynamic: false });
   expect(name("TodoWrite")).toEqual({ toolName: "TodoWrite", nativeName: "TodoWrite", dynamic: false });
   expect(name("mcp__x__y")).toEqual({ toolName: "mcp__x__y", nativeName: "mcp__x__y", dynamic: true });
+});
+
+test("an adapter's turn ends once: stopped by the host it is interrupted, the agent told to stop, and what it sends after dropped", async () => {
+  const parts: string[] = [];
+  const host = new AbortController();
+  const turn = adapterTurn({ prompt: "x", tools: [], skills: [], abortSignal: host.signal, emit: (part) => void parts.push(part.type) });
+  let told = 0;
+  host.abort();
+  // Stopped before the adapter said how: the agent is told all the same.
+  turn.onStop(() => told++);
+  turn.emit({ type: "text-start", id: "t" });
+  turn.fail(new Error("late"));
+  await turn.done;
+  expect(told).toBe(1);
+  expect(parts).toEqual(["finish-step", "finish"]);
+  expect(turn.ended).toBe(true);
 });
