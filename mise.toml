@@ -22,30 +22,70 @@ ref = "v0.8.1"
 check = ["bun check", "nsh check"]
 test = "nsh test"
 
-# The browser target builds the Rust extensions for wasm: the dev and package
-# tasks add it to Rust on first run.
+# `dev` and `package` run nsh for a target; a target that needs a toolchain of its own (Android, iOS, the browser) has
+# its `dev:<target>` or `package:<target>` task, which `dev <target>` and `package <target>` hand over to. Those tasks
+# declare their tools, so mise installs them the first time they run and never for the others.
 [tasks.dev]
-usage = 'arg "[target]" help="this desktop (default), tui, web, macos, linux, windows, gpui, catalyst"'
-tools = { rust = { version = "latest", profile = "minimal", targets = ["wasm32-unknown-unknown"] } }
-# The web build is a window onto this machine's Koi: `dev web` runs the desktop instance beside it.
+usage = 'arg "[target]" help="this desktop (default), tui, web, android, macos, linux, windows, gpui, catalyst"'
 run = """
-if [ "$usage_target" = web ]; then nsh run --port 8791 & trap 'kill $!' EXIT; fi
+if [ -n "$usage_target" ] && mise tasks info "dev:$usage_target" >/dev/null 2>&1; then exec mise run "dev:$usage_target"; fi
 nsh run ${usage_target:+--target "$usage_target"}
 """
 
-# Mobile packages add their Rust targets and SDKs, installed on first run.
 [tasks.package]
+usage = 'arg "<target>" help="linux, macos, windows, web, android or ios"'
+run = """
+if mise tasks info "package:$usage_target" >/dev/null 2>&1; then exec mise run "package:$usage_target"; fi
+nsh package --target "$usage_target"
+"""
+
+# The browser builds the Rust extensions for wasm.
+[tasks."dev:web"]
 tools = { rust = { version = "latest", profile = "minimal", targets = ["wasm32-unknown-unknown"] } }
-usage = 'arg "<target>" help="linux, macos, windows or web"'
-run = 'nsh package --target "$usage_target"'
+run = "nsh run --target web"
+
+[tasks."package:web"]
+tools = { rust = { version = "latest", profile = "minimal", targets = ["wasm32-unknown-unknown"] } }
+run = "nsh package --target web"
 
 [tasks."package:ios"]
 tools = { rust = { version = "latest", profile = "minimal", targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim"] } }
 run = "nsh package --target ios-simulator"
 
+# Android, as nsh needs it and no more: the SDK's platform, build tools (aapt2, zipalign, apksigner), platform-tools
+# (adb) and NDK (the nshms' Rust), installed by Google's Android CLI into ANDROID_HOME; a JRE for apksigner and
+# keytool; Rust's Android targets. `android:clean` takes them all away again.
+[tasks."android:sdk"]
+hide = true
+tools = { android-cli = "latest" }
+env = { ANDROID_HOME = "{{ env.HOME }}/.local/share/android-sdk" }
+run = "android --no-metrics --sdk=\"$ANDROID_HOME\" sdk install --no-downgrade platforms/android-35 build-tools/37.0.0 platform-tools ndk/30.0.16248370"
+
+[tasks."dev:android"]
+depends = ["android:sdk"]
+tools = { java = "zulu-jre-21", rust = { version = "latest", profile = "minimal", targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"] } }
+env = { ANDROID_HOME = "{{ env.HOME }}/.local/share/android-sdk" }
+run = "nsh run --target android"
+
 [tasks."package:android"]
-tools = { java = "temurin-21", android-sdk = "24.0", rust = { version = "latest", profile = "minimal", targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"] } }
-run = [
-  "android sdk install platforms/android-35 build-tools/37.0.0 platform-tools ndk/30.0.16248370",
-  "nsh package --target android",
-]
+depends = ["android:sdk"]
+tools = { java = "zulu-jre-21", rust = { version = "latest", profile = "minimal", targets = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-android"] } }
+env = { ANDROID_HOME = "{{ env.HOME }}/.local/share/android-sdk" }
+run = "nsh package --target android"
+
+# The SDK's adb, for pairing and connecting a device: `mise adb pair <ip:port>`, `mise adb connect <ip:port>`.
+[tasks.adb]
+depends = ["android:sdk"]
+env = { ANDROID_HOME = "{{ env.HOME }}/.local/share/android-sdk" }
+run = '"$ANDROID_HOME/platform-tools/adb"'
+
+[tasks."android:clean"]
+description = "Remove the Android SDK, JRE, Android CLI and Rust Android targets the Android tasks installed"
+env = { ANDROID_HOME = "{{ env.HOME }}/.local/share/android-sdk" }
+run = """
+[ -x "$ANDROID_HOME/platform-tools/adb" ] && "$ANDROID_HOME/platform-tools/adb" kill-server
+rm -rf "$ANDROID_HOME"
+mise uninstall --all android-cli 2>/dev/null || true
+mise uninstall java@zulu-jre-21 2>/dev/null || true
+rustup target remove aarch64-linux-android armv7-linux-androideabi x86_64-linux-android 2>/dev/null || true
+"""
