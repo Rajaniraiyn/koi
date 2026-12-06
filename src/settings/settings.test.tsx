@@ -188,3 +188,21 @@ test("every palette keeps its text readable on its surfaces, in both schemes, wi
       }
     }
 });
+
+test("kept settings of an older or newer Koi cost only their own unfit fields", async () => {
+  const storage = {
+    // Palette gone from this Koi, a size not offered, a field of its own, the rest fine.
+    appearance: JSON.stringify({ scheme: "dark", palette: "midnight", proseSize: 99, accent: "blue", future: true }),
+    preferences: JSON.stringify({ sendKey: "mod+enter", followUp: "never", notifyOn: { finished: false }, times: "off", unknown: 1 }),
+  };
+  const app = await open(preview, { ...desktop, storage });
+  await app.waitFor("label:Preview");
+  await app.waitUntil(() => app.spanStyle(prompt).fontSize === 14);
+  // Kept again on the first change, the unfit fields as their defaults.
+  await app.press("label:Light");
+  await app.waitUntil(() => JSON.parse(app.storage().appearance ?? "{}").scheme === "light");
+  expect(JSON.parse(app.storage().appearance ?? "{}")).toMatchObject({ palette: "koi", proseSize: 14, accent: "blue" });
+  await app.press("label:Wrap long lines");
+  await app.waitUntil(() => JSON.parse(app.storage().preferences ?? "{}").wrapLines === true);
+  expect(JSON.parse(app.storage().preferences ?? "{}")).toMatchObject({ sendKey: "mod+enter", followUp: "steer", notifyOn: { finished: false, approval: true }, times: "off" });
+});
