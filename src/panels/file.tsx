@@ -7,7 +7,8 @@
 // opening the file in the system's app (on its own machine) and reading it
 // again. A binary file, one too large to show, a folder and a missing file
 // each say so.
-import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, token, View } from "nsh";
+import { display, proseText } from "../settings";
 import { Editor, type EditorRef, TextView, Toggle, ToggleGroup } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "nsh-icon";
@@ -23,15 +24,15 @@ import { notify } from "../ui/toast";
 import type { Panel } from ".";
 
 /** Markdown as replies show it: body at 14pt, code in quiet bordered boxes. */
-const prose = {
-  root: "text-sm leading-relaxed text-foreground",
+const prose = () => ({
+  root: `${proseText()} text-foreground`,
   heading1: "text-xl font-semibold",
   heading2: "text-lg font-semibold",
   heading3: "text-base font-semibold",
   code: "rounded-sm bg-muted px-1 font-mono text-xs",
   codeBlock: "overflow-hidden rounded-lg border border-border bg-card",
-  codeBlockCode: "font-mono text-xs leading-normal",
-};
+  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
+});
 
 const markdown = /\.(md|markdown|mdx|mdown)$/i;
 
@@ -151,7 +152,7 @@ function Content(props: { content: FileContent; host: Host; session: string; pat
         {(text) => (
           <If when={!props.source && markdown.test(props.path)} else={<Code text={text().text} path={props.path} line={props.line} />}>
             <Scroll class="flex-1" contentClass="px-5 py-4">
-              <TextView selectable markdown={text().text} classes={prose} onLinkPress={({ url }) => void followLink(props.host, props.session, url, folderOf(props.path))} />
+              <TextView selectable markdown={text().text} classes={prose()} onLinkPress={({ url }) => void followLink(props.host, props.session, url, folderOf(props.path))} />
             </Scroll>
           </If>
         )}
@@ -206,6 +207,8 @@ function Code(props: { text: string; path: string; line?: number }) {
       activeLine={false}
       scrollBeyondLastLine={false}
       decorations={marked()}
+      softWrap={display().wrapLines}
+      fontSize={token("text-code")}
       accessibilityLabel={nameOf(props.path)}
       class="flex-1"
     />

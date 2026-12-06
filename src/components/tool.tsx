@@ -14,7 +14,8 @@
 // has the same actions. A subagent's call (Claude's Agent, Codex's spawned
 // agent) is its run in a line: its status, its steps, its last one, Open.
 import { isTextUIPart, isToolUIPart } from "ai";
-import { Clipboard, context, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { Clipboard, context, effect, keymap, signal, Text, token, untracked, View } from "nsh";
+import { display } from "../settings";
 import { Button as Pressable, Collapsible, DiffView, HoverCard, Terminal, type TerminalRef, TextView, Toolbar } from "nsh/base";
 import { Icon } from "nsh-icon";
 import {
@@ -84,7 +85,7 @@ export type FileChange = { path: string; oldValue?: string; newValue?: string; p
 const count = (text?: string) => (text ? text.trimEnd().split("\n").length : 0);
 const diffLines = (change: FileChange) => count(change.patch) + count(change.oldValue) + count(change.newValue);
 export const Diff = (props: FileChange & { class?: string }) => (
-  <DiffView oldValue={props.oldValue} newValue={props.newValue} patch={props.patch} language={props.path} layout="unified" softWrap class={props.class ?? frame} style={props.class ? undefined : { height: fit(diffLines(props), 20, 320, 2) }} />
+  <DiffView oldValue={props.oldValue} newValue={props.newValue} patch={props.patch} language={props.path} layout="unified" softWrap={display().wrapLines} fontSize={token("text-code")} class={props.class ?? frame} style={props.class ? undefined : { height: fit(diffLines(props), 20, 320, 2) }} />
 );
 /** The files a tool call changes, for its own view and its group's summary. */
 export function changesOf(part: ToolPart): FileChange[] {
@@ -139,7 +140,7 @@ const command = (text: string) => (
 );
 const lines = (items: string[]) => <Text class="text-sm text-foreground/80">{items.join("\n")}</Text>;
 /** Words a tool returned (a fetched page's answer, an agent's report), as Markdown, quieter than the agent's own. */
-const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border border-border bg-card", codeBlockCode: "font-mono text-xs" };
+const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border border-border bg-card", codeBlockCode: "font-mono text-(length:--text-code)" };
 const words = (markdown: string) => <TextView selectable markdown={markdown} classes={prose} />;
 /** Data with no view of its own (an MCP tool's structured result), as code. */
 const data = (value: unknown) => command(typeof value === "string" ? value : JSON.stringify(value, null, 2));
@@ -589,7 +590,7 @@ function Plain(props: { part: ToolPart; onApprove: Approve }) {
   /** The user's choice, once they open or close it. */
   const opened = signal<boolean | undefined>(undefined);
   /** Closed to its line, unless it needs the user (an approval), or until they close it: a failure, a plan or a question. */
-  const open = () => approval() !== null || (opened() ?? (error() !== null || shown().open === true));
+  const open = () => approval() !== null || (opened() ?? (error() !== null || shown().open === true || display().expandTools));
   const shown = () => look(props.part, workspaceIn(scope));
   const actions = () => fileActions(scope, shown().file, turnOf(scope, props.part.toolCallId));
   const running = () => props.part.state === "input-streaming" || props.part.state === "input-available" || props.part.state === "approval-responded";

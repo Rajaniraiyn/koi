@@ -7,7 +7,8 @@
 // With a turn, it shows that reply's edits instead: its tool calls' (Claude's
 // Edit and Write, Codex's file changes; a subagent's among them), as the agent
 // made them, live while the turn runs.
-import { computed, effect, resource, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, resource, Scroll, signal, Text, token, View } from "nsh";
+import { display } from "../settings";
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, Toggle, ToggleGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronRight, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
@@ -152,7 +153,7 @@ export function ChangesPanel(props: { host: Host; session: string; panel: Extrac
 
   const width = signal(0);
   const wide = () => width() >= splitWidth;
-  const chosenLayout = signal<"unified" | "split">("unified");
+  const chosenLayout = signal<"unified" | "split">(display().diffLayout);
   const layout = () => (wide() ? chosenLayout() : "unified");
   const failure = () => {
     const error = changes.error();
@@ -276,7 +277,8 @@ function Review(props: { host: Host; session: string; workspace: string; changes
         ref={(ref) => diff.set(ref)}
         patch={props.changes.patch}
         layout={props.layout}
-        softWrap={props.layout === "unified"}
+        softWrap={props.layout === "unified" && display().wrapLines}
+        fontSize={token("text-code")}
         renderFileHeader={header}
         class="flex-1"
       />

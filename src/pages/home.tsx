@@ -522,9 +522,13 @@ function SessionRow(props: { host: Host; session: () => SessionInfo }) {
           <If
             when={state() === "approval"}
             else={
-              <View tooltip={<Tip label={fullTime(session().updated)} />}>
-                <Text class="text-xs text-faint">{ago(session().updated)}</Text>
-              </View>
+              <If when={ago(session().updated)}>
+                {(age) => (
+                  <View tooltip={<Tip label={fullTime(session().updated)} />}>
+                    <Text class="text-xs text-faint">{age()}</Text>
+                  </View>
+                )}
+              </If>
             }
           >
             <Text class="text-xs font-medium text-warn">{stateLabels.approval}</Text>

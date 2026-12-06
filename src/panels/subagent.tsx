@@ -4,6 +4,7 @@
 // (the same tool rows, its words as Markdown), and its report. It follows the
 // run live; its calls waiting for approval are answered here as anywhere.
 import { Scroll, signal, Text, View } from "nsh";
+import { proseText } from "../settings";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { Icon } from "nsh-icon";
@@ -18,12 +19,12 @@ import { iconSize } from "../ui/scale";
 import type { Panel } from ".";
 
 /** Markdown as replies show it. */
-const prose = {
-  root: "text-sm leading-relaxed text-foreground",
+const prose = () => ({
+  root: `${proseText()} text-foreground`,
   code: "rounded-sm bg-muted px-1 font-mono text-xs",
   codeBlock: "overflow-hidden rounded-lg border border-border bg-card",
-  codeBlockCode: "font-mono text-xs leading-normal",
-};
+  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
+});
 
 /** The task it was given: a few lines, opening to all of it when it is long. */
 function Task(props: { prompt: string }) {
@@ -54,7 +55,7 @@ function Report(props: { result?: string; error?: string }) {
   return (
     <View class="gap-1 border-t border-border pt-3">
       <Text class="text-xs font-medium text-muted-foreground">{props.error && !props.result ? "Error" : "Report"}</Text>
-      <If when={props.result}>{(result) => <TextView selectable markdown={result()} classes={prose} />}</If>
+      <If when={props.result}>{(result) => <TextView selectable markdown={result()} classes={prose()} />}</If>
       <If when={props.error}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
     </View>
   );
@@ -131,4 +132,4 @@ const stepsOf = (segment: Segment) => (segment.kind === "work" ? segment.steps :
 const wordsOf = (segment: Segment) => (segment.kind === "text" ? segment : null);
 
 /** Its words, as Markdown, streaming while it writes. */
-const Words = (props: { text: string; streaming: boolean }) => <TextView selectable markdown={props.text} options={{ streaming: props.streaming }} classes={prose} />;
+const Words = (props: { text: string; streaming: boolean }) => <TextView selectable markdown={props.text} options={{ streaming: props.streaming }} classes={prose()} />;

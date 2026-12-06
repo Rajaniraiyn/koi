@@ -25,7 +25,7 @@ import { draftTarget, folderName, newSession, runSessionAction, sessionActions, 
 import { compactWidth, Settings, settingsTitle } from "../pages/settings";
 import { keysIn, panelsOf, toggleDock } from "../panels";
 import { waitingCount } from "../presence";
-import { settingsOpen } from "../settings";
+import { look, settingsOpen } from "../settings";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { Dialog } from "../ui/dialog";
 import { Header } from "../ui/header";
@@ -190,10 +190,11 @@ const Watch = (props: { host: Host }) => (watchSessions(props.host), watchUnread
 /**
  * The desktop's main pane: an island inset on the window's base, its corners nested in the window's (on Windows it
  * meets the window's top right corner, where the caption buttons are: `title-bar.tsx`); in a narrow window edge to
- * edge, without inset, corners or border, as libadwaita's pane when its sidebar collapses; the plain pane in a terminal.
+ * edge, without inset, corners or border, as libadwaita's pane when its sidebar collapses, and so when Appearance
+ * sets it flush (its color against the sidebar's sets them apart, no line); the plain pane in a terminal.
  */
 const cornered = platform.os === "windows";
-const inset = () => island && !narrow();
+const inset = () => island && !narrow() && look().pane === "inset";
 const pane = () =>
   inset()
     ? `mb-(--pane-inset) ${cornered ? "" : "mr-(--pane-inset)"} overflow-hidden rounded-(--radius-pane) ${cornered ? "rounded-tr-none" : ""} border border-line bg-background shadow-xs`

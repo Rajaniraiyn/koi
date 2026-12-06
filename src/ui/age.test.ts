@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { ageAt, fullTime } from "./age";
+import { ageAt, fullTime, timeAt } from "./age";
 
 const at = Date.UTC(2026, 11, 6, 12);
 const minute = 60_000;
@@ -18,4 +18,13 @@ test("an age is compact up to four weeks, then the day, with its year when not t
 
 test("the full time names the day, the date and the time (in the device's time zone)", () => {
   expect(fullTime(Date.UTC(2026, 2, 4, 15, 12), "en-US")).toMatch(/^Wednesday, March 4, 2026.*\d:\d\d/);
+});
+
+test("a time shows as today's time, else its day", () => {
+  expect(timeAt(0, at, "en-US")).toBe("");
+  // Noon here, wherever the test runs.
+  const noon = new Date(2026, 11, 6, 12).getTime();
+  expect(timeAt(noon - 5 * minute, noon, "en-US")).toMatch(/^11:55/);
+  expect(timeAt(Date.UTC(2026, 2, 4, 12), at, "en-US")).toBe("Mar 4");
+  expect(timeAt(Date.UTC(2025, 2, 4, 12), at, "en-US")).toBe("Mar 4, 2025");
 });

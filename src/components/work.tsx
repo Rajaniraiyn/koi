@@ -7,6 +7,7 @@
 // call a line of its own, save one waiting for approval, which stands here too.
 import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
 import { signal, Text, View } from "nsh";
+import { display } from "../settings";
 import { Button as Pressable, Collapsible, TextView, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
@@ -86,7 +87,7 @@ export function summary(steps: Step[]) {
 }
 
 /** A thought's Markdown (Codex's summaries open with a bold title), muted. */
-const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-xs" };
+const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)" };
 
 /** Reasoning as a muted line that opens to the thought: "Thinking" while it streams. */
 function Thought(props: { step: ReasoningUIPart }) {
@@ -112,17 +113,19 @@ function StepRow(props: { step: Step; onApprove: Approve }) {
 
 /** A group of work: one call as itself; several under a summary that opens them. */
 export function Work(props: { steps: Step[]; onApprove: Approve }) {
-  const open = signal(false);
-  const live = () => props.steps.findLast(running);
-  const label = () => (live() ? "Working…" : summary(props.steps));
+  const open = signal(display().expandTools);
+  /** Reasoning among them unless Appearance hides it. */
+  const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
+  const live = () => steps().findLast(running);
+  const label = () => (live() ? "Working…" : summary(steps()));
   return (
-    <If when={props.steps.length > 1} else={<Each of={props.steps} key="index">{(step) => <StepRow step={step()} onApprove={props.onApprove} />}</Each>}>
+    <If when={steps().length > 1} else={<Each of={steps()} key="index">{(step) => <StepRow step={step()} onApprove={props.onApprove} />}</Each>}>
       <Collapsible
         reveal
         open={open()}
         content={
           <View class="ml-1.5 border-l border-border pl-3">
-            <Each of={props.steps} key="index">{(step) => <StepRow step={step()} onApprove={props.onApprove} />}</Each>
+            <Each of={steps()} key="index">{(step) => <StepRow step={step()} onApprove={props.onApprove} />}</Each>
           </View>
         }
       >

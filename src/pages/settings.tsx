@@ -1,6 +1,8 @@
 // Settings, in pages as T3 Code's: General (what new sessions start with, the
-// composer's Return, notifications), Appearance (the scheme, drawn small in
-// each scheme's own colors, and the accent), one page per provider (installed,
+// composer's Return and follow-ups, notifications), Appearance (a live sample
+// of a turn; the scheme, drawn small in each scheme's own colors, the palette
+// and the accent; text and code sizes, the code font; density and width; what
+// the conversation and the sidebar show), one page per provider (installed,
 // signed in, its default model and mode, per machine), Devices (pairing, the
 // machines paired with), Keyboard (the shortcuts; keyboards only) and About.
 // The desktops show it in a window of its own (a dialog where there are no
@@ -9,9 +11,9 @@
 // and its title bar; phones push a list of the pages, and each page over it as
 // a route of its own.
 import { appInfo, colorScheme, effect, keymap, platform, resource, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup, Switch } from "nsh/base";
+import { ColorPicker, ColorSwatch, NavPage, Radio, RadioGroup, Switch, TextView } from "nsh/base";
 import { Icon } from "nsh-icon";
-import { Check, ChevronRight, Info, Keyboard, Laptop, Link, Monitor, MonitorSmartphone, Moon, Palette, RotateCw, Server, Settings2, Sun, SunMoon, X } from "nsh-icon-lucide";
+import { Check, ChevronDown, ChevronRight, Info, Keyboard, Laptop, Link, Monitor, MonitorSmartphone, Moon, Palette, RotateCcw, RotateCw, Server, Settings2, Sun, SunMoon, X } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import base from "../../theme.json";
 import { pairUrl } from "../sync/server";
@@ -26,20 +28,33 @@ import { currentWindow, isAvailable as hasWindows } from "nsh/desktop";
 import { pairingDialog, phone, sidebar, touch } from "../nav";
 import { forgetMachine } from "./home";
 import {
-  accent,
   accentOf,
   accents,
+  codeFonts,
+  codeSizes,
+  densityChoices,
+  paneChoices,
+  display,
+  followUp,
+  look,
   notifyOn,
+  type Palette as ThemePalette,
+  paletteOf,
+  palettes,
+  proseLeading,
+  proseSizes,
+  resetLook,
   type Scheme,
-  scheme,
   sendKey,
-  setAccent,
+  setDisplay,
+  setFollowUp,
+  setLook,
   setNotifyOn,
-  setScheme,
   setSendKey,
   settingsOpen,
   type SettingsSection,
   settingsSection,
+  typeChoices,
 } from "../settings";
 import { agentIcons } from "../ui/brand-icons";
 import { Button } from "../ui/button";
@@ -327,8 +342,9 @@ function General() {
       <Section title="New sessions" detail="Where a workspace has no sessions yet. After that, each workspace starts with what its last session used.">
         <PerMachine empty="Agents run on a desktop; connect to one under Devices." each={MachineDefaults} />
       </Section>
-      <If when={!touch}>
-        <Section title="Composer">
+      <Section title="Composer">
+        {/* Touch keyboards' Return adds a line: Send is the button. */}
+        <If when={!touch}>
           <Row first label="Send with" detail={sendKey() === "enter" ? `${keymap.label("shift+enter")} adds a line` : `${keymap.label("enter")} adds a line`}>
             <Segmented
               label="Send with"
@@ -340,8 +356,23 @@ function General() {
               onChange={setSendKey}
             />
           </Row>
-        </Section>
-      </If>
+        </If>
+        <Row
+          first={touch}
+          label="Follow-ups"
+          detail={`${followUp() === "steer" ? "A prompt sent while the agent works joins its turn" : "A prompt sent while the agent works waits for its turn to end"}.${touch ? "" : ` ${keymap.label("alt+enter")} does the other.`}`}
+        >
+          <Segmented
+            label="Follow-ups"
+            options={[
+              { id: "steer", label: "Steer" },
+              { id: "queue", label: "Queue" },
+            ]}
+            value={followUp()}
+            onChange={setFollowUp}
+          />
+        </Row>
+      </Section>
       <Section title="Notifications" detail="Only for sessions you are not looking at.">
         <Row first label="Finished" detail="A session finished, or stopped with an error.">
           <Toggle label="Notify when a session finishes" checked={notifyOn().finished} onChange={(finished) => setNotifyOn({ finished })} />
@@ -447,17 +478,17 @@ const schemes: { id: Scheme; label: string; icon: string }[] = [
   { id: "dark", label: "Dark", icon: Moon },
 ];
 
-/** A theme token's value in `mode`, its `var(--…)` references followed. */
-function tokenOf(mode: "light" | "dark", name: string) {
-  const vars: Record<string, string> = base.cssVars[mode];
+/** A palette's token in `mode`, over theme.json's, its `var(--…)` references followed. */
+function tokenOf(palette: ThemePalette, mode: "light" | "dark", name: string) {
+  const vars: Record<string, string> = { ...base.cssVars[mode], ...palette[mode] };
   let value = vars[name];
   while (value?.startsWith("var(--")) value = vars[value.slice(6, -1)];
   return value;
 }
 
-/** Koi drawn small in `mode`'s own colors: the sidebar, a prompt, the agent's lines, the composer with its send button. */
+/** Koi drawn small in `mode`'s own colors and the chosen palette's: the sidebar, a prompt, the agent's lines, the composer with its send button. */
 function Miniature(props: { mode: "light" | "dark"; side?: "left" | "right" }) {
-  const color = (name: string) => tokenOf(props.mode, name);
+  const color = (name: string) => tokenOf(paletteOf(look().palette), props.mode, name);
   const fill = (name: string) => ({ backgroundColor: color(name) });
   return (
     <View class={`absolute inset-y-0 ${props.side === "right" ? "right-0" : "left-0"} w-28 flex-row`} style={fill("background")}>
@@ -474,7 +505,7 @@ function Miniature(props: { mode: "light" | "dark"; side?: "left" | "right" }) {
           <View class="h-1 w-10 rounded-full" style={fill("border")} />
         </View>
         <View class="h-4.5 flex-row items-center justify-end rounded-sm border px-0.5" style={{ ...fill("card"), borderColor: color("border") }}>
-          <View class="size-3 rounded-full" style={{ backgroundColor: accentOf(accent()).color[props.mode] }} />
+          <View class="size-3 rounded-full" style={{ backgroundColor: accentOf(look().accent).color[props.mode] }} />
         </View>
       </View>
     </View>
@@ -496,17 +527,94 @@ function SchemePreview(props: { scheme: Scheme }) {
   );
 }
 
+/** A palette in the scheme shown: its page and sidebar, its text in its three strengths. */
+function PaletteSwatch(props: { palette: ThemePalette }) {
+  const color = (name: string) => tokenOf(props.palette, colorScheme(), name);
+  return (
+    <View class="h-9 w-14 flex-row overflow-hidden rounded-md border" style={{ backgroundColor: color("background"), borderColor: color("border") }}>
+      <View class="w-3.5 border-r" style={{ backgroundColor: color("sidebar"), borderColor: color("sidebar-border") }} />
+      <View class="flex-1 justify-center gap-1 px-1.5">
+        <View class="h-1 w-6 rounded-full" style={{ backgroundColor: color("foreground") }} />
+        <View class="h-1 w-5 rounded-full" style={{ backgroundColor: color("muted-foreground") }} />
+        <View class="h-1 w-3 rounded-full" style={{ backgroundColor: color("faint") }} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Replies as the conversation shows them, at the chosen sizes (`text-prose`, `text-code`), line height
+ * (`proseLeading`) and code font: what session.tsx's Markdown names, so the sample is the real thing.
+ */
+const sampleProse = () => ({
+  root: `gap-2.5 text-(length:--text-prose) ${proseLeading()} text-foreground`,
+  code: "rounded-sm bg-muted px-1 py-px font-mono text-(length:--text-code)",
+  codeBlock: "overflow-hidden rounded-(--radius) border border-line bg-card",
+  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
+});
+const sampleReply = [
+  "The test reads `config.json` from the folder it runs in. Resolve it from the test's own file:",
+  "```ts\nconst config = new URL(\"./config.json\", import.meta.url);\nexpect(await read(config)).toMatchObject({ retries: 3 });\n```",
+].join("\n\n");
+
+/** A turn in small: a prompt in its bubble, a tool call, the reply with code, in the theme and sizes chosen. */
+function Sample() {
+  return (
+    <View accessibilityLabel="Preview" class="gap-3 bg-background p-4">
+      <View class="items-end">
+        <View class="max-w-[85%] rounded-(--radius-pane) bg-secondary px-4 py-2.5">
+          <Text class={`text-(length:--text-prose) ${proseLeading()} text-secondary-foreground`}>Why does the config test fail in CI?</Text>
+        </View>
+      </View>
+      <View class="flex-row items-center gap-1.5">
+        <Icon icon={display().expandTools ? ChevronDown : ChevronRight} size={iconSize.small} class="text-muted-foreground" />
+        <Text class="text-sm text-muted-foreground">Ran bun test config</Text>
+      </View>
+      <TextView markdown={sampleReply} classes={sampleProse()} codeBlockScrollbar={false} />
+    </View>
+  );
+}
+
+/** A choice of sizes in points, from a menu: the system's own where it has menus (iOS, Android). */
+function SizeChoice(props: { label: string; sizes: number[]; value: number; onChange: (size: number) => void }) {
+  return (
+    <Menu
+      refocus={false}
+      items={props.sizes.map((size) => ({ id: String(size), label: `${size} pt`, checked: size === props.value }))}
+      onSelect={(id) => props.onChange(Number(id))}
+      accessibilityLabel={props.label}
+      trigger={<MenuTrigger label={`${props.value} pt`} accessibilityLabel={props.label} chevron />}
+    />
+  );
+}
+
+/** Where each system sets its text size, which every text in Koi follows; macOS has none for apps. */
+const systemTextSize: Record<string, string> = {
+  ios: "Settings › Display & Brightness › Text Size",
+  android: "Settings › Display › Font size",
+  windows: "Settings › Accessibility › Text size",
+  linux: "Your desktop's text scaling",
+  web: "Your browser's text size",
+};
+
 function Appearance() {
+  const chosen = () => look();
+  const codeFont = () => codeFonts.find((font) => font.family === chosen().codeFont) ?? codeFonts[0];
   return (
     <>
-      <Section title="Theme" detail={scheme() === "system" ? "Follows your system's appearance." : undefined}>
+      <Section title="Preview" action={<Button variant="ghost" icon={RotateCcw} label="Reset" accessibilityLabel="Reset appearance" onPress={resetLook} />}>
+        <View class="overflow-hidden rounded-(--radius)">
+          <Sample />
+        </View>
+      </Section>
+      <Section title="Theme" detail={chosen().scheme === "system" ? "Follows your system's appearance." : undefined}>
         <View class="p-4">
           <RadioGroup axis="horizontal" accessibilityLabel="Theme" class="flex-row flex-wrap gap-4">
             <Each of={schemes}>
               {(each) => (
                 <Radio
-                  checked={scheme() === each().id}
-                  onChange={() => setScheme(each().id)}
+                  checked={chosen().scheme === each().id}
+                  onChange={() => setLook({ scheme: each().id })}
                   accessibilityLabel={each().label}
                   class={`group items-center gap-2 rounded-(--radius) ${focusRing}`}
                 >
@@ -524,16 +632,33 @@ function Appearance() {
             </Each>
           </RadioGroup>
         </View>
-      </Section>
-      <Section title="Accent" detail="Buttons, selection and focus rings.">
-        <Row first label={accentOf(accent()).label}>
-          <ColorPicker value={accentOf(accent()).color[colorScheme()]} class="flex-row flex-wrap justify-end gap-2">
+        <Row stacked label="Palette" detail={paletteOf(chosen().palette).detail}>
+          <RadioGroup axis="horizontal" accessibilityLabel="Palette" class="flex-row flex-wrap gap-3">
+            <Each of={palettes}>
+              {(each) => (
+                <Radio
+                  checked={chosen().palette === each().id}
+                  onChange={() => setLook({ palette: each().id })}
+                  accessibilityLabel={each().label}
+                  class={`group items-center gap-1.5 rounded-(--radius) ${focusRing}`}
+                >
+                  <View class="rounded-(--radius) border-2 border-transparent p-0.5 group-checked:border-primary">
+                    <PaletteSwatch palette={each()} />
+                  </View>
+                  <Text class="text-xs text-muted-foreground group-checked:font-medium group-checked:text-foreground">{each().label}</Text>
+                </Radio>
+              )}
+            </Each>
+          </RadioGroup>
+        </Row>
+        <Row label="Accent" detail={`${accentOf(chosen().accent).label}: buttons, selection and focus rings.`}>
+          <ColorPicker value={accentOf(chosen().accent).color[colorScheme()]} class="flex-row flex-wrap justify-end gap-2">
             <Each of={accents}>
               {(each) => (
                 <ColorSwatch
                   color={each().color[colorScheme()]}
                   accessibilityLabel={each().label}
-                  onPress={() => setAccent(each().id)}
+                  onPress={() => setLook({ accent: each().id })}
                   class={`group ${touch ? "size-8" : "size-6"} items-center justify-center rounded-full border border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
@@ -544,6 +669,130 @@ function Appearance() {
               )}
             </Each>
           </ColorPicker>
+        </Row>
+      </Section>
+      <If when={typeChoices}>
+        <Section title="Text" detail={systemTextSize[platform.os] ? `Sizes grow with your system's text size (${systemTextSize[platform.os]}).` : undefined}>
+          <Row first label="Replies" detail="The conversation's text.">
+            <SizeChoice label="Reply text size" sizes={proseSizes} value={chosen().proseSize} onChange={(proseSize) => setLook({ proseSize })} />
+          </Row>
+          <Row label="Line height">
+            <Segmented
+              label="Line height"
+              options={[
+                { id: "comfortable", label: "Relaxed" },
+                { id: "compact", label: "Compact" },
+              ]}
+              value={chosen().leading}
+              onChange={(leading) => setLook({ leading })}
+            />
+          </Row>
+          <Row label="Code" detail="Code blocks, diffs and files.">
+            <SizeChoice label="Code text size" sizes={codeSizes} value={chosen().codeSize} onChange={(codeSize) => setLook({ codeSize })} />
+          </Row>
+          <If when={codeFont()}>
+            {(font) => (
+              <Row label="Code font">
+                <Menu
+                  refocus={false}
+                  items={codeFonts.map((each) => ({ id: each.family, label: each.label, checked: each.family === chosen().codeFont }))}
+                  onSelect={(codeFont) => setLook({ codeFont })}
+                  accessibilityLabel="Code font"
+                  trigger={<MenuTrigger label={font().label} accessibilityLabel="Code font" chevron />}
+                />
+              </Row>
+            )}
+          </If>
+        </Section>
+      </If>
+      <If when={densityChoices}>
+        <Section title="Layout">
+          <Row first label="Density" detail="The height of rows, buttons and fields.">
+            <Segmented
+              label="Density"
+              options={[
+                { id: "comfortable", label: "Comfortable" },
+                { id: "compact", label: "Compact" },
+              ]}
+              value={chosen().density}
+              onChange={(density) => setLook({ density })}
+            />
+          </Row>
+          <If when={paneChoices}>
+            <Row label="Main pane" detail="Inset as an island on the window, or flush beside the sidebar, edge to edge.">
+              <Segmented
+                label="Main pane"
+                options={[
+                  { id: "inset", label: "Inset" },
+                  { id: "flush", label: "Flush" },
+                ]}
+                value={chosen().pane}
+                onChange={(pane) => setLook({ pane })}
+              />
+            </Row>
+          </If>
+          <Row label="Corners" detail="How round buttons, cards and the pane are.">
+            <Segmented
+              label="Corners"
+              options={[
+                { id: "rounded", label: "Rounded" },
+                { id: "subtle", label: "Subtle" },
+                { id: "square", label: "Square" },
+              ]}
+              value={chosen().corners}
+              onChange={(corners) => setLook({ corners })}
+            />
+          </Row>
+          <Row label="Conversation width" detail="How wide replies and the composer grow in a large window.">
+            <Segmented
+              label="Conversation width"
+              options={[
+                { id: "default", label: "Default" },
+                { id: "wide", label: "Wide" },
+              ]}
+              value={chosen().width}
+              onChange={(width) => setLook({ width })}
+            />
+          </Row>
+        </Section>
+      </If>
+      <Section title="Conversation">
+        <Row first label="Show tool calls opened" detail="A turn's commands, edits and searches, with their output.">
+          <Toggle label="Show tool calls opened" checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
+        </Row>
+        <Row label="Show reasoning" detail="The agent's thinking, among its work.">
+          <Toggle label="Show reasoning" checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
+        </Row>
+        <Row label="Wrap long lines" detail="In diffs and files, rather than scrolling sideways.">
+          <Toggle label="Wrap long lines" checked={display().wrapLines} onChange={(wrapLines) => setDisplay({ wrapLines })} />
+        </Row>
+        {/* Phones show one column. */}
+        <If when={!phone}>
+          <Row label="Diffs" detail="Split where the panel is wide enough.">
+            <Segmented
+              label="Diff layout"
+              options={[
+                { id: "unified", label: "Unified" },
+                { id: "split", label: "Split" },
+              ]}
+              value={display().diffLayout}
+              onChange={(diffLayout) => setDisplay({ diffLayout })}
+            />
+          </Row>
+        </If>
+      </Section>
+      <Section title="Sidebar">
+        <Row first label="Times" detail={display().times === "relative" ? "How long ago each session changed." : display().times === "absolute" ? "When each session changed: today's time, else its day." : "Sessions show no time."}>
+          <Segmented
+            label="Session times"
+            options={[
+              { id: "relative", label: "Ago" },
+              { id: "absolute", label: "Time" },
+              { id: "off", label: "Off" },
+            ]}
+            value={display().times}
+            onChange={(times) => setDisplay({ times })}
+          />
         </Row>
       </Section>
     </>

@@ -13,6 +13,8 @@
       "icon-xs": "12px",
       "icon-sm": "14px",
       "icon": "16px",
+      "text-prose": "14px",
+      "text-code": "12px",
       "content-width": "736px",
       "thread-width": "784px",
       "sidebar-width": "272px",
