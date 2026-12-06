@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
 const desktop = { platform: "macos", width: 1000, height: 700 } as const;
-/** The session's row in the sidebar says it needs approval (as does the approval itself, after it). */
-const row = "text:Needs approval >> nth=0";
-const inSidebar = (app: { count(selector: string): number }) => app.count("text:Needs approval") === 2;
+/** The session's row in the sidebar: its mark says it needs approval (the approval itself says so in words). */
+const row = "label:Needs approval >> nth=0";
+const inSidebar = (app: { count(selector: string): number }) => app.count("label:Needs approval") > app.count("text:Needs approval");
 
 test("a workspace's New session opens the draft, which its first prompt makes a session; its context menu deletes it", async () => {
   const app = await open("./sidebar.preview.tsx", desktop);
@@ -35,10 +35,12 @@ test("a workspace folds its sessions away, and the search field narrows them by 
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
   await app.waitUntil(() => inSidebar(app));
+  // Folded, its row goes (its age with it), and the heading's mark carries the session's state.
   await app.press("label:Collapse work");
-  await app.waitUntil(() => !inSidebar(app));
+  await app.waitFor("text:now", { state: "gone" });
+  expect(inSidebar(app)).toBe(true);
   await app.press("label:Expand work");
-  await app.waitUntil(() => inSidebar(app));
+  await app.waitFor("text:now");
   await app.type("label:Search sessions", "nothing like it");
   await app.waitFor("text:/No sessions match/");
   await app.press("label:Clear search");

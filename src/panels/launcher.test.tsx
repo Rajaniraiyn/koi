@@ -8,7 +8,7 @@ const app = () => open("./launcher.preview.tsx", { platform: "linux", width: 120
 test("the panels it offers open; Changes and Terminal with their shortcuts; without a session no plan or subagents", async () => {
   const shown = await app();
   for (const title of ["Changes", "Files", "Terminal", "Browser"]) await shown.waitFor(`id:wide >> role:button[${title}]`);
-  expect(shown.shows("id:wide >> text:Ctrl+D")).toBe(true);
+  expect(shown.shows("id:wide >> label:Ctrl+D")).toBe(true);
   await shown.press("id:wide >> role:button[Files]");
   await shown.waitFor('text:Opened: {"kind":"files"}');
   await shown.press("id:narrow >> role:button[Terminal]");

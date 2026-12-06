@@ -14,6 +14,7 @@ import { persisted } from "../lib/persisted";
 import { hosts } from "../sync/machines";
 import { addWorkspaceOn, folderName, isScratch, startIn, stateOf } from "../sidebar/model";
 import { StateMark } from "../sidebar/state-mark";
+import { Shortcut } from "../ui/shortcut";
 import { ago, fullTime } from "../ui/age";
 import { Tip } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -127,7 +128,7 @@ export function CommandPalette() {
               </View>
               <If when={row()?.state}>{(state) => <StateMark state={state()} />}</If>
               <If when={row()?.age}>{(age) => <If when={ago(age())}>{(text) => <Text tooltip={<Tip label={fullTime(age())} />} class="min-w-8 text-right text-xs text-muted-foreground tabular-nums">{text()}</Text>}</If>}</If>
-              <If when={entry.shortcutLabel}>{(label) => <Text class="text-xs text-muted-foreground">{label()}</Text>}</If>
+              <If when={entry.shortcutLabel}>{(label) => <Shortcut label={label()} />}</If>
             </View>
           );
         }}

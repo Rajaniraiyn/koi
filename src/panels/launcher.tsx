@@ -18,6 +18,7 @@ import type { PanelKind, Tile, Where } from "./kind";
 import type { Panel } from "./kinds";
 import { keys } from "../app/keys";
 import { focusRing } from "../ui/states";
+import { Shortcut } from "../ui/shortcut";
 
 /** The launcher's width from which its tiles are a grid, and from which a row of the grid holds three. */
 const gridWidth = { two: 400, three: 640 };
@@ -96,14 +97,14 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
                       </View>
                       <If when={columns() > 1}>
                         <View class="flex-1" />
-                        <If when={shortcut(offer().tile)}>{(label) => <Text class="text-xs text-faint">{label()}</Text>}</If>
+                        <If when={shortcut(offer().tile)}>{(label) => <Shortcut label={label()} />}</If>
                       </If>
                     </View>
                     <View class={columns() === 1 ? "flex-1 gap-0.5" : "gap-0.5"}>
                       <Text class="text-sm font-medium text-foreground">{offer().name}</Text>
                       <Text class="line-clamp-2 text-xs text-muted-foreground">{offer().tile.hint(props)}</Text>
                     </View>
-                    <If when={columns() === 1 ? shortcut(offer().tile) : undefined}>{(label) => <Text class="text-xs text-faint">{label()}</Text>}</If>
+                    <If when={columns() === 1 ? shortcut(offer().tile) : undefined}>{(label) => <Shortcut label={label()} />}</If>
                   </Button>
                 </View>
               );

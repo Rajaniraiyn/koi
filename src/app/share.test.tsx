@@ -25,7 +25,7 @@ test("every way to share a transcript points the share sheet somewhere: the menu
   await until(() => anchors.length === 1);
 
   // The sidebar row's context menu (the system's): the row.
-  await app.rightClick("text:Needs approval >> nth=0");
+  await app.rightClick("label:Needs approval >> nth=0");
   await app.chooseMenuItem("Share transcript");
   await until(() => anchors.length === 2);
 

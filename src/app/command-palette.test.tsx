@@ -104,8 +104,8 @@ test("in a browser the commands Alt's keystrokes, the browser keeping Mod+N and 
   await app.keyboard.press("mod+k");
   await app.type("label:Search commands", "toggle sidebar");
   await app.waitFor(`${palette} >> text:Toggle sidebar`);
-  expect(app.shows(`${palette} >> text:/Alt.*B|⌥B/`)).toBe(true);
-  expect(app.shows(`${palette} >> text:/Ctrl\\+B|⌘B/`)).toBe(false);
+  expect(app.shows(`${palette} >> label:/Alt\\+B|⌥B/`)).toBe(true);
+  expect(app.shows(`${palette} >> label:/Ctrl\\+B|⌘B/`)).toBe(false);
 });
 
 test("on Windows an approval's primary action comes first", async () => {

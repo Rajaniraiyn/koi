@@ -22,7 +22,7 @@ import { Spinner } from "../ui/spinner";
 import { revealed } from "../ui/states";
 import { SwipeRow } from "../ui/swipe-row";
 import { deleteSession, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
-import { addWorkspaceOn, drafting, folderName, severalMachines, sessionsIn, startIn, stateLabels, stateOf, urgency } from "./model";
+import { addWorkspaceOn, drafting, folderName, severalMachines, sessionsIn, startIn, stateOf, urgency } from "./model";
 import { StateMark } from "./state-mark";
 
 /** Sessions a workspace lists before "Show more". */
@@ -175,7 +175,7 @@ function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) 
 
 /**
  * A session's row: its state's mark (or a pencil for an unsent draft), its title (or that draft's first line while it
- * has none) and its age; waiting on an approval, it says so in the warn color in place of the age.
+ * has none) and its age. The mark's shape tells its state (`state-mark.tsx`), so the title keeps the row's room.
  */
 function SessionRow(props: { host: Host; session: () => SessionInfo }) {
   const host = props.host;
@@ -197,19 +197,12 @@ function SessionRow(props: { host: Host; session: () => SessionInfo }) {
             </If>
           }
           trailing={
-            <If
-              when={state() === "approval"}
-              else={
-                <If when={ago(session().updated)}>
-                  {(age) => (
-                    <View tooltip={<Tip label={fullTime(session().updated)} />}>
-                      <Text class="text-xs text-faint tabular-nums">{age()}</Text>
-                    </View>
-                  )}
-                </If>
-              }
-            >
-              <Text class="text-xs font-medium text-warn">{stateLabels.approval}</Text>
+            <If when={ago(session().updated)}>
+              {(age) => (
+                <View tooltip={<Tip label={fullTime(session().updated)} />}>
+                  <Text class="text-xs text-faint tabular-nums">{age()}</Text>
+                </View>
+              )}
             </If>
           }
         />

@@ -41,9 +41,9 @@ test("a session's transcript goes to the share sheet", async () => {
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
-  await app.waitFor("text:Needs approval >> nth=0");
+  await app.waitFor("label:Needs approval >> nth=0");
   await app.fake("nsh-extra/share", "answer", [{ action: "shared" }]);
-  await app.rightClick("text:Needs approval >> nth=0");
+  await app.rightClick("label:Needs approval >> nth=0");
   await app.chooseMenuItem("Share transcript");
   const shares = async () => (await app.fake("nsh-extra/share", "shares")) as { title: string; text: string }[];
   for (let i = 0; i < 50 && !(await shares()).length; i++) await new Promise((resolve) => setTimeout(resolve, 20));

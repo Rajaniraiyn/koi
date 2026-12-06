@@ -16,6 +16,7 @@ import { focusComposer } from "../app/focus";
 import { settingsOpen } from "../app/nav";
 import { Button, IconButton } from "../ui/button";
 import { SearchField } from "../ui/input";
+import { Shortcut } from "../ui/shortcut";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { TitleBar } from "../ui/title-bar";
@@ -118,7 +119,7 @@ export function Sidebar(props: { floating?: boolean; children?: JSX.Element }) {
           accessibilityLabel="Settings"
           trailing={
             <If when={!touch}>
-              <Text class="text-xs text-faint">{keymap.label(keys.settings)}</Text>
+              <Shortcut label={keymap.label(keys.settings)} />
             </If>
           }
         />

@@ -11,6 +11,7 @@ import { Button as Base, Tooltip } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { glyph } from "./glyph";
 import { control, controlHeight, iconSize, tiny } from "./scale";
+import { Shortcut } from "./shortcut";
 import { focusRing, hover } from "./states";
 import { windows } from "../lib/platform";
 
@@ -19,7 +20,7 @@ export const Tip = (props: { label: string; shortcut?: string; detail?: string }
   <Tooltip class="max-w-72 gap-0.5 rounded-(--radius-control) border border-border bg-popover px-2 py-1 shadow-sm">
     <View class="flex-row gap-2">
       <Text class="shrink text-xs text-popover-foreground">{props.label}</Text>
-      <If when={props.shortcut}>{(shortcut) => <Text class="text-xs text-faint">{keymap.label(shortcut())}</Text>}</If>
+      <If when={props.shortcut}>{(shortcut) => <Shortcut label={keymap.label(shortcut())} />}</If>
     </View>
     <If when={props.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
   </Tooltip>
