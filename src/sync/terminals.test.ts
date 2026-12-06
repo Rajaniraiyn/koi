@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { createHost, type TerminalEvent } from "../host";
-import type { Pty } from "../terminal/pty";
+import type { Pty } from "../native/pty";
 import { type Admit, connect, loopback, serve } from ".";
 import { echoHarnesses, until } from "./testing";
 

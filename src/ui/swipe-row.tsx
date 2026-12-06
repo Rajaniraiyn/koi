@@ -9,8 +9,8 @@ import { createAnimatedValue, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import type { JSX } from "nsh/jsx-runtime";
-import { phone, touch } from "../nav";
 import { iconSize } from "./scale";
+import { phone, touch } from "../lib/platform";
 
 export function SwipeRow(props: { label: string; icon: string; onAction: () => void; children: JSX.Element }) {
   if (!touch) return props.children;

@@ -2,11 +2,11 @@
 // chevron, a check) are drawn as its characters instead. `glyph(icon)` is the
 // character for an icon in a terminal (undefined elsewhere, or for an icon with
 // none); `Glyph` draws one or the other.
-import { platform, Text } from "nsh";
+import { Text } from "nsh";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown, ChevronRight, Ellipsis, PanelLeft, PanelLeftOpen, Plus, Settings, SquarePen, X } from "nsh-icon-lucide";
+import { terminal } from "../lib/platform";
 
-export const terminal = platform.idiom === "terminal";
 
 const glyphs: Record<string, string> = {
   [Plus]: "+",

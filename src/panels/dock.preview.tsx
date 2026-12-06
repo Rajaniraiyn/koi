@@ -7,12 +7,12 @@
 // the panels' shortcuts work as in the app.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { CommandPalette } from "../components/command-palette";
-import { Workspace } from "../components/workspace";
+import { CommandPalette } from "../app/command-palette";
+import { Workspace } from "../app/workspace";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { openSession } from "../nav";
-import type { Pty } from "../terminal/pty";
+import { openSession } from "../app/nav";
+import type { Pty } from "../native/pty";
 import { PanelDock } from "./dock";
 import { newPanelId, openPanel, type Panel } from "./index";
 

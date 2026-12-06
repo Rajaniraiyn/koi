@@ -47,12 +47,11 @@ import {
   SquareTerminal,
   X,
 } from "nsh-icon-lucide";
-import { keys } from "../components/command-palette";
+import { keys } from "../app/command-palette";
 import type { Host } from "../host";
-import { nameOf, normalize } from "../links";
-import { island, phone, touch } from "../nav";
+import { nameOf, normalize } from "../app/links";
 import { focusRing } from "../ui/focus-ring";
-import { Glyph, terminal } from "../ui/glyph";
+import { Glyph } from "../ui/glyph";
 import { IconButton, Tip } from "../ui/icon-button";
 import { iconSize, small } from "../ui/scale";
 import { insetPanes, paneClass, paneTop, TitleBar } from "../ui/title-bar";
@@ -85,6 +84,7 @@ import { gripClass } from "./parts";
 import { PlanPanel } from "./plan";
 import { SubagentPanel } from "./subagent";
 import { TerminalPanel } from "./terminal";
+import { island, phone, terminal, touch } from "../lib/platform";
 
 /** A page's host (`localhost:3000`), or the address as given when it is not a URL. */
 const pageName = (url: string) => {

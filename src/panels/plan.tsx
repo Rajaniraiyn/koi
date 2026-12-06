@@ -3,7 +3,7 @@
 // agent live as the card over the composer does (src/components/todos.tsx).
 import { Scroll, Text, View } from "nsh";
 import { ListTodo } from "nsh-icon-lucide";
-import { latestPlan, progressOf, TodoList } from "../components/todos";
+import { latestPlan, progressOf, TodoList } from "../conversation/todos";
 import type { Host } from "../host";
 import type { Panel } from ".";
 import { State } from "./parts";

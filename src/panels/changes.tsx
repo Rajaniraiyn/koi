@@ -13,13 +13,12 @@ import { computed, effect, resource, Scroll, signal, Text, token, View } from "n
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronRight, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
-import { Counts, shortPath } from "../components/tool";
+import { Counts, shortPath } from "../conversation/tool";
 import type { ChangedFile, Changes, Host } from "../host";
 import { patchFiles } from "../host/files";
 import type { AgentPart } from "../host/messages";
-import { folderOf, nameOf, normalize } from "../links";
-import { touch } from "../nav";
-import { display } from "../settings";
+import { folderOf, nameOf, normalize } from "../app/links";
+import { display } from "../settings/preferences";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { IconButton } from "../ui/icon-button";
@@ -27,6 +26,7 @@ import { iconSize, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { openPanelIn, type Panel } from ".";
 import { gripClass, messageOf, PanelBar, Segmented, State } from "./parts";
+import { touch } from "../lib/platform";
 
 /** How wide the panel is before the diff shows side by side, and before the file list sits beside it. */
 const splitWidth = 760;

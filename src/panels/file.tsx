@@ -11,8 +11,8 @@ import { Clipboard, computed, effect, Image, resource, Scroll, signal, Text, tok
 import { Editor, type EditorRef, TextView } from "nsh/base";
 import { Copy, ExternalLink, FileQuestion, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { FileContent, Host } from "../host";
-import { followLink, folderOf, nameOf, normalize, openExternally } from "../links";
-import { display } from "../settings";
+import { followLink, folderOf, nameOf, normalize, openExternally } from "../app/links";
+import { display } from "../settings/preferences";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Spinner } from "../ui/spinner";

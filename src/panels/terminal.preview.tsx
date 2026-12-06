@@ -7,7 +7,7 @@ import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import type { Pty } from "../terminal/pty";
+import type { Pty } from "../native/pty";
 import { keyOf, openPanelIn, type Panel, panelsIn, panelTitle, setPanelsIn } from "./index";
 import { TerminalPanel } from "./terminal";
 

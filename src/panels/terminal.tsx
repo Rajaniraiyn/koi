@@ -16,11 +16,11 @@ import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { touch } from "../nav";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/focus-ring";
 import { iconSize, small } from "../ui/scale";
 import { keyOf, type Panel, panelsIn, setPanelTitle } from ".";
+import { touch } from "../lib/platform";
 
 /** The host's terminal each panel shows, by host, workspace and panel: what a panel shown again attaches to. */
 const opened = new Map<string, string>();

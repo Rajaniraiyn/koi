@@ -7,8 +7,8 @@ import { Text, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { focusRing } from "./focus-ring";
-import { terminal } from "./glyph";
 import { controlHeight } from "./scale";
+import { terminal } from "../lib/platform";
 
 export const rowHeight = controlHeight;
 

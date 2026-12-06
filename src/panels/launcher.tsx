@@ -14,18 +14,17 @@ import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "nsh-icon";
 import { Bot, FileDiff, FilePen, FileText, FolderTree, Globe, ListTodo, SquareTerminal } from "nsh-icon-lucide";
-import { keys } from "../components/command-palette";
-import { latestPlan, progressOf } from "../components/todos";
-import { changesOf, resolvePath, runFacts, runLive, shortPath, subagentStates } from "../components/tool";
+import { keys } from "../app/command-palette";
+import { latestPlan, progressOf } from "../conversation/todos";
+import { changesOf, resolvePath, runFacts, runLive, shortPath, subagentStates } from "../conversation/tool";
 import type { Host } from "../host";
 import { type AgentMessage, subagentsIn } from "../host/messages";
-import { folderOf, nameOf } from "../links";
-import { phone } from "../nav";
+import { folderOf, nameOf } from "../app/links";
 import { focusRing } from "../ui/focus-ring";
-import { terminal } from "../ui/glyph";
 import { Input } from "../ui/input";
 import { controlHeight, iconSize } from "../ui/scale";
 import { newPanelId, type Panel } from ".";
+import { phone, terminal } from "../lib/platform";
 
 /** The launcher's width from which its tiles are a grid, and from which a row of the grid holds three. */
 const gridWidth = { two: 400, three: 640 };

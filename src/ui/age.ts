@@ -4,7 +4,7 @@
 // the whole date and time, for a tooltip. Settings' Times can show the time
 // itself instead (today's time, else the day), or none.
 import { locale, signal } from "nsh";
-import { display } from "../settings";
+import { display } from "../settings/preferences";
 
 const now = signal(Date.now());
 setInterval(() => now.set(Date.now()), 30_000);

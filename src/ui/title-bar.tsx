@@ -17,11 +17,10 @@ import { platform, token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
 import { currentWindow, isAvailable as hasWindow, type WindowRef } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
-import { island, narrow, touch } from "../nav";
-import { look } from "../settings";
+import { narrow } from "../app/nav";
+import { look } from "../settings/preferences";
+import { island, touch } from "../lib/platform";
 
-/** The window has a system material behind it: macOS's sidebar material, Windows 11's Mica Alt (GTK draws none). */
-export const material = platform.os === "macos" || platform.os === "windows";
 
 /** A control's height, a pointer's or a finger's. */
 const control = () => token(touch ? "control-touch" : "control");

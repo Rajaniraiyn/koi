@@ -16,8 +16,8 @@ import {
   type PermissionMode,
   type SlashCommand,
 } from "../harness";
-import { type FileEntry, type FileMatch, findFiles, listFiles } from "../find";
-import { type Pty, spawnShell } from "../terminal/pty";
+import { type FileEntry, type FileMatch, findFiles, listFiles } from "../native/find";
+import { type Pty, spawnShell } from "../native/pty";
 import { Chat, type ChatView } from "./chat-state";
 import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
 import { type TerminalEvent, terminals } from "./terminals";

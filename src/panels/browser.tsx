@@ -16,14 +16,14 @@ import { cleanup, effect, openUrl, platform, signal, Text, View, WebView, type W
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, TriangleAlert, X } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { isLocalPage, pageUrl, unreachable } from "../links";
-import { touch } from "../nav";
+import { isLocalPage, pageUrl, unreachable } from "../app/links";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { iconSize, small } from "../ui/scale";
 import { keyOf, type Panel, panelsIn, setPanelTitle } from ".";
 import { State } from "./parts";
+import { touch } from "../lib/platform";
 
 /** Where each browser panel is (by its id), so a panel shown again opens the page it left. */
 const pages = new Map<string, string>();

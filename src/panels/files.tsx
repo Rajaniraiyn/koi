@@ -15,10 +15,8 @@ import { Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { FileText, Folder, FolderOpen, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
 import type { FileEntry, FileMatch, Host } from "../host";
-import { revealExternally } from "../links";
-import { touch } from "../nav";
+import { revealExternally } from "../app/links";
 import { Button } from "../ui/button";
-import { terminal } from "../ui/glyph";
 import { IconButton } from "../ui/icon-button";
 import { Input } from "../ui/input";
 import { ContextMenu, type MenuAction } from "../ui/menu";
@@ -27,6 +25,7 @@ import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import { openPanelIn, type Panel } from ".";
 import { messageOf, PanelBar, State } from "./parts";
+import { terminal, touch } from "../lib/platform";
 
 /** A change's letter's color, as the changes panel's. */
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };

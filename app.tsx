@@ -13,18 +13,18 @@
 // Mod+Shift+M) are shown on their items too: a keystroke goes to a binding
 // first and to the menu only when nothing bound it, so it runs once either way.
 // Its presence outside the window (badge, tray, taskbar, hide on close): src/presence.ts.
-import { effect, mount, platform } from "nsh";
+import { effect, mount } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
-import { commands, type Entry, keys, panelCommands, sessionCommands, showCommands, togglePalette } from "./src/components/command-palette";
-import { App, material } from "./src/components/shell";
-import { hosts } from "./src/machines";
-import { openSettings } from "./src/nav";
-import { addWorkspace } from "./src/pages/home";
-import { hideMain, hidesOnClose, showPresence } from "./src/presence";
+import { commands, type Entry, keys, panelCommands, sessionCommands, showCommands, togglePalette } from "./src/app/command-palette";
+import { App } from "./src/app/shell";
+import { hosts } from "./src/sync/machines";
+import { openSettings } from "./src/app/nav";
+import { addWorkspace } from "./src/sidebar/sidebar";
+import { hideMain, hidesOnClose, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
 import { appKey, composerKey } from "./src/ui/app-keys";
+import { mac, material } from "./src/lib/platform";
 
-const mac = platform.os === "macos";
 
 showPresence(hosts);
 

@@ -12,8 +12,9 @@ import { cleanup, keyboardFrame, Overlay, platform, safeArea, signal, Text, toke
 import { Toast, ToastManager, ToastStack } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { AlertCircle, Check } from "nsh-icon-lucide";
-import { phone, sidebarDocked, sidebarWidth } from "../nav";
+import { sidebarDocked, sidebarWidth } from "../app/nav";
 import { iconSize } from "./scale";
+import { phone } from "../lib/platform";
 
 export type Tone = "error";
 

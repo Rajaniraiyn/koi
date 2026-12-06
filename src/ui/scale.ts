@@ -2,7 +2,7 @@
 // a pointer's or a finger's, and icon sizes. Components name these rather than
 // numbers of their own.
 import { token } from "nsh";
-import { touch } from "../nav";
+import { touch } from "../lib/platform";
 
 /** Control heights, as height classes: buttons, fields, rows (`control`), a sidebar's group label (`small`), an icon inside a row (`tiny`). */
 export const control = touch ? "h-(--control-touch) min-w-(--control-touch)" : "h-(--control) min-w-(--control)";

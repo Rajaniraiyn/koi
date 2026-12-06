@@ -17,11 +17,12 @@ import { ContextMenu as BaseContextMenu, Menu as BaseMenu, MenuButton, type Menu
 import { isAvailable as hasSystemMenus, Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "nsh-icon";
 import { Check, ChevronDown } from "nsh-icon-lucide";
-import { focusComposer } from "../focus";
+import { focusComposer } from "../app/focus";
 import { focusRing } from "./focus-ring";
-import { Glyph, terminal } from "./glyph";
+import { Glyph } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { control, controlHeight, iconSize } from "./scale";
+import { terminal } from "../lib/platform";
 
 /**
  * Whose menus these are: `"desktop"` where the OS pops up its own context menu (macOS, Windows, Linux),

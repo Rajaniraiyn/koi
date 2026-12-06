@@ -3,7 +3,7 @@
 // phone that pairs, a mirror that reconnects) draws the screen it missed. The
 // tail counts from the shell's start: a subscriber that saw part of it (by
 // `from`) gets only the rest.
-import type { Pty } from "../terminal/pty";
+import type { Pty } from "../native/pty";
 
 /** What a terminal's subscriber hears: output, then (last) how its shell exited. */
 export type TerminalEvent = { data: string } | { exit: number | null };

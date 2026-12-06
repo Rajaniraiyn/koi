@@ -19,7 +19,7 @@
 import { signal, windowSize } from "nsh";
 import type { DockAreaLayout, DockNode } from "nsh/base";
 import type { Host } from "../host";
-import { phone } from "../nav";
+import { phone } from "../lib/platform";
 
 /** What a panel shows. */
 export type Panel =
