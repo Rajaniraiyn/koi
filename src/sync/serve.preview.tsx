@@ -4,7 +4,8 @@ import { effect, mount, Text, View } from "nsh";
 import { homedir } from "os";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { listen, pairUrl } from "./pairing-server";
+import { pairUrl } from "../host/pairing";
+import { listen } from "./pairing-server";
 
 // The home folder: there on every desktop, and the echo harness only reads it.
 const workspace = homedir();

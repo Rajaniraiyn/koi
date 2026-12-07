@@ -1,19 +1,22 @@
 // Add a machine: a Koi from its address and code (a failed pairing link opens it filled in), or an
 // SSH machine from `~/.ssh/config` or a typed `user@host`, used through the Koi there or its own
 // claude and codex. Only devices that run agents (`hostsAgents`) reach SSH machines.
-import { effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { batch, computed, effect, resource, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
 import { Fish, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
+import { parsePairingLink } from "../host/pairing";
 import { messageOf } from "../lib/errors";
-import { cameraAvailable } from "../composer/images";
-import { hostsAgents } from "../lib/traits";
+import { hardwareKeyboard, inputListeners } from "../lib/input";
+import { conventions, hostsAgents } from "../lib/traits";
 import { Segmented } from "../ui/segmented";
 import type { SshMode } from "../sync/machine";
 import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "./machines";
+import { sheeted } from "../ui/actions";
 import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { BottomSheet } from "../ui/sheet";
 import { focusRing, hover, press } from "../ui/states";
 import { pairingDialog } from "./nav";
 import { defaultPort } from "../sync/pairing-server";
@@ -26,6 +29,7 @@ export type MachineCalls = {
   addSsh: typeof addSsh;
 };
 const machineCalls: MachineCalls = { pair, sshTargets, probeSsh, addSsh };
+const pairingLinkPrefix = /^koi:\/\//i;
 
 type Way = "koi" | "ssh";
 const ways = [
@@ -60,26 +64,41 @@ const modes = (koi: boolean): Choice<SshMode>[] => [
   { id: "system", label: "Use its claude and codex from here", detail: "Sessions are kept on this device. The machine needs ssh, git and the agents." },
 ];
 
-const close = () => pairingDialog.set(undefined);
-
 export function AddMachineDialog(props: { calls?: MachineCalls }) {
   const calls = () => props.calls ?? machineCalls;
+  const open = computed(() => pairingDialog() === "connect");
+  const form = computed<"sheet" | "dialog" | undefined>((was) =>
+    open() ? (was ?? (untracked(sheeted) ? "sheet" : "dialog")) : undefined,
+  );
+  const close = () => {
+    if (open()) pairingDialog.set(undefined);
+  };
   const way = signal<Way>("koi");
+  const ssh = () => way() === "ssh";
   const address = signal("");
   const code = signal("");
   const target = signal("");
-  const targets = signal<string[]>([]);
   const found = signal<{ target: string; koi: boolean }>();
   const mode = signal<SshMode>("system");
   const error = signal("");
   /** What the dialog is doing now, as its button says. */
   const busy = signal<string>();
+  let revision = 0;
+  const edit = (change: () => void) => batch(() => {
+    revision++;
+    error.set("");
+    change();
+  });
+  effect(() => {
+    if (open()) return () => { revision++; };
+  });
 
   // A failed pairing link opens the dialog with what it carried and why it failed.
   effect(() => {
     const failed = pairingLinkFailure();
     if (!failed) return;
-    untracked(() => {
+    batch(() => {
+      revision++;
       way.set("koi");
       address.set(failed.address);
       code.set(failed.code);
@@ -87,77 +106,93 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
       pairingLinkFailure.set(undefined);
     });
   });
-  // `~/.ssh/config`'s hosts, asked once the SSH way is shown.
-  let asked = false;
-  effect(() => {
-    if (way() !== "ssh" || pairingDialog() !== "connect" || asked) return;
-    asked = true;
-    void untracked(calls)
-      .sshTargets()
-      .then(targets.set, () => {});
-  });
+  // The configured hosts are optional. A typed destination still works if the listing fails.
+  const targets = resource<boolean, string[]>(() => open() && ssh(), () => calls().sshTargets(), { initialValue: [] });
 
   const done = () => {
-    close();
     for (const field of [address, code, target]) field.set("");
     found.set(undefined);
-    error.set("");
+    close();
   };
-  /** Runs `work` as `what`, showing its failure under the fields. */
-  const run = (what: string, work: () => Promise<unknown>) => {
-    if (busy()) return;
-    busy.set(what);
-    error.set("");
-    return work()
-      .catch((reason) => error.set(messageOf(reason)))
-      .finally(() => busy.set(undefined));
+  const run = async <T,>(what: string, work: () => Promise<T>, apply: (result: T) => void) => {
+    if (!open() || busy()) return;
+    const started = revision;
+    const current = () => open() && revision === started;
+    batch(() => {
+      busy.set(what);
+      error.set("");
+    });
+    try {
+      const result = await work();
+      if (current()) batch(() => apply(result));
+    } catch (reason) {
+      if (current()) error.set(messageOf(reason));
+    } finally {
+      busy.set(undefined);
+    }
   };
 
-  const connect = () => {
-    const [where, secret] = [address().trim(), code().trim()];
-    if (where && secret) void run("Connecting…", () => calls().pair(where, secret).then(done));
+  const endpoint = () => {
+    const value = address().trim();
+    return pairingLinkPrefix.test(value) ? "" : value;
   };
+  const connect = () => {
+    const [where, secret] = [endpoint(), code().trim()];
+    if (where && secret) void run("Connecting…", () => calls().pair(where, secret), done);
+  };
+  const enterAddress = (value: string) => edit(() => {
+    if (!pairingLinkPrefix.test(value.trimStart())) {
+      address.set(value);
+      return;
+    }
+    const link = parsePairingLink(value);
+    if (!link) {
+      address.set(value);
+      error.set("This pairing link is invalid.");
+      return;
+    }
+    address.set(link.address);
+    code.set(link.code);
+  });
+  const chooseTarget = (value: string) => edit(() => {
+    target.set(value);
+    found.set(undefined);
+  });
   const check = (typed: string) => {
     const chosen = typed.trim();
-    if (!chosen) return;
-    target.set(chosen);
-    found.set(undefined);
-    void run("Checking…", () =>
-      calls()
-        .probeSsh(chosen)
-        .then(({ koi }) => {
-          // The destination changed meanwhile.
-          if (target() !== chosen) return;
-          found.set({ target: chosen, koi });
-          mode.set(koi ? "koi" : "system");
-        }),
-    );
+    if (!chosen || busy()) return;
+    chooseTarget(chosen);
+    void run("Checking…", () => calls().probeSsh(chosen), ({ koi }) => {
+      found.set({ target: chosen, koi });
+      mode.set(koi ? "koi" : "system");
+    });
   };
   const add = () => {
     const at = found();
-    if (at) void run("Adding…", () => calls().addSsh(at.target, mode()).then(done));
+    if (at) void run("Adding…", () => calls().addSsh(at.target, mode()), done);
   };
 
-  const ssh = () => way() === "ssh";
   const submit = () => (!ssh() ? connect() : found() ? add() : check(target()));
-  const ready = () => (ssh() ? !!target().trim() : !!address().trim() && !!code().trim());
-  const primary = () => (!ssh() ? "Connect" : found() ? "Add" : "Continue");
+  const ready = () => (ssh() ? !!target().trim() : !!endpoint() && !!code().trim());
+  const primary = () => busy() ?? (!ssh() ? "Connect" : found() ? "Add" : "Continue");
 
-  return (
-    <Dialog open={pairingDialog() === "connect"} onClose={close} accessibilityLabel="Add a machine">
-      <Text class="text-lg font-semibold text-foreground">Add a machine</Text>
+  const title = "Add a machine";
+  const body = () => (
+    <>
+      <Text role="header" class="text-lg font-semibold text-foreground">{title}</Text>
       <If when={hostsAgents}>
-        <Segmented label="Way to add a machine" options={ways} value={way()} onChange={(id) => (way.set(id), error.set(""))} />
+        <Segmented label="Way to add a machine" options={ways} value={way()} onChange={(id) => edit(() => way.set(id))} />
       </If>
       <If
         when={ssh()}
         else={
           <>
-            <Text class="text-sm text-muted-foreground">{/* A capability, not a device: any device with a camera can scan (a tablet is not a phone). */}
-            {cameraAvailable() ? "On that machine, Show pairing code gives its address and code. Or scan its QR code with this device's camera." : "On that machine, Show pairing code gives its address and code."}</Text>
+            <Text class="text-sm text-muted-foreground">
+              Enter the address and code shown on the other machine, or paste its pairing link into Address.
+            </Text>
             <Input
               value={address()}
-              onChange={({ value }) => (address.set(value), error.set(""))}
+              onChange={({ value }) => enterAddress(value)}
               onSubmit={connect}
               placeholder={`Address (192.168.1.20:${defaultPort})`}
               accessibilityLabel="Address"
@@ -165,22 +200,22 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="go"
-              autoFocus={!address()}
+              autoFocus={hardwareKeyboard() && !address()}
             />
-            <Input value={code()} onChange={({ value }) => (code.set(value), error.set(""))} onSubmit={connect} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus={Boolean(address())} />
+            <Input value={code()} onChange={({ value }) => edit(() => code.set(value))} onSubmit={connect} placeholder="Pairing code" accessibilityLabel="Pairing code" keyboardType="number-pad" returnKeyType="go" autoFocus={hardwareKeyboard() && Boolean(address())} />
           </>
         }
       >
         <Text class="text-sm text-muted-foreground">Koi connects with this machine's ssh, so your ~/.ssh/config, keys and agent apply. Pick a host, or type user@host.</Text>
-        <If when={targets().length}>
+        <If when={targets().length > 0}>
           <Scroll class="max-h-40">
             <Choices label="Hosts" options={targets().map((id) => ({ id, label: id }))} value={target()} onChange={check} />
           </Scroll>
         </If>
         <Input
           value={target()}
-          onChange={({ value }) => (target.set(value), found.set(undefined), error.set(""))}
-          onSubmit={() => check(target())}
+          onChange={({ value }) => chooseTarget(value)}
+          onSubmit={submit}
           placeholder="user@host"
           accessibilityLabel="SSH destination"
           autoCapitalize="none"
@@ -190,16 +225,40 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
         <If when={found()}>
           {(at) => (
             <View class="gap-1.5">
-              <Text class="text-sm text-muted-foreground">{at().koi ? `Koi runs on ${at().target}.` : `Koi does not run on ${at().target}.`}</Text>
-              <Choices label="How to use it" options={modes(at().koi)} value={mode()} onChange={mode.set} />
+              <Text accessibilityLiveRegion="polite" class="text-sm text-muted-foreground">{at().koi ? `Koi runs on ${at().target}.` : `Koi does not run on ${at().target}.`}</Text>
+              <Choices label="How to use it" options={modes(at().koi)} value={mode()} onChange={(value) => edit(() => mode.set(value))} />
             </View>
           )}
         </If>
       </If>
-      <If when={error()}>{(text) => <Text class="text-sm text-destructive">{text()}</Text>}</If>
-      <View class="flex-row items-center justify-end gap-2">
-        {inDialogOrder([<Button label="Cancel" onPress={close} />, <Button variant="primary" label={busy() ?? primary()} disabled={!ready() || !!busy()} onPress={submit} />])}
-      </View>
-    </Dialog>
+      <If when={error()}>{(text) => <Text accessibilityLiveRegion="polite" class="text-sm text-destructive">{text()}</Text>}</If>
+    </>
+  );
+  const actions = () => (
+    <View class="flex-row items-center justify-end gap-2">
+      {inDialogOrder([
+        <Button label="Cancel" accessibilityLabel="Cancel" onPress={close} />,
+        <Button variant="primary" label={primary()} accessibilityLabel={primary()} disabled={!ready() || !!busy()} onPress={submit} />,
+      ])}
+    </View>
+  );
+  return (
+    <>
+      <Dialog open={form() === "dialog"} onClose={close} accessibilityLabel={title}>
+        <View class="shrink gap-3" {...inputListeners}>
+          {body()}
+          {actions()}
+        </View>
+      </Dialog>
+      <BottomSheet
+        open={form() === "sheet"}
+        onOpenChange={(open) => !open && close()}
+        accessibilityLabel={title}
+        maxHeight={windowSize().height - safeArea().top}
+        footer={<View class="px-5 pt-2 pb-5">{actions()}</View>}
+      >
+        <Scroll class="shrink" contentClass="gap-3 px-5 pt-5 pb-1" keyboardDismissMode={conventions.keyboardDismiss} {...inputListeners}>{body()}</Scroll>
+      </BottomSheet>
+    </>
   );
 }

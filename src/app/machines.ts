@@ -4,6 +4,7 @@ import { effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } f
 import { homedir } from "os";
 import { pairingDialog } from "./nav";
 import { createHost, type Host } from "../host";
+import { parsePairingLink } from "../host/pairing";
 import { thisHost } from "../host/storage";
 import { messageOf } from "../lib/errors";
 import { deviceName, hostsAgents, inPage } from "../lib/traits";
@@ -96,10 +97,9 @@ export const pairingLinkFailure = signal<{ address: string; code: string; error:
 
 // Pairing link `koi://pair?address=…&code=…` (the desktop's QR code); on failure the Add machine dialog opens with it.
 UrlScheme.on("open", ({ url }) => {
-  const link = new URL(url);
-  const address = link.searchParams.get("address");
-  const code = link.searchParams.get("code");
-  if (link.host !== "pair" || !address || !code) return;
+  const link = parsePairingLink(url);
+  if (!link) return;
+  const { address, code } = link;
   pair(address, code).then(
     (host) => notify(`Connected to ${host.name}`),
     (error: unknown) => {

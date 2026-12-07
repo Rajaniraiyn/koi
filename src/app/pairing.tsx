@@ -3,7 +3,7 @@
 import { signal, Text, View } from "nsh";
 import { actionFor } from "../sidebar/machine";
 import { machineList, pair, pairing, restored } from "./machines";
-import { pairUrl } from "../sync/pairing-server";
+import { pairUrl } from "../host/pairing";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -23,7 +23,7 @@ export function PairingCodeDialog() {
           <View class="items-center gap-2">
             <Text class="text-lg font-semibold text-foreground">Pair a device</Text>
             <QrCode value={pairUrl(at())} size={qrSizes.dialog} accessibilityLabel="Pairing QR code" />
-            <Text class="text-center text-sm text-muted-foreground">Scan this QR code with the phone's camera, or connect from the other device with:</Text>
+            <Text class="text-center text-sm text-muted-foreground">Scan the QR code to open its pairing link. If your scanner shows text, copy it into Address in Koi. You can also enter the address and code below.</Text>
             <Text class="font-mono text-foreground">{`${at().address} · ${at().code}`}</Text>
             <Text class="text-xs text-muted-foreground">The code works once, for five minutes.</Text>
           </View>

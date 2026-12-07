@@ -102,5 +102,3 @@ export function listen(host: LocalHost, port = defaultPort) {
   })();
   return { pairing, renew, secret };
 }
-
-export const pairUrl = ({ address, code }: Pairing) => `koi://pair?address=${encodeURIComponent(address)}&code=${code}`;

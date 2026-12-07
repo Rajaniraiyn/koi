@@ -11,7 +11,7 @@ import { rowLarge } from "../ui/scale";
 import { act, actionFor, kinds, type Tone } from "../sidebar/machine";
 import type { MachineEntry } from "../sync/machine";
 import { local, machineList, pairing } from "../app/machines";
-import { pairUrl } from "../sync/pairing-server";
+import { pairUrl } from "../host/pairing";
 import { Button } from "../ui/button";
 import { iconSize } from "../ui/scale";
 import { divider, Row, Section } from "./parts";
@@ -24,7 +24,7 @@ export function Devices() {
     <>
       <If when={pairing()}>
         {(at) => (
-          <Section title="Pair a device" detail="Scan with a phone's camera, or enter this address and code on the other device. The code works once, for five minutes.">
+          <Section title="Pair a device" detail="Scan to open the pairing link. If your scanner shows text, copy it into Address in Koi. You can also enter this address and code. The code works once, for five minutes.">
             <View class={`${isCompact() ? "" : "flex-row"} items-center gap-5 p-4`}>
               <View class="rounded-md bg-background p-2">
                 <QrCode value={pairUrl(at())} size={isCompact() ? qrSizes.stacked : qrSizes.beside} accessibilityLabel="Pairing QR code" />

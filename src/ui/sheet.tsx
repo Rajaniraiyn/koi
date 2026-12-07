@@ -30,6 +30,8 @@ export function BottomSheet(props: {
   accessibilityLabel: string;
   /** None: as tall as its content. */
   detents?: SheetDetent[];
+  maxHeight?: number;
+  footer?: JSX.Element;
   onClose?: () => void;
   children: JSX.Element;
 }) {
@@ -51,12 +53,13 @@ export function BottomSheet(props: {
       onClose={() => props.onClose?.()}
       side="bottom"
       detents={props.detents}
+      footer={props.footer}
       closeOnSwipe
       grabber
       grabberClass="mx-auto mt-2 mb-1 h-1 w-9 rounded-full bg-faint"
       grabberAccessibilityLabel={`${props.accessibilityLabel} sheet height`}
       popupClass={`mx-auto w-full max-w-160 overflow-hidden pb-[env(safe-area-inset-bottom)] ${surface().class}`}
-      popupStyle={{ ...surface().style, ...sheetCorners() }}
+      popupStyle={{ ...surface().style, ...sheetCorners(), maxHeight: props.maxHeight }}
       backdropClass="bg-scrim"
       accessibilityLabel={props.accessibilityLabel}
     >
