@@ -1,6 +1,8 @@
 import { keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+import { X } from "nsh-icon-lucide";
+import { IconButton } from "../ui/button";
 import { Icon } from "../ui/glyph";
 import { hardwareKeyboard } from "../lib/input";
 import { Input } from "../ui/input";
@@ -22,19 +24,20 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
 
   const asking = signal<{ icon: string; tile: Tile<Panel> }>();
   const typed = signal("");
-  let field: { focus(): void } | undefined;
+  const dismiss = () => {
+    asking.set(undefined);
+    typed.set("");
+  };
   const choose = (icon: string, tile: Tile<Panel>) => {
     if (!tile.ask) return props.onOpen(tile.panel(props, ""));
     asking.set({ icon, tile });
-    queueMicrotask(() => field?.focus());
   };
   const submit = () => {
     const tile = asking()?.tile;
     const text = typed().trim();
     if (!tile || !text) return;
     props.onOpen(tile.panel(props, text));
-    typed.set("");
-    asking.set(undefined);
+    dismiss();
   };
 
   // The arrows move between the tiles and rows, in reading order; Up and Down a row of the grid at a time.
@@ -99,16 +102,16 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
           </Each>
         </View>
 
+        {/* AppKit can briefly move focus while mounting the field. Keep it open until submit or cancel. */}
         <If when={asking()}>
           {(shown) => (
             <View class="flex-row items-center gap-2">
               <Icon icon={shown().icon} size={iconSize.control} class="text-muted-foreground" />
               <Input
-                ref={(node) => (field = node)}
                 value={typed()}
                 onChange={({ value }) => typed.set(value)}
                 onSubmit={submit}
-                onBlur={() => !typed().trim() && asking.set(undefined)}
+                autoFocus
                 placeholder={shown().tile.ask?.placeholder}
                 accessibilityLabel={shown().tile.ask?.label}
                 autoCapitalize="none"
@@ -117,6 +120,7 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
                 returnKeyType="go"
                 class="flex-1"
               />
+              <IconButton icon={X} label="Cancel address entry" onPress={dismiss} />
             </View>
           )}
         </If>

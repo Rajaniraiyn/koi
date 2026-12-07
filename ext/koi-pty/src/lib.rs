@@ -32,6 +32,26 @@ fn group_of(pid: u32) -> Option<libc::pid_t> {
 fn native(registry: &mut Registry) {
     registry.class::<Pty>();
     registry.class::<Child>();
+    registry.module::<HostProcess>();
+}
+
+/// Read-only information about the process hosting Koi.
+#[module]
+struct HostProcess;
+
+#[module]
+impl HostProcess {
+    /// Whether Koi runs in NSH's unbundled AppKit development host.
+    pub fn is_bare_macos_dev_host() -> bool {
+        if !cfg!(target_os = "macos") {
+            return false;
+        }
+        let Ok(executable) = std::env::current_exe() else {
+            return false;
+        };
+        let name = executable.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        name.starts_with("nsh-") && name.ends_with("-macos-host") && !executable.ancestors().any(|path| path.extension().is_some_and(|ext| ext == "app"))
+    }
 }
 
 /// What the program did: printed `data`, or ended (`exited`), with its exit

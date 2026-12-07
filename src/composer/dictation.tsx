@@ -4,6 +4,7 @@ import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
 import { Icon } from "../ui/glyph";
 import { Mic } from "nsh-icon-lucide";
+import { HostProcess } from "koi-pty";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
 import { focusRing, hover, press } from "../ui/states";
@@ -13,7 +14,7 @@ const available = signal(false);
 Speech.available().then(available.set, () => {});
 
 const failures: Partial<Record<string, string>> = {
-  "not-allowed": "Koi may not use the microphone: allow it in the system's settings",
+  "not-allowed": "Allow microphone and speech recognition access in System Settings to dictate.",
   "audio-capture": "The microphone could not be used",
   network: "Dictation needs the network",
   "language-not-supported": "Dictation does not know this language",
@@ -62,6 +63,12 @@ export function createDictation(props: { text: () => string; onText: (text: stri
     /** How many characters at the end of the text are still provisional (none while it does not listen). */
     provisional: () => (listening() ? heard().length : 0),
     start: () => {
+      // NSH 0.8.1's bare AppKit host has no speech usage description in its signed metadata.
+      // macOS terminates the host when the native recognizer requests authorization there.
+      if (HostProcess.isBareMacosDevHost()) {
+        notify("Open the packaged Koi app to use dictation on macOS.", { tone: "error" });
+        return;
+      }
       finishing = undefined;
       listen();
     },

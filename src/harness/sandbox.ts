@@ -1,4 +1,5 @@
-// AI SDK sandbox on nsh: `fs/promises` and `process.spawn`, limited to what `nsh.json` grants. No shell, and nsh passes no env to children.
+// AI SDK sandbox on nsh: `fs/promises` and `process.spawn`, limited to what `nsh.json` grants.
+// Claude Code needs the granted USER variable to find its login in the macOS Keychain.
 import * as fs from "fs/promises";
 import { spawn as spawnChild } from "process";
 import type {
