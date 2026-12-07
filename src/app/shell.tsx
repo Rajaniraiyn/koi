@@ -211,6 +211,7 @@ export function App() {
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
       <SessionsDrawer drawer={<Sidebar />} backOpens={backOpens}>
         {(swipe) => (
+          // TODO(nsh#4850): on Windows the stack paints a solid page color over the window's Mica.
           <NavStack state={pages} class="flex-1">
             {(route) => <Page route={route} swipe={swipe} />}
           </NavStack>

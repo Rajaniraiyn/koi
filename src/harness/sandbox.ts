@@ -2,6 +2,7 @@
 // Claude Code needs the granted USER variable to find its login in the macOS Keychain.
 // Children are koi-pty's, not nsh's `process.spawn`: on Windows that starts no `.cmd` (npm installs Claude Code and
 // Codex as `claude.cmd` and `codex.cmd`), and it wants a write grant for the workspace (a project on `D:`).
+// TODO(nsh#4852): back to `process.spawn` once it runs them.
 import * as fs from "fs/promises";
 import { spawnChild } from "../native/child";
 import type {
