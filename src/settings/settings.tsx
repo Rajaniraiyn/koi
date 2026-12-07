@@ -6,13 +6,15 @@ import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef }
 import { NavPage } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "../ui/glyph";
-import { Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
+import { ArrowLeft, Bot, Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { closeSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
 import { agentIcons, agentIds, agents } from "../host";
+import { isAgent } from "../host/agents";
+import { SearchField } from "../ui/input";
 import { hardwareKeyboard } from "../lib/input";
 import { conventions, groundClass } from "../lib/traits";
-import { Tip } from "../ui/button";
+import { Button, Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
 import { iconSize } from "../ui/scale";
@@ -20,7 +22,7 @@ import { type } from "../ui/type";
 import { ownWidths, Region, short, stacked } from "../ui/space";
 import { inactive, TitleBar } from "../ui/title-bar";
 import { Appearance, AppearancePreview } from "./appearance";
-import { General, Provider } from "./general";
+import { General, HarnessSettings } from "./general";
 import { LinkRow, pageClass, pageEdge, pageContent, pageLead, Section } from "./parts";
 import { About, Devices, Shortcuts } from "./system";
 
@@ -29,12 +31,13 @@ type Page = { id: SettingsSection; label: string; icon: string; about: string; b
 const general: Page = { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General };
 const appearance: Page = { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance, pinned: AppearancePreview };
 const keyboard: Page = { id: "keyboard", label: "Keyboard", icon: Keyboard, about: "Koi's shortcuts, as this keyboard writes them.", body: Shortcuts };
-const providers: Page[] = agentIds.map((agent) => ({
+const harnesses: Page = { id: "harnesses", label: "Harnesses", icon: Bot, about: "", body: () => null };
+const harnessPages: Page[] = agentIds.map((agent) => ({
   id: agent,
   label: agents[agent].label,
   icon: agentIcons[agent],
-  about: `Whether ${agents[agent].label} is ready on each machine, and what its new sessions start with.`,
-  body: () => <Provider agent={agent} />,
+  about: "",
+  body: () => <HarnessSettings agent={agent} />,
 }));
 const system: Page[] = [
   { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
@@ -44,18 +47,40 @@ const system: Page[] = [
 /** The pages in their groups, titled; Keyboard while a hardware keyboard types. */
 const groups = computed(() => [
   { title: "", pages: [general, appearance, ...(hardwareKeyboard() ? [keyboard] : [])] },
-  { title: "Providers", pages: providers },
+  { title: "", pages: [harnesses] },
   { title: "", pages: system },
 ]);
-const everyPage = [general, appearance, keyboard, ...providers, ...system];
-const pageOf = (id: SettingsSection) => everyPage.find((page) => page.id === id) ?? general;
+const everyPage = new Map([general, appearance, keyboard, harnesses, ...harnessPages, ...system].map((page) => [page.id, page]));
+const pageOf = (id: SettingsSection) => everyPage.get(id) ?? general;
 /** What a page pins above its scrolling options. */
 const pinned = (id: SettingsSection) => {
   const part = pageOf(id).pinned;
   return part ? <View class="z-10 border-b-(length:--hairline) border-line bg-background shadow-sm">{untracked(part)}</View> : null;
 };
 /** Untracked, so the page is built again only when the page changes. */
-const body = (id: SettingsSection) => untracked(pageOf(id).body);
+const body = (id: SettingsSection, onOpen = settingsSection.set) =>
+  id === "harnesses" ? <HarnessDirectory onOpen={onOpen} /> : untracked(pageOf(id).body);
+
+function HarnessDirectory(props: { onOpen: (id: SettingsSection) => void }) {
+  const query = signal("");
+  const listed = () => {
+    const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return harnessPages.filter((page) => words.every((word) => `${page.label} ${page.id}`.toLowerCase().includes(word)));
+  };
+  return (
+    <>
+      <SearchField value={query()} onChange={query.set} placeholder="Search harnesses" />
+      <Section>
+        <Each of={listed()} key={(page) => page.id}>
+          {(page) => <LinkRow label={page().label} icon={page().icon} onPress={() => props.onOpen(page().id)} />}
+        </Each>
+        <If when={!listed().length}>
+          <Text class="px-(--space-inset) py-3 text-sm text-muted-foreground">No matching harnesses</Text>
+        </If>
+      </Section>
+    </>
+  );
+}
 
 /** The open page's name, which titles Settings' window. */
 export const settingsTitle = () => pageOf(settingsSection()).label;
@@ -99,7 +124,7 @@ export function SettingsPage(props: { section?: SettingsSection }) {
             {pinned(id())}
             <Scroll class={`flex-1 ${pageClass} ${pageEdge}`} contentClass={pageContent}>
               <PageAbout id={id()} inset={pageLead} />
-              {body(id())}
+              {body(id(), open)}
             </Scroll>
           </>
         )}
@@ -140,6 +165,7 @@ function Panes(props: { window?: boolean }) {
   const width = signal(1000);
   // Space: the panes' own width (a tablet's pane, a small window), with its own threshold (`ownWidths`).
   const iconsOnly = () => width() < ownWidths.settingsList;
+  const selectedPage = () => isAgent(settingsSection()) ? "harnesses" : settingsSection();
   const pageRows = new Map<SettingsSection, ViewRef>();
   if (props.window) {
     // Escape in a text field focuses the page's row; a second one closes. Of two bindings of a key the newest that may
@@ -147,7 +173,7 @@ function Panes(props: { window?: boolean }) {
     keymap.bind(
       "escape",
       () => {
-        const row = pageRows.get(settingsSection());
+        const row = pageRows.get(selectedPage());
         if (row) row.focus();
         else closeSettings();
       },
@@ -173,7 +199,7 @@ function Panes(props: { window?: boolean }) {
                 <Each of={group().pages}>
                   {(page) => (
                     <View tooltip={iconsOnly() ? <Tip label={page().label} /> : undefined}>
-                      <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={settingsSection() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
+                      <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={selectedPage() === page().id} onPress={() => settingsSection.set(page().id)} accessibilityLabel={page().label}>
                         <Icon icon={page().icon} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
                         <If when={!iconsOnly()}>
                           <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
@@ -205,6 +231,9 @@ function Panes(props: { window?: boolean }) {
               </If>
               <PageAbout id={settingsSection()} />
             </View>
+            <If when={isAgent(settingsSection())}>
+              <Button variant="ghost" icon={ArrowLeft} label="All harnesses" accessibilityLabel="All harnesses" class="self-start" onPress={() => settingsSection.set("harnesses")} />
+            </If>
             {body(settingsSection())}
           </View>
         </Scroll>

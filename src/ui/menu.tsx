@@ -34,7 +34,14 @@ export const systemMenu = <Id extends string>(items: readonly MenuAction<Id>[], 
 
 /** `ActionsMenu` of a flat list. It refocuses the composer on close unless `refocus` says no (false, or a function of
  * the chosen id, undefined when none). */
-export function Menu<Id extends string>(props: Props<Id> & { trigger: JSX.Element; accessibilityLabel: string; placement?: "top" | "bottom"; onClose?: () => void; refocus?: boolean | ((chosen: Id | undefined) => boolean) }) {
+export function Menu<Id extends string>(props: Props<Id> & {
+  trigger: JSX.Element;
+  accessibilityLabel: string;
+  placement?: "top" | "bottom";
+  onOpen?: () => void;
+  onClose?: () => void;
+  refocus?: boolean | ((chosen: Id | undefined) => boolean);
+}) {
   const refocus = (chosen: Id | undefined) => (typeof props.refocus === "function" ? props.refocus(chosen) : props.refocus !== false);
   return (
     <ActionsMenu
@@ -43,6 +50,7 @@ export function Menu<Id extends string>(props: Props<Id> & { trigger: JSX.Elemen
       trigger={props.trigger}
       accessibilityLabel={props.accessibilityLabel}
       placement={props.placement}
+      onOpen={props.onOpen}
       onClose={(chosen) => {
         props.onClose?.();
         if (refocus(chosen)) focusComposer();

@@ -1,4 +1,4 @@
-// JSON state kept in nsh's `Storage`: `persisted` signals, and `remembered` stale-while-revalidate answers.
+// JSON state kept in nsh's `Storage`: `persisted` signals and `remembered` stale-while-revalidate answers.
 import { effect, lifecycle, type Signal, signal, Storage, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { z } from "zod";
@@ -57,19 +57,21 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
     for (const [name, each] of Object.entries(kept ?? {})) if (!touched.has(name)) entry(name).set(each);
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let saving: Promise<void> | undefined;
   const save = () => {
     clearTimeout(timer);
     timer = undefined;
     // Never over a record still on its way in.
-    return loaded.then(() => {
+    saving = loaded.then(() => {
       const kept = [...entries].flatMap(([name, each]) => {
         const now = untracked(each);
         return now === undefined ? [] : [[name, now]];
       });
-      write(key, Object.fromEntries(kept));
+      return write(key, Object.fromEntries(kept));
     });
+    return saving;
   };
-  const flush = () => (timer === undefined ? undefined : save());
+  const flush = () => (timer === undefined ? saving : save());
   // Leaving the app (a phone backgrounding it, a switch to another window) writes what waits.
   effect(() => {
     if (lifecycle() !== "active") void flush();
@@ -100,7 +102,11 @@ export function remembered<T>(key: string, schema: z.ZodType<T>, ask: () => Prom
     const current = { answer: ask(), answered: false };
     asked = current;
     current.answer.then(
-      (answer) => ((current.answered = true), write(key, answer)),
+      (answer) => {
+        if (asked !== current) return;
+        current.answered = true;
+        return write(key, answer);
+      },
       () => asked === current && (asked = undefined),
     );
     return current.answer;

@@ -57,13 +57,18 @@ test("a narrow desktop window: a touch screen's long press there gets the sheet,
   expect(app.menu()).toBeNull();
 });
 
-test("on macOS a right click opens the system's context menu, grouped by separators", async () => {
-  const app = await open("./actions.preview.tsx", { platform: "macos", width: 900, height: 700 });
-  await app.rightClick("label:Session row");
-  expect(app.menu()?.map((entry) => entry.label).filter(Boolean)).toEqual(["Pin", "Copy", "Share", "Rename", "Delete"]);
-  await app.chooseMenuItem("Share");
-  await app.waitFor("text:Chose: share");
-});
+for (const platform of ["macos", "windows"] as const) {
+  test(`${platform} opens only the system context menu on right click`, async () => {
+    const app = await open("./actions.preview.tsx", { platform, width: 900, height: 700 });
+    await app.rightClick("label:Session row");
+    expect(app.menu()?.map((entry) => entry.label).filter(Boolean)).toEqual(["Pin", "Copy", "Share", "Rename", "Delete"]);
+    expect(app.shows("role:menuitem[Share]")).toBe(false);
+    await app.chooseMenuItem("Share");
+    await app.waitFor("text:Chose: share");
+    expect(app.menu()).toBeNull();
+    expect(app.shows("role:menuitem[Share]")).toBe(false);
+  });
+}
 
 test("a menu button gives a mouse the anchored menu and a phone's finger the sheet", async () => {
   const app = await open("./actions.preview.tsx", linux);

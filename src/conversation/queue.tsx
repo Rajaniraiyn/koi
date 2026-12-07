@@ -2,7 +2,7 @@
 import { signal, Text, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ArrowUp, ChevronDown, Clock, Images, Pencil, X } from "nsh-icon-lucide";
+import { ArrowUp, ChevronDown, Clock, Paperclip, Pencil, X } from "nsh-icon-lucide";
 import type { Host, QueuedPrompt } from "../host";
 import { Input } from "../ui/input";
 import { Surface } from "../ui/material";
@@ -20,7 +20,7 @@ const sendLabel = (busy: boolean) => (busy ? "Send now" : "Send");
 
 function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: boolean; onAction: (action: Action) => void; onEdit: (text: string) => void }) {
   const editing = signal<string>();
-  // A prompt with images cannot join a running turn.
+  // A prompt with attachments waits for a turn of its own.
   const sendable = () => !(props.busy && props.prompt.images);
   const items = (): MenuAction<Action>[] => [
     ...(sendable() ? [{ id: "send" as const, label: sendLabel(props.busy), icon: ArrowUp }] : []),
@@ -61,8 +61,8 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
             <If when={props.prompt.images || props.prompt.note}>
               <View class="flex-row items-center gap-1">
                 <If when={props.prompt.images}>
-                  <Icon icon={Images} size={iconSize.mark} class="text-faint" />
-                  <Text class="text-xs text-muted-foreground">{props.prompt.images === 1 ? "1 image" : `${props.prompt.images} images`}</Text>
+                  <Icon icon={Paperclip} size={iconSize.mark} class="text-faint" />
+                  <Text class="text-xs text-muted-foreground">{props.prompt.images === 1 ? "1 attachment" : `${props.prompt.images} attachments`}</Text>
                 </If>
                 <If when={props.prompt.note}>{(note) => <Text class="shrink text-xs text-muted-foreground">{note()}</Text>}</If>
               </View>

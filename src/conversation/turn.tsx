@@ -26,7 +26,7 @@ import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { type Plan, summaryOf, TodoList } from "./todos";
 import type { Turn } from "./turns";
-import { TurnUsage, usageOf } from "./usage";
+import { type ModelName, TurnUsage, usageOf } from "./usage";
 import { StepRow, thought } from "./work";
 
 /** Log items from which its end gets a "Hide steps" button too. */
@@ -206,7 +206,7 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
 }
 
 /** The files the turn changed (opening its changes) and what it used, on one line that wraps. */
-function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; metadata: AgentMessage["metadata"]; modelName?: (id: string) => string }) {
+function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; metadata: AgentMessage["metadata"]; modelName?: ModelName }) {
   const scope = ToolScope();
   const changed = () => (props.files.count && scope ? scope : undefined);
   const said = () => `${props.files.count} file${props.files.count === 1 ? "" : "s"} changed`;
@@ -238,7 +238,7 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
  * turn's top in view as a long log closes from its end. `compact` is for little room: plug the conversation's
  * `compact()` from `src/ui/space.tsx` in here once it lands (regular until then).
  */
-export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; hold?: boolean; modelName?: (id: string) => string; onHide: () => void; compact?: boolean } & Handlers) {
+export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; hold?: boolean; modelName?: ModelName; onHide: () => void; compact?: boolean } & Handlers) {
   const replies = computed(() => props.turn.messages.filter((message) => message.role !== "user"), {
     equals: (a, b) => a.length === b.length && a.every((message, index) => message === b[index]),
   });

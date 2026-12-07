@@ -2,14 +2,15 @@
 // workspaces are not here: the sync layer pushes them live.
 import { defineQueries, query } from "../lib/query";
 import type { Agent, Host } from ".";
-import { healthsSchema, modelsSchema } from "./catalog";
+import { healthSchema, modelsSchema } from "./catalog";
 
 export const queries = defineQueries({
   /** The models `agent` offers on the host: the last answer this device kept shows until this launch's comes. */
-  models: query((_, host: Host, agent: Agent) => host.models(agent, true), { stale: Infinity, keep: modelsSchema }),
-  /** Whether the host's agents are installed and signed in; `refetch()` checks again. Kept as `models`. */
-  health: query(({ refetching }, host: Host) => host.health(refetching, true), { stale: Infinity, keep: healthsSchema }),
+  models: query(({ refetching }, host: Host, agent: Agent) => host.models(agent, true, refetching), { stale: Infinity, keep: modelsSchema }),
+  /** Availability of just the selected harness. */
+  harnessHealth: query(async ({ refetching }, host: Host, agent: Agent) => (await host.health(refetching, true, agent))[agent], { stale: Infinity, keep: healthSchema.optional() }),
   /** What new sessions start with on the host (Settings); `setDefaults` invalidates it and `workspaceDefaults`. */
+  harnessOptions: query((_, host: Host, agent: Agent) => host.harnessOptions(agent)),
   defaults: query((_, host: Host) => host.defaults()),
   /** What a new session in `workspace` starts with. */
   workspaceDefaults: query((_, host: Host, workspace: string) => host.workspaceDefaults(workspace)),

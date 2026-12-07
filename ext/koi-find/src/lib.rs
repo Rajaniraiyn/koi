@@ -130,23 +130,26 @@ impl Finder {
     /// The `limit` files that match `query` best, best first; an empty query gives the most recently changed.
     pub fn find(&self, query: String, limit: u32) -> Later<Vec<FileMatch>> {
         let source = self.source.clone();
-        Later::new(off_thread(move || source.find(&query, usize::try_from(limit).unwrap_or(usize::MAX))))
+        Later::new(search_work(move || source.find(&query, usize::try_from(limit).unwrap_or(usize::MAX))))
     }
 
     /// The folder `dir` (`""` for the workspace itself), as `entries` orders it. Git's ignored files are left out.
     pub fn list(&self, dir: String) -> Later<Vec<Entry>> {
         let source = self.source.clone();
-        Later::new(off_thread(move || source.list(&dir)))
+        Later::new(search_work(move || source.list(&dir)))
     }
 }
 
-/// Runs `work` on a thread of its own, since a first query waits for the walk.
-async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Result<T, JsError> + Send + 'static) -> Result<T, JsError> {
-    let (sender, answer) = async_channel::bounded(1);
-    std::thread::spawn(move || {
-        let _ = sender.try_send(work());
-    });
-    answer.recv().await.map_err(|_| JsError::Error("the search stopped".into()))?
+/// Searches on nsh's blocking pool, since a first query can wait for the filesystem walk.
+#[cfg(not(target_arch = "wasm32"))]
+async fn search_work<T: Send + 'static>(work: impl FnOnce() -> Result<T, JsError> + Send + 'static) -> Result<T, JsError> {
+    blocking(work).await.map_err(|_| JsError::Error("the search stopped".into()))?
+}
+
+/// The browser only searches lists it was given. nsh's Wasm runtime has no blocking pool.
+#[cfg(target_arch = "wasm32")]
+async fn search_work<T>(work: impl FnOnce() -> Result<T, JsError>) -> Result<T, JsError> {
+    work()
 }
 
 fn unavailable() -> JsError {

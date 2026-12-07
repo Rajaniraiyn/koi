@@ -1,6 +1,6 @@
 // Claude Code harness: the Agent SDK's `query()` driving the user's `claude` CLI in a sandbox. Settings are the SDK's `Options`; `routes` places each.
-import { type HarnessV1CallWarning, type HarnessV1PromptTurnOptions } from "@ai-sdk/harness";
-import type { Options, PermissionMode as ClaudePermissionMode, PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
+import { type HarnessV1CallWarning } from "@ai-sdk/harness";
+import type { ModelUsage, Options, PermissionMode as ClaudePermissionMode, PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
 import {
   type CanUseTool,
   query,
@@ -15,7 +15,7 @@ import { commands, health, models } from "./claude-info";
 import { route } from "./claude-options";
 import { type SessionTitleChanged, subagentSteps } from "./claude-subagents";
 import { claudeCodeTools, nameTool } from "./claude-tools";
-import { type AdapterTurn, adapterTurn, defineHarness, type Emit, noHostTools, type PermissionMode, startTurn } from "./define";
+import { type AdapterTurn, adapterTurn, defineHarness, type Emit, noHostTools, type PermissionMode, type PromptTurnOptions, startTurn } from "./define";
 import { withSandboxSocket } from "./socket";
 import { deferred } from "../lib/deferred";
 
@@ -38,7 +38,15 @@ export function allowForSession(toolName: string, suggestions: PermissionUpdate[
 
 const lifecycleStateSchema = z.object({ claudeSessionId: z.string().optional() });
 
-export type ClaudeCodeFinishMetadata = { sessionId: string; costUsd: number; durationMs: number; numTurns: number };
+export type ClaudeCodeFinishMetadata = {
+  sessionId: string;
+  costUsd: number;
+  durationMs: number;
+  numTurns: number;
+  modelId?: string;
+  /** Running totals for the native session, including subagents. */
+  sessionModelUsage?: Record<string, ModelUsage>;
+};
 
 export const createClaudeCode = (settings: Options = {}) =>
   defineHarness(
@@ -46,6 +54,10 @@ export const createClaudeCode = (settings: Options = {}) =>
     (start, resumed, events) => {
       let sessionId = resumed?.claudeSessionId;
       let model = settings.model;
+      let reportedModel: string | undefined;
+      let selectedModel: string | undefined;
+      let launchSettings: string | undefined;
+      let launchOptions: Pick<PromptTurnOptions, "effort" | "options"> = {};
       type Cli = { query: Query; send: (message: SDKUserMessage) => void };
       let cli: Cli | undefined;
       let mode: ClaudePermissionMode = settings.permissionMode ?? (start.permissionMode ? specModes[start.permissionMode] : "default");
@@ -76,8 +88,17 @@ export const createClaudeCode = (settings: Options = {}) =>
           turn?.emit({ type: "tool-approval-request", approvalId: toolUseID, toolCallId: toolUseID });
         });
 
-      function open(first: HarnessV1PromptTurnOptions) {
-        const options: Options = { ...settings, cwd: settings.cwd ?? start.sessionWorkDir, model, resume: sessionId ?? settings.resume };
+      function open(first: PromptTurnOptions) {
+        const maxTurns = first.options?.maxTurns;
+        const fallbackModel = first.options?.fallbackModel;
+        const options: Options = {
+          ...settings, cwd: settings.cwd ?? start.sessionWorkDir,
+          model: first.model ?? settings.model, resume: sessionId ?? settings.resume,
+          effort: first.effort && first.effort !== "provider-default" ? first.effort : settings.effort,
+          maxTurns: typeof maxTurns === "number" ? maxTurns : settings.maxTurns,
+          fallbackModel: typeof fallbackModel === "string" ? fallbackModel : settings.fallbackModel,
+        };
+        model = options.model;
         if (first.instructions && !options.systemPrompt) options.systemPrompt = { type: "preset", preset: "claude_code", append: first.instructions };
         options.permissionMode = mode;
         // Lets the session switch to Full access later; it grants nothing by itself.
@@ -149,7 +170,10 @@ export const createClaudeCode = (settings: Options = {}) =>
           emit({ type: "compaction", trigger, summary: "", tokensBefore: pre_tokens, tokensAfter: post_tokens });
         } else if (message.type === "stream_event") {
           const event = message.event;
-          if (event.type === "message_start") messageId = event.message.id;
+          if (event.type === "message_start") {
+            messageId = event.message.id;
+            reportedModel = event.message.model;
+          }
           else if (event.type === "content_block_start") {
             const block = event.content_block;
             if (block.type === "tool_use") {
@@ -198,15 +222,28 @@ export const createClaudeCode = (settings: Options = {}) =>
               inputTokens: { total: input_tokens + (cacheRead ?? 0) + (cacheWrite ?? 0), noCache: input_tokens, cacheRead: cacheRead ?? undefined, cacheWrite: cacheWrite ?? undefined },
               outputTokens: { total: output_tokens, text: undefined, reasoning: undefined },
             },
-            { "claude-code": { sessionId: message.session_id, costUsd: message.total_cost_usd, durationMs: message.duration_ms, numTurns: message.num_turns } satisfies ClaudeCodeFinishMetadata },
+            { "claude-code": {
+              sessionId: message.session_id, costUsd: message.total_cost_usd, durationMs: message.duration_ms, numTurns: message.num_turns,
+              ...(reportedModel ? { modelId: reportedModel } : {}),
+              ...(message.modelUsage ? { sessionModelUsage: message.modelUsage } : {}),
+            } satisfies ClaudeCodeFinishMetadata },
           );
         }
       }
 
-      async function promptTurn(options: HarnessV1PromptTurnOptions) {
+      async function promptTurn(options: PromptTurnOptions) {
+        const config = JSON.stringify([options.effort ?? "provider-default", options.options?.maxTurns, options.options?.fallbackModel]);
+        if (config !== launchSettings || (!options.model && selectedModel)) quit();
         if (!cli) open(options);
-        else if (options.model && options.model !== model) await cli.query.setModel((model = options.model));
+        else if (options.model && options.model !== selectedModel) {
+          await cli.query.setModel(options.model);
+          model = options.model;
+        }
+        selectedModel = options.model;
+        launchSettings = config;
+        launchOptions = { effort: options.effort, options: options.options };
         const current = (turn = adapterTurn(options));
+        reportedModel = undefined;
         startTurn(options, model, warnings);
         warnings = [];
         current.onStop((unread) => {
@@ -249,12 +286,19 @@ export const createClaudeCode = (settings: Options = {}) =>
           quit();
         },
         async compact(instructions) {
-          const control = await promptTurn({ prompt: `/compact ${instructions ?? ""}`.trim(), emit: () => {}, tools: [], skills: [] });
+          const control = await promptTurn({ ...launchOptions, model: selectedModel, prompt: `/compact ${instructions ?? ""}`.trim(), emit: () => {}, tools: [], skills: [] });
           await control.done;
         },
       };
     },
-    { builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes, models: (sandbox) => models(sandbox, settings), health: (sandbox) => health(sandbox, settings), commands: (sandbox, workDir) => commands(sandbox, workDir, settings) },
+    {
+      supportsEffort: true,
+      options: [
+        { id: "maxTurns", label: "Maximum turns", detail: "Limit how many turns Claude Code can take per prompt.", kind: "number", min: 1, max: 1000 },
+        { id: "fallbackModel", label: "Fallback model", detail: "Claude Code model ID to use when its primary model is overloaded.", kind: "text", schema: z.string().trim().min(1).max(200) },
+      ],
+      builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes, models: (sandbox) => models(sandbox, settings), health: (sandbox) => health(sandbox, settings), commands: (sandbox, workDir) => commands(sandbox, workDir, settings),
+    },
   );
 
 /** Messages for one reader, in order: `push` them, and it reads `messages()` as they come. */

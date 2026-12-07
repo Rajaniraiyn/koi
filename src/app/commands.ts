@@ -38,7 +38,7 @@ import {
   Trash2,
   X,
 } from "nsh-icon-lucide";
-import { agents, agentIds, busy, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { busy, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { hosts, pairing } from "./machines";
 import { activeShares, conversationPlace, dockControls, moveConversation, moveToSplit, newPanelId, openInShown, splitShown, toggleDock, toggleTerminal } from "../panels";
 import { stacked } from "../ui/space";
@@ -48,7 +48,7 @@ import { appKey, composerKey, keys } from "../lib/keys";
 import { toggleSteps } from "../conversation/disclosure";
 import { noteKey } from "../lib/input";
 import { inPage, menuBar } from "../lib/traits";
-import { chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
+import { chooseHarness, chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
 import { closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
 import { toggleSidebar } from "../ui/sidebar-layout";
 
@@ -182,17 +182,15 @@ export const registry: Command[] = [
     detail: (_, session) => permissionModesOf(session.agent).find((mode) => mode.id === session.permissionMode)?.label,
     run: () => chooseMode(),
   }),
-  // Before its first prompt, a session can still change agent.
-  ...agentIds.map((agent) =>
-    onSession({
-      id: `agent-${agent}`,
-      title: `Switch to ${agents[agent].label}`,
-      icon: Bot,
-      keywords: ["agent"],
-      when: (host, session) => session.agent !== agent && host.chat(session.id).messages.length === 0,
-      run: (host, session) => host.setAgent(session.id, agent),
-    }),
-  ),
+  onSession({
+    id: "choose-harness",
+    title: "Switch harness…",
+    icon: Bot,
+    keywords: ["agent"],
+    keepsOpen: true,
+    when: (host, session) => !busy(host.chat(session.id).status) && !session.queue.length,
+    run: chooseHarness,
+  }),
   onSession({ id: "copy-path", title: "Copy workspace path", icon: Copy, keywords: ["clipboard", "folder"], menu: { in: "Session", title: "Copy Path", separated: true }, detail: (_, session) => session.workspace, when: (host, session) => !isScratch(host, session.workspace), run: (_, session) => copyPath(session.workspace) }),
   onSession({ id: "share", title: "Share transcript", icon: Share, keywords: ["export", "markdown", "send"], menu: { in: "Session", title: "Share…" }, run: (host, session, anchor) => void share(host, session, anchor) }),
   onSession({ id: "close", title: "Close session", icon: X, run: (host, session) => closeSession(host, session.id) }),

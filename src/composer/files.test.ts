@@ -1,12 +1,12 @@
 import { expect, test } from "nsh/test";
-import { acceptImages } from "./images";
+import { acceptFiles } from "./files";
 
 /** A 1×1 PNG. */
 const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="), (char) => char.charCodeAt(0));
 const heic = Uint8Array.from([0, 0, 0, 24, ...Array.from("ftypheic", (char) => char.charCodeAt(0)), 0, 0, 0, 0]);
 
-test("pasted and dropped images are typed by their bytes, and what agents cannot read is refused as it comes, not at send", async () => {
-  const added = await acceptImages(0, [
+test("inline photos use their actual format and other formats stay available as files", async () => {
+  const added = await acceptFiles(0, [
     new File([png], "screenshot", { type: "" }),
     new File([png], "mislabeled.jpg", { type: "image/jpeg" }),
     new File([heic], "IMG_0001.HEIC", { type: "image/heic" }),
@@ -15,5 +15,7 @@ test("pasted and dropped images are typed by their bytes, and what agents cannot
   expect(added.map((image) => [image.name, image.mediaType])).toEqual([
     ["screenshot", "image/png"],
     ["mislabeled.jpg", "image/png"],
+    ["IMG_0001.HEIC", "image/heic"],
+    ["unlabeled", "image/heic"],
   ]);
 });

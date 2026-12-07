@@ -20,16 +20,26 @@ test("a reply streams in, its tool asks for approval, and its result replaces th
   await app.press("role:button[/^Worked/]");
   await app.press("role:button[ls]");
   await app.waitFor("label:Command output");
-  // Started, the session keeps its agent: the other agent's tab and models are disabled.
+  // An idle session can browse other harnesses after its first turn.
   await app.press("role:button[Model]");
   await app.waitFor("text:Opus 5.5");
-  expect(app.enabled("label:Codex: Start a new session to switch agents")).toBe(false);
+  expect(app.enabled("label:Codex")).toBe(true);
   await app.type("label:Search models", "6.2");
   await app.waitFor("text:GPT-6.2-Sol");
-  expect(app.enabled("role:option[GPT-6.2-Sol]")).toBe(false);
+  expect(app.enabled("role:option[GPT-6.2-Sol]")).toBe(true);
   await app.clear("label:Search models");
   await app.type("label:Search models", "sonnet");
   expect(app.enabled("role:option[Sonnet 5.5]")).toBe(true);
+  await app.press("role:option[Sonnet 5.5]");
+  expect(app.dialogs().at(-1)).toMatchObject({ title: "Switch model?" });
+  await app.waitFor("role:button[Model] >> text:Opus 5.5");
+  app.onDialog(() => "Switch harness");
+  await app.press("role:button[Model]");
+  await app.press("role:button[Codex]");
+  await app.press("role:option[GPT-6.2-Sol]");
+  expect(app.dialogs().at(-1)).toMatchObject({ title: "Switch harness?" });
+  await app.waitFor("role:button[Model] >> text:GPT-6.2-Sol");
+  expect(app.shows("text:echo: hi")).toBe(true);
 });
 
 test("the model picker lists an agent's real models, older ones folded, and choosing another agent's switches it", async () => {

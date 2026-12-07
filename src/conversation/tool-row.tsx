@@ -1,3 +1,4 @@
+import { agents } from "../host";
 import { computed, Text, View } from "nsh";
 import type { ToolPart } from "../host/messages";
 import { Approve, ApprovalBar } from "./approval";
@@ -34,6 +35,10 @@ const tidy = (text: string | undefined) => text?.replace(/^MCP error -?\d+:\s*/,
 
 export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
+  const allowSession = () => {
+    const agent = scope?.host.sessions().find(({ id }) => id === scope.session)?.agent;
+    return agent ? agents[agent].harness.supportsSessionApprovals : undefined;
+  };
   const error = () => (props.part.state === "output-error" ? tidy(props.part.errorText) : undefined);
   const denial = () => (props.part.state === "output-denied" ? props.part.approval.reason : undefined);
   const approval = () => (props.part.state === "approval-requested" ? props.part.approval.id : undefined);
@@ -70,7 +75,7 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
       />
       <If when={error()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-destructive">{text()}</Text>}</If>
       <If when={denial()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-muted-foreground">{text()}</Text>}</If>
-      <If when={approval()}>{(id) => <ApprovalBar id={id()} onApprove={props.onApprove} />}</If>
+      <If when={approval()}>{(id) => <ApprovalBar id={id()} onApprove={props.onApprove} allowSession={allowSession()} />}</If>
     </View>
   );
 }

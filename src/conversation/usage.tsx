@@ -1,6 +1,8 @@
 import { Text, View } from "nsh";
 import { Tooltip } from "nsh/base";
 import type { AgentMetadata } from "../host/messages";
+import { agents, isAgent } from "../host/agents";
+import { efforts } from "../harness/settings";
 import { elapsed } from "./runs";
 
 /** "940", "12.4k", "1.2M". */
@@ -12,18 +14,21 @@ export const compact = (n: number) => {
 /** "$0.08", "$1.20", "<$0.01". */
 export const dollars = (usd: number) => (usd > 0 && usd < 0.005 ? "<$0.01" : `$${usd.toFixed(2)}`);
 
-/** One summary line ("12.4k tokens · $0.08 · Opus 5.5 · 42s") and a breakdown; unreported parts are omitted, and none without tokens or cost. */
-export function usageOf(metadata: AgentMetadata | undefined, modelName: (id: string) => string = (id) => id) {
+export type ModelName = (id: string, harness?: string) => string;
+
+/** The finished run's model and any usage the harness reported. */
+export function usageOf(metadata: AgentMetadata | undefined, modelName: ModelName = (id) => id) {
   if (!metadata) return undefined;
-  const { usage, costUsd, model, durationMs } = metadata;
+  const { usage, costUsd, model, harness, reportedModel, requestedModel, effort, durationMs } = metadata;
   const reported = usage?.inputTokens !== undefined || usage?.outputTokens !== undefined;
   const tokens = usage?.totalTokens ?? (reported ? (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0) : undefined);
-  if (tokens === undefined && costUsd === undefined) return undefined;
+  if (tokens === undefined && costUsd === undefined && !harness) return undefined;
+  const harnessLabel = harness && isAgent(harness) ? agents[harness].label : harness;
   const seconds = durationMs === undefined ? undefined : Math.round(durationMs / 1000);
   const line = [
     tokens === undefined ? "" : `${compact(tokens)} tokens`,
     costUsd === undefined ? "" : dollars(costUsd),
-    model ? modelName(model) : "",
+    model ? modelName(model, harness) : harnessLabel,
     seconds === undefined ? "" : elapsed(seconds),
   ].filter(Boolean);
   const count = (label: string, n: number | undefined) => (n ? [`${label}: ${n.toLocaleString("en-US")}`] : []);
@@ -34,13 +39,16 @@ export function usageOf(metadata: AgentMetadata | undefined, modelName: (id: str
     ...count("Output tokens", usage?.outputTokens),
     ...count("Reasoning", usage?.outputTokenDetails?.reasoningTokens),
     ...(costUsd === undefined ? [] : [`Cost: $${costUsd.toFixed(4)}`]),
+    ...(harnessLabel ? [`Harness: ${harnessLabel}`] : []),
     ...(model ? [`Model: ${model}`] : []),
+    ...(requestedModel && reportedModel && requestedModel !== reportedModel ? [`Requested model: ${requestedModel}`] : []),
+    ...(effort ? [`Reasoning effort: ${efforts.find(({ id }) => id === effort)?.label ?? effort}`] : []),
     ...(seconds === undefined ? [] : [`Took ${elapsed(seconds)}`]),
   ];
   return { line: line.join(" · "), breakdown };
 }
 
-export function TurnUsage(props: { metadata?: AgentMetadata; modelName?: (id: string) => string }) {
+export function TurnUsage(props: { metadata?: AgentMetadata; modelName?: ModelName }) {
   return (
     <If when={usageOf(props.metadata, props.modelName)}>
       {(usage) => (

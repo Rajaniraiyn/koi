@@ -10,6 +10,7 @@ import {
   type HarnessV1StreamPart,
 } from "@ai-sdk/harness";
 import type { ToolSet } from "ai";
+import type { Effort, HarnessOption, HarnessOptions, NativeOption } from "./settings";
 import type { JSONObject, JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { SandboxSession } from "./sandbox";
 import type { z } from "zod";
@@ -42,22 +43,29 @@ export type PromptControl = HarnessV1PromptControl & {
   submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
 };
 
+export type PromptTurnOptions = HarnessV1PromptTurnOptions & {
+  effort?: Effort;
+  options?: HarnessOptions;
+};
+
 /** A session that can change its permission mode while it runs. */
 export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
-  doPromptTurn(options: HarnessV1PromptTurnOptions): PromiseLike<PromptControl>;
+  doPromptTurn(options: PromptTurnOptions): PromiseLike<PromptControl>;
   /** One of the harness's `permissionModes` ids (others are ignored): at once where the runtime allows it (Claude), else from the next turn (Codex). */
   setPermissionMode(mode: string): PromiseLike<void>;
   /** Calls `listener` with the agent's title for the session when it names or renames it (the latest at once); returns the unsubscribe. */
+  observeOptions?(listener: (options: NativeOption[]) => void): () => void;
   observeTitle(listener: (title: string) => void): () => void;
 };
 
 type SessionEvents = {
+  options(options: NativeOption[]): void;
   /** The agent's own title for the session (e.g. Codex's `thread/name/updated`). */
   title(title: string): void;
 };
 
 type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject> = {
-  promptTurn(options: HarnessV1PromptTurnOptions): PromiseLike<PromptControl>;
+  promptTurn(options: PromptTurnOptions): PromiseLike<PromptControl>;
   /** Absent: the adapter runs every turn the same way. */
   setPermissionMode?(mode: MODE): PromiseLike<void> | void;
   /** What resuming this session needs; it becomes the resume state's `data`. */
@@ -69,19 +77,27 @@ type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject
 /** A `HarnessV1` that also lists models, permission modes and commands, and reports its CLI's health. */
 export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "doStart"> & {
   doStart(options: HarnessV1StartOptions): PromiseLike<Session>;
-  models(sandbox: SandboxSession): Promise<HarnessModel[]>;
+  readonly options?: readonly HarnessOption[];
+  readonly supportsEffort?: boolean;
+  readonly supportsSessionApprovals?: boolean;
+  discoverOptions?(sandbox: SandboxSession, workDir: string): Promise<NativeOption[]>;
+  models(sandbox: SandboxSession, workDir?: string): Promise<HarnessModel[]>;
   /** The agent's own permission modes; none: it has no modes to pick. */
   permissionModes: readonly PermissionMode[];
-  health(sandbox: SandboxSession): Promise<Health>;
+  health(sandbox: SandboxSession, workDir?: string): Promise<Health>;
   /** What the agent offers after `/` in `workDir`: nothing billed, no session needed. */
   commands(sandbox: SandboxSession, workDir: string): Promise<SlashCommand[]>;
 };
 
 type Features<MODE extends string, STATE extends JSONObject> = {
   supportsBuiltinToolApprovals?: boolean;
+  options?: Harness["options"];
+  supportsEffort?: boolean;
+  supportsSessionApprovals?: boolean;
   /** Validates the resume state's `data` that `state()` wrote. */
   lifecycleStateSchema?: z.ZodType<STATE>;
   models?: Harness["models"];
+  discoverOptions?: Harness["discoverOptions"];
   permissionModes?: readonly PermissionMode<MODE>[];
   health?: Harness["health"];
   commands?: Harness["commands"];
@@ -109,6 +125,10 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     supportsBuiltinToolApprovals: features.supportsBuiltinToolApprovals,
     lifecycleStateSchema: features.lifecycleStateSchema,
     builtinTools: features.builtinTools ?? {},
+    options: features.options,
+    supportsEffort: features.supportsEffort,
+    supportsSessionApprovals: features.supportsSessionApprovals,
+    discoverOptions: features.discoverOptions,
     models: features.models ?? (async () => []),
     permissionModes: features.permissionModes ?? [],
     health: features.health ?? (async () => ({ installed: true, message: "Ready" })),
@@ -118,7 +138,13 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
       if (resumeFrom && resumeFrom.harnessId !== harnessId) throw new Error(`A ${resumeFrom.harnessId} session cannot resume in the ${harnessId} harness.`);
       let title: string | undefined;
       const titleListeners = new Set<(title: string) => void>();
+      let nativeOptions: NativeOption[] | undefined;
+      const optionListeners = new Set<(options: NativeOption[]) => void>();
       const events: SessionEvents = {
+        options(options) {
+          nativeOptions = options;
+          optionListeners.forEach((listener) => listener(options));
+        },
         title(next) {
           next = next.trim();
           if (!next || next === title) return;
@@ -139,6 +165,11 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
         async setPermissionMode(mode) {
           const known = features.permissionModes?.find((known) => known.id === mode);
           if (known) await adapter.setPermissionMode?.(known.id);
+        },
+        observeOptions(listener) {
+          optionListeners.add(listener);
+          if (nativeOptions) listener(nativeOptions);
+          return () => void optionListeners.delete(listener);
         },
         observeTitle(listener) {
           titleListeners.add(listener);
@@ -265,7 +296,7 @@ export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
 }
 export type AdapterTurn = ReturnType<typeof adapterTurn>;
 
-const emptyUsage: LanguageModelV4Usage = {
+export const emptyUsage: LanguageModelV4Usage = {
   inputTokens: { total: undefined, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: undefined, text: undefined, reasoning: undefined },
 };
@@ -275,7 +306,15 @@ export const noHostTools = async (): Promise<never> => {
 };
 
 // The shape of the AI SDK's `extractHarnessPromptContent`, whose module needs Node. Images are base64 or `data:` URLs.
-type PromptContent = string | ({ type: "text"; text: string } | { type: "image"; data: string; mediaType: string })[];
+type LocalFile = { type: "file"; url: URL; mediaType: string; filename?: string };
+type PromptContent = string | ({ type: "text"; text: string } | { type: "image"; data: string; mediaType: string } | LocalFile)[];
+
+export function attachmentText(file: LocalFile): string {
+  const { hostname, pathname } = file.url;
+  const local = decodeURIComponent(pathname).replace(/^\/(?=[A-Za-z]:\/)/, "");
+  const path = hostname ? `//${hostname}${local}` : local;
+  return `Attached file ${JSON.stringify(file.filename ?? "attachment")}. Read it from ${JSON.stringify(path)} as needed.`;
+}
 
 export function promptContent(prompt: HarnessV1Prompt): PromptContent {
   if (typeof prompt === "string") return prompt;
@@ -284,6 +323,9 @@ export function promptContent(prompt: HarnessV1Prompt): PromptContent {
   if (content.every((part) => part.type === "text")) return content.map((part) => part.text).join("\n\n");
   return content.map((part) => {
     if (part.type === "text") return { type: "text", text: part.text };
+    if (part.type === "file" && part.data instanceof URL && part.data.protocol === "file:") {
+      return { type: "file", url: part.data, mediaType: part.mediaType, filename: part.filename };
+    }
     const data = part.type === "image" ? part.image : part.type === "file" ? part.data : undefined;
     const dataUrl = typeof data === "string" ? /^data:([^;,]+);base64,(.*)$/s.exec(data) : null;
     const mediaType = dataUrl?.[1] ?? (part.type === "image" || part.type === "file" ? part.mediaType : undefined);

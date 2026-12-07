@@ -269,7 +269,12 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
   const trigger = (
     <View
       ref={(ref) => (item = ref)}
-      onContextMenu={systemContextMenu ? (event) => !off() && void SystemMenu.popup(systemItems(pointerGroups(props), choose), event.pagePosition) : undefined}
+      onContextMenu={systemContextMenu && !off() ? (event) => {
+        if (event.pointerType === "touch") return;
+        menu.set(false);
+        sheet.set(false);
+        void SystemMenu.popup(systemItems(pointerGroups(props), choose), event.pagePosition);
+      } : undefined}
     >
       {props.children}
     </View>
@@ -280,6 +285,8 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
         open={menu()}
         disabled={off()}
         onOpenChange={({ open, reason }) => {
+          // The system popup already owns secondary clicks and keyboard requests on these desktops.
+          if (open && systemContextMenu && reason === "contextMenu") return;
           // A held finger: never the system's popup. In a compact room the sheet, else the drawn menu at the finger.
           if (open && reason === "longPress") {
             feedback.longPressed();
@@ -312,6 +319,7 @@ export function ActionsMenu<Id extends string>(
     trigger: JSX.Element;
     accessibilityLabel: string;
     placement?: "top" | "bottom";
+    onOpen?: () => void;
     onClose?: (chosen?: Id) => void;
   },
 ) {
@@ -334,7 +342,11 @@ export function ActionsMenu<Id extends string>(
       <KeepsFocus>
         <BaseMenu
           open={menu()}
-          onOpenChange={({ open }) => (open && sheeted() ? sheet.set(true) : menu.set(open))}
+          onOpenChange={({ open }) => {
+            if (open) props.onOpen?.();
+            if (open && sheeted()) sheet.set(true);
+            else menu.set(open);
+          }}
           onClose={() => props.onClose?.(chosen)}
           trigger={props.trigger}
           placement={props.placement}

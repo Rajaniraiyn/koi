@@ -4,19 +4,18 @@
 // Windows, Linux and the web). Rows stack their control under the label where the page is compact, so a phone's 390
 // points never squeeze a label beside a segmented control.
 import { type Accessor, Text, View } from "nsh";
-import { Button, Radio, RadioGroup, Select, Switch } from "nsh/base";
+import { Button, Radio, RadioGroup, Switch } from "nsh/base";
 import { Switch as SystemSwitch } from "nsh-system-controls";
 import { Icon } from "../ui/glyph";
-import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
+import { ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import { conventions } from "../lib/traits";
 import { hosts } from "../app/machines";
 import { kindOf, kinds } from "../sidebar/machine";
-import { menuPopupClass, menuPopupStyle } from "../ui/actions";
-import { type MenuAction, MenuTrigger } from "../ui/menu";
-import { type Choice, Picker } from "../ui/picker";
-import { controlHeight, corners, iconSize, overlay, rowLarge, tiny } from "../ui/scale";
+import { MenuTrigger } from "../ui/menu";
+import { ValueSelect } from "../ui/select";
+import { controlHeight, corners, iconSize, rowLarge, tiny } from "../ui/scale";
 import { paced } from "../ui/motion";
 import { Spinner } from "../ui/spinner";
 import { feedback, showsWait, waitPhase } from "../ui/feedback";
@@ -174,79 +173,46 @@ export const SwitchRow = (props: { label: string; detail?: string; checked: bool
   </Row>
 );
 
-/** A row that shows its current value and a chevron, and opens the shared `Picker` over its choices: where a segmented
- * control would not fit the row (a compact room), and for any choice too long for one. The whole row is the target. */
-function ValueRow<Id extends string>(props: { label: string; detail?: string; options: readonly Choice<Id>[]; value: Id; onChange: (id: Id) => void }) {
-  const chosen = () => props.options.find((option) => option.id === props.value);
-  return (
-    <Picker
-      value={props.value}
-      choices={props.options}
-      onChange={props.onChange}
-      accessibilityLabel={props.label}
-      title={props.label}
-      trigger={(open) => (
-        <Button onPress={open} accessibilityLabel={`${props.label}: ${chosen()?.label ?? ""}`} class={`${look.divider} ${hover("hover:bg-hover")} ${focusRing}`}>
-          <Row label={props.label} detail={props.detail}>
-            <View class="max-w-[65%] shrink-0 flex-row items-center gap-1.5 px-2">
-              <Text class="line-clamp-1 shrink text-sm font-medium text-foreground">{chosen()?.label}</Text>
-              <Icon icon={ChevronDown} size={iconSize.inline} class="text-faint" />
-            </View>
-          </Row>
-        </Button>
-      )}
-    />
-  );
-}
-
 /** A short choice: a segmented control at the row's end where the room is wide, else the row opens a picker. Every
  * choice of a page takes this form, so a page's rows read alike. */
 export function SegmentedRow<Id extends string>(props: { label: string; detail?: string; options: SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void }) {
   const isCompact = compact();
   return (
     <If when={isCompact()} else={<Row label={props.label} detail={props.detail}><Segmented label={props.label} options={props.options} value={props.value} onChange={props.onChange} /></Row>}>
-      <ValueRow label={props.label} detail={props.detail} options={props.options} value={props.value} onChange={props.onChange} />
+      <MenuRow label={props.label} detail={props.detail} options={props.options} value={props.value} onChange={props.onChange} />
     </If>
   );
 }
 
-/** A choice of several values: where the room is wide, nsh's `Select` at the row's end, a pop-up button that opens as
- * the OS's do (OS axis, nsh's own: over the button with the chosen row on it on macOS, below it on Windows, Linux and
- * the web; elements/select.md); in a compact room the row opens the shared picker. */
-export function MenuRow<Id extends string>(props: { label: string; detail?: string; options: readonly MenuAction<Id>[]; value: Id; onChange: (id: Id) => void }) {
-  const isCompact = compact();
-  const chosen = () => props.options.find((option) => option.id === props.value);
-  const optionOf = (value: string | null) => props.options.find((option) => option.id === value);
+/** NSH anchors desktop selects and presents them as sheets on touch platforms. */
+export function MenuRow<Id extends string>(props: {
+  label: string;
+  accessibilityLabel?: string;
+  detail?: string;
+  options: readonly { id: Id; label: string; icon?: string }[];
+  value: Id;
+  onChange: (id: Id) => void;
+  searchLabel?: string;
+}) {
+  const chosen = () => props.options.find((item) => item.id === props.value);
+  const label = props.accessibilityLabel ?? props.label;
   return (
-    <If
-      when={isCompact()}
-      else={
-        <Row label={props.label} detail={props.detail}>
-          <Select
-            items={props.options.map((option) => ({ value: option.id, title: option.label }))}
-            value={props.value}
-            onChange={({ value }) => {
-              const option = optionOf(value);
-              if (option) props.onChange(option.id);
-            }}
-            accessibilityLabel={props.label}
-            offset={overlay.snug}
-            popupClass={menuPopupClass("bottom")}
-            popupStyle={menuPopupStyle()}
-            itemClass={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) ${corners} px-2 py-1 selected:bg-selected ${hover("hover:bg-accent")} focus:bg-accent`}
-            renderItem={(item) => (
-              <>
-                <If when={optionOf(item.value)?.icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class="text-muted-foreground" />}</If>
-                <Text class={`min-w-0 flex-1 ${type.label} text-popover-foreground group-selected:font-medium`}>{item.title}</Text>
-              </>
-            )}
-            trigger={<MenuTrigger label={chosen()?.label} icon={chosen()?.icon} accessibilityLabel={props.label} chevron />}
-          />
-        </Row>
-      }
-    >
-      <ValueRow label={props.label} detail={props.detail} options={props.options.map(({ id, label, icon }) => ({ id, label, icon }))} value={props.value} onChange={props.onChange} />
-    </If>
+    <Row label={props.label} detail={props.detail}>
+      <ValueSelect
+        class="max-w-[65%] shrink-0"
+        items={props.options.map((item) => ({ value: item.id, title: item.label }))}
+        value={props.value}
+        onChange={({ value }) => {
+          const item = props.options.find((option) => option.id === value);
+          if (item) props.onChange(item.id);
+        }}
+        accessibilityLabel={label}
+        searchable={!!props.searchLabel}
+        searchPlaceholder={props.searchLabel}
+        searchAccessibilityLabel={props.searchLabel}
+        trigger={<MenuTrigger label={chosen()?.label} icon={chosen()?.icon} accessibilityLabel={label} chevron />}
+      />
+    </Row>
   );
 }
 

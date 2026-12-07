@@ -1,3 +1,4 @@
+import { isAgent } from "../host/agents";
 // Navigation, decided by the room the window has (`stacked()`, src/ui/space.tsx) and the
 // services the OS offers (`systemWindows`), never by the device:
 // - Stacked (a phone in portrait, a narrow window): one page at a time, the session shown or a draft, with the sessions
@@ -15,8 +16,8 @@ import { hostsAgents, systemWindows } from "../lib/traits";
 import { closeDrawer } from "../ui/sidebar-layout";
 import { stacked } from "../ui/space";
 
-/** Settings' pages: Providers has one per agent. */
-export type SettingsSection = "general" | "appearance" | Agent | "devices" | "keyboard" | "about";
+/** Settings pages, including the harness directory and individual harness details. */
+export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "devices" | "keyboard" | "about";
 /** The page Settings shows beside its list of pages (its window, or its page where there is room for both). */
 export const settingsSection = signal<SettingsSection>("general");
 
@@ -41,7 +42,12 @@ export function openSettings(section?: SettingsSection) {
   if (systemWindows) return settingsWindow.set(true);
   const list: Route = { name: "settings" };
   // Stacked, a section is a page over the list; side by side the list shows it beside itself.
-  pages.setRoutes(section && untracked(stacked) ? [{ name: "home" }, list, { name: "settings", section }] : [{ name: "home" }, list]);
+  const routes: Route[] = [{ name: "home" }, list];
+  if (section && untracked(stacked)) {
+    if (isAgent(section)) routes.push({ name: "settings", section: "harnesses" });
+    routes.push({ name: "settings", section });
+  }
+  pages.setRoutes(routes);
 }
 
 /** Closes Settings: its window, or its pages. */

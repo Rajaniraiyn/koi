@@ -18,7 +18,7 @@ const answers: { decision: ApprovalDecision; label: string; variant: "secondary"
   { decision: "allow", label: "Allow", variant: "primary", shortcut: approvalKeys.allow },
 ] as const);
 
-export function ApprovalBar(props: { id: string; onApprove: Approve }) {
+export function ApprovalBar(props: { id: string; onApprove: Approve; allowSession?: boolean }) {
   effect(() => {
     const id = props.id;
     const deny = () => props.onApprove(id, "deny");
@@ -34,7 +34,7 @@ export function ApprovalBar(props: { id: string; onApprove: Approve }) {
   });
   return (
     <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">
-      <Each of={answers} key={(answer) => answer.decision}>
+      <Each of={props.allowSession === false ? answers.filter(({ decision }) => decision !== "allow-session") : answers} key={(answer) => answer.decision}>
         {(answer) => <Button label={answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => (props.onApprove(props.id, answer().decision), feedback.approvalAnswered(answer().decision !== "deny"))} />}
       </Each>
     </Toolbar>

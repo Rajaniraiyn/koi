@@ -1,7 +1,9 @@
-import { keymap, Text, View } from "nsh";
-import { Icon } from "../ui/glyph";
+import { efforts, optionSchema, type HarnessOption, type NativeOption, type OptionValue } from "../harness/settings";
+import { Input, SearchField } from "../ui/input";
+import { parseJson } from "../lib/json";
+import { messageOf } from "../lib/errors";
+import { keymap, signal, Text, View } from "nsh";
 import { RotateCw } from "nsh-icon-lucide";
-import { PermissionPicker } from "../composer/permission-picker";
 import { type Agent, agentIcons, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
 import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
@@ -9,11 +11,10 @@ import { hosts } from "../app/machines";
 import { askToNotify } from "../app/notify";
 import { offersSounds, playClip } from "../ui/feedback";
 import { Button } from "../ui/button";
-import { Menu, MenuTrigger } from "../ui/menu";
-import { iconSize, tiny } from "../ui/scale";
+import { tiny } from "../ui/scale";
 import { SegmentedRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
 import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey, setSounds, sounds } from "../theme/preferences";
-import { defaultModelOf, modelCatalog, type CatalogModel } from "../composer/models";
+import { catalogOf, defaultModelOf } from "../composer/models";
 
 const needsDesktop = "Agents run on a desktop; connect to one under Devices.";
 
@@ -73,13 +74,13 @@ function machineDefaults(host: Host) {
 
 function MachineDefaults(props: { host: Host }) {
   const { defaults, change } = machineDefaults(props.host);
-  const catalog = modelCatalog(() => props.host);
   const current = () => agents[defaults()?.agent ?? agentIds[0]];
   const choice = () => (defaults()?.lastUsed ? "last" : (defaults()?.agent ?? agentIds[0]));
   return (
     <>
       <MenuRow
         label="Agent"
+        searchLabel={agentIds.length > 8 ? "Search harnesses" : undefined}
         options={[
           { id: "last", label: `Last used (${current().label})`, icon: RotateCw },
           ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: agentIcons[agent] })),
@@ -87,81 +88,159 @@ function MachineDefaults(props: { host: Host }) {
         value={choice()}
         onChange={(id) => void change({ agent: agentIds.find((agent) => agent === id) ?? null })}
       />
-      <Each of={agentIds}>
-        {(agent) => (
-          <>
-            <View class="flex-row items-center gap-2 border-t-(length:--hairline) border-line px-(--space-inset) pt-2.5 pb-0.5">
-              <Icon icon={agentIcons[agent()]} size={iconSize.inline} class="text-muted-foreground" />
-              <Text class="text-xs font-medium text-muted-foreground">{agents[agent()].label}</Text>
-            </View>
-            <Row dense label="Model">
-              <ModelChoice agent={agent()} models={catalog()?.[agent()]} value={defaults()?.agents[agent()].model} onChange={(model) => void change({ agents: { [agent()]: { model } } })} />
-            </Row>
-            <Row dense label="Mode">
-              <ModePicker agent={agent()} value={defaults()?.agents[agent()].permissionMode} onChange={(permissionMode) => void change({ agents: { [agent()]: { permissionMode } } })} />
-            </Row>
-          </>
-        )}
-      </Each>
+      <MenuRow label="Reasoning effort" detail="Applies to harnesses that support it." options={efforts} value={defaults()?.effort ?? "provider-default"} onChange={(effort) => void change({ effort })} />
     </>
   );
 }
 
-const ModePicker = (props: { agent: Agent; value?: string; onChange: (mode: string) => void }) => (
-  <PermissionPicker labeled refocus={false} modes={permissionModesOf(props.agent)} value={props.value ?? ""} onChange={props.onChange} />
-);
-
-function ModelChoice(props: { agent: Agent; models?: CatalogModel[]; value?: string; onChange: (model: string | null) => void }) {
-  const own = () => props.models?.find((model) => model.id === defaultModelOf(props.models))?.label;
-  const chosen = () => props.models?.find((model) => model.id === props.value)?.label;
-  const label = `${agents[props.agent].label} default model`;
+export function HarnessSettings(props: { agent: Agent }) {
+  const selected = signal<string>();
+  const current = () => hosts().find((host) => host.id === selected()) ?? hosts()[0];
+  const selectedHosts = () => {
+    const host = current();
+    return host ? [host] : [];
+  };
   return (
-    <Loaded value={props.models} label={`Loading ${label}s`}>
-      {(models) => (
-        <Menu
-          refocus={false}
-          items={[
-            { id: "", label: "Agent's default", detail: own(), checked: !props.value },
-            ...models()
-              .filter((model) => !model.legacy || model.id === props.value)
-              .map((model, index) => ({ id: model.id, label: model.label, checked: model.id === props.value, separated: index === 0 })),
-          ]}
-          onSelect={(id) => props.onChange(id || null)}
-          accessibilityLabel={label}
-          trigger={<MenuTrigger label={chosen() ?? own() ?? "…"} accessibilityLabel={label} chevron />}
-        />
+    <>
+      <If when={hosts().length > 1}>
+        <Section>
+          <MenuRow label="Machine" options={hosts().map((host) => ({ id: host.id, label: host.name }))} value={current()?.id ?? ""} onChange={selected.set} />
+        </Section>
+      </If>
+      <Each of={selectedHosts()}>
+        {(host) => <HarnessOnMachine agent={props.agent} host={host()} />}
+      </Each>
+      <If when={!current()}>
+        <Section><Row label="No machine connected" detail={needsDesktop} /></Section>
+      </If>
+    </>
+  );
+}
+
+function HarnessOnMachine(props: { agent: Agent; host: Host }) {
+  const harness = agents[props.agent].harness;
+  const refresh = () => {
+    queries.harnessHealth.refetch(props.host, props.agent);
+    queries.models.refetch(props.host, props.agent);
+    if (harness.discoverOptions) queries.harnessOptions.refetch(props.host, props.agent);
+  };
+  return (
+    <>
+      <Section title="Status" action={<Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={refresh} />}>
+        <AgentHealth host={props.host} agent={props.agent} />
+      </Section>
+      <Section title="New sessions" detail="Defaults for workspaces that haven’t used this harness.">
+        <AgentDefaults host={props.host} agent={props.agent} />
+      </Section>
+      <If when={harness.options?.length || harness.discoverOptions}>
+        <Section title="Harness options" detail="Changes apply from the next turn.">
+          <HarnessOptions host={props.host} agent={props.agent} />
+        </Section>
+      </If>
+    </>
+  );
+}
+
+function HarnessOptions(props: { host: Host; agent: Agent }) {
+  const { defaults, change } = machineDefaults(props.host);
+  const discover = agents[props.agent].harness.discoverOptions ? queries.harnessOptions(props.host, props.agent) : undefined;
+  const filter = signal("");
+  const matches = (field: HarnessOption) => field.label.toLowerCase().includes(filter().trim().toLowerCase());
+  const fields = () => agents[props.agent].harness.options ?? [];
+  const native = () => discover?.() ?? [];
+  const error = signal("");
+  const changeOption = async (id: string, value: OptionValue | null) => {
+    error.set("");
+    try {
+      await change({ agents: { [props.agent]: { options: { [id]: value } } } });
+    } catch (failure) {
+      error.set(messageOf(failure));
+    }
+  };
+  return (
+    <Loaded value={defaults() && (!discover || !discover.loading())} label="Loading harness options">
+      {() => (
+        <>
+          <If when={fields().length + native().length > 8}>
+            <View class="px-(--space-inset) py-2"><SearchField value={filter()} onChange={filter.set} placeholder="Filter options" /></View>
+          </If>
+          <Each of={fields().filter(matches)} key={(field) => field.id}>
+            {(field) => {
+              const option = field();
+              return <HarnessOptionRow field={option} value={defaults()?.agents[props.agent]?.options?.[option.id]} onChange={(value) => changeOption(option.id, value)} />;
+            }}
+          </Each>
+          <Each of={native().filter(matches)} key={(option) => option.id}>
+            {(field) => (
+              <NativeDefault option={field()} value={defaults()?.agents[props.agent]?.options?.[field().id]} onChange={(value) => changeOption(field().id, value)} />
+            )}
+          </Each>
+          <If when={filter().trim() && !fields().some(matches) && !native().some(matches)}>
+            <Text class="px-(--space-inset) py-2 text-sm text-muted-foreground">No matching options</Text>
+          </If>
+          <If when={discover && !native().length && !fields().length}>
+            <Text class="px-(--space-inset) py-2 text-sm text-muted-foreground">{discover?.error() ? "Could not load options from the harness." : "This harness reports no machine-wide options."}</Text>
+          </If>
+          <If when={error()}>{(error) => <Text class="px-3 py-2 text-sm text-destructive">{error()}</Text>}</If>
+        </>
       )}
     </Loaded>
   );
 }
 
-export function Provider(props: { agent: Agent }) {
+function NativeDefault(props: { option: NativeOption; value?: OptionValue; onChange: (value: OptionValue | null) => Promise<void> }) {
+  const choices = () => props.option.kind === "switch"
+    ? [{ id: "true", label: "On" }, { id: "false", label: "Off" }]
+    : props.option.choices.map((choice) => ({ ...choice, label: choice.group ? `${choice.group} · ${choice.label}` : choice.label }));
   return (
-    <>
-      <Section
-        title="Status"
-        action={hosts().length ? <Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={() => queries.health.refetch()} /> : undefined}
-      >
-        <PerMachine empty={needsDesktop} each={(part) => <AgentHealth host={part.host} agent={props.agent} />} />
-      </Section>
-      <Section title="New sessions" detail="Where a workspace has no sessions with this agent yet.">
-        <PerMachine empty="Add a machine under Devices." each={(part) => <AgentDefaults host={part.host} agent={props.agent} />} />
-      </Section>
-    </>
+    <MenuRow
+      label={props.option.label}
+      detail={props.option.detail}
+      options={[{ id: "", label: "Harness default" }, ...choices()]}
+      value={String(props.value ?? "")}
+      onChange={(value) => void props.onChange(value === "" ? null : props.option.kind === "switch" ? value === "true" : value)}
+    />
+  );
+}
+
+function HarnessOptionRow(props: { field: HarnessOption; value?: OptionValue; onChange: (value: OptionValue | null) => Promise<void> }) {
+  const field = props.field;
+  if (field.kind === "switch") {
+    return <SwitchRow label={field.label} detail={field.detail} checked={typeof props.value === "boolean" ? props.value : field.default ?? false} onChange={(value) => void props.onChange(value)} />;
+  }
+  if (field.kind === "choice") {
+    return <MenuRow label={field.label} detail={field.detail} options={[{ id: "", label: "Harness default" }, ...field.choices]} value={String(props.value ?? "")} onChange={(value) => void props.onChange(value || null)} />;
+  }
+  const draft = signal<string>();
+  const stored = () => props.value === undefined ? "" : field.kind === "json" ? JSON.stringify(props.value, undefined, 2) : String(props.value);
+  const text = () => draft() ?? stored();
+  const parsed = () => optionSchema(field).safeParse(field.kind === "number" ? Number(text()) : field.kind === "json" ? parseJson(text()) : text());
+  const save = async () => {
+    const result = parsed();
+    if (!text().trim()) await props.onChange(null);
+    else if (result.success) await props.onChange(result.data);
+  };
+  const invalid = () => !!text().trim() && !parsed().success;
+  return (
+    <Row label={field.label} detail={invalid() ? field.kind === "number" ? `Enter a whole number from ${field.min} to ${field.max}.` : parsed().error?.issues[0]?.message : field.detail} stacked>
+      <View class="flex-row gap-2">
+        <Input class={field.kind === "json" ? "min-h-20 flex-1" : "flex-1"} multiline={field.kind === "json"} accessibilityLabel={field.label} placeholder={field.kind === "json" ? "{}" : "Harness default"} value={text()} onChange={({ value }) => draft.set(value)} autoCapitalize="none" autoCorrect={false} />
+        <Button label="Save" accessibilityLabel={`Save ${field.label}`} disabled={invalid() || text() === stored()} onPress={() => void save()} />
+      </View>
+    </Row>
   );
 }
 
 function AgentHealth(props: { host: Host; agent: Agent }) {
-  const health = queries.health(() => [props.host]);
-  const loading = () => health.loading();
-  const state = () => health()?.[props.agent];
+  const state = queries.harnessHealth(() => [props.host, props.agent]);
+  const loading = () => state.loading();
   return (
     <>
-      <Row label="Installed" detail={state() ? (state()?.installed ? state()?.version || "Version unknown" : state()?.message || "Not found on this machine") : loading() ? "Checking…" : "Unknown"}>
+      <Row label="Installed" detail={state() ? (state()?.installed ? state()?.version || "Ready" : state()?.message || "Not found on this machine") : loading() ? "Checking…" : "Unknown"}>
         <Mark loading={loading()} on={state()?.installed} off="bg-destructive" />
       </Row>
-      <If when={state()?.installed}>
-        <Row label="Signed in" detail={state()?.signedIn === false ? `Sign in with ${agents[props.agent].label} in a terminal on this machine.` : state()?.signedIn ? undefined : state()?.message}>
+      <If when={state()?.installed && state()?.signedIn !== undefined}>
+        <Row label="Signed in" detail={state()?.signedIn ? undefined : state()?.message}>
           <Mark loading={loading()} on={state()?.signedIn} off="bg-warn" />
         </Row>
       </If>
@@ -181,15 +260,40 @@ const Mark = (props: { loading: boolean; on?: boolean; off: string }) => (
 
 function AgentDefaults(props: { host: Host; agent: Agent }) {
   const { defaults, change } = machineDefaults(props.host);
-  const catalog = modelCatalog(() => props.host);
+  const models = queries.models(() => [props.host, props.agent]);
+  const catalog = () => catalogOf(models() ?? []);
+  const saved = () => defaults()?.agents[props.agent];
+  const modelOptions = () => {
+    const listed = catalog();
+    const defaultLabel = listed.find((model) => model.id === defaultModelOf(listed))?.label;
+    const selected = saved()?.model;
+    return [
+      { id: "", label: defaultLabel ? `Harness default · ${defaultLabel}` : "Harness default" },
+      ...(selected && !listed.some((model) => model.id === selected) ? [{ id: selected, label: selected }] : []),
+      ...listed,
+    ];
+  };
+  const modes = permissionModesOf(props.agent);
+  const mode = () => modes.find(({ id }) => id === saved()?.permissionMode) ?? modes.find((mode) => mode.isDefault) ?? modes[0];
   return (
     <>
-      <Row label="Model">
-        <ModelChoice agent={props.agent} models={catalog()?.[props.agent]} value={defaults()?.agents[props.agent].model} onChange={(model) => void change({ agents: { [props.agent]: { model } } })} />
-      </Row>
-      <Row label="Permission mode" detail={permissionModesOf(props.agent).find((mode) => mode.id === defaults()?.agents[props.agent].permissionMode)?.description}>
-        <ModePicker agent={props.agent} value={defaults()?.agents[props.agent].permissionMode} onChange={(permissionMode) => void change({ agents: { [props.agent]: { permissionMode } } })} />
-      </Row>
+      <MenuRow
+        label="Model"
+        accessibilityLabel={`${agents[props.agent].label} default model`}
+        options={modelOptions()}
+        value={saved()?.model ?? ""}
+        searchLabel="Search models"
+        onChange={(model) => void change({ agents: { [props.agent]: { model: model || null } } })}
+      />
+      <If when={modes.length}>
+        <MenuRow
+          label="Permission mode"
+          detail={mode()?.description}
+          options={modes.map(({ id, label, icon, dangerous }) => ({ id, label: dangerous ? `${label} · Risky` : label, icon }))}
+          value={mode()?.id ?? ""}
+          onChange={(permissionMode) => void change({ agents: { [props.agent]: { permissionMode } } })}
+        />
+      </If>
     </>
   );
 }

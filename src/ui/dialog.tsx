@@ -29,7 +29,7 @@ export const Dialog = (props: { open: boolean; onClose: () => void; kind?: "shee
   </Base>
 );
 
-export async function confirm(title: string, action: string, description?: string) {
-  const { action: chosen } = await AlertDialog.show({ title, description, actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "ok", label: action, role: "destructive" }] });
+export async function confirm(title: string, action: string, description?: string, destructive = true) {
+  const { action: chosen } = await AlertDialog.show({ title, description, actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "ok", label: action, role: destructive ? "destructive" : "default" }] });
   return chosen === "ok";
 }

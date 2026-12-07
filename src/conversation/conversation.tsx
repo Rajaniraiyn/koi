@@ -1,3 +1,5 @@
+import { messageOf } from "../lib/errors";
+import { selectRun } from "../composer/selection";
 // One session. The composer floats over the scrolling conversation (below it in a terminal). Chat state shares
 // unchanged parts and publishes at most every 50 ms (`src/host/chat-state.ts`); derived values use `computed` with
 // equality and lists are keyed, so a streamed word reaches only its own text view.
@@ -6,13 +8,14 @@ import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { streaming } from "../ui/motion";
 import { ArrowDown } from "nsh-icon-lucide";
-import { ImageDrop } from "../composer/attachments";
+import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand } from "../composer/composer";
 import { suggestionsFor } from "../composer/completions";
 import { ComposerNotice, type Notice } from "../composer/notice";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
-import { type Agent, agentIds, busy as turnBusy, defaultAgent, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { isAgent } from "../host/agents";
 import { followLink } from "../app/links";
 import { display, followUp } from "../theme/preferences";
 import { floats, material } from "../ui/material";
@@ -33,7 +36,7 @@ import { TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { type SendIntent } from "../composer/send-controls";
-import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models";
+import { type ModelCatalog, modelCatalog } from "../composer/models";
 import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
 import { compact, short } from "../ui/space";
@@ -41,9 +44,11 @@ import { compact, short } from "../ui/space";
 const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
   session && { modes: permissionModesOf(session.agent), value: session.permissionMode, onChange: (mode: string) => host.setPermissionMode(id, mode) };
 
-/** A model's label from any agent's catalog; its id when unlisted. */
-const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string) =>
-  agentIds.flatMap((agent) => catalog?.[agent] ?? []).find((model) => model.id === id)?.label ?? id;
+/** A model's label from the harness that ran the turn. */
+const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string, harness?: string) => {
+  const models = harness ? isAgent(harness) ? catalog?.[harness] : undefined : agentIds.flatMap((agent) => catalog?.[agent] ?? []);
+  return models?.find((model) => model.id === id)?.label ?? id;
+};
 
 // Room above the first turn, under the last, and between turns.
 const top = 24;
@@ -69,13 +74,16 @@ export function Conversation(props: { host: Host; id: string }) {
   const lastKey = computed(() => turns().at(-1)?.key);
   const railTurns = computed(() => turns().map((turn, index) => ({ key: turn.key, text: prompts()[index] })), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick.key === b[index].key && tick.text === b[index].text) });
 
-  const catalog = modelCatalog(() => props.host);
-  const health = agentHealth(() => props.host, catalog);
   const agent = (): Agent => info()?.agent ?? defaultAgent;
+  const catalog = modelCatalog(() => props.host, agent);
   const workspace = () => info()?.workspace ?? props.host.home;
-  const choose = async (next: Agent, model: string) => {
-    await props.host.setAgent(props.id, next);
-    await props.host.setModel(props.id, model);
+  let selecting = false;
+  const choose = (next: Agent, model: string) => {
+    if (selecting) return;
+    const session = info();
+    if (next === session?.agent && !session.model && catalog()?.[next]?.some((entry) => entry.isDefault && entry.id === model)) return;
+    selecting = true;
+    void selectRun(props.host, props.id, next, model).catch((error) => sender.fail(messageOf(error))).finally(() => { selecting = false; });
   };
 
   const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: () => turns().length });
@@ -91,15 +99,15 @@ export function Conversation(props: { host: Host; id: string }) {
   const cramped = () => short() && keyboard() > 0;
 
   const agentNotice = (): Notice | undefined => {
-    const issue = !started() && info() ? health.issues()[agent()] : undefined;
-    return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: health.check }] } : undefined;
+    const issue = !started() && info() ? catalog.issues()[agent()] : undefined;
+    return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: () => catalog.check() }] } : undefined;
   };
   const sender = promptSender({ host: () => props.host, key: () => props.id, issue: agentNotice });
   const send = (intent: SendIntent = "send") => {
     const steer = busy();
     const queue = steer && (intent === "send" ? followUp() : intent) === "queue";
-    // A steer leaves images for the next turn.
-    const sent = sender.submit(({ text, images }) => (queue ? props.host.queue : props.host.send)(props.id, text, images), { images: queue || !steer });
+    // A steer leaves files for the next turn.
+    const sent = sender.submit(({ text, files }) => (queue ? props.host.queue : props.host.send)(props.id, text, files), { files: queue || !steer });
     // Queued prompts wait over the composer; steers at the end of the running turn; a prompt starts a turn of its own.
     if (queue) return sent;
     if (steer) return (position.toEnd(), sent);
@@ -133,7 +141,7 @@ export function Conversation(props: { host: Host; id: string }) {
   });
 
   return (
-    <ImageDrop count={sender.images().length} onAttach={(added) => sender.setImages([...sender.images(), ...added])} class="flex-1">
+    <AttachmentDrop count={sender.files().length} onAttach={(added) => sender.setFiles([...sender.files(), ...added])} class="flex-1">
       <If when={started()}>
         <ToolScope.Provider value={scope}>
           {/* Turns keep their objects while unchanged (`turnsOf`) and are matched by key, so an update reaches only the
@@ -231,15 +239,21 @@ export function Conversation(props: { host: Host; id: string }) {
             busy={busy()}
             disabled={sender.blocked()}
             history={history()}
-            model={{ catalog: catalog(), agent: agent(), model: info()?.model, lockedAgent: started() ? info()?.agent : undefined, onChange: choose, agentIssues: health.picker() }}
+            model={{ catalog: catalog(), agent: agent(), model: info()?.model, lockedAgent: busy() ? agent() : undefined, onChange: choose, agentIssues: catalog.picker(), loadModels: catalog.load }}
+            effort={agents[agent()].harness.supportsEffort ? {
+              value: info()?.effort ?? "provider-default",
+              onChange: (effort) => void props.host.setEffort(props.id, effort).catch((error) => sender.fail(messageOf(error))),
+            } : undefined}
+            nativeOptions={info()?.nativeOptions}
+            onNativeOption={(id, value) => void props.host.setHarnessOption(props.id, id, value).catch((error) => sender.fail(messageOf(error)))}
             permission={permissionOf(props.host, props.id, info())}
             docked={started()}
-            attachments={{ images: sender.images(), onChange: sender.setImages }}
+            attachments={{ files: sender.files(), onChange: sender.setFiles }}
             suggestions={suggestionsFor(props.host, agent(), workspace())}
             scrollEdge={list()}
           />
         </View>
       </View>
-    </ImageDrop>
+    </AttachmentDrop>
   );
 }

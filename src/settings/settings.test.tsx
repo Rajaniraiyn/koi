@@ -10,7 +10,8 @@ test("Settings opens from the sidebar, switches the scheme and the accent, and c
   const app = await open("../../app.tsx", desktop.macos);
   await app.press("label:Settings");
   await app.waitFor("text:New sessions");
-  for (const page of ["General", "Appearance", "Keyboard", "Claude Code", "Codex", "Devices", "About"]) expect(app.shows(`label:${page}`)).toBe(true);
+  for (const page of ["General", "Appearance", "Keyboard", "Harnesses", "Devices", "About"]) expect(app.shows(`label:${page}`)).toBe(true);
+  expect(app.shows("label:Claude Code")).toBe(false);
   await app.press("label:Appearance");
   await app.waitFor("text:Accent");
   const saved = () => JSON.parse(app.storage().appearance ?? "{}");
@@ -55,6 +56,23 @@ test("a phone lists Settings' pages and pushes each over the list", async () => 
   await app.waitFor("label:Devices");
 });
 
+test("harness pages show and save their own options", async () => {
+  const app = await open("../../app.tsx", desktop.macos);
+  await app.press("label:Settings");
+  await app.press("label:Harnesses");
+  await app.type("label:Search harnesses", "claude");
+  expect(app.shows("label:Codex")).toBe(false);
+  await app.press("label:Claude Code");
+  await app.waitFor("label:Maximum turns");
+  await app.type("label:Maximum turns", "12");
+  await app.press("label:Save Maximum turns");
+  await app.waitUntil(() => JSON.parse(app.storage()["host:this:defaults"] ?? "{}").agents?.["claude-code"]?.options?.maxTurns === 12);
+  await app.press("label:All harnesses");
+  await app.press("label:Codex");
+  await app.waitFor("label:Service tier");
+  expect(app.shows("label:Maximum turns")).toBe(false);
+});
+
 test("a machine's defaults start the sessions of workspaces that remember nothing", async () => {
   const host = createHost("test", "test", echoHarnesses);
   await host.setDefaults({ agent: "codex", agents: { codex: { model: "gpt-x", permissionMode: "plan" } } });
@@ -90,6 +108,24 @@ test("Settings' window is titled with its page, leaves closing to the desktop (i
 
 const preview = "./settings.preview.tsx";
 const prompt = "text:Why does the config test fail in CI?";
+
+test("Linux model defaults can be searched, chosen, and reset", async () => {
+  const app = await open(preview, { platform: "linux", width: 1100, height: 760 });
+  const model = "label:Claude Code default model";
+  await app.press("label:Harnesses");
+  await app.press("label:Claude Code");
+  await app.press(model);
+  await app.waitFor("label:Search models");
+  await app.type("label:Search models", "sonnet");
+  await app.waitFor("role:option[Sonnet 5.5]");
+  expect(app.shows("role:option[Opus 5.5]")).toBe(false);
+  await app.press("role:option[Sonnet 5.5]");
+  await app.waitFor(`${model} >> text:Sonnet 5.5`);
+  await app.press(model);
+  await app.waitFor("role:option[Harness default · Opus 5.5]");
+  await app.press("role:option[Harness default · Opus 5.5]");
+  await app.waitFor(`${model} >> text:Harness default · Opus 5.5`);
+});
 
 test("Appearance's palette, sizes, line height, code font and density apply at once, and are kept for the next launch", async () => {
   const app = await open(preview, desktop.macos);
@@ -226,11 +262,8 @@ test("on a 390-point phone Settings lines up: titles, rows and the page's descri
     // A short choice is a row showing its value, which opens the picker; it keeps the row's width.
     expect(app.layout("text:Line height")?.width ?? 0).toBeGreaterThan(100);
     expect(Math.abs((app.layout("text:Relaxed")?.y ?? 0) - (app.layout("text:Line height")?.y ?? 99))).toBeLessThan(4);
-    // iOS opens its system menu, which the test cannot see.
-    if (platform === "android") {
-      await app.press("label:Line height: Relaxed");
-      await app.waitFor("label:Compact");
-    }
+    await app.press("label:Line height");
+    await app.waitFor("role:option[Compact]");
   }
 });
 

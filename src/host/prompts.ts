@@ -1,14 +1,14 @@
 // What becomes of a sent prompt: the next turn, a steer of the running one, or a place in the session's queue.
-// - A turn runs: `send` steers where the agent reads messages mid-turn, else queues the prompt. Images never steer.
+// - A turn runs: `send` steers where the agent reads messages mid-turn, else queues the prompt. Attachments wait for a new turn.
 // - No turn runs (or it failed or was stopped): `send` starts one.
 // - A queued prompt goes as its own turn when the running one finishes. After a failed or stopped turn the queue is held
 //   until the user acts: any turn that begins releases it.
 import { generateId } from "ai";
 import { agents } from "./agents";
-import { checkImages, type ImageAttachment } from "./images";
+import { checkAttachments, type Attachment } from "./attachments";
 import type { Sessions } from "./sessions";
 
-type Queued = { id: string; text: string; images: ImageAttachment[]; note?: string };
+type Queued = { id: string; text: string; files: Attachment[]; note?: string };
 
 export function createPrompts(sessions: Sessions) {
   const queues = new Map<string, Queued[]>();
@@ -17,7 +17,7 @@ export function createPrompts(sessions: Sessions) {
   const queueOf = (id: string) => queues.get(id) ?? [];
   const setQueue = (id: string, next: Queued[]) => {
     queues.set(id, next);
-    sessions.set(id, { queue: next.map(({ id, text, images, note }) => ({ id, text, images: images.length, note })) });
+    sessions.set(id, { queue: next.map(({ id, text, files, note }) => ({ id, text, images: files.length, note })) });
   };
   const queued = (id: string, prompt: string) => {
     const found = queueOf(id).find((each) => each.id === prompt);
@@ -28,14 +28,14 @@ export function createPrompts(sessions: Sessions) {
     const [next, ...rest] = queueOf(id);
     if (!next || sessions.busy(id)) return;
     setQueue(id, rest);
-    begin(id, next.text, next.images);
+    begin(id, next.text, next.files);
   };
-  const begin = (id: string, text: string, images: ImageAttachment[]) => {
+  const begin = (id: string, text: string, files: Attachment[]) => {
     held.delete(id);
-    sessions.begin(id, text, images);
+    sessions.begin(id, text, files);
   };
-  const enqueue = (id: string, text: string, images: ImageAttachment[], note?: string) => {
-    setQueue(id, [...queueOf(id), { id: generateId(), text, images, note }]);
+  const enqueue = (id: string, text: string, files: Attachment[], note?: string) => {
+    setQueue(id, [...queueOf(id), { id: generateId(), text, files, note }]);
     sessions.set(id, { updated: Date.now() });
     drain(id);
   };
@@ -46,10 +46,10 @@ export function createPrompts(sessions: Sessions) {
     setTimeout(() => !held.has(id) && drain(id));
   });
 
-  async function send(id: string, text: string, images: ImageAttachment[] = []) {
-    checkImages(images);
-    if (!sessions.running(id)) return begin(id, text, images);
-    if (images.length) throw new Error("Images go with a new prompt: queue them, or send them once the agent finishes");
+  async function send(id: string, text: string, files: Attachment[] = []) {
+    checkAttachments(files);
+    if (!sessions.running(id)) return begin(id, text, files);
+    if (files.length) throw new Error("Attachments go with a new prompt: queue them, or send them once the agent finishes");
     if (await sessions.steer(id, text)) return;
     // Still running: its agent reads nothing mid-turn. Ended meanwhile: the prompt is the next turn's.
     const agent = sessions.info(id)?.agent;
@@ -63,10 +63,10 @@ export function createPrompts(sessions: Sessions) {
       held.delete(id);
       sessions.regenerate(id);
     },
-    async queue(id: string, text: string, images: ImageAttachment[] = []) {
+    async queue(id: string, text: string, files: Attachment[] = []) {
       sessions.chat(id);
-      checkImages(images);
-      if (text.trim() || images.length) enqueue(id, text, images);
+      checkAttachments(files);
+      if (text.trim() || files.length) enqueue(id, text, files);
     },
     edit(id: string, prompt: string, text: string) {
       queued(id, prompt);
@@ -80,9 +80,9 @@ export function createPrompts(sessions: Sessions) {
     },
     async take(id: string, prompt: string, now = false) {
       const taken = queued(id, prompt);
-      if (now && taken.images.length && sessions.running(id)) throw new Error("Images go with a new prompt: this one waits for the agent to finish");
+      if (now && taken.files.length && sessions.running(id)) throw new Error("Attachments go with a new prompt: this one waits for the agent to finish");
       setQueue(id, queueOf(id).filter((each) => each !== taken));
-      if (now) await send(id, taken.text, taken.images);
+      if (now) await send(id, taken.text, taken.files);
     },
     async stop(id: string) {
       if (sessions.busy(id)) held.add(id);

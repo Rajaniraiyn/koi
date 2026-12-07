@@ -1,11 +1,12 @@
-import { type Accessor, resource } from "nsh";
+import { type Accessor, computed, signal, untracked } from "nsh";
 import { z } from "zod";
 import { type Agent, agentIds, agents, type HarnessModel, type Health, type Host } from "../host";
+import { queries } from "../host/queries";
 import { persisted } from "../lib/persisted";
 
 /** A model as the picker lists it: `legacy` when a newer one of its family is listed. */
 export type CatalogModel = HarnessModel & { legacy: boolean };
-export type ModelCatalog = Record<Agent, CatalogModel[]>;
+export type ModelCatalog = Partial<Record<Agent, CatalogModel[]>>;
 
 /** Family and version from a label: "GPT-6.1 Terra" is family "gpt terra", version 6.1. */
 function familyOf(label: string) {
@@ -32,28 +33,6 @@ export function catalogOf(models: HarnessModel[]): CatalogModel[] {
   });
 }
 
-/** `fresh`: this launch's answers, not the last launch's (`Host.models`). */
-async function catalogFrom(host: Host, fresh?: boolean): Promise<ModelCatalog> {
-  const listed = (agent: Agent) => host.models(agent, fresh).then(catalogOf, () => []);
-  const [claudeCode, codex] = await Promise.all([listed("claude-code"), listed("codex")]);
-  return { "claude-code": claudeCode, codex };
-}
-
-/**
- * The host's models, per agent: one source for every composer. At launch the lists the agents gave the last launch
- * show at once, and this launch's replace them once the agents answer (an updated CLI adds or drops models).
- */
-export function modelCatalog(host: Accessor<Host>) {
-  const catalog = resource(host, (each, { signal }) => {
-    const first = catalogFrom(each);
-    void first.then(() => catalogFrom(each, true)).then((fresh) => {
-      if (!signal.aborted && JSON.stringify(fresh) !== JSON.stringify(catalog())) catalog.mutate(fresh);
-    });
-    return first;
-  });
-  return catalog;
-}
-
 function healthIssue(agent: Agent, health: Health | undefined, machine: string) {
   if (!health) return undefined;
   if (!health.installed) return `${agents[agent].label} isn't installed on ${machine}`;
@@ -61,28 +40,77 @@ function healthIssue(agent: Agent, health: Health | undefined, machine: string) 
   return undefined;
 }
 
-export type AgentIssues = { issues: Partial<Record<Agent, string>>; onCheckAgain: () => void };
+export type AgentIssues = { issues: Partial<Record<Agent, string>>; onCheckAgain: (agent: Agent) => void };
+export type LoadModels = (agents: readonly Agent[], checkHealth?: boolean) => void;
 
-/**
- * The host's agents' health (`Host.health`, as Settings' Providers shows it), where a prompt is written: why an agent
- * cannot run, and `check`, which asks the machine again (and lists its models again).
- */
-export function agentHealth(host: Accessor<Host>, catalog: { refetch(): void }) {
-  const health = resource(host, (each, { refetching, signal }) => {
-    const first = each.health(refetching).catch(() => undefined);
-    // The last launch's check first, then this launch's once it answers.
-    if (!refetching) void first.then(() => each.health(false, true)).then((fresh) => signal.aborted || health.mutate(fresh), () => {});
-    return first;
+/** Read the active harness first. The picker loads other harnesses on demand. */
+export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
+  const activeModels = queries.models(() => [host(), active()]);
+  const activeHealth = queries.harnessHealth(() => [host(), active()]);
+  type Extra = { models: ModelCatalog; health: Partial<Record<Agent, Health>> };
+  const createExtra = () => ({ value: signal<Extra>({ models: {}, health: {} }), models: new Set<Agent>(), health: new Set<Agent>() });
+  const extras = new WeakMap<Host, ReturnType<typeof createExtra>>();
+  const extra = (machine: Host) => {
+    const existing = extras.get(machine);
+    if (existing) return existing;
+    const kept = createExtra();
+    extras.set(machine, kept);
+    return kept;
+  };
+  const catalog = computed<ModelCatalog>(() => {
+    const models = activeModels();
+    const own = models ? catalogOf(models) : activeModels.error() ? [] : undefined;
+    const cached = extra(host()).value().models;
+    return { ...cached, [active()]: own ?? cached[active()] };
   });
   const issues = () => {
-    const known = health();
+    const machine = host();
+    const cached = extra(machine).value().health;
+    const states = { ...cached, [active()]: activeHealth() ?? cached[active()] };
     return Object.fromEntries(agentIds.flatMap((agent) => {
-      const issue = healthIssue(agent, known?.[agent], host().name);
+      const issue = healthIssue(agent, states[agent], machine.name);
       return issue ? [[agent, issue]] : [];
     }));
   };
-  const check = () => (health.refetch(), catalog.refetch());
-  return { issues, check, picker: (): AgentIssues => ({ issues: issues(), onCheckAgain: check }) };
+  const load: LoadModels = (requested, checkHealth = false) => {
+    const machine = untracked(host);
+    const selected = untracked(active);
+    const kept = extra(machine);
+    for (const agent of requested) {
+      if (agent === selected) continue;
+      if (!untracked(kept.value).models[agent] && !kept.models.has(agent)) {
+        kept.models.add(agent);
+        void queries.models.load(machine, agent).then(catalogOf, () => []).then((models) => {
+          kept.models.delete(agent);
+          kept.value.update((value) => ({ ...value, models: { ...value.models, [agent]: models } }));
+        });
+      }
+      if (checkHealth && !untracked(kept.value).health[agent] && !kept.health.has(agent)) {
+        kept.health.add(agent);
+        void queries.harnessHealth.load(machine, agent).then((health) => {
+          if (health) kept.value.update((value) => ({ ...value, health: { ...value.health, [agent]: health } }));
+        }, () => {}).finally(() => kept.health.delete(agent));
+      }
+    }
+  };
+  const check = (agent = untracked(active)) => {
+    const machine = untracked(host);
+    if (agent === untracked(active)) {
+      activeHealth.refetch();
+      activeModels.refetch();
+    } else {
+      const kept = extra(machine);
+      void machine.models(agent, true, true).then((models) => {
+        queries.models.set([machine, agent], models);
+        kept.value.update((value) => ({ ...value, models: { ...value.models, [agent]: catalogOf(models) } }));
+      }, () => {});
+      void machine.health(true, true, agent).then((states) => {
+        queries.harnessHealth.set([machine, agent], states[agent]);
+        kept.value.update((value) => ({ ...value, health: { ...value.health, [agent]: states[agent] } }));
+      }, () => {});
+    }
+  };
+  return Object.assign(catalog, { load, issues, check, picker: (): AgentIssues => ({ issues: issues(), onCheckAgain: check }) });
 }
 
 export const defaultModelOf = (models: CatalogModel[] | undefined) => (models?.find((model) => model.isDefault) ?? models?.find((model) => !model.legacy) ?? models?.[0])?.id;
@@ -92,4 +120,4 @@ export const favorites = persisted<string[]>("model-favorites", [], z.array(z.st
 export const toggleFavorite = (key: string) => favorites.update((list) => (list.includes(key) ? list.filter((each) => each !== key) : [...list, key]));
 
 export const keyOf = (agent: Agent, id: string) => `${agent}\n${id}`;
-export const byKeyOf = (catalog: ModelCatalog) => new Map(agentIds.flatMap((agent) => catalog[agent].map((model) => [keyOf(agent, model.id), { agent, model }] as const)));
+export const byKeyOf = (catalog: ModelCatalog) => new Map(agentIds.flatMap((agent) => (catalog[agent] ?? []).map((model) => [keyOf(agent, model.id), { agent, model }] as const)));

@@ -1,25 +1,19 @@
-// The model picker's two forms (`ChoiceSurface`), each made for its input and room:
-// - `ModelBrowser`, a pointer's or keyboard's popover, T3 Code's web picker's way: a rail of favorites and agents beside
-//   a dense, searchable list (`Command`) of the rail's models, older ones behind one row; a search covers every agent.
-// - `ModelSections`, a finger's sheet in a compact room, sectioned the way T3 Code's and opencode's mobile pickers
-//   are: one surface, a quiet header per agent (the session's first), its current models under it and its older ones
-//   folded behind one quiet row; favorites first, long pressed into place.
-// Once a started session keeps its agent, the others are disabled in the rail and show only their header in the sheet.
-// The chosen row is filled, never ticked (`picker.tsx`).
-import { effect, keymap, signal, Text, untracked, View } from "nsh";
+// On either surface, the model list shows one harness at a time. Desktop search can also look across harnesses.
+import { effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
 import { ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
 import { type Agent, agentIcons, agentIds, agents } from "../host";
 import { cells } from "../lib/traits";
 import { feedback } from "../ui/feedback";
 import { openSettings } from "../app/nav";
+import { SearchField } from "../ui/input";
 import { ChoiceRow, ChoiceSection, QuietRow } from "../ui/picker";
 import { Tip } from "../ui/button";
 import { Glyph, Icon } from "../ui/glyph";
 import { controlHeight, iconSize } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
-import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, toggleFavorite } from "./models";
+import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, type LoadModels, toggleFavorite } from "./models";
 
 type Entry = { agent: Agent; model: CatalogModel };
 
@@ -48,14 +42,26 @@ export function ModelSections(props: {
   chosen?: string;
   lockedAgent?: Agent;
   agentIssues?: AgentIssues;
+  loadModels?: LoadModels;
   onChange: (agent: Agent, model: string) => void;
 }) {
-  /** The agents whose older models show. */
-  const older = signal<Agent[]>([]);
+  const tab = signal(props.agent);
+  const older = signal(false);
+  const filter = signal("");
+  const limit = signal(30);
   const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
-  const order = () => [props.agent, ...agentIds.filter((agent) => agent !== props.agent)];
-  const issue = (agent: Agent) => props.agentIssues?.issues[agent];
-  const shown = (agent: Agent) => props.catalog[agent].filter((model) => !model.legacy || older().includes(agent));
+  const pick = (agent: Agent) => {
+    tab.set(agent);
+    older.set(false);
+    filter.set("");
+    limit.set(30);
+    props.loadModels?.([agent], true);
+  };
+  effect(() => props.loadModels?.(favoriteAgents()));
+  const shown = (agent: Agent) => {
+    const search = filter().trim().toLowerCase();
+    return (props.catalog[agent] ?? []).filter((model) => search ? `${model.label} ${model.id}`.toLowerCase().includes(search) : !model.legacy || older() || model.id === props.chosen);
+  };
   const favorite = (): Entry[] => {
     const byKey = byKeyOf(props.catalog);
     return favorites().flatMap((key) => byKey.get(key) ?? []);
@@ -74,85 +80,89 @@ export function ModelSections(props: {
     );
   };
 
-  const AgentSection = (section: { agent: Agent }) => {
-    const legacy = () => props.catalog[section.agent].filter((model) => model.legacy).length;
-    const open = () => older().includes(section.agent);
-    return (
-        <ChoiceSection label={agents[section.agent].label} icon={agentIcons[section.agent]} note={locked(section.agent) ? "New sessions only" : undefined}>
-          <If when={!locked(section.agent)}>
-            <If when={issue(section.agent)} else={
-              <If when={props.catalog[section.agent].length} else={<Text class={`px-3 pb-1 ${type.body} text-muted-foreground`}>No models listed</Text>}>
-                <Each of={shown(section.agent)} key={(model) => model.id}>
-                  {(model) => <Row entry={{ agent: section.agent, model: model() }} />}
-                </Each>
-                <If when={legacy()}>
-                  <QuietRow
-                    label={open() ? "Hide older models" : "Older models"}
-                    accessibilityLabel={`${open() ? "Hide older" : "Older"} ${agents[section.agent].label} models`}
-                    onPress={() => older.update((all) => (open() ? all.filter((agent) => agent !== section.agent) : [...all, section.agent]))}
-                  />
-                </If>
-              </If>
-            }>
-              {(text) => <AgentIssue agent={section.agent} text={text()} onCheckAgain={() => props.agentIssues?.onCheckAgain()} />}
-            </If>
-          </If>
-        </ChoiceSection>
-    );
-  };
-
+  const issue = () => props.agentIssues?.issues[tab()];
+  const listing = () => props.catalog[tab()];
+  const legacy = () => listing()?.some((model) => model.legacy);
   return (
     <>
-      <If when={favorite().length}>
+      <AgentRail first={props.agent} tab={tab()} searching={false} locked={locked} onPick={(value) => { if (value !== "favorites") pick(value); }} horizontal />
+      <If when={favorite().length && !filter()}>
         <ChoiceSection label="Favorites">
           <Each of={favorite()} key={(entry) => keyOf(entry.agent, entry.model.id)}>
             {(entry) => <Row entry={entry()} detail={agents[entry().agent].label} />}
           </Each>
         </ChoiceSection>
       </If>
-      <Each of={order()}>{(agent) => <AgentSection agent={agent()} />}</Each>
+      <ChoiceSection label={agents[tab()].label} icon={agentIcons[tab()]}>
+        <If when={issue()} else={
+          <>
+            <If when={(listing()?.length ?? 0) > 12}>
+              <SearchField value={filter()} onChange={(value) => { filter.set(value); limit.set(30); }} placeholder="Search models" />
+            </If>
+            <Each of={shown(tab()).slice(0, limit())} key={(model) => model.id}>
+              {(model) => <Row entry={{ agent: tab(), model: model() }} />}
+            </Each>
+            <If when={shown(tab()).length > limit()}>
+              <QuietRow label="Show more models" onPress={() => limit.update((count) => count + 30)} />
+            </If>
+            <If when={legacy() && !filter()}>
+              <QuietRow label={`${older() ? "Hide older" : "Older"} ${agents[tab()].label} models`} onPress={() => older.update((value) => !value)} />
+            </If>
+            <If when={!shown(tab()).length}>
+              <Text class={`px-3 pb-1 ${type.body} text-muted-foreground`}>{!listing() && props.loadModels ? "Loading models…" : filter() ? "No models match" : "No models listed"}</Text>
+            </If>
+          </>
+        }>
+          {() => <AgentIssue agent={tab()} text={issue() ?? ""} onCheckAgain={() => props.agentIssues?.onCheckAgain(tab())} />}
+        </If>
+      </ChoiceSection>
     </>
   );
 }
 
+const favoriteAgents = () => agentIds.filter((agent) => favorites().some((key) => key.startsWith(`${agent}\n`)));
 
 /** Gives a favorite's row an id apart from its agent's row. */
 const favoritePrefix = "favorite\n";
 const keyOfRow = (id: string) => (id.startsWith(favoritePrefix) ? id.slice(favoritePrefix.length) : id);
 const olderRow = "\nolder";
-const lockedReason = "Start a new session to switch agents";
+const lockedReason = "Wait for the current turn to finish";
 
 type Tab = Agent | "favorites";
 
-/** The browser's rail: favorites (when any), then each agent. A terminal draws no marks: it names them. */
-function AgentRail(props: { tab: Tab; searching: boolean; locked: (agent: Agent) => boolean; onPick: (tab: Tab) => void }) {
-  const tabs = (): Tab[] => [...(favorites().length ? (["favorites"] as const) : []), ...agentIds];
+function AgentRail(props: { first: Agent; tab: Tab; searching: boolean; locked: (agent: Agent) => boolean; onPick: (tab: Tab) => void; horizontal?: boolean }) {
+  const tabs = (): Tab[] => [
+    ...(!props.horizontal && favorites().length ? (["favorites"] as const) : []),
+    props.first,
+    ...agentIds.filter((agent) => agent !== props.first),
+  ];
   return (
-    <ToggleGroup axis="vertical" class={`gap-1 border-r-(length:--hairline) border-border bg-muted/40 py-2 ${cells ? "items-stretch px-1" : "w-12 items-center"}`}>
-      <Each of={tabs()} key={(each) => each}>
-        {(each) => {
-          const look = (): { label: string; icon: string; disabled: boolean } => {
-            const at = each();
-            return at === "favorites" ? { label: "Favorites", icon: Star, disabled: false } : { label: agents[at].label, icon: agentIcons[at], disabled: props.locked(at) };
-          };
-          return (
-            <View tooltip={<Tip label={look().disabled ? lockedReason : look().label} />}>
-              <Toggle
-                pressed={props.tab === each() && !props.searching}
-                disabled={look().disabled}
-                onChange={() => props.onPick(each())}
-                accessibilityLabel={look().disabled ? `${look().label}: ${lockedReason}` : look().label}
-                class={`min-h-8 min-w-8 items-center justify-center rounded-(--radius-control) text-muted-foreground ${hover("hover:bg-hover")} focus-visible:bg-hover ${press.fill()} ${press.give} aria-pressed:bg-selected aria-pressed:text-foreground disabled:opacity-40 ${cells ? "px-1" : ""}`}
-              >
-                <If when={cells} else={<Icon icon={look().icon} size={iconSize.control} />}>
-                  <Text class="text-sm text-muted-foreground">{look().label}</Text>
-                </If>
-              </Toggle>
-            </View>
-          );
-        }}
-      </Each>
-    </ToggleGroup>
+    <Scroll accessibilityLabel="Model harnesses" horizontal={props.horizontal} class={props.horizontal ? "shrink-0" : "w-32 shrink-0 border-r-(length:--hairline) border-border bg-muted/40"}>
+      <ToggleGroup axis={props.horizontal ? "horizontal" : "vertical"} class={`gap-1 p-1 ${props.horizontal ? "flex-row" : "items-stretch"}`}>
+        <Each of={tabs()} key={(each) => each}>
+          {(each) => {
+            const look = (): { label: string; icon: string; disabled: boolean } => {
+              const at = each();
+              return at === "favorites" ? { label: "Favorites", icon: Star, disabled: false } : { label: agents[at].label, icon: agentIcons[at], disabled: props.locked(at) };
+            };
+            return (
+              <View tooltip={<Tip label={look().disabled ? lockedReason : look().label} />}>
+                <Toggle
+                  pressed={props.tab === each() && !props.searching}
+                  disabled={look().disabled}
+                  onChange={() => props.onPick(each())}
+                  accessibilityLabel={look().disabled ? `${look().label}: ${lockedReason}` : look().label}
+                  class={`min-h-8 min-w-8 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 text-muted-foreground ${hover("hover:bg-hover")} focus-visible:bg-hover ${press.fill()} ${press.give} aria-pressed:bg-selected aria-pressed:text-foreground disabled:opacity-40 ${cells ? "px-1" : ""}`}
+                >
+                  <If when={!cells}><Icon icon={look().icon} size={iconSize.inline} /></If>
+                  <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{look().label}</Text>
+                </Toggle>
+              </View>
+            );
+          }}
+        </Each>
+      </ToggleGroup>
+    </Scroll>
   );
 }
 
@@ -163,13 +173,19 @@ export function ModelBrowser(props: {
   chosen?: string;
   lockedAgent?: Agent;
   agentIssues?: AgentIssues;
+  loadModels?: LoadModels;
   onChange: (agent: Agent, model: string) => void;
   onClose: () => void;
 }) {
-  const chosenModel = () => props.catalog[props.agent].find((model) => model.id === props.chosen);
+  const chosenModel = () => props.catalog[props.agent]?.find((model) => model.id === props.chosen);
   const tab = signal<Tab>(props.agent);
   const query = signal("");
   const searching = () => query().trim() !== "";
+  const searchingCatalogs = () => agentIds.filter((agent) => !locked(agent)).some((agent) => !props.catalog[agent]);
+  const waiting = () => !!props.loadModels && (searching() ? searchingCatalogs() : tab() === "favorites" ? favoriteAgents().some((agent) => !props.catalog[agent]) : !props.catalog[tab() as Agent]);
+  effect(() => {
+    if (searching()) props.loadModels?.(agentIds.filter((agent) => !locked(agent)));
+  });
   const older = signal(Boolean(chosenModel()?.legacy));
   let command: CommandRef | undefined;
   const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
@@ -207,12 +223,12 @@ export function ModelBrowser(props: {
     // A search covers every agent, the tab's (else the session's) first.
     if (searching()) {
       const first = at === "favorites" ? props.agent : at;
-      return [first, ...agentIds.filter((agent) => agent !== first)].flatMap((agent) => props.catalog[agent].map((model) => item(agent, model, agents[agent].label)));
+      return [first, ...agentIds.filter((agent) => agent !== first)].flatMap((agent) => (props.catalog[agent] ?? []).map((model) => item(agent, model, agents[agent].label)));
     }
     if (issue()) return [];
     if (at === "favorites") return favoriteItems();
-    const current = props.catalog[at].filter((model) => !model.legacy).map((model) => item(at, model));
-    const legacy = props.catalog[at].filter((model) => model.legacy);
+    const current = (props.catalog[at] ?? []).filter((model) => !model.legacy).map((model) => item(at, model));
+    const legacy = (props.catalog[at] ?? []).filter((model) => model.legacy);
     return legacy.length ? [...current, olderToggle(legacy.length), ...(older() ? legacy.map((model) => item(at, model)) : [])] : current;
   };
   // A row names its agent where the list mixes them: favorites and a search.
@@ -223,13 +239,15 @@ export function ModelBrowser(props: {
   };
   const pick = (next: Tab) => {
     tab.set(next);
+    if (next === "favorites") props.loadModels?.(favoriteAgents());
+    else props.loadModels?.([next], true);
     older.set(false);
     query.set("");
     command?.focus();
   };
   return (
     <View class="flex-1 flex-row">
-      <AgentRail tab={tab()} searching={searching()} locked={locked} onPick={pick} />
+      <AgentRail first={props.agent} tab={tab()} searching={searching()} locked={locked} onPick={pick} />
       <Command
         ref={(ref) => (command = ref)}
         items={items()}
@@ -261,8 +279,11 @@ export function ModelBrowser(props: {
           </If>
         }
         empty={
-          <If when={issue()} else={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{searching() ? "No models match" : tab() === "favorites" ? "No favorites yet" : "No models listed"}</Text>}>
-            {(shown) => <AgentIssue agent={shown().agent} text={shown().text} onCheckAgain={() => props.agentIssues?.onCheckAgain()} />}
+          <If when={!!issue()} else={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{waiting() ? "Loading models…" : searching() ? "No models match" : tab() === "favorites" ? "No favorites yet" : "No models listed"}</Text>}>
+            {() => {
+              const shown = issue();
+              return shown ? <AgentIssue agent={shown.agent} text={shown.text} onCheckAgain={() => props.agentIssues?.onCheckAgain(shown.agent)} /> : null;
+            }}
           </If>
         }
         renderItem={(entry) => {

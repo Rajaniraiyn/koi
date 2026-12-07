@@ -10,12 +10,16 @@ import { usageOf } from "../conversation/usage";
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 
 test("a finished turn's usage, cost, model and duration are in its reply's metadata, on the host, its mirrors and from history", async () => {
-  const host = createHost("desk", "desk", echoHarnesses);
+  const host = createHost("desk", "desk", {
+    ...echoHarnesses,
+    "claude-code": { harness: { ...echoHarnesses["claude-code"].harness, supportsEffort: true } },
+  });
   const [here, there] = loopback();
   serve(host, here, admit);
   const remote = await connect(there, "424242");
   const id = await remote.createSession("/work");
   await remote.setModel(id, "opus");
+  await remote.setEffort(id, "high");
   const chat = remote.chat(id);
   await remote.send(id, "hi");
   await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "tool-bash" && part.state === "approval-requested") ?? false);
@@ -27,7 +31,11 @@ test("a finished turn's usage, cost, model and duration are in its reply's metad
 
   const metadata = host.chat(id).messages[1].metadata;
   expect(metadata).toMatchObject({
+    harness: "claude-code",
     model: "opus",
+    requestedModel: "opus",
+    reportedModel: "opus",
+    effort: "high",
     usage: {
       inputTokens: 11_200,
       inputTokenDetails: { noCacheTokens: 9_200, cacheReadTokens: 2_000, cacheWriteTokens: 0 },
@@ -41,6 +49,8 @@ test("a finished turn's usage, cost, model and duration are in its reply's metad
   // From the prompt (its `createdAt`) to the end, the approval's wait included.
   expect(metadata?.durationMs).toBeGreaterThanOrEqual(1000);
   expect(chat.messages[1].metadata).toEqual(metadata);
+  await remote.setEffort(id, "low");
+  expect(chat.messages[1].metadata?.effort).toBe("high");
 
   // A mirror that opens the session later, and the messages saved and read back, have it too.
   const [again, back] = loopback();
@@ -52,4 +62,19 @@ test("a finished turn's usage, cost, model and duration are in its reply's metad
   expect(reloaded[1].metadata).toEqual(metadata);
 
   expect(usageOf(metadata, (model) => (model === "opus" ? "Opus 5.5" : model))?.line).toBe("12.4k tokens · $0.08 · Opus 5.5 · 1s");
+});
+
+test("provider metadata retains known fields and JSON from other adapters", () => {
+  const metadata = {
+    harness: "example-acp",
+    requestedModel: "alias",
+    reportedModel: "model-revision",
+    effort: "high",
+    usage: { inputTokens: 12, raw: { nativeCounter: 8 } },
+    providerMetadata: {
+      "example-acp": { requestId: "call-1", details: { duration: 4 } },
+      "claude-code": { modelId: "opus", sessionModelUsage: { opus: { inputTokens: 11, cacheReadInputTokens: 7 } } },
+    },
+  };
+  expect(metadataSchema.parse(JSON.parse(JSON.stringify(metadata)))).toEqual(metadata);
 });

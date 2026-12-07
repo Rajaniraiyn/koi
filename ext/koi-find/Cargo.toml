@@ -8,7 +8,6 @@ publish = false
 
 [dependencies]
 nsh-core = "0.8.1"
-async-channel = "2"
 # fff's own matcher (typo-tolerant Smith-Waterman), for the files a finder is given instead of walking.
 neo_frizbee = "0.13.3"
 

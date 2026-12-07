@@ -3,15 +3,22 @@
 // so a late reader (`reconnectToStream`: a mirror) replays the turn, then follows it live.
 import type { HarnessV1Prompt, HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
 import { type ChatTransport, generateId } from "ai";
-import { type ApprovalDecision, type Harness, isSubagentEvent, type PromptControl, type Session } from "../harness/define";
+import { type ApprovalDecision, type Harness, isSubagentEvent, type PromptControl, type PromptTurnOptions, type Session } from "../harness/define";
+import type { NativeOption } from "../harness/settings";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
+import { handoffPrompt, portableHistory, promptFile } from "./history";
+import type { sessionAttachments } from "./attachments";
 import { finishOf, known, repairOrder, subagentRuns, toChunks } from "./chunks";
 import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
 
+type TurnSettings = Pick<AgentMetadata, "model" | "permissionMode"> & Pick<PromptTurnOptions, "effort" | "options"> & { harnessId?: string };
+
 type SessionHooks = {
-  settings(): Pick<AgentMetadata, "model" | "permissionMode">;
+  attachments?: ReturnType<typeof sessionAttachments>;
+  settings(): TurnSettings;
   onTitle(title: string): void;
+  onOptions?(options: NativeOption[]): void;
   onTurn(): void;
 };
 
@@ -19,14 +26,36 @@ type SessionHooks = {
 export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOptions, "sessionId">, hooks: SessionHooks) {
   let session: Promise<Session> | undefined;
   let turn: Turn | undefined;
-  const open = (sessionId: string) =>
-    (session ??= Promise.resolve(harness.doStart({ ...start, sessionId })).then(
-      (opened) => (opened.observeTitle(hooks.onTitle), opened),
+  let handoff = false;
+  let attempted = false;
+  let stopOptions: (() => void) | undefined;
+  let stopTitle: (() => void) | undefined;
+  function closeSession() {
+    const closing = session;
+    session = undefined;
+    stopTitle?.();
+    stopTitle = undefined;
+    stopOptions?.();
+    stopOptions = undefined;
+    void closing?.then((opened) => opened.doDestroy(), () => {}).catch(() => {});
+  }
+  const open = (sessionId: string) => {
+    if (session) return session;
+    const opening = Promise.resolve(harness.doStart({ ...start, sessionId })).then(
+      (opened) => {
+        if (session === opening) {
+          if (!handoff) stopTitle = opened.observeTitle(hooks.onTitle);
+          if (hooks.onOptions) stopOptions = opened.observeOptions?.(hooks.onOptions);
+        }
+        return opened;
+      },
       (error) => {
-        session = undefined;
+        if (session === opening) session = undefined;
         throw error;
       },
-    ));
+    );
+    return (session = opening);
+  };
   const running = () => turn?.running === true;
   const replay = () => (turn?.running ? turn.read() : null);
   return {
@@ -34,10 +63,14 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     async sendMessages({ chatId, messages, abortSignal }) {
       const prompt = messages.at(-1);
       turn?.stop();
+      const context = handoff ? portableHistory(messages.slice(0, -1)) : undefined;
+      if (handoff && attempted) closeSession();
+      attempted = handoff;
       const current = (turn = createTurn({
         harness,
         open: () => open(chatId),
-        prompt: promptOf(prompt),
+        prompt: () => preparePrompt(handoff && context?.length ? handoffPrompt(context, promptOf(prompt)) : promptOf(prompt), hooks.attachments),
+        onFinish: () => { handoff = false; },
         ...hooks.settings(),
         startedAt: prompt?.metadata?.createdAt ?? Date.now(),
       }));
@@ -55,19 +88,27 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
      */
     steer: async (text: string) => (await turn?.steer(text)) ?? false,
     setPermissionMode: async (mode: string) => session?.then((opened) => opened.setPermissionMode(mode), () => {}),
+    changeHarness(next: Harness, started: boolean) {
+      closeSession();
+      harness = next;
+      handoff = started;
+      attempted = false;
+    },
     close() {
       turn?.stop();
-      void session?.then((opened) => opened.doDestroy(), () => {});
+      closeSession();
+      hooks.attachments?.close();
     },
   } satisfies ChatTransport<AgentMessage> & Record<string, unknown>;
 }
 
 type Turn = ReturnType<typeof createTurn>;
 
-type TurnOptions = Pick<AgentMetadata, "model" | "permissionMode"> & {
+type TurnOptions = TurnSettings & {
   harness: Harness;
   open(): Promise<Session>;
-  prompt: HarnessV1Prompt;
+  prompt(): Promise<HarnessV1Prompt>;
+  onFinish(): void;
   startedAt: number;
 };
 
@@ -76,7 +117,7 @@ type TurnOptions = Pick<AgentMetadata, "model" | "permissionMode"> & {
  * or the harness returning without a finish): the harness is told to stop if it still runs, subagent runs are settled,
  * readers' streams close, and later parts are dropped.
  */
-function createTurn({ harness, open, prompt, model, permissionMode, startedAt }: TurnOptions) {
+function createTurn({ harness, harnessId = harness.harnessId, open, prompt, model, permissionMode, effort, options, onFinish, startedAt }: TurnOptions) {
   const log = replayLog();
   const stopping = new AbortController();
   const runs = subagentRuns(log.push);
@@ -117,18 +158,21 @@ function createTurn({ harness, open, prompt, model, permissionMode, startedAt }:
         return end({ type: "error", errorText: messageOf(part.error) });
       case "finish":
         done = true;
-        return end(finishOf(part, { model: model ?? reported, durationMs: Date.now() - startedAt }), part.finishReason.unified === "stop");
+        if (part.finishReason.unified === "stop" || part.finishReason.unified === "length") onFinish();
+        return end(finishOf(part, { model: reported ?? model, reportedModel: reported, durationMs: Date.now() - startedAt }), part.finishReason.unified === "stop");
     }
     toChunks(part, dynamic).forEach(log.push);
   };
 
   // One message id for every reader, replaying or live.
-  log.push({ type: "start", messageId: generateId(), messageMetadata: known({ model, permissionMode }) });
+  log.push({ type: "start", messageId: generateId(), messageMetadata: known({ harness: harnessId, model, requestedModel: model, effort, permissionMode }) });
   const control: Promise<PromptControl | undefined> = (async () => {
+    const input = await prompt();
+    if (stopping.signal.aborted) return undefined;
     const session = await open();
     if (permissionMode) await session.setPermissionMode(permissionMode);
     if (stopping.signal.aborted) return undefined;
-    return session.doPromptTurn({ prompt, model, tools: [], skills: [], abortSignal: stopping.signal, emit: (part) => repair(part).forEach(take) });
+    return session.doPromptTurn({ prompt: input, model, effort, options, tools: [], skills: [], abortSignal: stopping.signal, emit: (part) => repair(part).forEach(take) });
   })();
   control
     .then((started) => started?.done)
@@ -206,7 +250,16 @@ function replayLog() {
 function promptOf(message?: AgentMessage): HarnessV1Prompt {
   const parts = message?.parts ?? [];
   const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-  const images = parts.flatMap((part) => (part.type === "file" && part.mediaType.startsWith("image/") ? [{ type: "image" as const, image: part.url, mediaType: part.mediaType }] : []));
-  if (!images.length) return text;
-  return { role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...images] };
+  const files = parts.flatMap((part) => part.type === "file" ? [promptFile(part)] : []);
+  if (!files.length) return text;
+  return { role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...files] };
+}
+
+async function preparePrompt(prompt: HarnessV1Prompt, attachments: SessionHooks["attachments"]): Promise<HarnessV1Prompt> {
+  if (typeof prompt === "string" || typeof prompt.content === "string" || !attachments) return prompt;
+  const content = await Promise.all(prompt.content.map(async (part) => {
+    if (part.type !== "file" || typeof part.data !== "string" || !part.data.startsWith("data:")) return part;
+    return { ...part, data: await attachments.stage(part.data, part.filename) };
+  }));
+  return { ...prompt, content };
 }

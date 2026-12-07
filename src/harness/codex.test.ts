@@ -82,13 +82,18 @@ test("a Codex turn streams its items as harness parts, asks for approval, and su
   const titles: string[] = [];
   session.observeTitle((title) => titles.push(title));
   const parts: HarnessV1StreamPart[] = [];
-  const control = await session.doPromptTurn({ prompt: "list files", tools: [], skills: [], emit: (part) => parts.push(part) });
+  const control = await session.doPromptTurn({ prompt: "list files", effort: "high", options: { reasoningSummary: "concise", serviceTier: "priority" }, tools: [], skills: [], emit: (part) => parts.push(part) });
   while (!parts.some((part) => part.type === "tool-approval-request")) await new Promise((resolve) => setTimeout(resolve, 1));
   await control.submitToolApproval({ approvalId: "100", approved: true, session: true });
   await control.done;
 
   expect(titles).toEqual(["Fix login"]);
-  expect(received.find((message) => message.method === "turn/start")?.params.input).toEqual([{ type: "text", text: "list files", text_elements: [] }]);
+  expect(received.find((message) => message.method === "turn/start")?.params).toMatchObject({
+    input: [{ type: "text", text: "list files", text_elements: [] }],
+    effort: "high",
+    summary: "concise",
+    serviceTierForTurn: "priority",
+  });
   expect(received.find((message) => message.id === 100)?.result).toEqual({ decision: "acceptForSession" });
   expect(parts.map((part) => part.type)).toEqual([
     "stream-start", "text-start", "text-delta", "text-end", "tool-call", "tool-approval-request", "tool-result", "finish-step", "finish",
@@ -100,7 +105,11 @@ test("a Codex turn streams its items as harness parts, asks for approval, and su
   expect(parts.at(-1)).toEqual({
     type: "finish",
     finishReason: { unified: "stop", raw: "completed" },
-    totalUsage: { inputTokens: { total: 6, noCache: 3, cacheRead: 3, cacheWrite: 0 }, outputTokens: { total: 3, text: 3, reasoning: 0 } },
+    totalUsage: {
+      inputTokens: { total: 6, noCache: 3, cacheRead: 3, cacheWrite: 0 },
+      outputTokens: { total: 3, text: 3, reasoning: 0 },
+      raw: usage(3),
+    },
     harnessMetadata: { codex: { threadId: "th1", turnId: "tu1" } },
   });
 
@@ -115,7 +124,7 @@ test("a stopped Codex session resumes its thread with thread/resume", async () =
   expect(session.isResume).toBe(true);
   void session.doPromptTurn({ prompt: "again", tools: [], skills: [], emit: () => {} });
   while (!received.some((message) => message.method === "turn/start")) await new Promise((resolve) => setTimeout(resolve, 1));
-  expect(received.find((message) => message.method === "thread/resume")?.params.threadId).toBe("th9");
+  expect(received.find((message) => message.method === "thread/resume")?.params).toMatchObject({ threadId: "th9", excludeTurns: true });
   expect(received.some((message) => message.method === "thread/start")).toBe(false);
   expect(received.find((message) => message.method === "turn/start")?.params.threadId).toBe("th9");
   await session.doDestroy();

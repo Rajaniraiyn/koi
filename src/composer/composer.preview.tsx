@@ -4,12 +4,14 @@ import { mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../lib/keys";
 import { agentIds, permissionModesOf } from "../host";
+import { eachAgent } from "../host/agents";
 import { Composer } from "./composer";
 import type { ComposerSuggestions } from "./completions";
 import type { SendIntent } from "./send-controls";
 import { codexMentions } from "../harness/mentions";
 import { fuzzyMatch } from "./mentions";
 import { catalogOf, type ModelCatalog } from "./models";
+import type { Effort } from "../harness/settings";
 
 const files = ["src/main.ts", "src/components/composer.tsx", "docs/read me.md", "README.md", ...Array.from({ length: 12 }, (_, at) => `notes/note-${at + 1}.md`)];
 const suggestions: ComposerSuggestions = {
@@ -28,6 +30,7 @@ const suggestions: ComposerSuggestions = {
 };
 
 const catalog: ModelCatalog = {
+  ...eachAgent(() => []),
   "claude-code": catalogOf([{ id: "opus", label: "Opus 4.7", isDefault: true }, { id: "sonnet", label: "Sonnet 5.5" }]),
   codex: catalogOf([{ id: "gpt", label: "GPT-6.1" }]),
 };
@@ -87,6 +90,7 @@ function Troubled() {
 function Mentions() {
   const draft = signal("");
   const sent = signal("");
+  const effort = signal<Effort>("provider-default");
   const send = (intent: SendIntent) => {
     sent.set(`${intent} | claude: ${draft()} | codex: ${codexMentions(draft())}`);
     draft.set("");
@@ -100,6 +104,7 @@ function Mentions() {
         busy={false}
         history={["first prompt", "second prompt"]}
         model={{ catalog, agent: "claude-code", model: undefined, onChange: () => {} }}
+        effort={{ value: effort(), onChange: effort.set }}
         docked
         suggestions={suggestions}
       />

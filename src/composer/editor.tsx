@@ -22,7 +22,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "../ui/glyph";
 import { Bot, FileText } from "nsh-icon-lucide";
 import { takeFocusOnShow } from "../lib/focus";
-import { imageLimits } from "../host";
+import { attachmentLimits } from "../host";
 import { sendKey } from "../theme/preferences";
 import { iconSize } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
@@ -194,7 +194,7 @@ function richField(input: FieldInput): Field {
         onFocus={view.onFocus}
         onBlur={view.onBlur}
         onSelectionChange={({ selection }) => caret.set({ from: selection.from, to: selection.to })}
-        pasteMaxSize={imageLimits.bytes}
+        pasteMaxSize={attachmentLimits.bytes}
         onPasteFiles={({ paste }) =>
           input.paste?.(
             paste.files.map((file) => new File([file.data], file.name, { type: file.mime })),

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { claudeCodeTools } from "../harness/claude-tools";
 import type { codexTools } from "../harness/codex-tools";
 import { type Subagent, subagentSchema } from "../harness/subagent";
+import { effortSchema } from "../harness/settings";
 
 /** Two tool sets as one: a name both declare takes either's types. */
 type Union<A, B> = { [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never) };
@@ -11,6 +12,7 @@ type Union<A, B> = { [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never
 export type AgentTools = Union<InferUITools<typeof claudeCodeTools>, InferUITools<typeof codexTools>>;
 
 const count = z.number().optional();
+export const jsonObject = z.record(z.string(), z.json());
 
 /** The AI SDK's `LanguageModelUsage` shape; what the agent does not report is left out. */
 const usageSchema = z.object({
@@ -19,26 +21,43 @@ const usageSchema = z.object({
   outputTokens: count,
   outputTokenDetails: z.object({ textTokens: count, reasoningTokens: count }).optional(),
   totalTokens: count,
+  raw: jsonObject.optional(),
 });
 
 /** What each harness adds to a turn's `finish` (`harnessMetadata`), keyed by agent. */
+const claudeModelUsage = z.object({
+  inputTokens: count, outputTokens: count, thinkingTokens: count,
+  cacheReadInputTokens: count, cacheCreationInputTokens: count,
+  cacheCreationEphemeral5mInputTokens: count, cacheCreationEphemeral1hInputTokens: count,
+  costUSD: count, webSearchRequests: count, contextWindow: count, maxOutputTokens: count,
+  canonicalModel: z.string().optional(),
+}).catchall(z.json());
+
 export const providerMetadataSchema = z.object({
-  "claude-code": z.object({ sessionId: z.string(), costUsd: z.number(), durationMs: z.number(), numTurns: z.number() }).partial().optional(),
-  codex: z.object({ threadId: z.string(), turnId: z.string() }).partial().optional(),
-});
+  "claude-code": z.object({
+    sessionId: z.string(), costUsd: z.number(), durationMs: z.number(), numTurns: z.number(),
+    modelId: z.string(),
+    sessionModelUsage: z.record(z.string(), claudeModelUsage),
+  }).partial().catchall(z.json()).optional(),
+  codex: z.object({ threadId: z.string(), turnId: z.string() }).partial().catchall(z.json()).optional(),
+}).catchall(jsonObject);
 
 export const metadataSchema = z.object({
   /** A prompt's: when the host took it (ms since the epoch, host clock). */
   createdAt: z.number().optional(),
-  /** A reply's: the model its turn ran with (chosen, else reported) and its permission mode. */
+  /** A reply's harness and model for this turn, independent of later session settings. */
+  harness: z.string().optional(),
   model: z.string().optional(),
+  requestedModel: z.string().optional(),
+  reportedModel: z.string().optional(),
+  effort: effortSchema.optional(),
   permissionMode: z.string().optional(),
-    usage: usageSchema.optional(),
+  usage: usageSchema.optional(),
   /** A finished reply's: cost in US dollars, where the agent says (Claude Code). */
   costUsd: z.number().optional(),
   /** A finished reply's: prompt to end in ms, approvals included. */
   durationMs: z.number().optional(),
-    providerMetadata: providerMetadataSchema.optional(),
+  providerMetadata: providerMetadataSchema.optional(),
 });
 
 export const dataSchemas = {

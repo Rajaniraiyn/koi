@@ -2,9 +2,10 @@
 // Koi's: file changes as `data-file-change`, subagent runs as `data-subagent`, usage as metadata, and out-of-order
 // parts repaired. The transport's turn composes them.
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
+import { asLanguageModelUsage } from "ai/internal";
 import type { SubagentEvent } from "../harness/define";
 import { parseJson } from "../lib/json";
-import { type AgentChunk, type AgentMetadata, providerMetadataSchema, type Subagent } from "./messages";
+import { type AgentChunk, type AgentMetadata, jsonObject, providerMetadataSchema, type Subagent } from "./messages";
 
 type Part<T extends HarnessV1StreamPart["type"]> = Extract<HarnessV1StreamPart, { type: T }>;
 
@@ -107,18 +108,24 @@ export function subagentRuns(write: (chunk: AgentChunk) => void) {
 }
 
 /** A turn's `finish` with usage, cost and the harness's metadata as message metadata; `turn` adds what the transport knows. */
-export function finishOf(part: Part<"finish">, turn: Pick<AgentMetadata, "model" | "durationMs">): AgentChunk {
-  const { inputTokens, outputTokens } = part.totalUsage;
+export function finishOf(part: Part<"finish">, turn: Pick<AgentMetadata, "model" | "reportedModel" | "durationMs">): AgentChunk {
+  const { inputTokenDetails, outputTokenDetails, raw, ...counts } = asLanguageModelUsage(part.totalUsage);
+  const parsedRaw = jsonObject.safeParse(raw && known(raw));
   const usage = known({
-    inputTokens: inputTokens.total,
-    inputTokenDetails: known({ noCacheTokens: inputTokens.noCache, cacheReadTokens: inputTokens.cacheRead, cacheWriteTokens: inputTokens.cacheWrite }),
-    outputTokens: outputTokens.total,
-    outputTokenDetails: known({ textTokens: outputTokens.text, reasoningTokens: outputTokens.reasoning }),
-    totalTokens: inputTokens.total === undefined && outputTokens.total === undefined ? undefined : (inputTokens.total ?? 0) + (outputTokens.total ?? 0),
+    ...counts,
+    inputTokenDetails: known(inputTokenDetails),
+    outputTokenDetails: known(outputTokenDetails),
+    raw: parsedRaw.success ? parsedRaw.data : undefined,
   });
   const parsed = providerMetadataSchema.safeParse(part.harnessMetadata ?? {});
-  const providerMetadata = parsed.success ? known(parsed.data) : undefined;
-  return { type: "finish", finishReason: part.finishReason.unified, messageMetadata: known({ ...turn, usage, costUsd: providerMetadata?.["claude-code"]?.costUsd, providerMetadata }) };
+  const providerMetadata = parsed.success && Object.keys(parsed.data).length ? parsed.data : undefined;
+  const claude = providerMetadata?.["claude-code"];
+  const reportedModel = claude?.modelId ?? turn.reportedModel;
+  return {
+    type: "finish",
+    finishReason: part.finishReason.unified,
+    messageMetadata: known({ ...turn, model: reportedModel ?? turn.model, reportedModel, usage, costUsd: claude?.costUsd, providerMetadata }),
+  };
 }
 
 /** `value` without its undefined fields; none when nothing is left. */

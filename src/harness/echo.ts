@@ -30,7 +30,7 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
     async promptTurn(options) {
       const { emit } = options;
       const steers: { text: string; taken: () => void }[] = [];
-      startTurn(options, "echo");
+      startTurn(options, options.model ?? "echo");
       const text = promptContent(options.prompt);
       const rename = typeof text === "string" && /^\/rename (.+)/.exec(text);
       if (rename) events.title(rename[1]);

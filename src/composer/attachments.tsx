@@ -2,11 +2,12 @@ import { createMotion, Image, Scroll, signal, Text, untracked, type ViewStyle, V
 import type { JSX } from "nsh/jsx-runtime";
 import { Button, Dialog } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { Camera, ImagePlus, Plus, X } from "nsh-icon-lucide";
-import { acceptImages, cameraAvailable, canPickImages, type ImageAttachment, imageUrl, pickImages, takePhoto } from "./images";
-import { imageLimits } from "../host";
+import { Camera, FileText, ImagePlus, Plus, X } from "nsh-icon-lucide";
+import { acceptFiles, cameraAvailable, canPickFiles, type Attachment, imageUrl, pickFiles, pickImages, takePhoto } from "./files";
+import { attachmentLimits } from "../host";
+import { inlineImage } from "../host/attachments";
 import type { AgentMessage } from "../host/messages";
-import { Menu, MenuTrigger } from "../ui/menu";
+import { Menu, MenuTrigger, type MenuAction } from "../ui/menu";
 import { hitSlop, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
@@ -15,34 +16,52 @@ import { IconButton, Tip } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
 import { durations } from "../ui/motion";
 
-type Add = (images: ImageAttachment[]) => void;
+type Add = (files: Attachment[]) => void;
+type Source = "files" | "library" | "camera";
 
-/** Adds images to a prompt that has `count` already; nothing where no picker shows (a terminal). */
-export function AttachButton(props: { count: number; onAttach: Add; disabled?: boolean }) {
-  const room = () => imageLimits.count - props.count;
-  const add = async (from: "library" | "camera") => {
-    if (room() <= 0) return notify(`A prompt takes at most ${imageLimits.count} images`, { tone: "error" });
+/** Attachment sources use the system's file and photo pickers. */
+export function AttachButton(props: { count: number; onAttach: Add; onActiveChange: (active: boolean) => void; disabled?: boolean }) {
+  const room = () => attachmentLimits.count - props.count;
+  const sources = (): MenuAction<Source>[] => [
+    { id: "files", label: "Choose files…", icon: FileText },
+    { id: "library", label: "Photo library", icon: ImagePlus },
+    ...(cameraAvailable() ? [{ id: "camera", label: "Take photo", icon: Camera } as const] : []),
+  ];
+  let picking = false;
+  let menuOpen = false;
+  const menuActive = (open: boolean) => {
+    menuOpen = open;
+    props.onActiveChange(open || picking);
+  };
+  const add = async (from: Source) => {
+    if (picking) return;
+    picking = true;
+    const { onAttach, onActiveChange } = props;
+    onActiveChange(true);
     try {
-      const images = from === "camera" ? await takePhoto() : await pickImages(room());
-      if (images.length) props.onAttach(images);
+      const count = room();
+      if (count <= 0) return notify(`A prompt takes at most ${attachmentLimits.count} attachments`, { tone: "error" });
+      const files = await (from === "files" ? pickFiles(count) : from === "camera" ? takePhoto() : pickImages(count));
+      if (files.length) onAttach(files);
     } catch (error) {
       notify(messageOf(error), { tone: "error" });
+    } finally {
+      picking = false;
+      onActiveChange(menuOpen);
     }
   };
   return (
-    <If when={canPickImages && !props.disabled}>
-      <If when={cameraAvailable()} else={<IconButton icon={Plus} label="Attach images" onPress={() => add("library")} class="rounded-full" />}>
-        <Menu
-          items={[
-            { id: "library", label: "Photo library", icon: ImagePlus },
-            { id: "camera", label: "Take photo", icon: Camera },
-          ]}
-          onSelect={add}
-          placement="top"
-          accessibilityLabel="Attach images"
-          trigger={<MenuTrigger icon={Plus} accessibilityLabel="Attach images" class="rounded-full" />}
-        />
-      </If>
+    <If when={canPickFiles && !props.disabled}>
+      <Menu
+        items={sources()}
+        onSelect={(source) => void add(source)}
+        onOpen={() => menuActive(true)}
+        onClose={() => menuActive(false)}
+        refocus={false}
+        placement="top"
+        accessibilityLabel="Attach files"
+        trigger={<MenuTrigger icon={Plus} accessibilityLabel="Attach files" class="rounded-full" />}
+      />
     </If>
   );
 }
@@ -58,26 +77,37 @@ function Thumb(props: { arriving: boolean; children: JSX.Element }) {
   );
 }
 
-/** The prompt's images over its text. The composer glides its height as they come and go (`motion.glide`). */
-export function AttachmentStrip(props: { images: ImageAttachment[]; onRemove: (index: number) => void }) {
-  const there = new Set(untracked(() => props.images));
+const FileLabel = (props: { name: string }) => (
+  <View class="max-w-52 flex-row items-center gap-2 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted px-3 py-2">
+    <Icon icon={FileText} size={iconSize.inline} class="text-muted-foreground" />
+    <Text class="min-w-0 shrink line-clamp-1 text-sm text-foreground">{props.name}</Text>
+  </View>
+);
+
+/** The pending files above the prompt's text. */
+export function AttachmentStrip(props: { files: Attachment[]; onRemove: (index: number) => void }) {
+  const there = new Set(untracked(() => props.files));
   return (
-    <If when={props.images.length}>
+    <If when={props.files.length}>
       <View class="flex-row flex-wrap gap-2 px-4 pt-3">
-        <Each of={props.images}>
-          {(image, index) => (
-            <Thumb arriving={!there.has(untracked(image))}>
-              <Image src={imageUrl(image())} accessibilityLabel={image().name ?? "Image"} class="size-14 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
+        <Each of={props.files}>
+          {(file, index) => (
+            <View>
+              <If when={inlineImage(file().mediaType)} else={<FileLabel name={file().name || "Attachment"} />}>
+                <Thumb arriving={!there.has(untracked(file))}>
+                  <Image src={imageUrl(file())} accessibilityLabel={file().name ?? "Image"} class="size-14 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
+                </Thumb>
+              </If>
               <Button
-                accessibilityLabel={`Remove ${image().name ?? "image"}`}
+                accessibilityLabel={`Remove ${file().name ?? "attachment"}`}
                 onPress={() => props.onRemove(index())}
                 hitSlop={hitSlop()}
-                tooltip={<Tip label="Remove image" detail={image().name} />}
+                tooltip={<Tip label="Remove attachment" detail={file().name} />}
                 class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border-(length:--hairline) border-border bg-popover ${hover("hover:bg-accent")} ${press.fill()} ${focusRing}`}
               >
                 <Icon icon={X} size={iconSize.mark} class="text-muted-foreground" />
               </Button>
-            </Thumb>
+            </View>
           )}
         </Each>
       </View>
@@ -111,22 +141,24 @@ function ImageViewer(props: { image?: { url: string; name: string }; onClose: ()
   );
 }
 
-/** A sent message's images; a press opens one full screen. */
-export function MessageImages(props: { message: AgentMessage }) {
-  const images = () => props.message.parts.flatMap((part) => (part.type === "file" && part.mediaType.startsWith("image/") ? [part] : []));
+/** Files in a sent prompt. Inline images can be opened full screen. */
+export function MessageAttachments(props: { message: AgentMessage }) {
+  const files = () => props.message.parts.flatMap((part) => (part.type === "file" ? [part] : []));
   const shown = signal<{ url: string; name: string }>();
   return (
-    <If when={images().length}>
+    <If when={files().length}>
       <View class="flex-row flex-wrap justify-end gap-2">
-        <Each of={images()}>
-          {(image) => (
-            <Button
-              accessibilityLabel={`Open ${image().filename ?? "image"}`}
-              onPress={() => shown.set({ url: image().url, name: image().filename ?? "Image" })}
-              class={`rounded-(--radius) ${press.dim()} ${press.give} ${focusRing}`}
-            >
-              <Image src={image().url} accessibilityLabel={image().filename ?? "Image"} class="size-24 rounded-(--radius) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
-            </Button>
+        <Each of={files()}>
+          {(file) => (
+            <If when={inlineImage(file().mediaType)} else={<FileLabel name={file().filename || "Attachment"} />}>
+              <Button
+                accessibilityLabel={`Open ${file().filename ?? "image"}`}
+                onPress={() => shown.set({ url: file().url, name: file().filename ?? "Image" })}
+                class={`rounded-(--radius) ${press.dim()} ${press.give} ${focusRing}`}
+              >
+                <Image src={file().url} accessibilityLabel={file().filename ?? "Image"} class="size-24 rounded-(--radius) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
+              </Button>
+            </If>
           )}
         </Each>
       </View>
@@ -137,8 +169,8 @@ export function MessageImages(props: { message: AgentMessage }) {
 
 const dropsFiles = !cells;
 
-/** A pane images can be dropped on, for a prompt that has `count` already; what `imageLimits` refuses gets a toast. */
-export function ImageDrop(props: { count: number; onAttach: Add; class?: string; style?: ViewStyle; children: JSX.Element }) {
+/** A pane files can be dropped on, for a prompt that has `count` already. */
+export function AttachmentDrop(props: { count: number; onAttach: Add; class?: string; style?: ViewStyle; children: JSX.Element }) {
   const over = signal(false);
   if (!dropsFiles) return <View class={props.class} style={props.style}>{props.children}</View>;
   return (
@@ -151,7 +183,7 @@ export function ImageDrop(props: { count: number; onAttach: Add; class?: string;
         over.set(false);
         const read = files.flatMap((each) => (each.status === "read" && each.file ? [each.file] : []));
         const unread = files.filter((each) => each.status !== "read" || !each.file);
-        const added = await acceptImages(props.count, read, unread);
+        const added = await acceptFiles(props.count, read, unread);
         if (added.length) props.onAttach(added);
       }}
     >

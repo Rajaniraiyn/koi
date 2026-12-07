@@ -1,17 +1,18 @@
 // One machine's agents: its workspaces and their sessions. Clients, here or on another device, use `Host`.
 import type { Accessor } from "nsh";
+import type { Effort, NativeOption, OptionValue } from "../harness/settings";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
 import type { FileEntry, FileMatch } from "../native/find";
 import type { Pairing } from "./pairing";
-import { type Agent, agents, type Harnesses } from "./agents";
+import { type Agent, agents, eachAgent, isAgent, type Harnesses } from "./agents";
 import { createCatalog } from "./catalog";
 import type { ChatView } from "./chat-state";
 import { createDefaults, type DefaultsChange, type WorkspaceDefaults } from "./defaults";
 import { createEvents, type HostEvent } from "./events";
 import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
-import type { ImageAttachment } from "./images";
+import type { Attachment } from "./attachments";
 import { createPrompts } from "./prompts";
-import { createSessions, type SessionInfo } from "./sessions";
+import { createSessions, type SessionInfo, type ConfirmedSelection } from "./sessions";
 import { hostStorage } from "./storage";
 import { localSystem, type System } from "./system";
 import { type TerminalEvent, terminals } from "./terminals";
@@ -24,7 +25,7 @@ export type { ChangedFile, Changes, FileContent } from "./files";
 export type { TerminalEvent } from "./terminals";
 export type { DefaultsChange, WorkspaceDefaults } from "./defaults";
 export type { HostEvent } from "./events";
-export { type ImageAttachment, imageLimits } from "./images";
+export { type Attachment, attachmentLimits } from "./attachments";
 export { busy, type QueuedPrompt, type SessionInfo } from "./sessions";
 export { plainLine, titleLength, titleOf } from "./title";
 export { scratchPath } from "./workspaces";
@@ -40,20 +41,20 @@ export type Actions = {
   createSession(workspace: string): Promise<string>;
   /** A session in the machine's scratch folder (`scratchPath`), for work outside any workspace. */
   createScratchSession(): Promise<string>;
-  /** Switches the session's agent (and so its model), until its first message. */
+  /** Switches the harness before the first prompt, using its workspace defaults. */
   setAgent(session: string, agent: Agent): Promise<void>;
   /**
-   * Starts a turn, with `images` (`imageLimits`); while one runs, steers it instead: the agent reads `text` mid-turn
-   * (images wait for a turn of their own). An agent that reads no messages mid-turn gets it queued, with a note.
+   * Starts a turn, with `files` (`attachmentLimits`); while one runs, steers it instead: the agent reads `text` mid-turn
+   * (files wait for a turn of their own). An agent that reads no messages mid-turn gets it queued, with a note.
    */
-  send(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
+  send(session: string, text: string, files?: Attachment[]): Promise<void>;
   /**
    * Runs the session's last turn again for its prompt (Retry, once a turn failed): no second user message, the failed
    * reply dropped, the prompt sent to the agent again. Fails while a turn runs.
    */
   regenerate(session: string): Promise<void>;
   /** Queues a prompt for when the running turn ends (`QueuedPrompt`); with none running, the queue goes now. */
-  queue(session: string, text: string, images?: ImageAttachment[]): Promise<void>;
+  queue(session: string, text: string, files?: Attachment[]): Promise<void>;
   /** Changes a queued prompt's text. */
   editQueued(session: string, id: string, text: string): Promise<void>;
   /** Moves a queued prompt to `index` in its queue. */
@@ -67,9 +68,14 @@ export type Actions = {
    * The models `agent` offers on this machine, asked once per launch: until the agent answers, the list it gave the
    * last launch (kept on the machine), if any; with `fresh`, this launch's, waiting for it.
    */
-  models(agent: Agent, fresh?: boolean): Promise<HarnessModel[]>;
-  /** Sets the model of the session's next turns (null: the agent's default). */
+  models(agent: Agent, fresh?: boolean, refresh?: boolean): Promise<HarnessModel[]>;
+  /** Selects the starting model. Null selects the harness default. */
   setModel(session: string, model: string | null): Promise<void>;
+  /** Changes harness and model atomically. An omitted model uses the workspace default when switching harnesses. */
+  selectModel(session: string, selection: { agent: Agent; model?: string | null; confirmed?: ConfirmedSelection }): Promise<void>;
+  harnessOptions(agent: Agent): Promise<NativeOption[]>;
+  setHarnessOption(session: string, key: string, value: OptionValue): Promise<void>;
+  setEffort(session: string, effort: Effort): Promise<void>;
   /** Sets the session's permission mode (an id of its agent's), at once where the agent allows it. */
   setPermissionMode(session: string, mode: string): Promise<void>;
   /** What new sessions in `workspace` start with: what its sessions last used (agent, model, mode), else the machine's `defaults`. */
@@ -82,7 +88,7 @@ export type Actions = {
    * Whether each agent's CLI is installed and signed in: checked once per launch, again with `refresh` (waiting for
    * it). Until the check answers, what the last launch's said (kept on the machine), if any; with `fresh`, this one's.
    */
-  health(refresh?: boolean, fresh?: boolean): Promise<Record<Agent, Health>>;
+  health(refresh?: boolean, fresh?: boolean, agent?: Agent): Promise<Partial<Record<Agent, Health>>>;
   /** The file at `path` on this machine: its text (`fileLimits`), an image's bytes, or that it is binary or too large; fails for a folder or a missing file. */
   readFile(path: string): Promise<FileContent>;
   /** `workspace`'s uncommitted changes as git sees them (untracked files as added), or that it is no git repository. */
@@ -137,14 +143,15 @@ export type Host = Actions & {
 export type Connection = "connected" | "reconnecting" | "offline";
 
 /** The host of the machine `system` is (this one's by default): `id` keys its stored state, `name` is shown. */
-export function createHost(id: string, name: string, harnesses: Harnesses = agents, system: System = localSystem()) {
+export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem()) {
   const { home, sandbox } = system;
+  const harnesses = eachAgent((agent) => overrides[agent] ?? agents[agent]);
   const storage = hostStorage(id);
   const events = createEvents();
-  const defaults = createDefaults(storage, (agent) => harnesses[agent].harness.permissionModes);
-  const catalog = createCatalog(storage, harnesses, sandbox);
+  const defaults = createDefaults(storage, (agent) => harnesses[agent].harness.permissionModes, (agent) => harnesses[agent].harness.options ?? []);
+  const catalog = createCatalog(storage, harnesses, sandbox, home);
   const workspaces = createWorkspaces(storage, events);
-  const sessions = createSessions(harnesses, sandbox, events, defaults);
+  const sessions = createSessions(harnesses, system, events, defaults);
   const prompts = createPrompts(sessions);
   const shells = terminals(system.spawnShell);
   // A turn ended: a system that does not watch files reads its workspace again.
@@ -172,7 +179,7 @@ export function createHost(id: string, name: string, harnesses: Harnesses = agen
       return actions.createSession(path);
     },
     async setAgent(id, agent) {
-      sessions.setAgent(id, agent);
+      sessions.select(id, agent);
     },
     async removeSession(id) {
       prompts.forget(id);
@@ -192,7 +199,17 @@ export function createHost(id: string, name: string, harnesses: Harnesses = agen
     stop: prompts.stop,
     models: catalog.models,
     async setModel(id, model) {
-      sessions.setModel(id, model ?? undefined);
+      sessions.select(id, undefined, model);
+    },
+    async selectModel(id, { agent, model, confirmed }) {
+      sessions.select(id, agent, model, confirmed);
+    },
+    harnessOptions: catalog.options,
+    async setHarnessOption(id, key, value) {
+      sessions.setHarnessOption(id, key, value);
+    },
+    async setEffort(id, effort) {
+      sessions.setEffort(id, effort);
     },
     setPermissionMode: sessions.setPermissionMode,
     async workspaceDefaults(workspace) {
@@ -205,7 +222,13 @@ export function createHost(id: string, name: string, harnesses: Harnesses = agen
     },
     async setDefaults(change) {
       await defaults.loaded;
-      defaults.change(change);
+      const discovered = await Promise.all(Object.entries(change.agents ?? {}).flatMap(([key, patch]) => {
+        if (!isAgent(key) || !patch?.options) return [];
+        const harness = harnesses[key].harness;
+        if (!harness.discoverOptions || Object.keys(patch.options).every((id) => harness.options?.some((option) => option.id === id))) return [];
+        return [actions.harnessOptions(key).then((options) => [key, options] as const)];
+      }));
+      defaults.change(change, Object.fromEntries(discovered));
     },
     health: catalog.health,
     readFile: (path) => readFileContent(sandbox, path),

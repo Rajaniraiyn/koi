@@ -3,11 +3,11 @@ import { effect, signal, untracked } from "nsh";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
 import { draftOf, setDraft } from "./drafts";
-import { attachmentsOf, type ImageAttachment, setAttachments } from "./images";
+import { attachmentsOf, type Attachment, setAttachments } from "./files";
 import { connectionNotice, type Notice } from "./notice";
 
 /** A prompt as the host takes it. */
-export type Prompt = { text: string; images?: ImageAttachment[] };
+export type Prompt = { text: string; files?: Attachment[] };
 
 export function promptSender(options: {
   host: () => Host;
@@ -46,21 +46,21 @@ export function promptSender(options: {
     fail: (message: string) => failure.set(message),
     run,
     draft: () => draftOf(options.host(), options.key()),
-    images: () => attachmentsOf(options.host(), options.key()),
-    setImages: (next: ImageAttachment[]) => setAttachments(options.host(), options.key(), next),
+    files: () => attachmentsOf(options.host(), options.key()),
+    setFiles: (next: Attachment[]) => setAttachments(options.host(), options.key(), next),
     /**
-     * Sends the draft with `go`; once the host took it the draft clears (unless the user typed on) and the images that
-     * went leave. `images: false` leaves them for the next prompt (a steer). False with nothing to send.
+     * Sends the draft with `go`; once the host took it the draft clears (unless the user typed on) and the files that
+     * went leave. `files: false` leaves them for the next prompt (a steer). False with nothing to send.
      */
-    async submit(go: (prompt: Prompt) => Promise<void>, { images: take = true } = {}) {
+    async submit(go: (prompt: Prompt) => Promise<void>, { files: take = true } = {}) {
       const host = options.host();
       const key = options.key();
       const text = draftOf(host, key).trim();
-      const images = take ? attachmentsOf(host, key) : [];
-      if (!text && !images.length) return false;
-      if (!(await run(() => go({ text, images: images.length ? images : undefined })))) return false;
+      const files = take ? attachmentsOf(host, key) : [];
+      if (!text && !files.length) return false;
+      if (!(await run(() => go({ text, files: files.length ? files : undefined })))) return false;
       if (draftOf(host, key).trim() === text) setDraft(host, key, "");
-      if (images.length) setAttachments(host, key, attachmentsOf(host, key).filter((image) => !images.includes(image)));
+      if (files.length) setAttachments(host, key, attachmentsOf(host, key).filter((image) => !files.includes(image)));
       return true;
     },
     /** Over the composer, in order: the machine's connection, a failed send, whatever else (`issue`). */

@@ -65,6 +65,25 @@ test("every New session opens the draft: the palette's workspace row and Mod+N m
 // The echo agent's host (bills nothing): the session shown is the palette's current one.
 const preview = "./command-palette.preview.tsx";
 
+test("Switch harness opens a searchable list and confirms the cache change", async () => {
+  const app = await open(preview, desktop.macos);
+  await app.press("role:button[New session in work]");
+  await app.type("label:Prompt", "Hello");
+  await app.press("role:button[Send]");
+  await app.press("role:button[Allow]");
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  await app.keyboard.press("mod+k");
+  await app.type("label:Search commands", "switch harness");
+  await app.keyboard.press("enter");
+  await app.waitFor(`${palette} >> role:option[Codex]`);
+  await app.type("label:Search commands", "codex");
+  expect(app.shows(`${palette} >> role:option[OpenCode]`)).toBe(false);
+  app.onDialog(() => "Switch harness");
+  await app.keyboard.press("enter");
+  expect(app.dialogs().at(-1)).toMatchObject({ title: "Switch harness?" });
+  await app.waitFor("role:button[Model] >> text:GPT-6.2-Sol");
+});
+
 test("the current session's commands, its permission modes as a list of their own, and commands used lately first", async () => {
   const app = await open(preview, desktop.macos);
   await app.press("role:button[New session in work]");

@@ -1,5 +1,29 @@
 import { type App, expect, open, test } from "nsh/test";
 
+test("reasoning effort uses a select and keeps typing in the compose field after a choice", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "linux", width: 1000, height: 1000 });
+  const effort = "label:Mentions >> label:Reasoning effort";
+  await app.press("label:Mentions >> label:Prompt");
+  await app.press(effort);
+  await app.waitFor("role:option[High]");
+  await app.press("role:option[High]");
+  await app.waitFor(`${effort} >> text:High`);
+  await app.keyboard.press("x");
+  await app.waitFor("text:Draft: x");
+});
+
+test("an empty phone composer stays open while choosing reasoning effort", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "android" });
+  const effort = "label:Reasoning effort";
+  await app.press("label:Prompt >> nth=0");
+  await app.press(effort);
+  await app.waitFor("role:option[High]");
+  await app.press("role:option[High]");
+  await app.waitFor("role:option[High]", { state: "gone" });
+  if (!app.shows(effort)) await app.press("label:Prompt >> nth=0");
+  await app.waitFor(`${effort} >> text:High`);
+});
+
 /** In a compact room the composer rests as a pill without its chips: focusing its text grows it into the card. */
 const inUse = (app: App, scope = "") => app.press(`${scope}label:Prompt >> nth=0`);
 
@@ -20,17 +44,17 @@ test("on Android pressing the model chip opens the sheet of the agent's models, 
   }
 });
 
-test("the model sheet: a section per agent, the session's first, older models folded behind one row, and choosing one closes it", async () => {
+test("the model sheet switches between harnesses and shows only the selected harness's models", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "android" });
   await inUse(app);
   await app.press("role:button[Model]");
   await app.waitFor("label:Models >> role:header[Claude Code]");
-  expect(app.shows("label:Models >> role:header[Codex]")).toBe(true);
-  // The session's agent comes first.
-  const claude = app.layout("label:Models >> role:header[Claude Code]");
-  const codex = app.layout("label:Models >> role:header[Codex]");
-  expect(Boolean(claude && codex && claude.y < codex.y)).toBe(true);
-  expect(app.shows("label:Models >> text:GPT-6.2-Sol")).toBe(true);
+  expect(app.shows("label:Models >> text:GPT-6.2-Sol")).toBe(false);
+  await app.press("label:Models >> role:button[Codex]");
+  await app.waitFor("label:Models >> text:GPT-6.2-Sol");
+  expect(app.shows("label:Models >> role:header[Claude Code]")).toBe(false);
+  await app.press("label:Models >> role:button[Claude Code]");
+  await app.waitFor("label:Models >> role:header[Claude Code]");
   expect(app.shows("label:Models >> text:Opus 4.7")).toBe(false);
   await app.press("label:Models >> role:button[Older Claude Code models]");
   await app.waitFor("label:Models >> text:Opus 4.7");

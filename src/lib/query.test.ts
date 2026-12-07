@@ -252,11 +252,38 @@ test("an entity coming back refetches what is read of it", async () => {
   reader.unmount();
 });
 
+test("a query follows a replacement host's connection even when its cache key stays the same", async () => {
+  const source = asked<string>();
+  const health = query((info, machine: ReturnType<typeof host>) => source.fetch(info, machine), { stale: Infinity });
+  const original = host("desk");
+  const replacement = host("desk");
+  const selected = signal(original);
+  const reader = mounted(() => health(() => [selected()]));
+  source.last()?.answer("ok");
+  await settled();
+
+  selected.set(replacement);
+  expect(reader.cached()).toBe("ok");
+  original.connected.set(false);
+  original.connected.set(true);
+  expect(source.calls.length).toBe(1);
+  replacement.connected.set(false);
+  replacement.connected.set(true);
+  expect(source.calls.length).toBe(2);
+  expect(source.last()?.args[0]).toBe(replacement);
+  reader.unmount();
+});
+
 test("set writes a pushed value as fresh, superseding a running fetch", async () => {
   const source = asked<number>();
   const count = query((info, name: string) => source.fetch(info, name), { stale: Infinity });
   const reader = mounted(() => count("a"));
+  const received: (number | undefined)[] = [];
+  effect(() => {
+    if (!reader.cached.loading()) received.push(reader.cached());
+  });
   count.set(["a"], 7);
+  expect(received).toEqual([7]);
   expect(source.last()?.info.signal.aborted).toBe(true);
   expect(reader.cached()).toBe(7);
   expect(reader.cached.loading()).toBe(false);

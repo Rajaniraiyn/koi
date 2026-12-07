@@ -2,7 +2,8 @@
 import type { SandboxSession } from "../harness/sandbox";
 import { mkdir } from "fs/promises";
 import { homedir } from "os";
-import { createNshSandbox } from "../harness/sandbox";
+import { platform } from "nsh";
+import { createNshSandbox, joinCommand } from "../harness/sandbox";
 import { createFinder, type FileEntry, type FileMatch } from "../native/find";
 import { type Pty, spawnShell } from "../native/pty";
 
@@ -22,21 +23,28 @@ export type System = {
   /** Lets `workspace`'s file index go. */
   closeFiles(workspace: string): void;
   /** Makes the folder `path`, and its parents. */
-  makeFolder(path: string): Promise<void>;
+  makeFolder(path: string, mode?: number): Promise<void>;
 };
 
 export function localSystem(): System {
   const home = homedir();
   const finder = createFinder();
+  const sandbox = createNshSandbox({ workDir: home });
   return {
     home,
-    sandbox: createNshSandbox({ workDir: home }),
+    sandbox,
     spawnShell,
     findFiles: finder.find,
     listFiles: finder.list,
     // koi-find watches the workspace.
     filesChanged() {},
     closeFiles: finder.close,
-    makeFolder: async (path) => void (await mkdir(path, { recursive: true })),
+    async makeFolder(path, mode) {
+      if (mode === undefined || platform.os === "windows") return mkdir(path, { recursive: true });
+      const { exitCode, stderr } = await sandbox.run({
+        command: joinCommand(["sh", "-c", 'mkdir -p -m "$2" "$1"', "mkdir", path, mode.toString(8)]),
+      });
+      if (exitCode !== 0) throw new Error(stderr.trim() || `Cannot make ${path}`);
+    },
   };
 }

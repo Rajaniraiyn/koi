@@ -3,7 +3,7 @@ import { HarnessCapabilityUnsupportedError, type HarnessV1Prompt, type HarnessV1
 import type { JSONValue } from "@ai-sdk/provider";
 import type { SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk/browser";
 import { z } from "zod";
-import { promptContent } from "./define";
+import { attachmentText, promptContent } from "./define";
 import { type BashOutput, nameTool } from "./claude-tools";
 
 type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
@@ -56,6 +56,7 @@ export function toContent(prompt: HarnessV1Prompt): SDKUserMessage["message"]["c
   if (typeof content === "string") return content;
   return content.map((part): ContentBlock => {
     if (part.type === "text") return part;
+    if (part.type === "file") return { type: "text", text: attachmentText(part) };
     if (!isImageType(part.mediaType)) throw new HarnessCapabilityUnsupportedError({ message: `Claude Code reads no ${part.mediaType} images.`, harnessId: "claude-code" });
     return { type: "image", source: { type: "base64", media_type: part.mediaType, data: part.data } };
   });

@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { TextView } from "nsh/base";
-import { MessageImages } from "../composer/attachments";
+import { MessageAttachments } from "../composer/attachments";
 import type { AgentMessage } from "../host/messages";
 import { type } from "../ui/type";
 import { proseText } from "../theme/preferences";
@@ -30,7 +30,7 @@ export function PendingSteers(props: { messages: AgentMessage[]; live: boolean }
 export function Prompt(props: { message: AgentMessage }) {
   return (
     <View class="gap-2">
-      <MessageImages message={props.message} />
+      <MessageAttachments message={props.message} />
       <If when={textOf(props.message)}>{(text) => <Bubble text={text()} />}</If>
     </View>
   );

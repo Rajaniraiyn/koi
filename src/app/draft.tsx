@@ -4,7 +4,7 @@
 import { keyboardFrame, resource, safeArea, signal, Text, View } from "nsh";
 import { Folder, FolderPlus, MessageSquareDashed } from "nsh-icon-lucide";
 import { type Agent, agentIds, permissionModesOf } from "../host";
-import { ImageDrop } from "../composer/attachments";
+import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand, tapPutsKeyboardAway } from "../composer/composer";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
@@ -17,7 +17,7 @@ import { keepComposerFocus } from "../lib/focus";
 import { opening, openSession, openSettings } from "./nav";
 import { ComposerNotice } from "../composer/notice";
 import { suggestionsFor } from "../composer/completions";
-import { agentHealth, defaultModelOf, modelCatalog } from "../composer/models";
+import { defaultModelOf, modelCatalog } from "../composer/models";
 
 /** Chooses the draft's workspace among every machine's, or adds one. */
 function TargetPicker(props: { target: Target }) {
@@ -55,18 +55,17 @@ const draftKey = (target: Target) => `new\n${target.path}`;
 export function Draft(props: { target: Target }) {
   const host = () => props.target.host;
   const defaults = resource(() => ({ host: host(), path: props.target.path }), ({ host, path }) => host.workspaceDefaults(path));
-  const catalog = modelCatalog(host);
-  const health = agentHealth(host, catalog);
   const picked = signal<{ agent?: Agent; models: Partial<Record<Agent, string>>; modes: Partial<Record<Agent, string>> }>({ models: {}, modes: {} });
   const agent = (): Agent => picked().agent ?? defaults()?.agent ?? agentIds[0];
-  const model = () => picked().models[agent()] ?? defaults()?.agents[agent()].model ?? defaultModelOf(catalog()?.[agent()]);
-  const mode = () => picked().modes[agent()] ?? defaults()?.agents[agent()].permissionMode;
+  const catalog = modelCatalog(host, agent);
+  const model = () => picked().models[agent()] ?? defaults()?.agents[agent()]?.model ?? defaultModelOf(catalog()?.[agent()]);
+  const mode = () => picked().modes[agent()] ?? defaults()?.agents[agent()]?.permissionMode;
   const sender = promptSender({
     host,
     key: () => draftKey(props.target),
     issue: () => {
-      const issue = health.issues()[agent()];
-      return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: health.check }, { label: "Open Settings", onPress: () => openSettings(agent()) }] } : undefined;
+      const issue = catalog.issues()[agent()];
+      return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: () => catalog.check() }, { label: "Open Settings", onPress: () => openSettings(agent()) }] } : undefined;
     },
   });
 
@@ -74,7 +73,7 @@ export function Draft(props: { target: Target }) {
   const send = async () => {
     const target = props.target;
     let made: string | undefined;
-    const sent = await sender.submit(async ({ text, images }) => {
+    const sent = await sender.submit(async ({ text, files }) => {
       const id = await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path));
       opening.set({ host: target.host, id });
       try {
@@ -83,7 +82,7 @@ export function Draft(props: { target: Target }) {
         if (chosen) await target.host.setModel(id, chosen);
         const permissionMode = mode();
         if (permissionMode) await target.host.setPermissionMode(id, permissionMode);
-        await target.host.send(id, text, images);
+        await target.host.send(id, text, files);
         made = id;
       } catch (error) {
         opening.set(undefined);
@@ -98,7 +97,7 @@ export function Draft(props: { target: Target }) {
   };
 
   return (
-    <ImageDrop count={sender.images().length} onAttach={(added) => sender.setImages([...sender.images(), ...added])} class={`flex-1 ${short() ? "justify-end" : ""}`} style={{ paddingBottom: keyboardFrame().height || safeArea().bottom }}>
+    <AttachmentDrop count={sender.files().length} onAttach={(added) => sender.setFiles([...sender.files(), ...added])} class={`flex-1 ${short() ? "justify-end" : ""}`} style={{ paddingBottom: keyboardFrame().height || safeArea().bottom }}>
       {/* In a terminal the hero sits low, like a shell's prompt; stacked, it is centered over the composer at the bottom, in the thumb's reach.
           Short (a phone on its side), the composer sits on the bottom edge under the place alone, and a soft keyboard
           leaves it the room by itself. */}
@@ -137,16 +136,17 @@ export function Draft(props: { target: Target }) {
             agent: agent(),
             model: model(),
             onChange: (next, id) => picked.update((was) => ({ ...was, agent: next, models: { ...was.models, [next]: id } })),
-            agentIssues: health.picker(),
+            agentIssues: catalog.picker(),
+            loadModels: catalog.load,
           }}
           permission={{ modes: permissionModesOf(agent()), value: mode() ?? "", onChange: (chosen) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: chosen } })) }}
           docked={stacked()}
-          attachments={{ images: sender.images(), onChange: sender.setImages }}
+          attachments={{ files: sender.files(), onChange: sender.setFiles }}
         />
       </View>
       <If when={!stacked() && !short()}>
         <View class="flex-1" />
       </If>
-    </ImageDrop>
+    </AttachmentDrop>
   );
 }

@@ -55,8 +55,8 @@ export async function sshSystem(link: SshLink): Promise<System> {
       workspaces.get(workspace)?.index.close();
       workspaces.delete(workspace);
     },
-    async makeFolder(path) {
-      const { exitCode, stderr } = await sandbox.run({ command: `mkdir -p ${quote(path)}` });
+    async makeFolder(path, mode) {
+      const { exitCode, stderr } = await sandbox.run({ command: `mkdir -p ${mode === undefined ? "" : `-m ${mode.toString(8)} `}${quote(path)}` });
       if (exitCode !== 0) throw new Error(stderr.trim() || `Cannot make ${path}`);
     },
   };

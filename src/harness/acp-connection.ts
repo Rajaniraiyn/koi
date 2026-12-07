@@ -1,0 +1,153 @@
+import * as v1 from "@agentclientprotocol/sdk";
+import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
+import type { JSONValue } from "@ai-sdk/provider";
+import type { SandboxSession } from "./sandbox";
+
+export type AcpVersion = 1 | 2;
+type KnownUpdate<T> = T extends { sessionUpdate: infer U extends string }
+  ? string extends U ? never : U extends `_${string}` ? never : T
+  : never;
+export type AcpUpdate = KnownUpdate<v1.SessionUpdate | v2.SessionUpdate>;
+export type AcpOption = v1.SessionConfigOption | v2.SessionConfigOption;
+export type AcpTool = Omit<v2.ToolCallUpdate, "content"> & { content?: (v1.ToolCallContent | v2.ToolCallContent)[] | null };
+export type AcpPermission = v1.RequestPermissionRequest | v2.RequestPermissionRequest;
+export type AcpContent = Extract<v1.ContentBlock & v2.ContentBlock, { type: "text" | "image" | "resource_link" }>;
+
+type Extensions = {
+  request?(method: `_${string}`, params: unknown, context: { version: AcpVersion; signal: AbortSignal }): unknown;
+  notification?(method: `_${string}`, params: unknown, version: AcpVersion): void;
+};
+
+/** Register the agent's stdio command and grant its executable in nsh.json.
+ * Optional hooks receive the provider's raw ACP options and update extensions. */
+export type AcpProfile = {
+  id: string;
+  command: readonly [executable: string, ...args: string[]];
+  protocol?: AcpVersion;
+  install: string;
+  /** Provider-defined session and turn metadata. Typed from the ACP SDK for both wire versions. */
+  session?: Omit<v1.NewSessionRequest & v2.NewSessionRequest, "cwd">;
+  promptMeta?: (options: import("./define").PromptTurnOptions) => Record<string, unknown> | undefined;
+  configure?: (session: AcpSession, options: import("./define").PromptTurnOptions) => Promise<void>;
+  update?: (update: v1.SessionUpdate | v2.SessionUpdate, emit: import("./define").Emit) => boolean | void;
+  extensions?: Extensions;
+};
+
+type Handlers = {
+  update(sessionId: string, update: AcpUpdate): void;
+  permission(params: AcpPermission, signal: AbortSignal): Promise<v1.RequestPermissionResponse>;
+};
+
+type LegacyModels = { currentModelId: string; availableModels: { modelId: string; name: string; description?: string | null }[] };
+type LegacySetup = { models?: LegacyModels | null };
+
+export type AcpSession = {
+  id: string;
+  version: AcpVersion;
+  config(): readonly AcpOption[];
+  setOption(id: string, value: string | boolean): Promise<void>;
+  setLegacyModel(modelId: string): Promise<void>;
+  setCustomOption?(id: string, type: `_${string}`, value: JSONValue): Promise<void>;
+  extension<Result = unknown>(method: `_${string}`, params: unknown): Promise<Result>;
+};
+
+// Use the same POSIX argument quoting for the local sandbox and SSH.
+const quote = (argument: string) => "'" + argument.replaceAll("'", "'\\''") + "'";
+
+const info = { name: "koi", version: "0.1.0" };
+
+export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: string, handlers: Handlers) {
+  const connect = async (version: AcpVersion) => {
+    const child = await sandbox.spawn({ command: profile.command.map(quote).join(" "), workingDirectory: cwd, stdin: true });
+    // The protocol lives on stdout. Drain stderr even when the UI has no console open.
+    void child.stderr.pipeTo(new WritableStream()).catch(() => {});
+    const close = () => void Promise.resolve(child.kill()).catch(() => {});
+    const timer = setTimeout(close, 6_000);
+    const extension = (method: string, params: unknown, signal: AbortSignal) => {
+      if (method.startsWith("_") && profile.extensions?.request) return profile.extensions.request(method as `_${string}`, params, { version, signal });
+      throw v1.RequestError.methodNotFound(method);
+    };
+    const notification = (method: string, params: unknown) => {
+      if (method.startsWith("_")) profile.extensions?.notification?.(method as `_${string}`, params, version);
+    };
+    try {
+      if (version === 2) {
+        // ACP v2 clones JSON-RPC initialization records. NSH does not provide structuredClone yet.
+        const runtime = globalThis as typeof globalThis & { structuredClone?: <T>(value: T) => T };
+        runtime.structuredClone ??= (value) => value === undefined ? value : JSON.parse(JSON.stringify(value));
+        const connection = new v2.ClientApp()
+          .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
+          .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
+          .onRequest("*", ({ method, params, signal }) => extension(method, params, signal))
+          .onNotification("*", ({ method, params }) => notification(method, params))
+          .connect(v2.ndJsonStream(child.stdin, child.stdout));
+        const { agent } = connection;
+        const initial = await agent.request("initialize", { protocolVersion: 2, info });
+        return {
+          version, initial: initial.info, image: Boolean(initial.capabilities?.session?.prompt?.image), closed: connection.closed,
+          close: () => { connection.close(); close(); },
+          deleteProbe: initial.capabilities?.session?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
+          setup: async (resume?: string) => resume
+            ? { ...await agent.request("session/resume", { ...profile.session, cwd, sessionId: resume }), sessionId: resume }
+            : agent.request("session/new", { ...profile.session, cwd }),
+          prompt: (sessionId: string, prompt: AcpContent[], _meta?: Record<string, unknown>) =>
+            agent.request("session/prompt", { sessionId, prompt, _meta }),
+          cancel: (sessionId: string) => agent.notify("session/cancel", { sessionId }),
+          setOption: (sessionId: string, configId: string, value: string | boolean) => typeof value === "boolean"
+            ? agent.request("session/set_config_option", { sessionId, configId, type: "boolean", value })
+            : agent.request("session/set_config_option", { sessionId, configId, type: "id", value }),
+          setCustomOption: (sessionId: string, configId: string, type: `_${string}`, value: JSONValue) =>
+            agent.request("session/set_config_option", { sessionId, configId, type, value }),
+          setLegacyModel: async (_sessionId: string, _modelId: string) => { throw new Error("This agent does not advertise a model selector."); },
+          setMode: async (_sessionId: string, _modeId: string) => { throw new Error("This agent does not advertise a mode selector."); },
+          extension: <Result>(method: `_${string}`, params: unknown) => agent.request<Result>(method, params),
+        } as const;
+      }
+      const connection = new v1.ClientApp()
+        .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
+        .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
+        .onRequest("*", ({ method, params, signal }) => extension(method, params, signal))
+        .onNotification("*", ({ method, params }) => notification(method, params))
+        .connect(v1.ndJsonStream(child.stdin, child.stdout));
+      const { agent } = connection;
+      const initial = await agent.request<v1.InitializeResponse>("initialize", { protocolVersion: 1, clientInfo: info });
+      if (initial.protocolVersion !== 1) throw new Error(`Unsupported ACP version ${initial.protocolVersion}.`);
+      return {
+        version, initial: initial.agentInfo, image: initial.agentCapabilities?.promptCapabilities?.image === true, closed: connection.closed,
+        close: () => { connection.close(); close(); },
+        deleteProbe: initial.agentCapabilities?.sessionCapabilities?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
+        setup: async (resume?: string) => resume
+          ? { ...await agent.request<v1.LoadSessionResponse & LegacySetup>(
+            initial.agentCapabilities?.sessionCapabilities?.resume ? "session/resume" : "session/load",
+            { ...profile.session, cwd, sessionId: resume, mcpServers: profile.session?.mcpServers ?? [] },
+          ), sessionId: resume }
+          : await agent.request("session/new", { ...profile.session, cwd, mcpServers: profile.session?.mcpServers ?? [] }) as v1.NewSessionResponse & LegacySetup,
+        prompt: (sessionId: string, prompt: AcpContent[], _meta?: Record<string, unknown>) =>
+          agent.request("session/prompt", { sessionId, prompt, _meta }),
+        cancel: (sessionId: string) => agent.notify("session/cancel", { sessionId }),
+        setOption: (sessionId: string, configId: string, value: string | boolean) => typeof value === "boolean"
+          ? agent.request("session/set_config_option", { sessionId, configId, type: "boolean", value })
+          : agent.request("session/set_config_option", { sessionId, configId, value }),
+        setLegacyModel: async (sessionId: string, modelId: string) => { await agent.request("session/set_model", { sessionId, modelId }); },
+        setMode: async (sessionId: string, modeId: string) => { await agent.request("session/set_mode", { sessionId, modeId }); },
+        extension: <Result>(method: `_${string}`, params: unknown) => agent.request<Result>(method, params),
+      } as const;
+    } catch (error) {
+      close();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  if (profile.protocol) return connect(profile.protocol);
+  return connect(2).catch(() => connect(1));
+}
+
+export type AcpConnection = Awaited<ReturnType<typeof connectAcp>>;
+
+export const optionId = (option: AcpOption) => "configId" in option ? option.configId : option.id;
+export type SelectOption = Extract<AcpOption, { type: "select" }>;
+export const isSelect = (option: AcpOption): option is SelectOption =>
+  option.type === "select" && "options" in option && Array.isArray(option.options);
+export const choicesOf = (option: SelectOption) =>
+  option.options.flatMap<{ value: string; name: string; description?: string | null; group?: string }>((entry) => "options" in entry ? entry.options.map((choice) => ({ ...choice, group: entry.name })) : [{ ...entry, group: undefined }]);

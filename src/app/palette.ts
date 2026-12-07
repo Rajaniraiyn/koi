@@ -1,7 +1,8 @@
+import { selectRun } from "../composer/selection";
 // The command palette's state: open or not, its query, and the list it shows (the root, the commands alone, or a choice).
 import { signal } from "nsh";
 import { Cpu, ShieldAlert, ShieldCheck } from "nsh-icon-lucide";
-import { agents, permissionModesOf } from "../host";
+import { agentIcons, agentIds, agents, permissionModesOf } from "../host";
 import { queries } from "../host/queries";
 import type { SessionState } from "../sidebar/model";
 import { shownSession } from "./nav";
@@ -45,6 +46,24 @@ export const togglePalette = () => (open() ? close() : show());
 export const commandsPage: Page = { title: "Commands", placeholder: "Run a command" };
 export const showCommands = () => show(commandsPage);
 
+export function chooseHarness() {
+  const here = shownSession();
+  if (!here) return;
+  const { host, session } = here;
+  show({
+    title: "Harnesses",
+    placeholder: "Search harnesses",
+    entries: () => agentIds.filter((agent) => agent !== session.agent).map((agent) => ({
+      id: `agent-${agent}`,
+      title: agents[agent].label,
+      icon: agentIcons[agent],
+      group: "Harnesses",
+      keywords: [agent],
+      run: () => selectRun(host, session.id, agent),
+    })),
+  });
+}
+
 /** Lists the models of the shown session's agent, to choose one. */
 export async function chooseModel() {
   const here = shownSession();
@@ -55,8 +74,8 @@ export async function chooseModel() {
   show({ title: "Model", placeholder: `Model for “${session.title}”`, entries: models });
   const listed = await queries.models.load(host, session.agent).catch(() => []);
   models.set([
-    { id: "model\n", title: "Default", detail: group, icon: Cpu, group, run: () => host.setModel(session.id, null) },
-    ...listed.map((model) => ({ id: `model\n${model.id}`, title: model.label, detail: model.description, icon: Cpu, group, keywords: [model.id], run: () => host.setModel(session.id, model.id) })),
+    { id: "model\n", title: "Default", detail: group, icon: Cpu, group, run: () => selectRun(host, session.id, session.agent, null) },
+    ...listed.map((model) => ({ id: `model\n${model.id}`, title: model.label, detail: model.description, icon: Cpu, group, keywords: [model.id], run: () => selectRun(host, session.id, session.agent, model.id) })),
   ]);
 }
 

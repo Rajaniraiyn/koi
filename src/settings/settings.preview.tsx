@@ -3,12 +3,17 @@
 import { previewHost } from "../preview";
 import { mount, View } from "nsh";
 import { NavStack } from "nsh/base";
+import { local } from "../app/machines";
 import { openSettings, pages, settingsSection } from "../app/nav";
 import { inputListeners } from "../lib/input";
 import { systemWindows } from "../lib/traits";
 import { Settings, SettingsPage } from "./settings";
 
-previewHost();
+const sample = previewHost();
+if (local) {
+  local.models = sample.models;
+  local.health = sample.health;
+}
 // Appearance beside the list where there is room; the list alone where stacked.
 settingsSection.set("appearance");
 openSettings();

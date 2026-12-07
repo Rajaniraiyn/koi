@@ -10,20 +10,80 @@ test("picked images wait above the prompt, go with it to the agent and show in i
   const app = await open("../conversation/session.preview.tsx", { platform: "macos" });
   await app.waitFor("text:What should we work on?");
   app.onPick(() => [{ name: "cat.png", type: "image/png", data: png }]);
-  await app.press("role:button[Attach images]");
+  await app.press("role:button[Attach files]");
+  await app.press("label:Photo library");
   await app.waitFor("role:button[Remove cat.png]");
   expect(app.picks()[0]).toMatchObject({ kind: "images", multiple: true, limit: 4, maxDimension: 1568 });
   // An image alone is a prompt.
   expect(app.enabled("role:button[Send]")).toBe(true);
   await app.press("role:button[Remove cat.png]");
   await app.waitFor("role:button[Remove cat.png]", { state: "gone" });
-  await app.press("role:button[Attach images]");
+  await app.press("role:button[Attach files]");
+  await app.press("label:Photo library");
   await app.type("label:Prompt", "what is this");
   await app.press("role:button[Send]");
   // The echo agent got the text and the image, as Claude Code's and Codex's adapters take them.
   await app.waitFor(`text:echo: [{"type":"text","text":"what is this"},{"type":"image","data":"${pngBase64}","mediaType":"image/png"}]`);
   await app.waitFor("label:cat.png");
   expect(app.shows("role:button[Remove cat.png]")).toBe(false);
+});
+
+test("the phone attachment sheet returns to an active prompt after choosing or cancelling", async () => {
+  const app = await open("../conversation/session.preview.tsx", {
+    platform: "android",
+    width: 390,
+    height: 844,
+    modules: { "nsh-extra": { "Camera.available": () => true } },
+  });
+  const prompt = "label:Prompt";
+  const attach = "role:button[Attach files]";
+  const source = "role:button[Photo library]";
+  await app.waitFor(prompt);
+  await app.press(prompt);
+  app.onPick(() => null);
+  await app.press(attach);
+  await app.waitFor(source);
+  await app.keyboard.press("tab");
+  await app.press(source);
+  await app.waitUntil(() => app.picks().length === 1);
+  await app.keyboard.press("x");
+  await app.waitUntil(() => app.value(prompt) === "x");
+
+  app.onPick(() => [{ name: "cat.png", type: "image/png", data: png }]);
+  await app.keyboard.press("left");
+  await app.press(attach);
+  await app.press(source);
+  await app.waitFor("role:button[Remove cat.png]");
+  await app.keyboard.press("y");
+  await app.waitUntil(() => app.value(prompt) === "yx");
+});
+
+test("cancelling the photo picker from a collapsed phone composer keeps the editor unfocused", async () => {
+  const app = await open("../conversation/session.preview.tsx", {
+    platform: "ios",
+    width: 390,
+    height: 844,
+    modules: { "nsh-extra": { "Camera.available": () => false } },
+  });
+  app.onPick(() => null);
+  await app.press("role:button[Attach files]");
+  await app.press("label:Photo library");
+  await app.waitUntil(() => app.picks().length === 1);
+  expect(app.shows("role:button[Model]")).toBe(false);
+  await app.keyboard.press("x");
+  expect(app.value("label:Prompt")).toBe("");
+});
+
+test("the desktop attachment menu picks a document and shows it in the sent prompt", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "linux", host: { params: { inMemory: true } } });
+  app.onPick(() => [{ name: "notes.txt", type: "text/plain", data: new TextEncoder().encode("Meeting notes") }]);
+  await app.press("role:button[Attach files]");
+  await app.press("role:menuitem[Choose files…]");
+  await app.waitFor("role:button[Remove notes.txt]");
+  expect(app.picks()[0]).toMatchObject({ kind: "files", maxSize: 5_000_000 });
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Remove notes.txt]", { state: "gone" });
+  await app.waitFor("text:notes.txt");
 });
 
 test("a pasted image is read by its bytes: one with no type still attaches", async () => {
@@ -41,7 +101,8 @@ test("a sent image opens full screen from its bubble, and closes", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "macos" });
   await app.waitFor("text:What should we work on?");
   app.onPick(() => [{ name: "cat.png", type: "image/png", data: png }]);
-  await app.press("role:button[Attach images]");
+  await app.press("role:button[Attach files]");
+  await app.press("label:Photo library");
   await app.press("role:button[Send]");
   await app.press("role:button[Open cat.png]");
   await app.waitFor("role:button[Close image]");

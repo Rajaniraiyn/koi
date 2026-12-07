@@ -13,8 +13,8 @@ test("a turn's usage line leaves out what the agent did not say", () => {
   expect(usageOf({ usage: { inputTokens: 900, outputTokens: 100 } })?.line).toBe("1k tokens");
   expect(usageOf({ usage: { inputTokens: 900 }, model: "gpt-6.2-sol", durationMs: 42_000 })?.line).toBe("900 tokens · gpt-6.2-sol · 42s");
   expect(usageOf({ costUsd: 0.5 })?.line).toBe("$0.50");
-  // Nothing reported: no line, even with a model and a duration.
   expect(usageOf({ model: "opus", durationMs: 1000 })).toBeUndefined();
+  expect(usageOf({ harness: "opencode", model: "provider/model" })?.line).toBe("provider/model");
   expect(usageOf({ usage: { inputTokens: 1000, inputTokenDetails: { cacheReadTokens: 400 } } })?.breakdown).toEqual(["Input tokens: 1,000", "Read from cache: 400"]);
 });
 

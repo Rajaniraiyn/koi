@@ -42,11 +42,40 @@ test("a host keeps its state under keys of its own", async () => {
   expect(one.workspaces()).toEqual(["/mine"]);
   expect(other.workspaces()).toEqual([]);
   expect(await Storage.getItem("host:one:workspaces")).toBe(JSON.stringify(["/mine"]));
-  // Asked as it was created, each agent's models are kept for the next launch.
+  // Once requested, a harness's models are kept for the next launch.
   const kept = await one.models("codex", true);
   expect(JSON.parse((await Storage.getItem("host:one:models:codex")) ?? "null")).toEqual(kept);
 });
 
+test("discovery is scoped to requested harnesses and limits concurrent probes", async () => {
+  const calls: string[] = [];
+  let running = 0;
+  let peak = 0;
+  const sample = echoHarnesses.codex.harness;
+  const harness = (id: string) => ({
+    ...sample,
+    models: async () => {
+      calls.push(id);
+      peak = Math.max(peak, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      running--;
+      return [{ id, label: id }];
+    },
+  });
+  const host = createHost("discovery", "discovery", {
+    ...echoHarnesses,
+    codex: { harness: harness("codex") },
+    "claude-code": { harness: harness("claude-code") },
+    opencode: { harness: harness("opencode") },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(calls).toEqual([]);
+  await host.models("codex", true);
+  expect(calls).toEqual(["codex"]);
+  await Promise.all([host.models("codex", true, true), host.models("claude-code", true), host.models("opencode", true)]);
+  expect(calls).toEqual(["codex", "codex", "claude-code", "opencode"]);
+  expect(peak).toBe(2);
+});
 
 test("Retry runs a failed turn again for its prompt: one user message, the failed reply gone, the turn counted from the retry", async () => {
   const { harnesses, prompts: given } = failingOnce();

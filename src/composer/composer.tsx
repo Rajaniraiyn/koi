@@ -1,6 +1,10 @@
+import { efforts, type Effort, type NativeOption, type OptionValue } from "../harness/settings";
+import { ActionsMenu, KeepsFocus } from "../ui/actions";
+import { MenuTrigger } from "../ui/menu";
+import { ValueSelect } from "../ui/select";
 // The prompt box. In a compact room it rests as a pill (attach, the placeholder, mic, send) and grows into a card while
 // it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
-// Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no images wait.
+// Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no files wait.
 import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, reduceMotion, signal, token, untracked, View, type ViewRef } from "nsh";
 import { feedback } from "../ui/feedback";
 import { composerFocused, registerComposer } from "../lib/focus";
@@ -17,7 +21,7 @@ import { browserChords, cells } from "../lib/traits";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { createDictation, DictationButton, StopDictation } from "./dictation";
 import { createField } from "./editor";
-import { acceptImages, type ImageAttachment } from "./images";
+import { acceptFiles, type Attachment } from "./files";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
 import { promptRecall } from "./recall";
@@ -59,11 +63,14 @@ export function Composer(props: {
   /** Prompts sent before, oldest first. */
   history?: readonly string[];
   model: Omit<ModelPickerProps, "placement" | "compact">;
+  nativeOptions?: readonly NativeOption[];
+  onNativeOption?: (id: string, value: OptionValue) => void;
+  effort?: { value: Effort; onChange: (effort: Effort) => void };
   permission?: Omit<Parameters<typeof PermissionPicker>[0], "placement" | "compact">;
   /** Docked under the messages: pickers open upward. */
   docked: boolean;
-  /** None: the composer takes no images. */
-  attachments?: { images: ImageAttachment[]; onChange: (images: ImageAttachment[]) => void };
+  /** None: the composer takes no files. */
+  attachments?: { files: Attachment[]; onChange: (files: Attachment[]) => void };
   /** None: `/` and `@` are plain text. */
   suggestions?: ComposerSuggestions;
   /** The scroll view it floats over (iOS 26: its bottom edge effect takes the composer's shape). */
@@ -77,11 +84,11 @@ export function Composer(props: {
   const floatingList = () => !coarse() && !compact();
   const placement = () => (props.docked ? "top" : "bottom");
 
-  const images = () => props.attachments?.images ?? [];
-  // Images coming and going glide the card's height rather than jumping it (`glide`: none under reduced motion).
-  const setImages = (next: ImageAttachment[]) => glide(() => props.attachments?.onChange(next));
-  const attach = (added: ImageAttachment[]) => added.length && setImages([...images(), ...added]);
-  const empty = () => !props.draft.trim() && !images().length;
+  const files = () => props.attachments?.files ?? [];
+  // Attachments coming and going glide the card's height.
+  const setFiles = (next: Attachment[]) => glide(() => props.attachments?.onChange(next));
+  const attach = (added: Attachment[]) => added.length && setFiles([...files(), ...added]);
+  const empty = () => !props.draft.trim() && !files().length;
   /** Sends what is typed, if anything may go; says whether it went. */
   const send = (intent: SendIntent = "send") => {
     if (empty() || props.disabled) return false;
@@ -101,7 +108,7 @@ export function Composer(props: {
       sendOther,
       provisional: dictation.provisional,
       // A terminal pastes text alone.
-      paste: (files, tooLarge) => props.attachments && !cells && (files.length || tooLarge.length) && void acceptImages(images().length, files, tooLarge).then(attach),
+      paste: (pasted, tooLarge) => props.attachments && !cells && (pasted.length || tooLarge.length) && void acceptFiles(files().length, pasted, tooLarge).then(attach),
     },
     cells,
   );
@@ -117,10 +124,12 @@ export function Composer(props: {
   // (`display: none`, React's Activity): nsh hides a sheet whose owner is `display: none`, and assistive technologies
   // still list the hidden views.
   let pressedAt = Number.NEGATIVE_INFINITY;
+  let editingAtPress = false;
   const engaged = signal(false);
   const pressedJustNow = () => Date.now() - pressedAt < pressReach;
   const sheets = signal(0);
-  const stillInUse = () => pressedJustNow() || untracked(sheets) > 0;
+  const attaching = signal(false);
+  const stillInUse = () => pressedJustNow() || untracked(sheets) > 0 || untracked(attaching);
   // Input axis: with a finger and no hardware keyboard, taking the focus raises the soft keyboard over the thread, so the
   // text takes it only when asked: a press on the composer, the app's request (`focusAtEnd`, which `lib/focus` calls),
   // or its showing with the focus (`takeFocusOnShow`). A focus the platform hands on by itself (Android's, when a
@@ -143,13 +152,26 @@ export function Composer(props: {
     untracked(() => focused() && !hardwareKeyboard() && engaged.set(up || stillInUse()));
   });
   const expanded = computed(() => !compact() || engaged() || !empty() || field.showsList() || dictation.listening());
-  const focusAtEnd = () => {
+  const focusField = () => {
     askedAt = Date.now();
     field.focus();
+  };
+  const focusAtEnd = () => {
+    focusField();
     field.placeCaret("end");
   };
   cleanup(registerComposer({ focus: focusAtEnd }));
   keymap.bind(focusKey, focusAtEnd, { when: "always" });
+  let mounted = true;
+  cleanup(() => { mounted = false; });
+  let restoreAttachmentFocus = false;
+  const attachmentActive = (active: boolean) => {
+    if (!mounted || untracked(attaching) === active) return;
+    // A press can blur the editor before the attachment control opens.
+    if (active) restoreAttachmentFocus = (untracked(focused) && untracked(engaged)) || (pressedJustNow() && editingAtPress);
+    attaching.set(active);
+    if (!active && restoreAttachmentFocus) focusField();
+  };
 
   const history = promptRecall({
     history: () => props.history,
@@ -175,7 +197,7 @@ export function Composer(props: {
       // The text area would keep Escape from the approval's binding.
       unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));
     }
-    if (!images().length && recallable() && !listing) {
+    if (!files().length && recallable() && !listing) {
       if (field.atStart()) unbind.push(field.bindKey("up", () => history.recall(-1)));
       if (field.atEnd() && history.walking() !== null) unbind.push(field.bindKey("down", () => history.recall(1)));
     }
@@ -207,7 +229,7 @@ export function Composer(props: {
   const placeholder = () => (dictation.listening() ? "Listening…" : !props.busy ? "Ask anything" : followUp() === "queue" ? "Queue a follow-up" : "Steer the agent while it works");
   const attachButton = () => (
     <If when={props.attachments}>
-      <AttachButton count={images().length} onAttach={attach} />
+      <AttachButton count={files().length} onAttach={attach} onActiveChange={attachmentActive} />
     </If>
   );
   // Content/state: with nothing to send and no turn to stop, the mic takes Send's slot, as ChatGPT's, Claude's and
@@ -256,7 +278,10 @@ export function Composer(props: {
       style={{ borderRadius: radius(), borderCurve: "continuous" }}
     >
       <SheetHost.Provider value={(open) => sheets.update((count) => count + (open ? 1 : -1))}>
-        <View onTouchStartCapture={() => (pressedAt = Date.now())}>
+        <View onTouchStartCapture={() => {
+          pressedAt = Date.now();
+          editingAtPress = focused() && engaged();
+        }}>
           {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
           <If when={field.showsList() && floatingList()}>
             <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={overlay.snug} margin={overlay.margin} class="w-(--completion-width)">
@@ -264,7 +289,7 @@ export function Composer(props: {
             </Overlay>
           </If>
           <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
-          <AttachmentStrip images={images()} onRemove={(index) => setImages(images().filter((_, at) => at !== index))} />
+          <AttachmentStrip files={files()} onRemove={(index) => setFiles(files().filter((_, at) => at !== index))} />
           {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
           <View class={expanded() ? "" : "flex-row items-center gap-1 p-(--pill-inset)"}>
             <If when={!expanded()}>
@@ -289,11 +314,31 @@ export function Composer(props: {
                 lockedAgent={props.model.lockedAgent}
                 onChange={props.model.onChange}
                 agentIssues={props.model.agentIssues}
+                loadModels={props.model.loadModels}
                 placement={placement()}
                 compact={compact()}
               />
               <If when={props.permission}>
                 {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
+              </If>
+              <If when={!!props.effort}>
+                <KeepsFocus>
+                  <ValueSelect
+                    items={effortChoices}
+                    value={props.effort?.value}
+                    onChange={({ value }) => {
+                      const effort = efforts.find(({ id }) => id === value);
+                      if (effort) props.effort?.onChange(effort.id);
+                    }}
+                    onClose={() => hardwareKeyboard() && focusAtEnd()}
+                    accessibilityLabel="Reasoning effort"
+                    placement={placement()}
+                    trigger={<MenuTrigger label={effortLabel(props.effort?.value)} accessibilityLabel="Reasoning effort" chevron />}
+                  />
+                </KeepsFocus>
+              </If>
+              <If when={props.nativeOptions?.length}>
+                <NativeOptions options={props.nativeOptions ?? []} onChange={props.onNativeOption} placement={placement()} />
               </If>
               <View class="flex-1" />
               {ending()}
@@ -305,6 +350,9 @@ export function Composer(props: {
   );
 }
 
+const effortChoices = efforts.map(({ id, label }) => ({ value: id, title: label }));
+const effortLabel = (value?: Effort) => value === "provider-default" ? "Effort" : efforts.find(({ id }) => id === value)?.label;
+
 /** Controls that come in as the composer changes shape fade in a beat after the height starts moving. */
 function Appearing(props: { class: string; children: JSX.Element }) {
   const motion = createMotion({ enter: "fadeIn", delay: durations.beat });
@@ -312,5 +360,34 @@ function Appearing(props: { class: string; children: JSX.Element }) {
     <View class={props.class} style={motion.style}>
       {props.children}
     </View>
+  );
+}
+
+
+function NativeOptions(props: { options: readonly NativeOption[]; onChange?: (id: string, value: OptionValue) => void; placement: "top" | "bottom" }) {
+  const entries = () => props.options.map((option) => {
+    const choices = option.kind === "choice"
+      ? option.choices.map((choice) => ({ value: choice.id, label: choice.group ? `${choice.group} · ${choice.label}` : choice.label, detail: choice.detail }))
+      : [{ value: true, label: "On", detail: undefined }, { value: false, label: "Off", detail: undefined }];
+    return {
+      label: option.label,
+      actions: choices.map(({ value, label, detail }) => ({
+        id: JSON.stringify([option.id, value]),
+        label, detail, checked: option.value === value,
+        option: option.id, value,
+      })),
+    };
+  });
+  return (
+    <ActionsMenu
+      groups={entries()}
+      onSelect={(id) => {
+        const action = entries().flatMap(({ actions }) => actions).find((action) => action.id === id);
+        if (action) props.onChange?.(action.option, action.value);
+      }}
+      trigger={<MenuTrigger label="Options" accessibilityLabel="Harness options" chevron />}
+      accessibilityLabel="Harness options"
+      placement={props.placement}
+    />
   );
 }

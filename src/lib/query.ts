@@ -166,26 +166,29 @@ export function query<const A extends readonly Param[], T>(
   }
 
   function read(args: Accessor<A | undefined>): Cached<T> {
-    const current = computed(() => {
+    const current = computed<{ args: A; entry: Entry<A, T> } | undefined>((previous) => {
       const now = args();
-      return now && untracked(() => entryOf(now));
+      if (!now) return;
+      if (previous && now.length === previous.args.length && now.every((arg, index) => arg === previous.args[index])) return previous;
+      return { args: now, entry: untracked(() => entryOf(now)) };
     });
     effect(() => {
-      const entry = current();
-      if (!entry) return;
-      const up = reachable(entry.args);
-      return untracked(() => hold(entry, up));
+      const reading = current();
+      if (!reading) return;
+      // Hosts can be replaced without changing the cache key. Follow the current reader's host.
+      const up = reachable(reading.args);
+      return untracked(() => hold(reading.entry, up));
     });
     const mutate = (value: T) => {
-      const entry = untracked(current);
+      const entry = untracked(current)?.entry;
       if (entry) batch(() => (entry.value.set(value), entry.error.set(undefined)));
       return value;
     };
-    return Object.assign(() => current()?.value(), {
-      loading: () => current()?.loading() ?? false,
-      error: () => current()?.error(),
+    return Object.assign(() => current()?.entry.value(), {
+      loading: () => current()?.entry.loading() ?? false,
+      error: () => current()?.entry.error(),
       refetch() {
-        const entry = untracked(current);
+        const entry = untracked(current)?.entry;
         if (entry) run(entry, true).catch(() => {});
       },
       mutate,
@@ -214,9 +217,12 @@ export function query<const A extends readonly Param[], T>(
     },
     set(args: A, value: T) {
       const entry = entryOf(args);
-      abort(entry);
-      entry.freshAt = Date.now();
-      batch(() => (entry.value.set(value), entry.error.set(undefined)));
+      batch(() => {
+        abort(entry);
+        entry.freshAt = Date.now();
+        entry.value.set(value);
+        entry.error.set(undefined);
+      });
     },
     invalidate: (...prefix: Prefix<A>) => invalidateWhere((entry) => matches(entry, prefix)),
     refetch: (...prefix: Prefix<A>) => invalidateWhere((entry) => matches(entry, prefix), true),

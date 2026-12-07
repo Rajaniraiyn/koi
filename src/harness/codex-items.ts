@@ -3,13 +3,17 @@ import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
 import type { CollabAgentStatus, PatchChangeKind, SkillMetadata, ThreadItem, TokenUsageBreakdown, TurnStatus, UserInput } from "./codex-protocol/v2";
 import type { Server } from "./codex-server";
-import { type Emit, promptContent } from "./define";
+import { attachmentText, type Emit, promptContent } from "./define";
 import { codexMentions } from "./mentions";
 import { nameTool } from "./codex-tools";
 
 export function toInput(content: ReturnType<typeof promptContent>): UserInput[] {
   if (typeof content === "string") return [{ type: "text", text: codexMentions(content), text_elements: [] }];
-  return content.map((part) => (part.type === "text" ? { type: "text", text: codexMentions(part.text), text_elements: [] } : { type: "image", url: `data:${part.mediaType};base64,${part.data}` }));
+  return content.map((part) => {
+    if (part.type === "text") return { type: "text", text: codexMentions(part.text), text_elements: [] };
+    if (part.type === "file") return { type: "text", text: attachmentText(part), text_elements: [] };
+    return { type: "image", url: `data:${part.mediaType};base64,${part.data}` };
+  });
 }
 
 /** The enabled skills Codex finds for `cwd` (its own, the user's, the repository's, plugins'). */
@@ -52,6 +56,7 @@ export const addUsage = (a: TokenUsageBreakdown, b: TokenUsageBreakdown): TokenU
 export const toUsage = (u: TokenUsageBreakdown): LanguageModelV4Usage => ({
   inputTokens: { total: u.inputTokens, noCache: Math.max(0, u.inputTokens - u.cachedInputTokens - u.cacheWriteInputTokens), cacheRead: u.cachedInputTokens, cacheWrite: u.cacheWriteInputTokens },
   outputTokens: { total: u.outputTokens, text: u.outputTokens - u.reasoningOutputTokens, reasoning: u.reasoningOutputTokens },
+  raw: { ...u },
 });
 
 /** A thread item that is a tool call, named as the harness declares it; MCP tools as `mcp__<server>__<tool>`, as Claude Code names them. */

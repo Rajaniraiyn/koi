@@ -46,7 +46,7 @@ test("Escape stops the turn of a session the draft made, and keeps what is typed
   expect(app.value("label:Prompt")).toBe("k");
 });
 
-test("a pasted image waits above the prompt; text pastes as text; another kind of file is refused", async () => {
+test("pasted images and documents wait above the prompt while pasted text stays in it", async () => {
   const app = await open("../conversation/conversation.preview.tsx", { platform: "macos", width: 1000, height: 700 });
   await app.waitFor("label:Prompt");
   await app.paste("label:Prompt", { files: ["src/assets/icon.png"] });
@@ -55,7 +55,7 @@ test("a pasted image waits above the prompt; text pastes as text; another kind o
   await app.paste("label:Prompt", { text: "look at this" });
   expect(app.value("label:Prompt")).toBe("look at this");
   await app.paste("label:Prompt", { files: ["src/assets/icon.svg"] });
-  await app.waitFor("text:icon.svg isn't a JPEG, PNG, GIF or WebP image");
+  await app.waitFor("label:Remove icon.svg");
   expect(app.count("label:Remove icon.png")).toBe(1);
 });
 

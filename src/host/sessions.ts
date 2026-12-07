@@ -1,12 +1,13 @@
 // The session registry: each session an AI SDK chat over its agent's harness, and the list clients read.
 import { generateId, type ChatStatus } from "ai";
 import { signal } from "nsh";
-import type { SandboxSession } from "../harness/sandbox";
-import { type Agent, agents, type Harnesses } from "./agents";
+import type { System } from "./system";
+import { type Agent, agents, isAgent, type RegisteredHarnesses } from "./agents";
+import { effortSchema, optionSchema, type Effort, type HarnessOptions, type NativeOption, type OptionValue } from "../harness/settings";
 import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
-import { type ImageAttachment, imageParts } from "./images";
+import { type Attachment, attachmentParts, inlineImage, sessionAttachments } from "./attachments";
 import type { AgentMessage } from "./messages";
 import { plainLine, titleOf } from "./title";
 import { harnessTransport } from "./transport";
@@ -22,6 +23,8 @@ export type SessionInfo = {
   waiting: boolean;
   /** The model its turns use; none: the agent's default. */
   model?: string;
+  effort?: Effort;
+  nativeOptions?: NativeOption[];
   /** How much the agent may do without asking: the id of one of its own `permissionModesOf(agent)`. */
   permissionMode: string;
   /** Ms since the epoch: created, sent to, or its status moved. */
@@ -34,7 +37,7 @@ export type SessionInfo = {
 export type QueuedPrompt = {
   id: string;
   text: string;
-  /** How many images go with it. */
+  /** How many files go with it, under the original images field on the wire. */
   images: number;
   /** Why it waits though the user asked to steer. */
   note?: string;
@@ -46,9 +49,13 @@ const waitingIn = (messages: AgentMessage[]) =>
 /** Whether a turn is in flight: sent and not yet over. */
 export const busy = (status: ChatStatus) => status === "submitted" || status === "streaming";
 
-export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, events: Events, defaults: Pick<Defaults, "of" | "remember">) {
+export type ConfirmedSelection = { agent: Agent; model: string | null };
+
+export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">) {
+  const { sandbox } = system;
   const list = signal<SessionInfo[]>([]);
   const chats = new Map<string, { chat: Chat; transport: ReturnType<typeof harnessTransport> }>();
+  const overrides = new Map<string, HarnessOptions>();
   const ends = new Set<(id: string, status: ChatStatus) => void>();
   const info = (id: string) => list().find((session) => session.id === id);
   const open = (id: string) => {
@@ -67,7 +74,18 @@ export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, ev
 
   function start(id: string, workspace: string, agent: Agent) {
     const transport = harnessTransport(harnesses[agent].harness, { sandboxSession: sandbox, sessionWorkDir: workspace }, {
-      settings: () => ({ model: info(id)?.model, permissionMode: info(id)?.permissionMode }),
+      attachments: sessionAttachments(system),
+      settings: () => {
+        const session = info(id);
+        if (!session) return {};
+        return {
+          harnessId: session.agent, model: session.model, permissionMode: session.permissionMode, effort: session.effort,
+          options: { ...defaults.of().agents[session.agent].options, ...overrides.get(id) },
+        };
+      },
+      onOptions: (nativeOptions) => {
+        if (JSON.stringify(info(id)?.nativeOptions) !== JSON.stringify(nativeOptions)) set(id, { nativeOptions });
+      },
       onTitle: (title) => set(id, { title: plainLine(title) || title }),
       onTurn: () => events.tell({ type: "turn", session: id }),
     });
@@ -84,6 +102,29 @@ export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, ev
     chats.set(id, { chat, transport });
   }
 
+  function select(id: string, agent?: Agent, model?: string | null, confirmed?: ConfirmedSelection) {
+    const session = info(id);
+    if (!session) throw new Error(`No session ${id}`);
+    agent ??= session.agent;
+    if (!isAgent(agent)) throw new Error("Unknown harness");
+    const switching = agent !== session.agent;
+    const target = defaults.of(session.workspace).agents[agent];
+    const next = model === undefined ? (switching ? target.model : session.model) : model ?? undefined;
+    if (!switching && next === session.model) return;
+    const { chat, transport } = open(id);
+    const started = chat.messages.length > 0;
+    if (started && (confirmed?.agent !== session.agent || confirmed.model !== (session.model ?? null))) {
+      throw new Error("Confirm the model or harness change for the current session selection.");
+    }
+    if (switching && (busy(chat.status) || session.queue.length)) throw new Error("Wait for the running turn and queued prompts to finish before switching harnesses.");
+    if (switching) {
+      transport.changeHarness(harnesses[agent].harness, started);
+      overrides.delete(id);
+    }
+    set(id, { agent, model: next, nativeOptions: undefined, permissionMode: switching ? target.permissionMode : session.permissionMode });
+    remember(id);
+  }
+
   return {
     list,
     info,
@@ -94,33 +135,38 @@ export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, ev
     },
     create(workspace: string) {
       const id = generateId();
-      const { agent, agents } = defaults.of(workspace);
+      const { agent, agents, effort } = defaults.of(workspace);
       start(id, workspace, agent);
       const { model, permissionMode } = agents[agent];
-      list.update((all) => [{ id, workspace, agent, model, title: "New session", status: "ready", waiting: false, permissionMode, updated: Date.now(), queue: [] }, ...all]);
+      list.update((all) => [{ id, workspace, agent, model, effort, title: "New session", status: "ready", waiting: false, permissionMode, updated: Date.now(), queue: [] }, ...all]);
       events.tell({ type: "lists" });
       return id;
     },
     remove(id: string) {
       chats.get(id)?.transport.close();
       chats.delete(id);
+      overrides.delete(id);
       list.update((all) => all.filter((session) => session.id !== id));
       events.tell({ type: "lists" });
     },
-    /** Only until its first message. */
-    setAgent(id: string, agent: Agent) {
+    select,
+    setHarnessOption(id: string, key: string, value: OptionValue) {
       const session = info(id);
-      if (!session || session.agent === agent) return;
-      const { chat, transport } = open(id);
-      if (chat.messages.length) throw new Error("A session keeps its agent once it has started");
-      transport.close();
-      start(id, session.workspace, agent);
-      const { model, permissionMode } = defaults.of(session.workspace).agents[agent];
-      set(id, { agent, model, permissionMode });
-      remember(id);
+      const field = session?.nativeOptions?.find((option) => option.id === key);
+      if (!session || !field) throw new Error("The harness no longer offers this option.");
+      const next = optionSchema(field).parse(value);
+      overrides.set(id, { ...overrides.get(id), [key]: next });
+      // Runtime snapshots replace these values once the next turn starts.
+      const nativeOptions = session.nativeOptions?.map((option) => option.id !== key ? option
+        : option.kind === "switch" && typeof next === "boolean" ? { ...option, value: next }
+        : option.kind === "choice" && typeof next === "string" ? { ...option, value: next } : option);
+      set(id, { nativeOptions });
     },
-    setModel(id: string, model?: string) {
-      set(id, { model });
+    setEffort(id: string, value: Effort) {
+      const session = info(id);
+      if (!session) throw new Error(`No session ${id}`);
+      if (!harnesses[session.agent].harness.supportsEffort) throw new Error("This harness has no reasoning effort control.");
+      set(id, { effort: effortSchema.parse(value) });
       remember(id);
     },
     async setPermissionMode(id: string, mode: string) {
@@ -132,13 +178,13 @@ export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, ev
       await open(id).transport.setPermissionMode(mode);
     },
     /** Starts a turn, stamped by the host's clock so every view counts from the same time. */
-    begin(id: string, text: string, images: ImageAttachment[]) {
+    begin(id: string, text: string, files: Attachment[]) {
       const { chat } = open(id);
       const now = Date.now();
-      set(id, chat.messages.length ? { updated: now } : { title: titleOf(text) || "Image", updated: now });
+      set(id, chat.messages.length ? { updated: now } : { title: titleOf(text) || (files.every((file) => inlineImage(file.mediaType)) ? "Image" : files[0]?.name || "Attachment"), updated: now });
       remember(id);
       // Given as parts, the message starts its turn at once, so a prompt right after it steers that turn.
-      void chat.sendMessage({ parts: [...imageParts(images), ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: now } });
+      void chat.sendMessage({ parts: [...attachmentParts(files), ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: now } });
     },
     /** Retry: resubmits the last user message by id (stamped now), dropping its reply. */
     regenerate(id: string) {

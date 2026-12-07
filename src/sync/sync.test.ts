@@ -60,7 +60,7 @@ test("a local secret is admitted only from this machine, and the hello names the
   expect(await reach(false)).toBe("Wrong or expired pairing code");
 });
 
-test("a session takes another agent until its first message, and the next session starts with it", async () => {
+test("a session changes harness before its first message and requires confirmation afterward", async () => {
   const host = createHost("desk", "desk", echoHarnesses);
   const [here, there] = loopback();
   serve(host, here, admit);
@@ -71,10 +71,80 @@ test("a session takes another agent until its first message, and the next sessio
   await remote.send(id, "hi");
   let refused = "";
   await remote.setAgent(id, "claude-code").catch((error) => (refused = error.message));
-  expect(refused).toBe("A session keeps its agent once it has started");
+  expect(refused).toBe("Confirm the model or harness change for the current session selection.");
   expect(host.sessions().find((session) => session.id === id)?.agent).toBe("codex");
   const next = await remote.createSession("/work");
   await until(() => remote.sessions().find((session) => session.id === next)?.agent === "codex");
+});
+
+test("a confirmed harness change keeps the transcript and gives the next runtime the prior conversation", async () => {
+  const host = createHost("switch-desk", "desk", echoHarnesses);
+  await host.setDefaults({ agents: { codex: { model: "gpt-test" } } });
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  const confirmed = { agent: "claude-code", model: null } as const;
+  await remote.send(id, "the original request");
+  await until(() => remote.sessions()[0]?.waiting === true);
+  await expect(remote.selectModel(id, { agent: "codex", confirmed })).rejects.toThrow("Wait for");
+  await remote.approve(id, "a", false);
+  await until(() => chat.status === "ready");
+  const original = JSON.stringify(chat.messages);
+
+  await expect(remote.setModel(id, "opus")).rejects.toThrow("Confirm");
+  await remote.selectModel(id, { agent: "codex", confirmed });
+  await until(() => remote.sessions()[0]?.model === "gpt-test");
+  expect(JSON.stringify(chat.messages)).toBe(original);
+  await expect(remote.selectModel(id, { agent: "codex", model: "gpt-other", confirmed })).rejects.toThrow("Confirm");
+
+  await remote.send(id, "the next request");
+  await until(() => words(chat.messages).includes("Prior user message"));
+  expect(words(chat.messages)).toContain("the original request");
+  expect(words(chat.messages)).toContain("the next request");
+  await remote.approve(id, "a", false);
+  await until(() => chat.status === "ready");
+  await remote.send(id, "another turn");
+  await until(() => words(chat.messages) === "echo: another turn");
+  await remote.approve(id, "a", false);
+});
+
+test("paired devices discover native harness controls and can override them for a session", async () => {
+  const values: string[] = [];
+  const option = (value: string) => ({
+    id: "native-depth", label: "Depth", kind: "choice" as const, value,
+    choices: [{ id: "brief", label: "Brief" }, { id: "thorough", label: "Thorough" }],
+  });
+  const harness = defineHarness("configurable", (_start, _resumed, events) => ({
+    async promptTurn(options) {
+      const value = String(options.options?.["native-depth"] ?? "brief");
+      values.push(value);
+      events.options([option(value)]);
+      startTurn(options, "native");
+      finishTurn(options.emit, { unified: "stop", raw: "end_turn" });
+      return { done: Promise.resolve(), submitToolApproval: noHostTools, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }), {
+    discoverOptions: async () => [option("brief")],
+  });
+  const host = createHost("options-desk", "desk", { ...echoHarnesses, opencode: { harness } });
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  expect(await remote.harnessOptions("opencode")).toEqual([option("brief")]);
+  await remote.setDefaults({ agent: "opencode", agents: { opencode: { options: { "native-depth": "thorough" } } } });
+  const id = await remote.createSession("/work");
+  await remote.send(id, "first");
+  await until(() => remote.sessions()[0]?.nativeOptions?.[0]?.value === "thorough");
+  await expect(remote.setHarnessOption(id, "native-depth", "unknown")).rejects.toThrow();
+  await remote.setHarnessOption(id, "native-depth", "brief");
+  await until(() => remote.sessions()[0]?.status === "ready");
+  await remote.send(id, "next");
+  await until(() => values.length === 2);
+  expect(values).toEqual(["thorough", "brief"]);
 });
 
 test("a device sets a session's permission mode, allows for the session, and steers a running turn", async () => {
@@ -142,7 +212,7 @@ test("a host reports each agent's health, asked once per launch", async () => {
   const host = createHost("health-desk", "health-desk", echoHarnesses);
   // This launch's answer, once it came, is what every later ask gets (until a refresh).
   const fresh = await host.health(false, true);
-  expect(fresh.codex.installed).toBe(true);
+  expect(fresh.codex?.installed).toBe(true);
   expect(await host.health()).toBe(fresh);
 });
 

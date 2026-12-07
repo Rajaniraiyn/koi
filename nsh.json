@@ -33,6 +33,7 @@
       "execute": [
         "claude",
         "codex",
+        "opencode",
         "git",
         "ssh",
         "gio",
