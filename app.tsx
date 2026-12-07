@@ -2,7 +2,8 @@
 // shell (src/app/shell.tsx). On the desktops the app draws its own title bar
 // (src/ui/title-bar.tsx), its height from the theme, the system's window
 // controls centered in it, over the system's sidebar material where the window
-// has one (macOS; Windows 11's Mica Alt). It opens where it was left.
+// has one (macOS; Windows 11's Mica Alt; nsh.json's `window` asks for it as the
+// window is made). It opens where it was left.
 //
 // The menu bar is laid out from the commands' places (src/app/commands.ts,
 // which also binds their keystrokes): each menu's commands between the
@@ -54,7 +55,10 @@ mount(() => (
     minSize={mainSize.least}
     restoreBounds
     titleBar={hiddenTitleBar()}
-    backdrop={windowMaterial ? "sidebar" : undefined}
+    // nsh.json's `window.backdrop` makes the window with it: Windows composes a window for its Mica only as it is made,
+    // so this prop alone came too late and the main window stayed opaque. Here it keeps it, or drops it where the OS
+    // has no sidebar material.
+    backdrop={windowMaterial ? "sidebar" : "none"}
     closeOnPress={!hidesOnClose}
     onClosePress={hidesOnClose ? hideMain : undefined}
   >
