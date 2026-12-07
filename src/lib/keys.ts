@@ -1,6 +1,27 @@
-// The composer's editor takes every key over a focused component, so chords are rebound over it only
-// while it has focus (else they would take Ctrl+D/J/K from a terminal's shell). Plain keys and Escape stay the editor's.
+// The app's keystrokes (`mod` is Cmd on Apple systems, Ctrl elsewhere). Browsers
+// keep many Mod chords for themselves, so on the web they are Alt's instead.
 import { cleanup, type KeyBindingOptions, keymap, signal } from "nsh";
+import { browserChords } from "./traits";
+
+export const keys = {
+  newSession: browserChords ? "alt+n" : "mod+n",
+  newScratch: browserChords ? "alt+shift+n" : "mod+alt+n",
+  addWorkspace: browserChords ? "alt+o" : "mod+o",
+  previous: browserChords ? "alt+shift+[" : "mod+shift+[",
+  next: browserChords ? "alt+shift+]" : "mod+shift+]",
+  sidebar: browserChords ? "alt+b" : "mod+b",
+  settings: browserChords ? "alt+," : "mod+,",
+  palette: "mod+k",
+  commands: browserChords ? "alt+shift+p" : "mod+shift+p",
+  stop: "mod+.",
+  model: "mod+shift+m",
+  panel: "mod+alt+b",
+  terminal: "mod+`",
+  bottom: browserChords ? "alt+j" : "mod+j",
+  changes: browserChords ? "alt+shift+d" : "mod+d",
+  steps: browserChords ? "alt+shift+e" : "mod+alt+e",
+};
+
 
 type Chord = { keystroke: string; run: () => void };
 const chords = signal<Chord[]>([]);

@@ -1,0 +1,22 @@
+import { expect, open, test } from "nsh/test";
+
+// The OS axis (`conventions.systemControls`): the system's switch on iOS and Android, its segmented control on iOS only;
+// Koi's own everywhere else. Headless draws no native component, so the system's show as the absence of Koi's own:
+// Koi's switch is a `role:switch`, its segmented control a `Theme` radio group with its segments' text.
+const preview = "./system-controls.preview.tsx";
+const cases = [
+  { os: "ios", switch: true, segmented: true },
+  { os: "android", switch: true, segmented: false },
+  { os: "linux", switch: false, segmented: false },
+  { os: "macos", switch: false, segmented: false },
+  { os: "windows", switch: false, segmented: false },
+] as const;
+
+for (const uses of cases)
+  test(`${uses.os}: the switch is ${uses.switch ? "the system's" : "Koi's own"}, the segmented control ${uses.segmented ? "the system's" : "Koi's own"}`, async () => {
+    const app = await open(preview, { platform: uses.os });
+    await app.waitFor("text:Notify");
+    expect(app.shows("role:switch")).toBe(!uses.switch);
+    expect(app.shows("role:radiogroup[Theme]")).toBe(!uses.segmented);
+    expect(app.shows("text:Light")).toBe(!uses.segmented);
+  });

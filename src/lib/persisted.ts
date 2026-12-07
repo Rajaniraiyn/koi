@@ -1,6 +1,8 @@
 // JSON state kept in nsh's `Storage`: `persisted` signals, and `remembered` stale-while-revalidate answers.
-import { type Signal, signal, Storage } from "nsh";
-import type { z } from "zod";
+import { effect, lifecycle, type Signal, signal, Storage, untracked } from "nsh";
+import { Application } from "nsh/desktop";
+import { z } from "zod";
+import { handheld } from "./traits";
 
 const read = async <T>(key: string, schema: z.ZodType<T>): Promise<T | undefined> => {
   const saved = await Storage.getItem(key).catch(() => null);
@@ -12,7 +14,7 @@ const read = async <T>(key: string, schema: z.ZodType<T>): Promise<T | undefined
     return undefined;
   }
 };
-const write = (key: string, value: unknown) => void Storage.setItem(key, JSON.stringify(value)).catch(() => {});
+const write = (key: string, value: unknown) => Storage.setItem(key, JSON.stringify(value)).catch(() => {});
 
 export type Persisted<T> = Signal<T> & {
   /** Resolves once the kept value (if any) is in. */
@@ -33,6 +35,58 @@ export function persisted<T>(key: string, initial: T, schema: z.ZodType<T>): Per
     write(key, next);
   };
   return Object.assign(() => value(), { set, update: (fn: (was: T) => T) => set(fn(value())), loaded });
+}
+
+/**
+ * A record kept in Storage under `key` (a JSON object of `value`s) with one signal per entry, so reading an entry wakes
+ * only what reads it. Writes reach Storage `delay` ms after the last one, at once on `flush()` and whenever the app
+ * leaves the foreground; setting an entry to `undefined` removes it. A write before the kept record loads wins over
+ * the kept entry of the same name; the others load alongside it.
+ */
+export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: number) {
+  const entries = new Map<string, Signal<V | undefined>>();
+  const entry = (name: string) => {
+    const known = entries.get(name);
+    if (known) return known;
+    const made = signal<V | undefined>(undefined);
+    entries.set(name, made);
+    return made;
+  };
+  const touched = new Set<string>();
+  const loaded = read(key, z.record(z.string(), value)).then((kept) => {
+    for (const [name, each] of Object.entries(kept ?? {})) if (!touched.has(name)) entry(name).set(each);
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const save = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    // Never over a record still on its way in.
+    return loaded.then(() => {
+      const kept = [...entries].flatMap(([name, each]) => {
+        const now = untracked(each);
+        return now === undefined ? [] : [[name, now]];
+      });
+      write(key, Object.fromEntries(kept));
+    });
+  };
+  const flush = () => (timer === undefined ? undefined : save());
+  // Leaving the app (a phone backgrounding it, a switch to another window) writes what waits.
+  effect(() => {
+    if (lifecycle() !== "active") void flush();
+  });
+  // Quitting a desktop app from its focused window (Ctrl+Q, Command-Q, the tray) leaves `lifecycle()` active: nsh
+  // awaits a quit listener's promise (up to 200 ms), long enough for the write.
+  if (!handheld) Application.on("quit", () => flush());
+  return {
+    get: (name: string) => entry(name)(),
+    set(name: string, next: V | undefined) {
+      touched.add(name);
+      entry(name).set(next);
+      timer ??= setTimeout(save, delay);
+    },
+    flush,
+    loaded,
+  };
 }
 
 /**

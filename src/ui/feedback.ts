@@ -17,13 +17,12 @@ import { Window } from "nsh/desktop";
 import { Haptics, type HapticImpact, type HapticNotification } from "nsh/mobile";
 import finishedClip from "../assets/sounds/finished.wav";
 import needsYouClip from "../assets/sounds/needs-you.wav";
-import type { ApprovalDecision } from "../host";
 import { cells, haptics, systemWindows } from "../lib/traits";
-import { notifyOn, sounds } from "../settings/preferences";
-import { waits } from "../ui/motion";
+import { notifyOn, sounds } from "../theme/preferences";
+import { waits } from "./motion";
 
 /** What happened, as a call site names it. */
-export type FeedbackEvent =
+type FeedbackEvent =
   | "sent"
   | "selectionChanged"
   | "drawerThreshold"
@@ -35,9 +34,9 @@ export type FeedbackEvent =
   | "turnFailed";
 
 /** The two clips: a turn that finished, and a session that needs you (an approval, a failure). */
-export type Clip = "finished" | "needsYou";
+type Clip = "finished" | "needsYou";
 
-export type Effect =
+type Effect =
   | { kind: "selection" }
   | { kind: "impact"; style: HapticImpact }
   | { kind: "notification"; outcome: HapticNotification }
@@ -150,7 +149,7 @@ function apply(effect: Effect) {
 }
 
 /** What a session event needs to know of its session. */
-export interface SessionEvent {
+interface SessionEvent {
   /** The session is on screen in the app in front. */
   watching: boolean;
 }
@@ -180,7 +179,7 @@ export const feedback = {
   /** A long press opened an item's actions (the drawn menu or sheet; the system's menu plays its own). */
   longPressed: () => play("longPressed"),
   /** An approval was answered by a press (its keys, Mod+Return and Escape, need none: no finger is there). */
-  approvalAnswered: (decision: ApprovalDecision) => play(decision === "deny" ? "approvalDenied" : "approvalAllowed"),
+  approvalAnswered: (allowed: boolean) => play(allowed ? "approvalAllowed" : "approvalDenied"),
   /** A session asks for an approval. */
   approvalNeeded: (session: SessionEvent) => play("approvalNeeded", session),
   /** A session's turn finished. */

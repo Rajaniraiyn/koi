@@ -3,11 +3,12 @@ import { expect, test } from "nsh/test";
 import { createHost, type Host } from "../host";
 import { messageOf } from "../lib/errors";
 import type { Pty } from "../native/pty";
-import { type Admit, type Channel, loopback, OfflineError, serve } from ".";
+import { type Admit, type Channel, OfflineError, serve } from ".";
 import { type Machine, type Reached, SignInRequired, type SshMachine, sshId, type Transport } from "./machine";
 import { createRegistry, machineStore, routeName, webMachineStore } from "./registry";
 import { koiTransport } from "./transports";
 import { echoHarnesses, memoryMachines, until } from "./testing";
+import { loopback } from "./loopback";
 
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 
@@ -317,14 +318,14 @@ test("the web page always lists the Koi serving it, keeping its token under what
   // No token yet: listed without one (reached, refused, and so asking for a code).
   expect(fresh()).toEqual([{ id: "lan:desk:7650", kind: "koi", name: "desk:7650", routes: [{ via: "lan", address: "desk:7650" }] }]);
   try {
-    await Storage.setItem("web-token", "kept");
+    await Storage.setItem("web-token", JSON.stringify("kept"));
     const store = webMachineStore("desk:7650");
     await store.loaded;
     expect(store()).toEqual([{ id: "lan:desk:7650", kind: "koi", name: "desk:7650", routes: [{ via: "lan", address: "desk:7650" }], token: "kept" }]);
     store.set([{ id: "desk", kind: "koi", name: "desk", routes: [{ via: "lan", address: "desk:7650" }], token: "new" }]);
-    await stored("web-token", (value) => value === "new");
+    await stored("web-token", (value) => value === JSON.stringify("new"));
     store.set([]);
-    await stored("web-token", (value) => value === null);
+    await stored("web-token", (value) => value === JSON.stringify(""));
     expect(store().map((machine) => machine.id)).toEqual(["lan:desk:7650"]);
   } finally {
     await Storage.removeItem("web-token");

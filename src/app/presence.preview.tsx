@@ -1,16 +1,15 @@
 // Test-only app: one machine's sidebar beside its session, over the echo harness.
+import { previewHost } from "../preview";
 import { mount, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Workspace } from "./workspace";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { watchUnread } from "./nav";
 import { entryOf } from "../sidebar/machine";
 import { MachineSection } from "../sidebar/rows";
 import { Sidebar } from "../sidebar/sidebar";
 import { hideMain, hidesOnClose, showPresence } from "./presence";
 
-const host = createHost("preview", "preview", echoHarnesses);
+const host = previewHost();
 host.addWorkspace("/work");
 showPresence(() => [host]);
 const Watch = () => (watchUnread(host), null);

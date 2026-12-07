@@ -5,20 +5,21 @@
 // points never squeeze a label beside a segmented control.
 import { type Accessor, Text, View } from "nsh";
 import { Button, Radio, RadioGroup, Select, Switch } from "nsh/base";
+import { Switch as SystemSwitch } from "nsh-system-controls";
 import { Icon } from "../ui/glyph";
 import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import { conventions } from "../lib/traits";
-import { hosts } from "../sync/machines";
+import { hosts } from "../app/machines";
 import { kindOf, kinds } from "../sidebar/machine";
 import { menuPopupClass, menuPopupStyle } from "../ui/actions";
 import { type MenuAction, MenuTrigger } from "../ui/menu";
 import { type Choice, Picker } from "../ui/picker";
-import { controlHeight, corners, iconSize, rowLarge, tiny } from "../ui/scale";
+import { controlHeight, corners, iconSize, overlay, rowLarge, tiny } from "../ui/scale";
 import { paced } from "../ui/motion";
 import { Spinner } from "../ui/spinner";
-import { feedback, showsWait, waitPhase } from "../app/feedback";
+import { feedback, showsWait, waitPhase } from "../ui/feedback";
 import { type } from "../ui/type";
 import { compact } from "../ui/space";
 import { type SegmentOption, Segmented } from "../ui/segmented";
@@ -107,8 +108,7 @@ export function Row(props: { label: string; detail?: string; icon?: string; stac
 /** A row that opens a page: its icon, its label and, where the OS draws one, a chevron. */
 export function LinkRow(props: { label: string; icon: string; onPress: () => void }) {
   return (
-    <View
-      role="button"
+    <Button
       accessibilityLabel={props.label}
       onPress={props.onPress}
       class={`flex-row items-center gap-3 ${look.divider} px-(--space-inset) py-2 ${rowLarge} ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
@@ -123,7 +123,7 @@ export function LinkRow(props: { label: string; icon: string; onPress: () => voi
       <If when={grouping !== "plain"}>
         <Icon icon={ChevronRight} size={iconSize.inline} class="text-faint" />
       </If>
-    </View>
+    </Button>
   );
 }
 
@@ -151,17 +151,26 @@ export function Loaded<T extends {}>(props: { value: T | undefined | false; labe
   );
 }
 
+/** The system's own switch where the OS has one (OS axis, `conventions.systemControls`: it reports its own size and
+ * takes the theme's primary for its tint), else Koi's drawn one. */
 export const SwitchRow = (props: { label: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void }) => (
   <Row label={props.label} detail={props.detail}>
-    <Switch
-      checked={props.checked}
-      onChange={({ checked }) => props.onChange(checked)}
-      accessibilityLabel={props.label}
-      class={`rounded-full ${focusRing}`}
-      // The track's color and the thumb's slide on one pace, the state role's, so the switch reads as one part moving.
-      trackClass={`w-11 rounded-full bg-input p-0.5 transition-colors ${paced.state} ease-out motion-reduce:transition-none checked:bg-primary`}
-      thumbClass={`size-5 rounded-full bg-white shadow-sm transition-transform ${paced.state} ease-out motion-reduce:transition-none checked:translate-x-5`}
-    />
+    <If
+      when={conventions.systemControls.switch}
+      else={
+        <Switch
+          checked={props.checked}
+          onChange={({ checked }) => props.onChange(checked)}
+          accessibilityLabel={props.label}
+          class={`rounded-full ${focusRing}`}
+          // The track's color and the thumb's slide on one pace, the state role's, so the switch reads as one part moving.
+          trackClass={`w-11 rounded-full bg-input p-0.5 transition-colors ${paced.state} ease-out motion-reduce:transition-none checked:bg-primary`}
+          thumbClass={`size-5 rounded-full bg-white shadow-sm transition-transform ${paced.state} ease-out motion-reduce:transition-none checked:translate-x-5`}
+        />
+      }
+    >
+      <SystemSwitch checked={props.checked} onChange={({ checked }) => props.onChange(checked)} accessibilityLabel={props.label} />
+    </If>
   </Row>
 );
 
@@ -192,7 +201,7 @@ function ValueRow<Id extends string>(props: { label: string; detail?: string; op
 
 /** A short choice: a segmented control at the row's end where the room is wide, else the row opens a picker. Every
  * choice of a page takes this form, so a page's rows read alike. */
-export function ChoiceRow<Id extends string>(props: { label: string; detail?: string; options: SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void }) {
+export function SegmentedRow<Id extends string>(props: { label: string; detail?: string; options: SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void }) {
   const isCompact = compact();
   return (
     <If when={isCompact()} else={<Row label={props.label} detail={props.detail}><Segmented label={props.label} options={props.options} value={props.value} onChange={props.onChange} /></Row>}>
@@ -221,7 +230,7 @@ export function MenuRow<Id extends string>(props: { label: string; detail?: stri
               if (option) props.onChange(option.id);
             }}
             accessibilityLabel={props.label}
-            offset={4}
+            offset={overlay.snug}
             popupClass={menuPopupClass("bottom")}
             popupStyle={menuPopupStyle()}
             itemClass={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) ${corners} px-2 py-1 selected:bg-selected ${hover("hover:bg-accent")} focus:bg-accent`}

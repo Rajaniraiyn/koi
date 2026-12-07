@@ -3,11 +3,11 @@
 // flash, a sound) is `feedback.ts`'s to decide: this module says what happened.
 import { effect, lifecycle, Notifications } from "nsh";
 import type { Host, SessionInfo } from "../host";
-import { hostById } from "../sync/machines";
+import { hostById } from "./machines";
 import { inView, openSession } from "./nav";
 import { mainOnScreen, showMain } from "./presence";
-import { notifyOn } from "../settings/preferences";
-import { feedback } from "./feedback";
+import { notifyOn } from "../theme/preferences";
+import { feedback } from "../ui/feedback";
 
 /**
  * Asks for the permission in context, once: when a turn starts (what it finishes is what a notification says) or a

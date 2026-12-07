@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
-import { answer, caller, loopback, methods } from "./rpc";
+import { answer, caller, methods } from "./rpc";
 import { until } from "./testing";
+import { loopback } from "./loopback";
 
 type Calls = { add(a: number, b?: number): Promise<number>; fail(): Promise<void>; secret(): Promise<string> };
 const names = { add: true, fail: true, secret: true } satisfies Record<keyof Calls, true>;

@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
-import { palettes } from "../settings/palettes";
-import { look, themeOf } from "../settings/preferences";
+import { palettes } from "../theme/palettes";
+import { themeOf } from "../app/theme";
+import { look } from "../theme/preferences";
 import { fills } from "./material";
 
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);

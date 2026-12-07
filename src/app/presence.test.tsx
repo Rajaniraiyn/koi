@@ -1,13 +1,12 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "macos", width: 1000, height: 700 } as const;
+import { desktop } from "../forms";
 
 /** Opens the preview with the tray and the badge recorded instead of shown. */
 async function withPresence(platform: "macos" | "windows" = "macos") {
   const trays: { title?: { text: string }[]; tooltip?: string }[] = [];
   const badges: number[] = [];
   const app = await open("./presence.preview.tsx", {
-    ...desktop,
+    ...desktop.macos,
     platform,
     modules: {
       "nsh/desktop": { "Tray.set": (options: { title?: { text: string }[]; tooltip?: string }) => void trays.push(options) },
@@ -53,7 +52,7 @@ test("on Windows closing the main window still quits", async () => {
 });
 
 test("the app's main window hides on macOS's close press and comes back on reopen", async () => {
-  const app = await open("../../app.tsx", desktop);
+  const app = await open("../../app.tsx", desktop.macos);
   await app.waitUntil(() => app.window("main").state()?.visible === true);
   await app.window("main").pressClose();
   await app.waitUntil(() => app.window("main").state()?.visible === false);
@@ -71,7 +70,7 @@ test("the taskbar's progress: paused while a session waits on an approval, red f
 });
 
 test("pressing a notification while the main window is hidden shows it again, and no other window", async () => {
-  const app = await open("./notify.preview.tsx", desktop);
+  const app = await open("./notify.preview.tsx", desktop.macos);
   await app.waitUntil(() => app.window("main").state()?.visible === true);
   await app.window("main").pressClose();
   await app.waitUntil(() => app.window("main").state()?.visible === false);

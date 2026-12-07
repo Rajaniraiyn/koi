@@ -40,10 +40,12 @@ impl WorkingFolder {
                 (State::OscEscape(_), 0x1b) => State::Escape,
                 (State::OscEscape(_), b']') => State::Osc(Some(Vec::new())),
                 (State::OscEscape(_), _) => State::Text,
-                (State::Osc(text), byte) => State::Osc(text.and_then(|mut text| (text.len() < LONGEST).then(|| {
-                    text.push(byte);
-                    text
-                }))),
+                (State::Osc(text), byte) => State::Osc(text.and_then(|mut text| {
+                    (text.len() < LONGEST).then(|| {
+                        text.push(byte);
+                        text
+                    })
+                })),
             };
         }
         found

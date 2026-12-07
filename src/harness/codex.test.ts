@@ -1,7 +1,9 @@
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { SandboxSession } from "./sandbox";
 import { expect, test } from "nsh/test";
-import { codexExited, createCodex, toolResult } from "./codex";
+import { createCodex } from "./codex";
+import { toolResult } from "./codex-items";
+import { codexExited } from "./codex-server";
 
 type Message = { id?: number; method?: string; params?: any; result?: any; error?: { message: string } };
 

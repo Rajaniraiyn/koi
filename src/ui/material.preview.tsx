@@ -1,5 +1,6 @@
 // A test-only app: a transcript scrolling under a docked bar of each material, behind a progressive blur, beside a
 // card, a popover, a tooltip and a sheet over the same lines.
+import "../app/theme";
 import { mount, Scroll, Text, View } from "nsh";
 import { Surface, type MaterialKind } from "./material";
 import { ProgressiveBlur } from "./progressive-blur";

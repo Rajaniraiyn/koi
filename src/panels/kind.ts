@@ -4,7 +4,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import type { Panel } from "./kinds";
 import type { Side } from "./layout";
-import { type keys } from "../app/keys";
+import { type keys } from "../lib/keys";
 
 /** Where a panel shows: the workspace's machine, the workspace, and the session shown with it (none: the draft). */
 export type Where = { host: Host; workspace: string; session?: string };

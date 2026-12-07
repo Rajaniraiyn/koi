@@ -1,4 +1,5 @@
 // A test-only app: buttons that show a done and an error toast.
+import "../app/theme";
 import { mount, View } from "nsh";
 import { Button } from "./button";
 import { Toasts, notify } from "./toast";

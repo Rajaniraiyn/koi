@@ -3,6 +3,7 @@ import type { ToolPart } from "../host/messages";
 import { Approve, ApprovalBar } from "./approval";
 import { material } from "../ui/material";
 import { disclosure } from "./disclosure";
+import { running } from "./fold";
 import { Counts, countsOf } from "./file-changes";
 import { fileActions, withButtons } from "./file-actions";
 import { Row } from "./row";
@@ -20,8 +21,6 @@ const stateText: Record<ToolPart["state"], string | null> = {
 };
 // A refused approval reads as denied before the agent's own word arrives.
 const stateOf = (part: ToolPart) => (part.state === "approval-responded" && !part.approval.approved ? "Denied" : stateText[part.state]);
-const isRunning = (part: ToolPart) =>
-  part.state === "input-streaming" || part.state === "input-available" || (part.state === "approval-responded" && part.approval.approved);
 
 /** The turn holding a call, by its prompt's id (else the reply's), which the changes panel shows. */
 function turnOf(scope: ReturnType<typeof ToolScope>, toolCallId: string) {
@@ -60,7 +59,7 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
         status={shown().status ?? stateOf(props.part)}
         failed={props.part.state === "output-error"}
         waiting={props.part.state === "approval-requested"}
-        running={isRunning(props.part)}
+        running={running(props.part)}
         trailing={<If when={counts()}>{(each) => <Counts {...each()} />}</If>}
         // An edit's diff ends in its file's actions; View diff only once the edit went through (`fileActions`).
         detail={withButtons(shown().detail, actions())}

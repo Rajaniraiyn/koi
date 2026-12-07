@@ -1,14 +1,6 @@
 // A machine in memory for tests: a `System` whose sandbox keeps files in a map and answers commands from a script, and
 // whose shell echoes. `fakeSystem` also returns what the host asked of it, to assert on.
-import type {
-  Experimental_SandboxProcess as SandboxProcess,
-  Experimental_SandboxSession as SandboxSession,
-  Experimental_SandboxSpawnOptions as SpawnOptions,
-  Experimental_SandboxSpawnOptionsWithStdin as SpawnWithStdin,
-  Experimental_SandboxSpawnOptionsWithoutStdin as SpawnWithoutStdin,
-  Experimental_WritableSandboxProcess as WritableProcess,
-} from "@ai-sdk/provider-utils";
-import { splitCommand } from "../harness/sandbox";
+import { type SandboxProcess, type SandboxSession, type SpawnOptions, type SpawnWithStdin, type SpawnWithoutStdin, splitCommand, type WritableProcess } from "../harness/sandbox";
 import { fileIndex, type IndexedFile } from "../native/find";
 import type { Pty } from "../native/pty";
 import type { System } from "./system";
@@ -22,7 +14,7 @@ export type Script = (argv: string[], cwd: string | undefined) => Answer | undef
 
 const bytesOf = (content: string | Uint8Array) => (typeof content === "string" ? encoder.encode(content) : content);
 
-export function memorySandbox(files: Map<string, Uint8Array>, folders: Set<string>, script: Script, ran: { argv: string[]; cwd?: string }[]) {
+function memorySandbox(files: Map<string, Uint8Array>, folders: Set<string>, script: Script, ran: { argv: string[]; cwd?: string }[]) {
   const children = (path: string) => {
     const prefix = path.endsWith("/") ? path : `${path}/`;
     const names = new Map<string, "file" | "directory">();

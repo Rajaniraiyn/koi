@@ -2,7 +2,7 @@
 // is asked once per launch (`remembered`): the last launch's answer shows until this launch's comes.
 import { z } from "zod";
 import { messageOf } from "../lib/errors";
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { SandboxSession } from "../harness/sandbox";
 import type { HarnessModel, Health, SlashCommand } from "../harness";
 import { type Agent, agentIds, eachAgent, type Harnesses } from "./agents";
 import type { HostStorage } from "./storage";

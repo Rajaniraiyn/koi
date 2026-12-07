@@ -2,7 +2,7 @@ import { cleanup, keyboardFrame, Overlay, safeArea, signal, Text, token, windowS
 import { Toast, ToastManager, ToastStack } from "nsh/base";
 import { Icon } from "./glyph";
 import { AlertCircle, Check } from "nsh-icon-lucide";
-import { sidebarDocked, sidebarWidth } from "../app/nav";
+import { sidebarDocked, sidebarWidth } from "./sidebar-layout";
 import { Surface } from "./material";
 import { controlHeight, iconSize } from "./scale";
 import { paced } from "./motion";
@@ -19,9 +19,10 @@ let paused = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 let next = 0;
 
+const show = () => entries.set(manager.visible(3));
+
 function tick() {
-  manager.advance(paused);
-  entries.set(manager.visible(3));
+  if (manager.advance(paused).changed) show();
   if (manager.isEmpty() && timer) {
     clearInterval(timer);
     timer = undefined;
@@ -33,7 +34,7 @@ export function notify(text: string, options?: { tone?: Tone }) {
   // The id carries the tone: the manager keeps only the text.
   const tone = options?.tone ?? "done";
   manager.push(`${tone}-${next++}`, text, { timeout: toastTimeout[tone] });
-  entries.set(manager.visible(3));
+  show();
   timer ??= setInterval(tick, 50);
 }
 
@@ -73,7 +74,7 @@ export function Toasts() {
           onCancel={() => {
             const newest = entries().at(-1);
             if (newest) manager.dismiss(newest.id);
-            tick();
+            show();
           }}
         >
           <Each of={entries()} key={(entry) => entry.id}>
@@ -84,7 +85,7 @@ export function Toasts() {
                 <Toast
                   transitionStatus={entry().status}
                   accessibilityLabel={text()}
-                  onDismissRequest={() => (manager.dismiss(entry().id), tick())}
+                  onDismissRequest={() => (manager.dismiss(entry().id), show())}
                   swipeDirection={snackbar ? "down" : "up"}
                   // It comes from the edge it lives on and is swiped back to (Emil Kowalski: a toast enters and leaves
                   // the same way, so the swipe feels like where it belongs), eased out over `paced.morph`; it leaves

@@ -1,9 +1,8 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "macos", width: 1000, height: 700 } as const;
+import { desktop } from "../forms";
 
 test("Escape in the sidebar's search clears it first, then leaves and closes it", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop);
+  const app = await open("./sidebar.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");

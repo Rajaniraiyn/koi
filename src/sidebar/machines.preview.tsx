@@ -1,7 +1,6 @@
 // Test app: the sidebar and Settings' machine list over one machine of each kind and state.
+import { previewHost } from "../preview";
 import { mount, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import type { MachineEntry } from "../sync/machine";
 import { Section } from "../settings/parts";
 import { MachineRow } from "../settings/system";
@@ -9,7 +8,7 @@ import { list } from "../ui/row";
 import { entryOf } from "./machine";
 import { MachineSection } from "./rows";
 
-const here = createHost("here", "here", echoHarnesses);
+const here = previewHost({ name: "here" });
 const machines: MachineEntry[] = [
   entryOf(here),
   { id: "desk", kind: "koi", name: "desk", where: "desk:7650", state: { error: "refused" } },

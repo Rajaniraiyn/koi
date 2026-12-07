@@ -1,10 +1,9 @@
 // Test-only app: a terminal panel over a made-up shell that sets a title, echoes input, goes to a folder on `cd <path>`
 // and ends on `exit <code>`.
 // Lines show what the host's shells were asked; buttons hide and close the panel.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
 import { keyOf, openPanelIn, type Panel, panelActions, panelDetail, panelsIn, panelTitle, setPanelsIn } from "./index";
@@ -52,7 +51,7 @@ async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty
   };
 }
 
-const host = createHost("preview", "preview", echoHarnesses, { ...localSystem(), spawnShell: madeUpShell });
+const host = previewHost({ system: { ...localSystem(), spawnShell: madeUpShell } });
 const panel: Panel = { kind: "terminal", id: "t1" };
 const session = signal<string>();
 const hidden = signal(false);

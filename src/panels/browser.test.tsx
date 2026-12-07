@@ -1,6 +1,5 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "macos", width: 1000, height: 700 } as const;
+import { desktop } from "../forms";
 
 test("what is typed as an address: https assumed, http for this machine's and the network's servers, a URL as written", async () => {
   const { addressOf } = await import("./browser");
@@ -14,7 +13,7 @@ test("what is typed as an address: https assumed, http for this machine's and th
 });
 
 test("the address bar shows the page's address and goes where Enter says", async () => {
-  const app = await open("./browser.preview.tsx", desktop);
+  const app = await open("./browser.preview.tsx", desktop.macos);
   await app.waitUntil(() => app.value("label:Address") === "http://localhost:3000");
   await app.clear("label:Address");
   await app.type("label:Address", "example.com\n");
@@ -47,7 +46,7 @@ test("the bar shows a page's address as browsers do", async () => {
 test("where no web view shows pages, the panel offers the system's browser instead", async () => {
   const opened: string[] = [];
   const app = await open("./browser.preview.tsx", {
-    ...desktop,
+    ...desktop.macos,
     modules: { nsh: { "WebView.available": async () => false, openUrl: async (url: string) => void opened.push(url) } },
   });
   await app.waitFor("text:Web pages don't show here");

@@ -1,11 +1,10 @@
 // Test-only app: a workspace's dock over the echo harness, with echoing terminals. Buttons open panels, switch
 // session or workspace, and show the dock without a session (the draft); the palette is mounted.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { CommandPalette } from "../app/command-palette";
 import { Workspace } from "../app/workspace";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { localSystem } from "../host/system";
 import { openSession } from "../app/nav";
 import type { Pty } from "../native/pty";
@@ -23,7 +22,7 @@ async function echoShell(): Promise<Pty> {
   };
 }
 
-const host = createHost("preview", "preview", echoHarnesses, { ...localSystem(), spawnShell: echoShell });
+const host = previewHost({ system: { ...localSystem(), spawnShell: echoShell } });
 let session: string | undefined;
 const sessions: Record<string, string> = {};
 host.createSession("/work").then((id) => {

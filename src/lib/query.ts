@@ -6,12 +6,12 @@ import type { z } from "zod";
 import { persisted } from "./persisted";
 
 /** Something with an identity queries are keyed by (a `Host`): `connected` false while it cannot answer. */
-export interface Entity {
+interface Entity {
   readonly id: string;
   connected?: Accessor<boolean>;
 }
 /** What a query takes: plain values, and entities (keyed by `id`, followed through `connected`). */
-export type Param = string | number | boolean | Entity;
+type Param = string | number | boolean | Entity;
 
 /** What a fetch is given besides the arguments. */
 export interface Fetching {
@@ -21,7 +21,7 @@ export interface Fetching {
   refetching: boolean;
 }
 
-export interface QueryOptions<T> {
+interface QueryOptions<T> {
   /** How long an answer is fresh, in ms: 0 (the default) asks again for each new reader and trigger; Infinity: until invalidated. */
   stale?: number;
   /** How long an entry nobody reads is kept, in ms (5 minutes): long enough for a remount. */

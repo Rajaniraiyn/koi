@@ -4,7 +4,7 @@ import { type Accessor, computed, effect, Notifications } from "nsh";
 import { Application, type MenuItem, Tray, Window, type WindowProgress } from "nsh/desktop";
 import templateIcon from "../assets/tray.svg";
 import colorIcon from "../assets/tray-color.svg";
-import type { Host, SessionInfo } from "../host";
+import { busy, type Host, type SessionInfo } from "../host";
 import { isUnread, settingsOpen } from "./nav";
 import { conventions, systemWindows } from "../lib/traits";
 
@@ -17,7 +17,7 @@ type Activity = "approval" | "failed" | "working";
 const activityOf = (host: Host, session: SessionInfo): Activity | undefined => {
   if (session.waiting) return "approval";
   if (session.status === "error" && isUnread(host, session.id)) return "failed";
-  if (session.status === "submitted" || session.status === "streaming") return "working";
+  if (busy(session.status)) return "working";
 };
 
 /** The taskbar's progress for `activities`, the most pressing first: paused for an approval, error for an unseen failure, indeterminate for work. */

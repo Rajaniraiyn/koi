@@ -3,7 +3,7 @@
 // gives up the agent's safeguards is tagged "Risky", its icon and tag in the destructive color, its name plain.
 import { Shield } from "nsh-icon-lucide";
 import type { PermissionMode } from "../host";
-import { focusComposer } from "../app/focus";
+import { focusComposer } from "../lib/focus";
 import { MenuTrigger } from "../ui/menu";
 import { Picker } from "../ui/picker";
 import { Tip } from "../ui/button";

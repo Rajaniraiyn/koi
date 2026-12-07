@@ -7,7 +7,7 @@ import type { DockAreaLayout } from "nsh/base";
 import type { Host } from "../host";
 import { newPanelId, type Where } from "./kind";
 import { closed, keyOf, type Panel, sessionBound, sideOf } from "./kinds";
-import { append, appendBeside, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, without } from "./layout";
+import { append, appendBeside, dockSideOf, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, without } from "./layout";
 import { holdCenter } from "./workarounds";
 
 export type { Panel } from "./kinds";
@@ -216,7 +216,7 @@ export function toggleDock(side: Side) {
  * first), else a new one joins the bottom dock's tabs (making the dock when it has none). With a terminal there
  * focused already, the bottom dock hides instead.
  */
-export function toggleTerminalIn(dock: DockControls) {
+function toggleTerminalIn(dock: DockControls) {
   const { layout, panels } = untracked(() => panelsIn(dock.host, dock.workspace));
   const bottom = regionIn(layout, "bottom");
   const terminals = keysIn(bottom).filter((key) => panels[key]?.kind === "terminal");
@@ -235,8 +235,7 @@ export function toggleTerminal() {
 export function conversationPlace(): Placement | undefined {
   const dock = dockControls();
   if (!dock) return undefined;
-  const region = regionOf(panelsIn(dock.host, dock.workspace).layout, conversationKey);
-  return region === "right" || region === "bottom" ? region : "center";
+  return dockSideOf(regionOf(panelsIn(dock.host, dock.workspace).layout, conversationKey)) ?? "center";
 }
 
 export function moveConversation(to: Placement) {

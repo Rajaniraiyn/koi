@@ -1,9 +1,32 @@
 // A Koi route is a way to open a `Channel`; the host is mirrored over it (`connect`) and reconnects over whichever route answers next.
 import { UrlScheme } from "nsh";
+import { connect as connectSocket } from "websocket";
 import { inPage } from "../lib/traits";
 import { type Channel, connect } from ".";
-import { type KoiMachine, type Reached, type ReachOptions, type Route, SignInRequired, type Transport } from "./machine";
-import { openChannel } from "./websocket";
+import { type KoiMachine, type Reached, type ReachOptions, type MachineRoute, SignInRequired, type Transport } from "./machine";
+
+/** A `Channel` over the WebSocket at `url`. */
+export async function openChannel(url: string): Promise<Channel> {
+  const socket = await connectSocket(url);
+  const messages = new Set<(text: string) => void>();
+  const closes = new Set<() => void>();
+  (async () => {
+    try {
+      for (let data; (data = await socket.read()) !== null; ) {
+        const text = typeof data === "string" ? data : new TextDecoder().decode(data);
+        messages.forEach((listener) => listener(text));
+      }
+    } finally {
+      closes.forEach((listener) => listener());
+    }
+  })();
+  return {
+    send: (text) => void socket.write(text),
+    onMessage: (listener) => void messages.add(listener),
+    onClose: (listener) => void closes.add(listener),
+    close: () => void socket.close(),
+  };
+}
 
 /** How each route opens a channel; `ssh` and `here` bring the secret their Koi left in its rendezvous file. */
 type KoiRoutes = {
@@ -22,7 +45,7 @@ export function lanRoute(address: string): Promise<Channel> {
 
 /** The first route that opens carries the machine, with the secret from `ReachOptions` (a pairing code), else the route's, else the machine's token. */
 export function koiTransport(routes: KoiRoutes, available = true): Transport<KoiMachine> {
-  async function open(machine: KoiMachine, options: Pick<ReachOptions, "signIn">): Promise<{ channel: Channel; secret?: string; route: Route }> {
+  async function open(machine: KoiMachine, options: Pick<ReachOptions, "signIn">): Promise<{ channel: Channel; secret?: string; route: MachineRoute }> {
     const failures: unknown[] = [];
     for (const route of machine.routes) {
       try {

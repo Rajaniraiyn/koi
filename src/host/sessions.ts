@@ -1,7 +1,7 @@
 // The session registry: each session an AI SDK chat over its agent's harness, and the list clients read.
 import { generateId, type ChatStatus } from "ai";
 import { signal } from "nsh";
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { SandboxSession } from "../harness/sandbox";
 import { type Agent, agents, type Harnesses } from "./agents";
 import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
@@ -43,7 +43,8 @@ export type QueuedPrompt = {
 const waitingIn = (messages: AgentMessage[]) =>
   messages.at(-1)?.parts.some((part) => "state" in part && part.state === "approval-requested") ?? false;
 
-const busy = (status: ChatStatus) => status === "submitted" || status === "streaming";
+/** Whether a turn is in flight: sent and not yet over. */
+export const busy = (status: ChatStatus) => status === "submitted" || status === "streaming";
 
 export function createSessions(harnesses: Harnesses, sandbox: SandboxSession, events: Events, defaults: Pick<Defaults, "of" | "remember">) {
   const list = signal<SessionInfo[]>([]);

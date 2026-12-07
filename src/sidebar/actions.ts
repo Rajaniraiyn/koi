@@ -3,13 +3,14 @@ import { Copy, FolderMinus, Share, SquarePen, Trash2, Unlink } from "nsh-icon-lu
 import type { Host, SessionInfo } from "../host";
 import { messageOf } from "../lib/errors";
 import type { MachineEntry } from "../sync/machine";
-import { forgetMachine } from "../sync/machines";
+import { forgetMachine } from "../app/machines";
 import { closeSession } from "../app/nav";
 import { shareSession } from "../app/share";
 import { confirm } from "../ui/dialog";
 import type { MenuAction } from "../ui/menu";
 import { notify } from "../ui/toast";
-import { folderName, startIn, targetOf } from "./model";
+import { nameOf } from "../lib/path";
+import { startIn, targetOf } from "./model";
 
 export const copyPath = (path: string) => void Clipboard.writeText(path).then(() => notify("Path copied"));
 
@@ -47,7 +48,7 @@ export const workspaceActions = (scratch?: boolean): MenuAction<WorkspaceActionI
 export async function runWorkspaceAction(host: Host, path: string, id: WorkspaceActionId, scratch?: boolean) {
   if (id === "new") return startIn({ host, path, scratch });
   if (id === "copy") return copyPath(path);
-  const name = folderName(path);
+  const name = nameOf(path);
   if (await confirm(`Remove ${name}?`, "Remove", "Its sessions stay on the machine; the folder is not touched.")) await host.removeWorkspace(path);
 }
 

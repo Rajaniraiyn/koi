@@ -9,7 +9,7 @@ use std::sync::{Arc, RwLock};
 
 use neo_frizbee::{Config, Matcher, Scoring, SortStrategy};
 
-use crate::{Entry, FileMatch, IndexedFile, entries, is_hidden, name_at, utf16_indices, wants_hidden};
+use crate::{Entry, FileMatch, IndexedFile, entries, is_hidden, name_at, utf16_indices, utf16_of_chars, wants_hidden};
 
 /// The files of a workspace somewhere else, as it lists them; replaced whole.
 pub struct Listing {
@@ -22,11 +22,11 @@ impl Listing {
     }
 
     pub fn replace(&self, files: Vec<IndexedFile>) {
-        *self.files.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = files.into();
+        *self.files.write().unwrap_or_else(std::sync::PoisonError::into_inner) = files.into();
     }
 
     fn files(&self) -> Arc<[IndexedFile]> {
-        self.files.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+        self.files.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// The `limit` files that match `query` best, best first; with an empty query, the changed ones, then the rest as listed.
@@ -54,39 +54,42 @@ impl Listing {
 
         let paths: Vec<&str> = candidates.iter().map(|file| file.path.as_str()).collect();
         // Every part must match; a file's score is the parts' sum.
-        let mut scores: HashMap<u32, u32> = HashMap::new();
+        let mut scores: HashMap<usize, u32> = HashMap::new();
         for (at, part) in parts.iter().enumerate() {
             let hits = Matcher::new(*part, &config(part)).match_list(&paths);
+            let now: HashMap<usize, u32> = hits.iter().map(|hit| (slot(hit.index), u32::from(hit.score))).collect();
             if at == 0 {
-                scores.extend(hits.iter().map(|hit| (hit.index, u32::from(hit.score))));
+                scores = now;
             } else {
-                let now: HashMap<u32, u32> = hits.iter().map(|hit| (hit.index, u32::from(hit.score))).collect();
                 scores.retain(|index, _| now.contains_key(index));
-                scores.iter_mut().for_each(|(index, score)| *score += now[index]);
+                for (index, score) in &mut scores {
+                    *score += now[index];
+                }
             }
         }
         // A change breaks a tie; then the list's own order.
-        let mut ranked: Vec<(u32, u32)> = scores.into_iter().collect();
-        ranked.sort_by_key(|&(index, score)| (Reverse(score), Reverse(changed(candidates[index as usize])), index));
+        let mut ranked: Vec<(usize, u32)> = scores.into_iter().collect();
+        ranked.sort_by_key(|&(index, score)| (Reverse(score), Reverse(changed(candidates[index])), index));
         ranked.truncate(limit);
 
         // Matched characters are found for the page only.
-        let page: Vec<&str> = ranked.iter().map(|&(index, _)| paths[index as usize]).collect();
+        let page: Vec<&str> = ranked.iter().map(|&(index, _)| paths[index]).collect();
         let mut matched: Vec<Vec<u32>> = vec![Vec::new(); page.len()];
         for part in &parts {
             for hit in Matcher::new(*part, &config(part)).match_list_indices(&page) {
-                matched[hit.index as usize].extend(hit.indices);
+                if let Some(chars) = matched.get_mut(slot(hit.index)) {
+                    chars.extend(hit.indices);
+                }
             }
         }
         ranked
             .into_iter()
             .zip(matched)
             .map(|((index, score), mut chars)| {
-                let path = &candidates[index as usize].path;
+                let path = &candidates[index].path;
                 chars.sort_unstable();
                 chars.dedup();
-                let ranges: Vec<(u32, u32)> = path.char_indices().enumerate().filter(|(at, _)| chars.binary_search(&(*at as u32)).is_ok()).map(|(_, (byte, char))| (byte as u32, (byte + char.len_utf8()) as u32)).collect();
-                FileMatch { path: path.clone(), score: score as i32, indices: utf16_indices(path, &ranges) }
+                FileMatch { path: path.clone(), score: i32::try_from(score).unwrap_or(i32::MAX), indices: utf16_of_chars(path, &chars) }
             })
             .collect()
     }
@@ -104,6 +107,11 @@ impl IndexedFile {
     }
 }
 
+/// A matcher's index into the list it was given. An index that does not fit is out of any list, so it finds nothing.
+fn slot(index: u32) -> usize {
+    usize::try_from(index).unwrap_or(usize::MAX)
+}
+
 fn changed(file: &IndexedFile) -> bool {
     file.change().is_some()
 }
@@ -113,7 +121,7 @@ fn changed(file: &IndexedFile) -> bool {
 fn config(part: &str) -> Config {
     let capitals = part.chars().any(char::is_uppercase);
     Config {
-        max_typos: Some((part.len() / 3) as u16),
+        max_typos: Some(u16::try_from(part.len() / 3).unwrap_or(u16::MAX)),
         sort: SortStrategy::Unsorted,
         scoring: Scoring { capitalization_bonus: if capitals { 8 } else { 0 }, matching_case_bonus: if capitals { 4 } else { 0 }, ..Default::default() },
         ..Default::default()
@@ -182,10 +190,28 @@ mod tests {
 
     #[test]
     fn lists_folders_first_with_their_files_one_change_else_modified() {
-        let files = listing(&[("src/a.rs", Some("U")), ("src/b.rs", Some("U")), ("lib/x.rs", Some("U")), ("lib/y.rs", None), ("lib/z.rs", Some("M")), ("top.md", Some("A")), ("Zed.md", None), ("clean/f", None)]);
+        let files = listing(&[
+            ("src/a.rs", Some("U")),
+            ("src/b.rs", Some("U")),
+            ("lib/x.rs", Some("U")),
+            ("lib/y.rs", None),
+            ("lib/z.rs", Some("M")),
+            ("top.md", Some("A")),
+            ("Zed.md", None),
+            ("clean/f", None),
+        ]);
         let top: Vec<(String, bool, Option<String>)> = files.list("").into_iter().map(|entry| (entry.name, entry.folder, entry.status)).collect();
         let want = |name: &str, folder, status: Option<&str>| (name.to_owned(), folder, status.map(str::to_owned));
-        assert_eq!(top, [want("clean", true, None), want("lib", true, Some("M")), want("src", true, Some("U")), want("top.md", false, Some("A")), want("Zed.md", false, None)]);
+        assert_eq!(
+            top,
+            [
+                want("clean", true, None),
+                want("lib", true, Some("M")),
+                want("src", true, Some("U")),
+                want("top.md", false, Some("A")),
+                want("Zed.md", false, None)
+            ]
+        );
         let src: Vec<String> = files.list("src/").into_iter().map(|entry| entry.name).collect();
         assert_eq!(src, ["a.rs", "b.rs"]);
         assert!(files.list("nowhere").is_empty());

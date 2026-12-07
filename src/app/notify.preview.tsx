@@ -1,4 +1,5 @@
 // Test-only app: Koi with a stand-in for a notification press: `koi://notification?id=…`.
+import "./theme";
 import "../../app";
 import { UrlScheme } from "nsh";
 import { openNotified } from "./notify";

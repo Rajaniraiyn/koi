@@ -1,18 +1,19 @@
 import { Clipboard, computed, effect, signal, Text, View } from "nsh";
+import { Empty } from "../ui/empty";
 import { Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { FileText, Folder, FolderOpen, FolderTree, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
-import type { FileEntry, FileMatch } from "../host";
+import { busy as turnBusy, type FileEntry, type FileMatch } from "../host";
 import { revealExternally } from "../app/links";
 import { Button, IconButton } from "../ui/button";
 import { ContextMenu, type MenuAction } from "../ui/menu";
-import { iconSize, tiny } from "../ui/scale";
+import { iconSize, tiny, treeRow } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
-import { BarField, barInput, State, Waiting } from "./parts";
-import { showsWait, waitPhase } from "../app/feedback";
+import { BarField, barInput, Waiting } from "./parts";
+import { showsWait, waitPhase } from "../ui/feedback";
 import { coarse } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
 import { hover } from "../ui/states";
@@ -57,7 +58,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
   // Listed again when a turn ends: the agent changed files.
   const busy = computed(() => {
     const status = props.host.sessions().find((session) => session.id === props.session)?.status;
-    return status === "streaming" || status === "submitted";
+    return status !== undefined && turnBusy(status);
   });
   let running = false;
   effect(() => {
@@ -198,9 +199,9 @@ export function FilesPanel(props: PanelProps<FilesData>) {
         else={
           <If when={rootFailure()} else={<Waiting phase={phase()} title="Listing files…" slow={`Still listing on ${props.host.name}…`} onRetry={() => void refresh()} />}>
             {(failure) => (
-              <State icon={TriangleAlert} title="Couldn't list the files" detail={failure()}>
+              <Empty icon={TriangleAlert} title="Couldn't list the files" detail={failure()}>
                 <Button label="Try again" onPress={() => void refresh()} />
-              </State>
+              </Empty>
             )}
           </If>
         }
@@ -230,10 +231,10 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             accessibilityLabel="Files"
             class="flex-1"
             listClass="py-1"
-            itemClass={`group ${coarse() ? "h-10" : "h-7"} mx-1 rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${rowFocus}`}
+            itemClass={`group ${treeRow} mx-1 rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${rowFocus}`}
             renderItem={renderItem}
             empty={
-              <State
+              <Empty
                 icon={matches() ? Search : FileText}
                 title={matches() ? `No files match ${query().trim()}` : "No files"}
                 detail={searchFailure() && `Couldn't search files: ${searchFailure()}`}

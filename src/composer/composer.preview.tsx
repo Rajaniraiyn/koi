@@ -1,7 +1,8 @@
 // Test-only app: the composer over no host in a wide and a narrow card (Stop is counted, "End turn" ends the turn), an idle card with made-up commands and files, and a draft whose agent lists nothing.
+import "../app/theme";
 import { mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
-import { appKey } from "../ui/app-keys";
+import { appKey } from "../lib/keys";
 import { agentIds, permissionModesOf } from "../host";
 import { Composer } from "./composer";
 import type { ComposerSuggestions } from "./completions";

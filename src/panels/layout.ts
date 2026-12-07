@@ -24,6 +24,9 @@ export const keysOf = (layout: DockAreaLayout) => (["center", ...docks] as const
 export const regionOf = (layout: DockAreaLayout, key: string): DockPlacement | undefined =>
   (["center", ...docks] as const).find((region) => keysIn(regionIn(layout, region)).includes(key));
 
+/** The Koi dock a region is, if it is one (the docks panels open into; not the center, nor nsh's left). */
+export const dockSideOf = (region: DockPlacement | undefined): Side | undefined => (region === "right" || region === "bottom" ? region : undefined);
+
 export const groupsIn = (node?: DockNode | null): Group[] => (!node ? [] : node.type === "tabs" ? [node] : node.children.flatMap(groupsIn));
 
 export const groupOf = (layout: DockAreaLayout, key: string) =>

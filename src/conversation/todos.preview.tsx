@@ -1,14 +1,13 @@
 // Echo-harness conversation with queued follow-ups, beside the plan panel once opened.
+import { previewHost } from "../preview";
 import { mount, signal, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { Conversation } from "./conversation";
 import { panelsIn, requested } from "../panels";
 import { PlanPanel } from "../panels/plan";
-import { setFollowUp } from "../settings/preferences";
+import { setFollowUp } from "../theme/preferences";
 
 setFollowUp("queue");
-const host = createHost("preview", "preview", echoHarnesses);
+const host = previewHost();
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const plan = () => {

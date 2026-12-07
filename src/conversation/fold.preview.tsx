@@ -2,14 +2,16 @@
 // edit that fails then goes through, three plan writes, words before a command that waits for approval, then the
 // answer. `/quick` only answers; `/long` reads 14 files, then answers. Two sessions ("First", "Second") to switch between; the shown one is the app's, so its
 // commands (Mod+Alt+E) apply to it.
+import { previewHost } from "../preview";
 import type { JSONValue } from "@ai-sdk/provider";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { claudeCodeTools, claudePermissionModes, toolResult } from "../harness/claude-code";
+import { claudePermissionModes } from "../harness/claude-code";
+import { toolResult } from "../harness/claude-content";
+import { claudeCodeTools } from "../harness/claude-tools";
 import { defineHarness, type Emit, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
 import "../app/commands";
 import { openSession } from "../app/nav";
-import { createHost } from "../host";
 import { Conversation } from "./conversation";
 
 const usage = { inputTokens: { total: 11_200, noCache: 9_200, cacheRead: 2_000, cacheWrite: 0 }, outputTokens: { total: 1_200, text: 900, reasoning: 300 } };
@@ -72,7 +74,7 @@ const scripted = defineHarness("scripted", (start) => ({
   close() {},
 }), { builtinTools: { bash: claudeCodeTools.bash, read: claudeCodeTools.read, edit: claudeCodeTools.edit, TodoWrite: claudeCodeTools.TodoWrite }, supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes });
 
-const host = createHost("preview", "preview", { "claude-code": { harness: scripted }, codex: { harness: scripted } });
+const host = previewHost({ harnesses: { "claude-code": { harness: scripted }, codex: { harness: scripted } } });
 const sessions = signal<string[]>([]);
 const shown = signal(0);
 const show = (index: number) => {

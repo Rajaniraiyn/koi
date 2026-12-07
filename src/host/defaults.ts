@@ -2,7 +2,7 @@
 // agent and each agent's own model and default mode. A dangerous mode (one that skips approvals) is not carried over
 // from a workspace's last session: a session starts in one only when the machine's defaults chose it.
 import { z } from "zod";
-import { type Agent, agentIds, eachAgent } from "./agents";
+import { type Agent, agentIds, defaultAgent, eachAgent, isAgent } from "./agents";
 import type { HostStorage } from "./storage";
 import type { PermissionMode } from "../harness";
 
@@ -15,7 +15,7 @@ export type WorkspaceDefaults = {
 /** A change to the machine's defaults: null clears the agent (use the last used) or a model (use the agent's default). */
 export type DefaultsChange = { agent?: Agent | null; agents?: Partial<Record<Agent, { model?: string | null; permissionMode?: string }>> };
 
-const agentSchema = z.enum(agentIds);
+const agentSchema = z.string().refine(isAgent);
 const choiceSchema = z.object({
   agent: agentSchema.optional(),
   agents: z.partialRecord(agentSchema, z.object({ model: z.string().optional(), permissionMode: z.string().optional() })).optional(),
@@ -23,7 +23,7 @@ const choiceSchema = z.object({
 type Choice = z.infer<typeof choiceSchema>;
 
 export function createDefaults(storage: HostStorage, modesOf: (agent: Agent) => readonly PermissionMode[]) {
-  const lastAgent = storage.persisted<Agent>("agent", "claude-code", agentSchema);
+  const lastAgent = storage.persisted<Agent>("agent", defaultAgent, agentSchema);
   const used = storage.persisted<Record<string, Choice>>("workspace-defaults", {}, z.record(z.string(), choiceSchema));
   const chosen = storage.persisted<Choice>("defaults", {}, choiceSchema);
 

@@ -5,16 +5,15 @@
 // Below 600 points the area is compact: the right dock a drawer over the
 // conversation, the bottom one a sheet. A stacked window has no dock: its panels are a page over the conversation
 // (`phone.tsx`), under the shell's header, which is the bar.
-import { cleanup, computed, effect, safeArea, signal, Text, token, untracked, View } from "nsh";
-import { DockArea, type DockAreaLayout, type DockAreaRef, type DockRegion, type DockTab } from "nsh/base";
+import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { DockArea, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { Maximize2, MessageSquare, Minimize2, PanelRight, PanelRightClose, Plus, X } from "nsh-icon-lucide";
+import { Maximize2, MessageSquare, Minimize2, PanelRight, PanelRightClose, Plus } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { conventions } from "../lib/traits";
 import { type Space, spaceOf, stacked } from "../ui/space";
-import { material, Surface } from "../ui/material";
-import { bar, barRow, small } from "../ui/scale";
-import { Tab, TabLabel, tabGap } from "../ui/tab";
+import { material } from "../ui/material";
+import { bar } from "../ui/scale";
+import { Tab, tabGap } from "../ui/tab";
 import { glide } from "../ui/motion";
 import { gap, inactive, islandClass, islands as islandsShown, stripHeight, TitleBar } from "../ui/title-bar";
 import {
@@ -38,52 +37,16 @@ import {
   toggleIn,
 } from "./index";
 import { iconOf, kindNameOf, PanelContent, titleOf } from "./kinds";
-import { groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topGroupsIn } from "./layout";
+import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topGroupsIn } from "./layout";
+import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
 import { adoptIds } from "./workarounds";
-import { keys } from "../app/keys";
-import { Button, IconButton } from "../ui/button";
-
-const DragPreview = (props: { title: string; icon: string }) => (
-  <Surface kind="popover" class={`${small} flex-row items-center gap-1.5 rounded-(--radius-control) px-2.5`}>
-    <TabLabel title={props.title} icon={props.icon} active />
-  </Surface>
-);
-
-/** A compact dock's header, a bar as tall as every header (`--bar`): the right drawer runs the window's height, so it
- * starts under the status bar; both end clear of a landscape phone's side inset. */
-function CompactHeader(props: { title: string; side: Side; onClose: () => void }) {
-  return (
-    // The top inset as a length, not `env()`: a drawer lies over the area as an overlay, where Android's host resolves
-    // `env(safe-area-inset-top)` to nothing (the panels' page had its header under the status bar so).
-    <View class="border-b-(length:--hairline) border-line" style={{ paddingTop: props.side === "right" ? safeArea().top : 0 }}>
-      {/* An inset and an env length: no class adds the two. */}
-      <View class={`${bar} ${barRow}`} style={{ paddingRight: token("bar-inset") + safeArea().right }}>
-        <Text role="header" class="line-clamp-1 flex-1 pl-(--bar-gap) text-base font-semibold text-foreground">{props.title}</Text>
-        <If when={conventions.dismiss === "done"} else={<IconButton kind="bar" icon={X} label="Close" onPress={props.onClose} />}>
-          <Button variant="plain" size="small" label="Done" onPress={props.onClose} />
-        </If>
-      </View>
-    </View>
-  );
-}
+import { keys } from "../lib/keys";
+import { IconButton } from "../ui/button";
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
 const tabMargin = tabGap / 2;
-
-/**
- * The room the conversation keeps beside and above the docks, and the least a dock gives up for it, in points: beside a
- * side dock, the composer's controls and a readable line next to a panel's toolbar and a file's name; over the bottom
- * dock, a few lines of the reply over a few of a terminal.
- */
-const room = { center: 400, side: 280, centerHeight: 240, bottom: 160 };
-
-/** `dock` no larger than `most` (but never below `least`), else as it is. */
-function fitted(dock: DockRegion | null | undefined, most: number, least: number) {
-  const size = Math.max(least, most);
-  return dock?.size != null && dock.size > size ? { ...dock, size } : dock;
-}
 
 /**
  * A workspace's main pane: `conversation` in the center, the workspace's panels docked around it. While mounted it is
@@ -153,10 +116,7 @@ export function PanelDock(props: {
     return !!dock && dock.open !== false && keysIn(dock.layout).length > 0;
   };
   const shown = (side: Side) => (compact() ? (presented()[side] ?? false) : open(side));
-  const dockOf = (key: string): Side | undefined => {
-    const region = regionOf(layout(), key);
-    return region === "right" || region === "bottom" ? region : undefined;
-  };
+  const dockOf = (key: string): Side | undefined => dockSideOf(regionOf(layout(), key));
 
   // Stacked, the panels are a page over the conversation; else the area's docks. It follows the room as it changes.
   const pageControls: DockControls = { host: props.host, workspace: props.workspace, shown: page.open, holds: () => page.panels().length > 0, toggle: () => page.setOpen(!page.open()) };

@@ -3,7 +3,7 @@
 // them itself: its address replaces the entry rather than adding one. An address the app already shows is not
 // followed again, so the stack's own history steps do not reset the page.
 import { effect, signal, UrlScheme, untracked } from "nsh";
-import { hostById } from "../sync/machines";
+import { hostById } from "./machines";
 import { openSession, openSettings, settingsOpen, shown } from "./nav";
 import { notify } from "../ui/toast";
 import { inPage } from "../lib/traits";

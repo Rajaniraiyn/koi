@@ -1,16 +1,16 @@
 // Test app: a Koi whose saved token is refused, so the machine is `unpaired`, beside the "Pair again" dialog.
+import { previewHost } from "../preview";
 import { mount, signal, View } from "nsh";
 import { ConnectDialog } from "../app/pairing";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
-import { loopback, serve } from "../sync";
+import { serve } from "../sync";
+import { loopback } from "../sync/loopback";
 import type { Machine, MachineEntry } from "../sync/machine";
 import { createRegistry } from "../sync/registry";
 import { koiTransport } from "../sync/transports";
 import { list } from "../ui/row";
 import { MachineSection } from "./rows";
 
-const desk = createHost("desk", "desk", echoHarnesses);
+const desk = previewHost({ name: "desk" });
 const nowhere = () => Promise.reject(new Error("Only the network here"));
 const kept = signal<Machine[]>([{ id: "lan:desk:1", kind: "koi", name: "desk:1", routes: [{ via: "lan", address: "desk:1" }], token: "stale" }]);
 const registry = createRegistry({

@@ -9,9 +9,10 @@ import { type Accessor, untracked } from "nsh";
 import { homedir } from "os";
 import process from "process";
 import type { Connection } from "../host";
+import { sleep } from "../lib/sleep";
 import { type ChildStream, spawnChild } from "../native/child";
 import { type Pty, spawnPty } from "../native/pty";
-import { connectionState, OfflineError } from "../sync/connection";
+import { connectionState, OfflineError } from "../sync/connect";
 import { type ReachOptions, SignInRequired } from "../sync/machine";
 import { encode, loginPathScript, quote, script } from "./remote";
 
@@ -82,7 +83,7 @@ export async function sshLink(target: string, options: LinkOptions = {}): Promis
   async function startMaster(signIn?: ReachOptions["signIn"]) {
     // A master left by an earlier run would keep this one from listening.
     if (await isUp()) await finished(await spawn(["-S", socket, "-O", "exit", target]));
-    await unlink(socket).catch(() => {});
+    await unlink(socket).catch(() => {}); // usually not there
 
     let said = "";
     let asked = false;
@@ -217,4 +218,3 @@ export function finished(child: ChildStream): Promise<{ code: number | null; std
   return new Promise((resolve) => child.onExit((code) => resolve({ code, stdout, stderr })));
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

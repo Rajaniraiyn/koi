@@ -2,6 +2,8 @@ import { signal } from "nsh";
 import { expect } from "nsh/test";
 import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
 import type { LocalHost } from "../host";
+import { deferred } from "../lib/deferred";
+import { sleep } from "../lib/sleep";
 import type { ChildStream } from "../native/child";
 import { type Admit, type Channel, serve } from ".";
 import type { Machine, MachineStore } from "./machine";
@@ -17,7 +19,7 @@ export function failingOnce() {
       const failing = prompts.length === 1;
       startTurn(options, "flaky");
       // Delayed so a following device sees the turn end.
-      const done = new Promise<void>((resolve) => setTimeout(resolve, 20)).then(() => {
+      const done = sleep(20).then(() => {
         if (failing) options.emit({ type: "error", error: new Error("Codex stopped unexpectedly. Retry resumes the conversation.") });
         else {
           options.emit({ type: "text-start", id: "t" });
@@ -35,7 +37,7 @@ export function failingOnce() {
 }
 
 export const until = async (check: () => boolean) => {
-  for (let i = 0; i < 200 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let i = 0; i < 200 && !check(); i++) await sleep(10);
   expect(check()).toBe(true);
 };
 
@@ -43,8 +45,8 @@ export const until = async (check: () => boolean) => {
 function memoryList<T>(kept: T[], later: boolean) {
   const value = signal<T[]>([]);
   const saved: T[][] = [];
-  let load = () => {};
-  const loaded = new Promise<void>((resolve) => (load = () => (value.set(kept), resolve())));
+  const { promise: loaded, resolve } = deferred<void>();
+  const load = () => (value.set(kept), resolve());
   if (!later) load();
   const store = Object.assign(() => value(), { set: (next: T[]) => (value.set(next), void saved.push(next)), loaded });
   return { store, saved, load };

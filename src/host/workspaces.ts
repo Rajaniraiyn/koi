@@ -1,4 +1,4 @@
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { SandboxSession } from "../harness/sandbox";
 import { z } from "zod";
 import type { Events } from "./events";
 import type { HostStorage } from "./storage";

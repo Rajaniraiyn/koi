@@ -4,7 +4,7 @@ import { cleanup, computed, signal, Text, View } from "nsh";
 import { Terminal } from "nsh/base";
 import type { Pty } from "../native/pty";
 import type { MachineEntry } from "../sync/machine";
-import { machineList } from "../sync/machines";
+import { machineList } from "./machines";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 

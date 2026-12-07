@@ -1,12 +1,13 @@
 // The desktop's side of pairing through koi-lan. A one-use code (five minutes, renewed after ten wrong tries) earns a
 // lasting token ("device-tokens"). A local connection may bring this launch's secret from the rendezvous file instead.
-import { LanServer } from "koi-lan";
+import { LanServer } from "../native/lan";
 import { signal, Storage } from "nsh";
 import { z } from "zod";
 import type { LocalHost } from "../host";
 import { messageOf } from "../lib/errors";
 import { persisted } from "../lib/persisted";
-import { type Channel, type Pairing, type PairingFeed, serve } from ".";
+import type { Pairing, PairingFeed } from "../host/pairing";
+import { type Channel, serve } from ".";
 
 export const defaultPort = 7650;
 const lifetime = 5 * 60_000;

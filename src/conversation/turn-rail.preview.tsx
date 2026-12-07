@@ -1,4 +1,5 @@
 // Two turn rails over stand-in conversations: a few turns in a tall pane, and many in a short one.
+import "../app/theme";
 import { mount, signal, Text, View } from "nsh";
 import { TurnRail } from "./turn-rail";
 

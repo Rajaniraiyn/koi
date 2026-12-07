@@ -6,7 +6,7 @@ import { Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Ellipsis, Folder, FolderOpen, FolderPlus, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Plus, SquarePen } from "nsh-icon-lucide";
 import type { Host } from "../host";
-import { hosts } from "../sync/machines";
+import { hosts } from "./machines";
 import { Conversation } from "../conversation/conversation";
 import { PanelDock } from "../panels/dock";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
@@ -19,10 +19,12 @@ import { iconSize } from "../ui/scale";
 import { type } from "../ui/type";
 import { gap, inactive, islands, paneClass, TitleBar } from "../ui/title-bar";
 import { hardwareKeyboard } from "../lib/input";
+import { Empty } from "../ui/empty";
 import { stacked } from "../ui/space";
 import { Draft } from "./draft";
-import { keys } from "./keys";
-import { pairingDialog, pressSidebar, shown, sidebarDocked } from "./nav";
+import { keys } from "../lib/keys";
+import { pairingDialog, shown } from "./nav";
+import { pressSidebar, sidebarDocked } from "../ui/sidebar-layout";
 import { shareAnchor } from "./share";
 
 /** The title bar's leading controls while the sidebar is not docked. */
@@ -96,29 +98,12 @@ function Bar() {
 }
 
 /** The welcome's pane: the band's row on the ground, the welcome an island under it. */
-function Empty(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
+function WelcomePane(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
   return (
     <View class={`flex-1 ${islands() ? "" : "bg-background"}`}>
       <Bar />
       <View testID="island" desktop={{ windowDrag: false }} class={`flex-1 ${paneClass()}`} style={{ marginRight: gap(), marginBottom: gap() }}>
-        <Page {...props} />
-      </View>
-    </View>
-  );
-}
-
-function Page(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
-  return (
-    <View class="flex-1">
-      {/* One hero picture, a headline and a line of detail over the actions: no tile, no stacked margins. */}
-      <View class="m-auto w-full max-w-md items-center px-(--space-section) pb-(--space-section)">
-        <Icon icon={props.icon} size={iconSize.hero} class="mb-(--space-gap) text-faint" />
-        <Text role="header" class={`text-center ${type.headline} font-semibold tracking-tight text-foreground`}>{props.title}</Text>
-        <Text class={`mt-1 text-center ${type.body} text-muted-foreground`}>{props.detail}</Text>
-        <View class="mt-(--space-section) flex-row flex-wrap justify-center gap-(--space-gap)">{props.children}</View>
-        <If when={hardwareKeyboard()}>
-          <Text class={`mt-(--space-section) text-center ${type.meta} text-faint`}>{`${keymap.label(keys.palette)} searches sessions and runs commands`}</Text>
-        </If>
+        <Empty size="hero" {...props} note={hardwareKeyboard() ? `${keymap.label(keys.palette)} searches sessions and runs commands` : undefined} />
       </View>
     </View>
   );
@@ -130,15 +115,15 @@ function Welcome() {
     <If
       when={hosts().length}
       else={
-        <Empty icon={MonitorSmartphone} title="Add a machine" detail="Claude Code and Codex run on a desktop with Koi. Add one to drive its agents from this device.">
+        <WelcomePane icon={MonitorSmartphone} title="Add a machine" detail="Claude Code and Codex run on a desktop with Koi. Add one to drive its agents from this device.">
           <Button variant="primary" icon={Plus} label="Add a machine…" onPress={() => pairingDialog.set("connect")} />
-        </Empty>
+        </WelcomePane>
       }
     >
-      <Empty icon={FolderOpen} title="What should we work on?" detail="Add a project folder to run Claude Code and Codex in it, or start a session without one.">
+      <WelcomePane icon={FolderOpen} title="What should we work on?" detail="Add a project folder to run Claude Code and Codex in it, or start a session without one.">
         <Button variant="primary" icon={FolderPlus} label="Add workspace…" accessibilityLabel="Add workspace" onPress={addWorkspace} />
         <Button icon={MessageSquareDashed} label="Start without a workspace" onPress={() => void startScratch()} />
-      </Empty>
+      </WelcomePane>
     </If>
   );
 }

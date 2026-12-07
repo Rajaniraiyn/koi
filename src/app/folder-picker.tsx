@@ -9,9 +9,9 @@ import { picking } from "./nav";
 import { Toggle, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { AlertCircle, ChevronRight, Eye, EyeOff, Folder, FolderOpen } from "nsh-icon-lucide";
-import { FolderPicker as SystemDialog } from "koi-folder-picker";
+import { FolderPicker as SystemDialog } from "../native/folder-picker";
 import type { Host } from "../host";
-import { local } from "../sync/machines";
+import { local } from "./machines";
 import { Button, inDialogOrder, Tip } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
 import { controlHeight, iconSize } from "../ui/scale";
@@ -20,6 +20,7 @@ import { Input } from "../ui/input";
 import { sheeted } from "../ui/picker";
 import { BottomSheet } from "../ui/sheet";
 import { hardwareKeyboard } from "../lib/input";
+import { folderOf, nameOf } from "../lib/path";
 import { cells } from "../lib/traits";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
@@ -48,8 +49,6 @@ const note = (path: string, kind: "loading" | "failed" | "empty") => `${path}\n$
 const noteKind = (id: string) => (["loading", "failed", "empty"] as const).find((kind) => id.endsWith(`\n${kind}`));
 
 const join = (folder: string, name: string) => (folder === "/" ? `/${name}` : `${folder}/${name}`);
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
-const nameOf = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "/";
 /** `/`, then each folder down to `path`. */
 const chain = (path: string) => ["/", ...path.split("/").filter(Boolean).map((_, index, all) => `/${all.slice(0, index + 1).join("/")}`)];
 const reasonOf = (error: unknown) => {
@@ -110,12 +109,12 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
   };
   const items = () => [itemOf("/")];
   const shows = (path: string) => {
-    const parent = listings()[parentOf(path)];
+    const parent = listings()[folderOf(path)];
     return path === "/" || (parent?.state === "listed" && parent.names.includes(nameOf(path)));
   };
 
   const full = () => typed().replace(/^~(?=\/|$)/, home);
-  const folder = () => full().slice(0, full().lastIndexOf("/")) || "/";
+  const folder = () => folderOf(full());
   const prefix = () => full().slice(full().lastIndexOf("/") + 1);
   const chosen = () => (prefix() ? full() : folder());
 
@@ -131,7 +130,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
       if (at !== path || !prefix()) await load(at);
       if (run !== typing) return;
     }
-    const opened = chain(prefix() ? parentOf(deepest) : deepest);
+    const opened = chain(prefix() ? folderOf(deepest) : deepest);
     expanded.update((all) => [...new Set([...all, ...opened])]);
     selected.set(deepest);
     tree?.revealItem(deepest);

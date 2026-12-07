@@ -8,6 +8,7 @@ import { run } from "process";
 import type { Host } from "../host";
 import { newPanelId, openPanelIn, panelsIn } from "../panels";
 import { notify } from "../ui/toast";
+import { folderOf, isAbsolute, nameOf, normalize } from "../lib/path";
 import { fileManager } from "../lib/traits";
 
 type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
@@ -22,18 +23,6 @@ const decode = (text: string) => {
     return text;
   }
 };
-
-/** `path` with `.` and `..` folded and its separators made `/`; absolute when it was. */
-export function normalize(path: string) {
-  const drive = /^[a-zA-Z]:/.exec(path)?.[0] ?? "";
-  const rest = path.slice(drive.length).replaceAll("\\", "/");
-  const parts: string[] = [];
-  for (const part of rest.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
-  }
-  return `${drive}${rest.startsWith("/") ? "/" : ""}${parts.join("/")}`;
-}
 
 /** Where `url`, a link of a reply in `workspace` on a machine whose home is `home`, points. */
 export function linkTarget(url: string, workspace: string, home: string): LinkTarget {
@@ -51,7 +40,7 @@ export function linkTarget(url: string, workspace: string, home: string): LinkTa
   }
   path = path.replace(/[?#].*$/, "");
   if (path === "~" || path.startsWith("~/")) path = `${home}${path.slice(1)}`;
-  else if (!path.startsWith("/") && !/^[a-zA-Z]:[\\/]/.test(path)) path = `${workspace}/${path}`;
+  else if (!isAbsolute(path)) path = `${workspace}/${path}`;
   return { kind: "file", path: normalize(path), line };
 }
 
@@ -94,9 +83,6 @@ export function pageUrl(host: Pick<Host, "address">, url: string) {
 
 /** Whether `url` is the session's machine's own page, which this device, a mirror without the host's address, cannot reach. */
 export const unreachable = (host: Pick<Host, "connection" | "address">, url: string) => !!host.connection && !host.address && isLoopback(url);
-
-export const nameOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
-export const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 /** Files the system would run rather than show: opened, they would act. Shown in their folder instead. */
 const runs = /\.(app|command|tool|sh|bash|zsh|fish|desktop|appimage|run|bin|exe|msi|bat|cmd|com|ps1|vbs|js|jse|wsf|lnk|scpt|jar|py|pl|rb)$/i;

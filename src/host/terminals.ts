@@ -40,6 +40,10 @@ export class Scrollback {
 
 type Entry = { pty: Pty; output: Scrollback; listeners: Set<(event: TerminalEvent) => void> };
 
+const broadcast = ({ listeners }: Entry, event: TerminalEvent) => {
+  for (const listener of listeners) listener(event);
+};
+
 export function terminals(spawn: (cwd: string, cols: number, rows: number) => Promise<Pty>) {
   const open = new Map<string, Entry>();
   const entry = (id: string) => {
@@ -55,17 +59,17 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       open.set(id, created);
       pty.onData((data) => {
         created.output.add(data);
-        created.listeners.forEach((listener) => listener({ data }));
+        broadcast(created, { data });
         // A shell says where it is (OSC 7) in its output, so a change shows after some.
         const folder = pty.folder?.();
         if (!folder || folder === created.output.folder) return;
         created.output.folder = folder;
-        created.listeners.forEach((listener) => listener({ folder }));
+        broadcast(created, { folder });
       });
       pty.onExit((code) => {
         created.output.exit = code;
         created.output.ended = true;
-        created.listeners.forEach((listener) => listener({ exit: code }));
+        broadcast(created, { exit: code });
       });
       return id;
     },
@@ -76,7 +80,7 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       open.delete(id);
       if (!closing) return;
       closing.pty.kill();
-      if (!closing.output.ended) closing.listeners.forEach((listener) => listener({ exit: null }));
+      if (!closing.output.ended) broadcast(closing, { exit: null });
       closing.listeners.clear();
     },
     /** Calls `listener` with the output after offset `from` and the folder, then live output, folders and the exit; a closed terminal gets an exit at once. Returns the unsubscribe. */

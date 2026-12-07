@@ -1,5 +1,5 @@
 // The `/` and `@` list: a row per command, skill, subagent or file, then a quiet note. Floating it is a popover at the caret; narrow, part of the card.
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, Scroll, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Bot, FileText, SquareSlash, Sparkles, SquareTerminal } from "nsh-icon-lucide";
@@ -25,33 +25,19 @@ const icons: Record<Suggestion["kind"], string> = { file: FileText, agent: Bot, 
 const kinds: Record<Suggestion["kind"], string> = { file: "File", agent: "Subagent", skill: "Skill", command: "Command", builtin: "Command" };
 
 export function SuggestionList(props: { items: Suggestion[]; note?: string; highlighted: number; onChoose: (index: number) => void; label: string; floating: boolean }) {
-  let scrollTo: ((y: number) => void) | undefined;
-  // Row extents and scroll state, to keep the highlighted row in view.
-  const rows: { y: number; height: number }[] = [];
-  const view = signal({ height: 0, offset: 0 });
-  effect(() => {
-    const target = rows[props.highlighted];
-    const { height, offset } = view();
-    if (!target || !height) return;
-    if (target.y < offset) scrollTo?.(target.y);
-    else if (target.y + target.height > offset + height) scrollTo?.(target.y + target.height - height);
-  });
+  // `reveal` scrolls the list by just enough to show the highlighted row (docs/types: ViewRef.reveal, `nearest`).
+  const rows: ViewRef[] = [];
+  effect(() => rows[props.highlighted]?.reveal({ vertical: "nearest", animated: false }));
   const content = (
     <>
-      <Scroll
-        ref={(node) => (scrollTo = (y) => node.scrollTo({ y }))}
-        class="max-h-72"
-        keyboardShouldPersistTaps="always"
-        onLayout={({ bounds }) => view.update((now) => ({ ...now, height: bounds.size.height }))}
-        onScroll={({ offset }) => view.update((now) => ({ ...now, offset: offset.y }))}
-      >
+      <Scroll class="max-h-72" keyboardShouldPersistTaps="always">
         <Each of={props.items} key={(item) => item.id}>
           {(item, index) => (
             <Button
               accessibilityLabel={`${kinds[item().kind]} ${item().label}`}
               selected={index() === props.highlighted}
               onPress={() => props.onChoose(index())}
-              onLayout={({ bounds }) => (rows[index()] = { y: bounds.origin.y, height: bounds.size.height })}
+              ref={(node) => (rows[index()] = node)}
               class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 ${hover("hover:bg-hover")} ${press.fill()} selected:bg-selected ${focusRing}`}
             >
               <Icon icon={icons[item().kind]} size={iconSize.inline} class="text-muted-foreground" />

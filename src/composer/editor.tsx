@@ -21,9 +21,9 @@ import {
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "../ui/glyph";
 import { Bot, FileText } from "nsh-icon-lucide";
-import { takeFocusOnShow } from "../app/focus";
+import { takeFocusOnShow } from "../lib/focus";
 import { imageLimits } from "../host";
-import { sendKey } from "../settings/preferences";
+import { sendKey } from "../theme/preferences";
 import { iconSize } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
 import { type ComposerSuggestions, completions, listKeys } from "./completions";

@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { targetTokens } from "../settings/tokens";
+import { targetTokens } from "../theme/tokens";
 
 // The title row: the sidebar's, the conversation's (its header, New tab, the session's actions, Maximize) and the
 // secondary sidebar's (its tab, New tab, Maximize, its toggle). None may cover another or be cut off.

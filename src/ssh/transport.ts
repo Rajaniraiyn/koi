@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createHost } from "../host";
 import { agents, type Harnesses } from "../host/agents";
+import { parseJson } from "../lib/json";
 import { hostsAgents } from "../lib/traits";
 import { linesChannel } from "../sync/lines";
 import type { ReachOptions, SshMachine, Transport } from "../sync/machine";
@@ -64,7 +65,7 @@ export async function linkTo(target: string, options: LinkOptions = {}): Promise
 
 /** What the far Koi leaves for whoever reaches its machine (koi-lan's rendezvous, mode 0600): its port, secret and id. */
 const rendezvousSchema = z.object({ port: z.number().int(), secret: z.string(), id: z.string() });
-export type Rendezvous = z.infer<typeof rendezvousSchema>;
+type Rendezvous = z.infer<typeof rendezvousSchema>;
 
 /** The rendezvous of the Koi running on `link`'s machine (`$XDG_STATE_HOME/koi/lan.json`); fails when none runs there. */
 export async function readRendezvous(link: SshLink): Promise<Rendezvous> {
@@ -143,12 +144,4 @@ export function sshTransport({ ssh, harnesses = agents, controlDir }: { ssh?: Ss
       };
     },
   } satisfies Transport<SshMachine>;
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }

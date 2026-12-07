@@ -31,14 +31,15 @@ import { coarse } from "../lib/input";
 import { blurFilter, blurs, blurShader, shaderBlurs } from "../ui/material";
 import { structural } from "../ui/motion";
 import { stacked } from "../ui/space";
-import { atHome, closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "./nav";
+import { atHome } from "./nav";
+import { closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "../ui/sidebar-layout";
 
 /** How far the drawer's content travels, and the finger with it, of the width (ChatGPT's: about two fifths). */
 const reach = 0.42;
 /** How far ahead a flick carries the drawer when it decides open or shut (seconds of its release velocity). */
 const projection = 0.2;
 /** The drawer settles on the app's structural spring (`motion.ts`), as the panels' page does. */
-export const drawerSpring = structural;
+const drawerSpring = structural;
 
 /**
  * The page's blur, as steps of the progress: each a backdrop blur of `radius` (in full blurs), whole from `to` of the

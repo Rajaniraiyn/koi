@@ -1,14 +1,13 @@
 // Test-only app: the launcher of a session (wide) and of the bare workspace (narrow), over the echo harness.
 // "Tools" and "Agents" run turns that give it files and subagents to suggest.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import type { Panel } from "./index";
 import { offers } from "./kinds";
 import { Launcher } from "./launcher";
 
-const host = createHost("studio", "studio", echoHarnesses);
+const host = previewHost({ name: "studio" });
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const opened = signal<Panel>();

@@ -1,7 +1,8 @@
 import { expect, open, test, type TouchPointer } from "nsh/test";
 import base from "../../theme.json";
-import { familyTokens, targetTokens, asVars, compactTargets } from "../settings/tokens";
-import { look, themeOf } from "../settings/preferences";
+import { familyTokens, targetTokens, asVars, compactTargets } from "../theme/tokens";
+import { themeOf } from "../app/theme";
+import { look } from "../theme/preferences";
 import { family } from "./traits";
 import { coarse, hover, notePointer, pointer } from "./input";
 

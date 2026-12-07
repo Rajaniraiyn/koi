@@ -1,8 +1,9 @@
 // Test app: the feedback events fired by buttons, Sounds switched by one, and a wait whose phase shows as text.
+import "../app/theme";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { feedback, waitPhase } from "./feedback";
-import { setSounds, sounds } from "../settings/preferences";
+import { setSounds, sounds } from "../theme/preferences";
 import { Waiting } from "../panels/parts";
 
 const pending = signal(false);

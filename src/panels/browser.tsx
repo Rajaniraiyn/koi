@@ -1,5 +1,6 @@
 // The page shows on this device, not the session's machine: `pageUrl` maps the machine's `localhost` to its address
 // where known, otherwise `localhost` is this device, which the bar says.
+import { Empty } from "../ui/empty";
 import { Input } from "nsh/base";
 import { effect, type InputRef, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "../ui/glyph";
@@ -11,8 +12,8 @@ import { cells, conventions } from "../lib/traits";
 import { compact, Region } from "../ui/space";
 import { iconSize } from "../ui/scale";
 import { definePanel, newPanelId, type PanelProps } from "./kind";
-import { BarField, barInput, State } from "./parts";
-import { showsWait, waitPhase } from "../app/feedback";
+import { BarField, barInput } from "./parts";
+import { showsWait, waitPhase } from "../ui/feedback";
 import { paced } from "../ui/motion";
 
 export type BrowserData = { kind: "browser"; url: string; id: string };
@@ -202,14 +203,14 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
         <If when={shown()}>
           {(state) => (
             <View class="absolute inset-0 bg-background">
-              <State icon={TriangleAlert} title={state().title} detail={state().detail}>
+              <Empty icon={TriangleAlert} title={state().title} detail={state().detail}>
                 <View class="flex-row gap-2 pt-1">
                   <If when={available()}>
                     <Button label="Reload" icon={RotateCw} onPress={reload} />
                   </If>
                   <Button label="Open in browser" icon={ExternalLink} onPress={openOutside} />
                 </View>
-              </State>
+              </Empty>
             </View>
           )}
         </If>

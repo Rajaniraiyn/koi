@@ -13,7 +13,7 @@ import { effect, mount } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
 import { applies, menuOf, type MenuName, run } from "./src/app/commands";
 import { App } from "./src/app/shell";
-import { hosts } from "./src/sync/machines";
+import { hosts } from "./src/app/machines";
 import { hideMain, hidesOnClose, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
 import { menuBar as hasMenuBar, windowMaterial } from "./src/lib/traits";
@@ -43,13 +43,15 @@ const menuBar = (): MenuItem[] => [
 
 if (hasMenuBar) effect(() => Menu.setApplicationMenu(menuBar()));
 
+/** The main window opens at `opens`; it shrinks to a column narrow enough to stack as on a phone. */
+const mainSize = { opens: { width: 1180, height: 760 }, least: { width: 360, height: 420 } };
+
 mount(() => (
   <Window
     id="main"
     title="Koi"
-    defaultSize={{ width: 1180, height: 760 }}
-    // Small enough to snap to a narrow column, where the layout stacks as on a phone.
-    minSize={{ width: 360, height: 420 }}
+    defaultSize={mainSize.opens}
+    minSize={mainSize.least}
     restoreBounds
     titleBar={hiddenTitleBar()}
     backdrop={windowMaterial ? "sidebar" : undefined}

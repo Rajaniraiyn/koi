@@ -2,6 +2,7 @@
 import type { WebSocketChatTransportResponse } from "ai";
 import type { Actions, SessionInfo, TerminalEvent } from "../host";
 import type { AgentMessage } from "../host/messages";
+import type { Pairing } from "../host/pairing";
 
 export type Lists = { workspaces: string[]; sessions: SessionInfo[] };
 /** `id`: which Koi, however reached (`Host.id`); `address`: where the device reaches it (`Host.address`). */
@@ -52,9 +53,6 @@ export const actionNames = {
 } satisfies Record<keyof Actions, true>;
 
 export const remoteNames = { ...actionNames, hello: true, resume: true, followTerminal: true, unfollowTerminal: true } satisfies Record<keyof Remote, true>;
-
-export type Pairing = { address: string; code: string; expires: number };
-export type PairingFeed = { current(): Pairing | undefined; observe(listener: () => void): () => void };
 
 /** The AI SDK's `WebSocketChatTransport` frames. */
 export type StreamFrame = Extract<WebSocketChatTransportResponse, { type: "chunk" | "end" }>;

@@ -1,9 +1,8 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "linux", width: 1000, height: 700 } as const;
+import { desktop } from "../forms";
 
 test("the draft's workspace picker opens on a press", async () => {
-  const app = await open("./shell.preview.tsx", desktop);
+  const app = await open("./shell.preview.tsx", desktop.linux);
   await app.waitFor("label:Prompt");
   await app.press("role:button[Workspace]");
   await app.waitFor("text:Add workspace…");
@@ -12,7 +11,7 @@ test("the draft's workspace picker opens on a press", async () => {
 
 test("with a mouse, the workspace menu opens over the focused composer, which keeps editing under it", async () => {
   // No input listeners at its root: the press stays the desktop's mouse, so the anchored menu opens, not the sheet.
-  const app = await open("../conversation/conversation.preview.tsx", desktop);
+  const app = await open("../conversation/conversation.preview.tsx", desktop.linux);
   await app.waitFor("label:Prompt");
   await app.keyboard.press("a");
   await app.press("role:button[Workspace]");

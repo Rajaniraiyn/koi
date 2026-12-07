@@ -1,12 +1,12 @@
 import { expect, open, test } from "nsh/test";
 import { until } from "../sync/testing";
+import { desktop } from "../forms";
 
-const desktop = { platform: "macos", width: 1100, height: 720 } as const;
 const palette = "label:Command palette";
 
 /** The app on a desktop with /tmp added as a workspace: the system's folder dialog (a stand-in) chooses it. */
 async function withWorkspace() {
-  const app = await open("../../app.tsx", { ...desktop, modules: { "koi-folder-picker": { "FolderPicker.pick": () => "/tmp" } } });
+  const app = await open("../../app.tsx", { ...desktop.macos, modules: { "koi-folder-picker": { "FolderPicker.pick": () => "/tmp" } } });
   await app.press("role:button[Add workspace] >> nth=0");
   await app.waitFor("text:tmp");
   return app;
@@ -24,7 +24,7 @@ test("Mod+K toggles the palette, which lists workspaces and commands with their 
 });
 
 test("the query filters the rows, and Return runs the first match", async () => {
-  const app = await open("../../app.tsx", desktop);
+  const app = await open("../../app.tsx", desktop.macos);
   await app.keyboard.press("mod+k");
   await app.type("label:Search commands", "toggle side");
   await app.waitFor(`${palette} >> text:Toggle sidebar`);
@@ -66,7 +66,7 @@ test("every New session opens the draft: the palette's workspace row and Mod+N m
 const preview = "./command-palette.preview.tsx";
 
 test("the current session's commands, its permission modes as a list of their own, and commands used lately first", async () => {
-  const app = await open(preview, desktop);
+  const app = await open(preview, desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");

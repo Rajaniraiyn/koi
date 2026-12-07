@@ -14,10 +14,10 @@ import type { Mode } from "./palettes";
 import type { SizeClass } from "nsh";
 
 /** The type roles, each a size and its line height. */
-export const typeRoles = ["body", "label", "meta", "title", "headline", "display"] as const;
+const typeRoles = ["body", "label", "meta", "title", "headline", "display"] as const;
 export type TypeRole = (typeof typeRoles)[number];
 
-export interface FamilyTokens {
+interface FamilyTokens {
   /** Reading text: messages' chrome, rows, fields. */
   "text-body": number;
   "leading-body": number;
@@ -50,7 +50,7 @@ export interface FamilyTokens {
  * VS Code, Linear and Raycast (24-32pt controls, 16pt icons). The margins follow the window's width class as well
  * (`roomTokens`).
  */
-export interface TargetTokens {
+interface TargetTokens {
   /** Frames by kind: `control` an icon button, a field, a menu item (a transparent frame, so the whole target);
    * `button` a drawn button (filled or outlined: a dialog's, an approval's), Material's 40dp inside its 48dp target;
    * `control-sm` a small button or segment; `control-xs` a chip, a badge's button, a row's trailing action. */
@@ -66,6 +66,9 @@ export interface TargetTokens {
   /** Between the rows of one list group, so each selection and hover keeps its own shape: a finger's taller rows get a
    * little more air. */
   "row-gap": number;
+  /** A tree's row (a file tree): a pointer's dense rows, a finger's a little under its least target, which the tree row's own press never needs. `search` the least height of a search field (the command palette's). */
+  "tree-row": number;
+  search: number;
   /** How far past its frame a chip (`control-xs`) still takes a press: `(target - control-xs) / 2`. `slopFor` gives
    * any other frame's. */
   "hit-slop": number;
@@ -170,7 +173,7 @@ export const familyTokens: Record<Family, FamilyTokens> = {
 
 /** What one OS sets over its family's tokens: lengths (`FamilyTokens`' type roles, the radii, the hairline), the app's
  * font, and colors by mode. */
-export interface OsTokens {
+interface OsTokens {
   lengths?: Partial<FamilyTokens> & Partial<Record<"radius" | "radius-control" | "radius-pane" | "hairline", number>>;
   font?: string;
   colors?: Record<Mode, { selected: string }>;
@@ -235,6 +238,8 @@ const pointerTargets: TargetTokens = {
   row: 28,
   "row-lg": 44,
   "row-gap": 2,
+  "tree-row": 28,
+  search: 48,
   "hit-slop": 0,
   bar: 40,
   "bar-short": 32,
@@ -279,6 +284,8 @@ const touchTargets = (family: Family): TargetTokens => {
     row: target,
     "row-lg": 56,
     "row-gap": 4,
+    "tree-row": 40,
+    search: 52,
     "hit-slop": (target - chip) / 2,
     bar,
     "bar-short": short,

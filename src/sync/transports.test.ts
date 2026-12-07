@@ -1,11 +1,12 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
 import { messageOf } from "../lib/errors";
-import { type Admit, loopback, serve } from ".";
+import { type Admit, serve } from ".";
 import { linesChannel } from "./lines";
 import { type KoiMachine, SignInRequired } from "./machine";
 import { koiTransport } from "./transports";
 import { echoHarnesses, lineStream, until } from "./testing";
+import { loopback } from "./loopback";
 
 /** One Koi, on the network at "desk:1" while `up` (a code, then a token), and over SSH at "box" (its rendezvous secret, new each launch). */
 function koi() {

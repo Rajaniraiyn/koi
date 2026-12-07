@@ -8,7 +8,7 @@ import { keyboardFrame, lifecycle, token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
-import { look } from "../settings/preferences";
+import { look } from "../theme/preferences";
 import { cells, conventions, systemWindows } from "../lib/traits";
 import { bar, corners } from "./scale";
 import { short, stacked } from "./space";

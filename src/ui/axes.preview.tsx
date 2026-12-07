@@ -2,7 +2,7 @@
 // room (stacked or side by side, and a Region's own), the target tokens and hover follow the input in use.
 import { keymap, Text, View, mount, token } from "nsh";
 import { coarse, hardwareKeyboard, hover, inputListeners, noteKey, pointer } from "../lib/input";
-import "../settings/preferences";
+import "../app/theme";
 import { Button } from "nsh/base";
 import { control } from "./scale";
 import { compact, Region, short, stacked } from "./space";

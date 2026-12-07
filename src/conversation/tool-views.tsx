@@ -5,7 +5,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import type { ToolPart } from "../host/messages";
 import { countsOf } from "./file-changes";
 import { commandCard, command, diffs, fields, fileCard, files, hits, hitsOf, lines, ran, record, returned, shell, toolTitle, words } from "./tool-blocks";
-import { resolvePath, shortPath } from "./scope";
+import { resolvePath, shortPath } from "../lib/path";
 import { type Todo, TodoList } from "./todos";
 
 /** A call's row. `status` is news about a finished call (an exit code); `open` shows it expanded; `file` is its file; `card` its hover preview. */

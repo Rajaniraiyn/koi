@@ -4,6 +4,7 @@
 import type { HarnessV1Prompt, HarnessV1StartOptions, HarnessV1StreamPart } from "@ai-sdk/harness";
 import { type ChatTransport, generateId } from "ai";
 import { type ApprovalDecision, type Harness, isSubagentEvent, type PromptControl, type Session } from "../harness/define";
+import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 import { finishOf, known, repairOrder, subagentRuns, toChunks } from "./chunks";
 import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
@@ -169,11 +170,10 @@ function createTurn({ harness, open, prompt, model, permissionMode, startedAt }:
 function replayLog() {
   let chunks: AgentChunk[] = [];
   let ended = false;
-  let wake = () => {};
-  let changed = new Promise<void>((resolve) => (wake = resolve));
+  let changed = deferred<void>();
   const notify = () => {
-    wake();
-    changed = new Promise<void>((resolve) => (wake = resolve));
+    changed.resolve();
+    changed = deferred<void>();
   };
   return {
     get ended() {
@@ -194,7 +194,7 @@ function replayLog() {
       let index = 0;
       return new ReadableStream<AgentChunk>({
         async pull(controller) {
-          while (index >= kept.length && !ended) await changed;
+          while (index >= kept.length && !ended) await changed.promise;
           while (index < kept.length) controller.enqueue(kept[index++]);
           if (ended) controller.close();
         },

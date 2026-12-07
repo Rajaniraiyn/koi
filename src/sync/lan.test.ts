@@ -1,8 +1,8 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
 import { connect } from ".";
-import { listen } from "./server";
-import { openChannel } from "./websocket";
+import { listen } from "./pairing-server";
+import { openChannel } from "./transports";
 import { slowHarnesses } from "../harness/echo";
 import { echoHarnesses, until } from "./testing";
 

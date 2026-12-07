@@ -18,7 +18,8 @@ export const Input = (props: InputProps) => (
 export function SearchField(props: { value: string; onChange: (value: string) => void; placeholder: string; onLeave?: () => void; autoFocus?: boolean; class?: string }) {
   let input: InputRef | undefined;
   const focused = signal(false);
-  // Escape clears the field, then (empty) leaves it.
+  // Escape clears the field, then (empty) leaves it. A keymap binding, not `onKeyDown`: the key must beat the app's own Escape
+  // (tried: the focused Input's key never bubbles to a row's `onKeyDown`, so the search stayed).
   effect(() => {
     if (!focused()) return;
     return keymap.bind(

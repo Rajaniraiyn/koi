@@ -1,7 +1,9 @@
 import { expect, test } from "nsh/test";
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
-import { allowForSession, createClaudeCode, subagentSteps, toolResult } from "./claude-code";
+import type { SandboxSession } from "./sandbox";
+import { allowForSession, createClaudeCode } from "./claude-code";
+import { toolResult } from "./claude-content";
+import { subagentSteps } from "./claude-subagents";
 import { createNshSandbox } from "./sandbox";
 
 test("allowing for the session keeps Claude's suggestions to the session, or adds a rule for the tool", () => {

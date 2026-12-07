@@ -10,7 +10,7 @@
 // - Acting on a line is `Actions`: a right click's menu with a pointer, a long press's sheet with a finger. No swipes:
 //   a sideways swipe in the phone's drawer is the drawer's own (it closes it), and Android's lists of conversations
 //   take a held finger, not a swipe, for their actions. Delete asks first.
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, View } from "nsh";
 import { Icon } from "../ui/glyph";
 import { FolderPlus, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
@@ -29,7 +29,8 @@ import { Spinner } from "../ui/spinner";
 import { reveal } from "../ui/states";
 import { type } from "../ui/type";
 import { askForget, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
-import { addWorkspaceOn, folderName, severalMachines, type SessionState, sessionsIn, startIn, stateOf, urgency } from "./model";
+import { addWorkspaceOn, sameSessions, severalMachines, type SessionState, sessionsIn, startIn, stateOf, urgency } from "./model";
+import { nameOf } from "../lib/path";
 import { act, actionFor, connected, kinds } from "./machine";
 import { StateMark } from "./state-mark";
 
@@ -142,7 +143,7 @@ export function MachineSection(props: { machine: MachineEntry; named?: boolean }
 function Workspaces(props: { host: Host }) {
   const host = props.host;
   const scratch = scratchPath(host.home);
-  const hasScratch = () => host.sessions().some((session) => session.workspace === scratch);
+  const hasScratch = computed(() => host.sessions().some((session) => session.workspace === scratch));
   const offline = () => host.connected?.() === false;
   listed.update((all) => [...all, host]);
   cleanup(() => listed.update((all) => all.filter((each) => each !== host)));
@@ -167,12 +168,12 @@ function Workspaces(props: { host: Host }) {
 
 function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) {
   const host = props.host;
-  const name = props.scratch ? "No workspace" : folderName(props.path);
+  const name = props.scratch ? "No workspace" : nameOf(props.path);
   const key = placeKey(host, props.path);
   const searching = () => !!search().trim();
   const open = () => searching() || !isCollapsed(key);
   const all = signal(false);
-  const sessions = () => sessionsIn(host, props.path);
+  const sessions = computed(() => sessionsIn(host, props.path), { equals: sameSessions });
   const visible = () => (all() || searching() ? sessions() : sessions().slice(0, shownAtFirst));
   const start = () => startIn({ host, path: props.path, scratch: props.scratch });
   return (

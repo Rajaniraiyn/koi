@@ -11,9 +11,10 @@ import {
 } from "@ai-sdk/harness";
 import type { ToolSet } from "ai";
 import type { JSONObject, JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { SandboxSession } from "./sandbox";
 import type { z } from "zod";
-import { nested, type Subagent } from "../host/messages";
+import { nested, type Subagent } from "./subagent";
+import { deferred } from "../lib/deferred";
 
 export type Emit = (part: HarnessV1StreamPart) => void;
 
@@ -190,8 +191,7 @@ export function finishTurn(
  */
 export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
   let ended = false;
-  let resolve = () => {};
-  const done = new Promise<void>((settle) => (resolve = settle));
+  const { promise: done, resolve } = deferred<void>();
   let stopAgent = (_unread: string[]) => {};
   /** The host stopped it (perhaps before the adapter could say how to stop the agent), with these steers unread. */
   let stopping: string[] | undefined;

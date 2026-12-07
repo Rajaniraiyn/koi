@@ -18,6 +18,12 @@ use crate::{PtyEvent, decode, locked};
 /// Output chunks (up to `READ` bytes each) waiting for the engine before the program waits.
 const BACKLOG: usize = 64;
 
+/// The status as the `i32` JS gets. Windows statuses such as `0xC0000005` do not fit; they read as the negative they are
+/// as a signed value, the way `GetExitCodeProcess` is usually shown.
+fn exit_status(code: u32) -> i32 {
+    i32::from_ne_bytes(code.to_ne_bytes())
+}
+
 /// One read of the program's output: big enough that a burst (`cat` of a log) is few events.
 const READ: usize = 64 * 1024;
 
@@ -27,6 +33,9 @@ const INPUT_LIMIT: usize = 4 * 1024 * 1024;
 
 /// The smallest size a program is told: a hidden or collapsed view measures 0 or 1 cells, and a program redrawn
 /// at that size reflows its screen into the scrollback for good.
+///
+/// The TSX terminal panel applies the same floor before it asks for a resize: `minimum` in `src/panels/terminal.tsx`
+/// (`{ cols: 2, rows: 2 }`). Change them together.
 const MIN_COLS: u16 = 2;
 const MIN_ROWS: u16 = 2;
 
@@ -175,7 +184,7 @@ impl Terminal {
             drop(locked(&terminal).take());
             let _ = all_read.recv_timeout(Duration::from_millis(250));
             let code = match status {
-                Ok(status) if status.signal().is_none() => Some(status.exit_code() as i32),
+                Ok(status) if status.signal().is_none() => Some(exit_status(status.exit_code())),
                 _ => None,
             };
             let _ = events.send_blocking(PtyEvent { data: None, exited: true, code });
@@ -211,10 +220,10 @@ impl Terminal {
     /// Hangs up the program's whole session, as closing a terminal window does, so what it started goes too.
     pub fn kill(&self) {
         #[cfg(unix)]
-        if let Some(pid) = self.pid.filter(|_| !self.exited.load(Ordering::Acquire)) {
-            // SAFETY: `kill` takes numbers only; the child called `setsid`, so `pid` leads a group of its own.
+        if let Some(group) = self.pid.filter(|_| !self.exited.load(Ordering::Acquire)).and_then(crate::group_of) {
+            // SAFETY: `kill` takes numbers only; the child called `setsid`, so its pid leads a group of its own.
             unsafe {
-                libc::kill(-(pid as libc::pid_t), libc::SIGHUP);
+                libc::kill(group, libc::SIGHUP);
             }
         }
         let _ = locked(&self.killer).kill();

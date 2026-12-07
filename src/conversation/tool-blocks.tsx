@@ -2,7 +2,7 @@
 import { Scroll, token, Text, View } from "nsh";
 import { DiffView, TextView } from "nsh/base";
 import { type } from "../ui/type";
-import { display } from "../settings/preferences";
+import { display } from "../theme/preferences";
 import type { ToolPart } from "../host/messages";
 import { changesOf, Counts, type FileChange } from "./file-changes";
 import { replyImage } from "./message";

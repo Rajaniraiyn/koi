@@ -1,14 +1,16 @@
 import { z } from "zod";
 import type { Host } from "../host";
-import { persisted } from "../lib/persisted";
+import { persistedRecord } from "../lib/persisted";
 
-const drafts = persisted<Record<string, string>>("drafts", {}, z.record(z.string(), z.string()));
+// Keyed per session so a keystroke wakes that session's composer and sidebar row only; written a beat after the last one.
+const drafts = persistedRecord("drafts", z.string(), 300);
 
 const key = (host: Host, session: string) => `${host.id}\n${session}`;
 
-export const draftOf = (host: Host, session: string) => drafts()[key(host, session)] ?? "";
+export const draftOf = (host: Host, session: string) => drafts.get(key(host, session)) ?? "";
 
 export function setDraft(host: Host, session: string, text: string) {
-  const { [key(host, session)]: _, ...rest } = drafts();
-  drafts.set(text ? { ...rest, [key(host, session)]: text } : rest);
+  drafts.set(key(host, session), text || undefined);
+  // A cleared draft (sent, or emptied) is written at once.
+  if (!text) drafts.flush();
 }

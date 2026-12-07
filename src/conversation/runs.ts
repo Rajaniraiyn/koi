@@ -1,7 +1,7 @@
 import { isTextUIPart, isToolUIPart } from "ai";
-import { effect, signal } from "nsh";
-import type { Host } from "../host";
+import { busy, type Host } from "../host";
 import { type AgentPart, type SubagentRun, type SubagentStatus, statusOf, stepCalls } from "../host/messages";
+import { ticker } from "../ui/ticker";
 import { look } from "./tool-views";
 
 /** "8s", "1m 05s", "1h 15m". */
@@ -12,16 +12,10 @@ export const elapsed = (seconds: number) =>
       ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
       : `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 
-/** The time, refreshed each second while `active` holds. */
-export function ticking(active: () => boolean) {
-  const now = signal(Date.now());
-  effect(() => {
-    if (!active()) return;
-    const timer = setInterval(() => now.set(Date.now()), 1000);
-    return () => clearInterval(timer);
-  });
-  return now;
-}
+const second = ticker(1000);
+
+/** The time, refreshed each second while `active` holds, and the time it is read at otherwise. */
+export const ticking = (active: () => boolean) => () => (active() ? second() : Date.now());
 
 export function stepTitle(part: AgentPart, workspace?: string) {
   if (isTextUIPart(part)) return part.text.trim().split("\n", 1)[0].replace(/\*\*|__|`/g, "").replace(/^[#>\s]+/, "");
@@ -58,5 +52,5 @@ export function runFacts(run: SubagentRun, live: boolean, now: number, workspace
 export const stepsSaid = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
 export const runLive = (scope: { host: Host; session: string }, run: SubagentRun) => {
   const chat = scope.host.chat(scope.session);
-  return (chat.status === "streaming" || chat.status === "submitted") && chat.messages.at(-1)?.id === run.message.id;
+  return busy(chat.status) && chat.messages.at(-1)?.id === run.message.id;
 };

@@ -48,3 +48,14 @@ test("resting on a tick shows its prompt; a shared tick says how many more it st
   await app.waitFor("text:Prompt 60: Rename koi-host to host everywhere");
   await app.waitFor("text:and 2 more prompts");
 });
+
+test("a tick takes the keyboard's focus and jumps on Enter and Space", async () => {
+  const app = await open("./turn-rail.preview.tsx", { platform: "linux", width: 900, height: 600 });
+  await app.waitFor("text:Few: turn 4 of 4");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:Few: turn 1 of 4");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("space");
+  await app.waitFor("text:Few: turn 2 of 4");
+});

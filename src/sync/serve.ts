@@ -1,8 +1,9 @@
 import type { UIMessageChunk } from "ai";
 import type { LocalHost } from "../host";
-import { isWithin } from "../host/files";
+import { isWithin } from "../lib/path";
 import { answer, type Channel } from "./rpc";
-import { type Event, type Lists, type PairingFeed, refusal, type Remote, remoteNames } from "./protocol";
+import type { PairingFeed } from "../host/pairing";
+import { type Event, type Lists, refusal, type Remote, remoteNames } from "./protocol";
 
 /** Decides a hello: the token to reconnect with, or none for a wrong secret. `local`: the connection is from this machine's loopback. */
 export type Admit = (secret: string, local: boolean) => string | undefined;

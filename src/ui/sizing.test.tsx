@@ -1,9 +1,9 @@
 // The sizing audit: opens the main pages on a phone (Android, a finger) and on the desktops (a pointer), walks every
-// pressable and icon on screen, and checks them against the scale in `src/settings/tokens.ts`. It prints the spread it
+// pressable and icon on screen, and checks them against the scale in `src/theme/tokens.ts`. It prints the spread it
 // finds (each kind's sizes across pages), so a page that drifts from the scale shows up here before a user sees it.
 import { expect, open, test } from "nsh/test";
 import type { Platform, ViewLayout } from "nsh/test";
-import { targetTokens } from "../settings/tokens";
+import { targetTokens } from "../theme/tokens";
 import { opticalScales } from "./glyph";
 
 type App = Awaited<ReturnType<typeof open>>;

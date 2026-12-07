@@ -1,8 +1,9 @@
 // The chat's message type: `UIMessage` typed with every agent's tools, metadata and data parts.
 import type { DynamicToolUIPart, InferUIDataParts, InferUITools, ToolUIPart, UIMessage, UIMessageChunk } from "ai";
 import { z } from "zod";
-import type { claudeCodeTools } from "../harness/claude-code";
-import type { codexTools } from "../harness/codex";
+import type { claudeCodeTools } from "../harness/claude-tools";
+import type { codexTools } from "../harness/codex-tools";
+import { type Subagent, subagentSchema } from "../harness/subagent";
 
 /** Two tool sets as one: a name both declare takes either's types. */
 type Union<A, B> = { [K in keyof A | keyof B]: (K extends keyof A ? A[K] : never) | (K extends keyof B ? B[K] : never) };
@@ -40,30 +41,6 @@ export const metadataSchema = z.object({
     providerMetadata: providerMetadataSchema.optional(),
 });
 
-/**
- * A subagent's run: one `data-subagent` part per run, its `id` the tool call that started it, replaced in place as the
- * run goes. Its steps are the reply's own parts, marked with that call as parent (`parentOf`). Times are ms, host clock.
- */
-const subagentSchema = z.object({
-  /** Claude's `description`, Codex's agent path or nickname. */
-  description: z.string().optional(),
-  /** Claude's `subagent_type`, Codex's role. */
-  agentType: z.string().optional(),
-  prompt: z.string().optional(),
-  model: z.string().optional(),
-  /** `stopped`: interrupted, or its turn ended under it. */
-  status: z.enum(["running", "done", "failed", "stopped"]),
-  /** Runs on after its tool call returned (Claude's background agents). */
-  background: z.boolean().optional(),
-  startedAt: z.number(),
-  endedAt: z.number().optional(),
-  /** Progress line while it runs (Claude's `task_progress`). */
-  summary: z.string().optional(),
-  result: z.string().optional(),
-  error: z.string().optional(),
-  usage: z.object({ totalTokens: count, toolUses: count, durationMs: count }).optional(),
-});
-
 export const dataSchemas = {
   "file-change": z.object({ event: z.enum(["create", "modify", "delete"]), path: z.string() }),
   subagent: subagentSchema,
@@ -77,13 +54,9 @@ export type AgentMessage = UIMessage<AgentMetadata, AgentData, AgentTools>;
 export type AgentChunk = UIMessageChunk<AgentMetadata, AgentData>;
 export type AgentPart = AgentMessage["parts"][number];
 export type ToolPart = ToolUIPart<AgentTools> | DynamicToolUIPart;
-export type Subagent = z.infer<typeof subagentSchema>;
+export type { Subagent };
 /** A run whose turn ended while it ran is `background` (it may go on) or `stopped`. */
 export type SubagentStatus = Subagent["status"] | "background";
-
-/** How a subagent's step names its parent, in a tool part's `callProviderMetadata` or a text/reasoning part's `providerMetadata`. */
-type Nested = { koi: { parentToolCallId: string } };
-export const nested = (parentToolCallId: string): Nested => ({ koi: { parentToolCallId } });
 
 /** The tool call of the subagent `part` is a step of; none for the main agent's own. */
 export function parentOf(part: AgentPart): string | undefined {
@@ -118,11 +91,12 @@ export function subagentsIn(message: AgentMessage): SubagentRun[] {
 
 export const stepCalls = (run: SubagentRun) => run.steps.filter(isToolPart);
 
+/** What a finished call says of its run; a call still in flight says nothing. */
+const callStatus: Partial<Record<DynamicToolUIPart["state"], Subagent["status"]>> = { "output-error": "failed", "output-denied": "failed", "output-available": "done" };
+
 /** A run's record's status, else its call's; one still running after its turn ended is `background` or `stopped`. */
 export function statusOf(run: SubagentRun, live: boolean): SubagentStatus {
-  const status: Subagent["status"] =
-    run.info?.status ??
-    (run.call?.state === "output-error" || run.call?.state === "output-denied" ? "failed" : run.call?.state === "output-available" ? "done" : "running");
+  const status: Subagent["status"] = run.info?.status ?? (run.call ? callStatus[run.call.state] : undefined) ?? "running";
   if (status !== "running" || live) return status;
   return run.info?.background ? "background" : "stopped";
 }

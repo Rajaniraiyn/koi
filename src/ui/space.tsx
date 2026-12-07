@@ -40,6 +40,8 @@ export const ownWidths = {
   /** The launcher's tiles: a grid of two from the first, of three from the second. */
   launcherTwo: 400,
   launcherThree: 640,
+  /** The changes panel: from it the file list and the diff sit side by side. */
+  changesSplit: 760,
 } as const;
 
 const along = (length: number, threshold: number, was?: SizeClass): SizeClass => (length < threshold + (was === "compact" ? settle : 0) ? "compact" : "regular");
@@ -64,7 +66,7 @@ export const short = computed(() => windowClass().height === "compact");
 const Nearest = context<Accessor<Space>>(windowClass);
 
 /**
- * A view that measures itself and gives what it renders its own room: `sizeClass()` and `compact()` inside it read its
+ * A view that measures itself and gives what it renders its own room: `compact()` inside it reads its
  * size, not the window's (a dock, a split pane, a card). Until it is laid out it reports the room around it.
  */
 export function Region(props: ViewProps) {
@@ -89,10 +91,6 @@ export function Region(props: ViewProps) {
     </Nearest.Provider>
   );
 }
-
-/** The room of the nearest `Region` around the caller, else the window's. Call it in a component's body; read the
- * accessor in bindings. */
-export const sizeClass = (): Accessor<Space> => Nearest();
 
 /** Whether the nearest `Region` (else the window) is narrow. Call it in a component's body; read it in bindings. */
 export function compact(): Accessor<boolean> {

@@ -1,12 +1,12 @@
 // A session on a mirrored host whose connection the test drops and restores.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
-import { type Channel, connect, loopback, type Mirror, serve } from "../sync";
+import { type Channel, connect, type Mirror, serve } from "../sync";
+import { loopback } from "../sync/loopback";
 import { Conversation } from "./conversation";
 
-const host = createHost("desk", "desk", echoHarnesses);
+const host = previewHost({ name: "desk" });
 let server: Channel | undefined;
 const link = () => {
   const [here, there] = loopback();

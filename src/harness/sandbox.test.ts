@@ -9,7 +9,7 @@ test("commands split like a shell's, without running one", () => {
 });
 
 test("the sandbox runs the agent CLIs, and the Agent SDK talks to claude through it", async () => {
-  const app = await open("./probe.tsx", { platform: "linux" });
+  const app = await open("./probe.preview.tsx", { platform: "linux" });
   await app.waitFor("text:/^models/", { timeout: 60000 });
   await app.waitFor("text:/^codex/", { timeout: 30000 });
   const texts = app.texts();

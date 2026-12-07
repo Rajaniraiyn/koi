@@ -1,4 +1,5 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
+import { Empty } from "../ui/empty";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { Host } from "../host";
@@ -6,9 +7,8 @@ import { subagentRun, subagentsIn } from "../host/messages";
 import { StatusMark } from "../conversation/subagents";
 import { Work } from "../conversation/work";
 import { Glyph } from "../ui/glyph";
-import { iconSize } from "../ui/scale";
 import { definePanel, messagesIn, type Where } from "./kind";
-import { prose, State } from "./parts";
+import { prose } from "./parts";
 import { runFacts, runLive, stepsSaid, subagentStates, ticking } from "../conversation/runs";
 import { ToolScope } from "../conversation/scope";
 import { compact } from "../conversation/usage";
@@ -53,7 +53,7 @@ function Report(props: { result?: string; error?: string }) {
 
 export function SubagentPanel(props: Where & { panel: SubagentData }) {
   return (
-    <If when={props.session} else={<State icon={Bot} title="No session" detail="A subagent's work is in its session's conversation." />}>
+    <If when={props.session} else={<Empty icon={Bot} title="No session" detail="A subagent's work is in its session's conversation." />}>
       {(session) => <Run host={props.host} workspace={props.workspace} session={session()} panel={props.panel} />}
     </If>
   );
@@ -71,7 +71,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
   return (
     <If
       when={run()}
-      else={<State icon={Bot} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}
+      else={<Empty icon={Bot} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}
     >
       {(run) => {
         const facts = () => runFacts(run(), live(), now(), props.workspace);

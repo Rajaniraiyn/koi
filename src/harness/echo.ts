@@ -1,11 +1,17 @@
 // A harness that bills nothing, for tests and previews: echoes the prompt, then calls a bash tool that waits for approval.
 // A steer is taken in once the tool is answered. Commands: `/rename <title>`, `/fail`, `/exit` (non-zero exits), `/tools`
 // (one call of every other kind), `/agents` (a Claude and a Codex subagent), `/plan` (a to-do list). Results go through the real adapters' mapping.
-import { claudeCodeTools, claudePermissionModes, subagentSteps, toolResult as claudeResult } from "./claude-code";
+import { deferred } from "../lib/deferred";
+import { sleep } from "../lib/sleep";
+import { claudePermissionModes } from "./claude-code";
+import { toolResult as claudeResult } from "./claude-content";
+import { subagentSteps } from "./claude-subagents";
+import { claudeCodeTools } from "./claude-tools";
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { ClaudeCodeFinishMetadata } from "./claude-code";
-import { codexTools, toolResult as codexResult } from "./codex";
+import { toolResult as codexResult } from "./codex-items";
+import { codexTools } from "./codex-tools";
 import { defineHarness, type Emit, finishTurn, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
@@ -23,7 +29,6 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
   return {
     async promptTurn(options) {
       const { emit } = options;
-      let decide = (_answer: Answer) => {};
       const steers: { text: string; taken: () => void }[] = [];
       startTurn(options, "echo");
       const text = promptContent(options.prompt);
@@ -51,7 +56,8 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
       emit({ type: "tool-input-end", id: "c" });
       emit({ type: "tool-call", toolCallId: "c", toolName: "bash", input: `{"command":"ls"}`, providerExecuted: true });
       emit({ type: "tool-approval-request", approvalId: "a", toolCallId: "c" });
-      const done = new Promise<Answer>((resolve) => (decide = resolve)).then(async ({ approved, session }) => {
+      const { promise: decision, resolve: decide } = deferred<Answer>();
+      const done = decision.then(async ({ approved, session }) => {
         const stdout = [session ? "ran for the session" : "ran", mode === "default" ? "" : `in ${mode}`].filter(Boolean).join(" ");
         emit({ type: "tool-result", toolCallId: "c", toolName: "bash", result: approved ? { stdout, stderr: "", interrupted: false } : "denied", isError: !approved });
         if (planned) plan(emit, "p2", ["completed", "in_progress", "pending"]);
@@ -61,7 +67,7 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
         emit({ type: "text-end", id: "d" });
         for (const [index, { text, taken }] of steers.entries()) {
           taken();
-          await new Promise((resolve) => setTimeout(resolve)); // its steering-message comes first
+          await sleep(0); // its steering-message comes first
           emit({ type: "text-start", id: `s${index}` });
           emit({ type: "text-delta", id: `s${index}`, delta: `steered: ${text}` });
           emit({ type: "text-end", id: `s${index}` });
@@ -155,7 +161,7 @@ export const slow = (words = 20, pace = 25) =>
   defineHarness("slow", (start) => ({
     async promptTurn(options) {
       const { emit } = options;
-      const wait = () => new Promise((resolve) => setTimeout(resolve, pace));
+      const wait = () => sleep(pace);
       startTurn(options, "slow");
       const done = (async () => {
         emit({ type: "text-start", id: "t" });
@@ -186,10 +192,9 @@ export const slowHarnesses = (words?: number, pace?: number) => ({ "claude-code"
  * waits for approval) and Codex's spawned agent "s1" (which runs a command and ends), their steps a little apart.
  */
 function agents(emit: Emit, sessionId: string) {
-  const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+  const pause = (ms = 30) => sleep(ms);
   const steps = subagentSteps(emit, new Map());
-  let decide = (_approved: boolean) => {};
-  const answer = new Promise<boolean>((resolve) => (decide = resolve));
+  const { promise: answer, resolve: decide } = deferred<boolean>();
   const done = (async () => {
     emit({ type: "text-start", id: "t" });
     emit({ type: "text-delta", id: "t", delta: "Two agents will look." });
@@ -269,7 +274,7 @@ export const flood = (words = 3000, pace = 10, every = 150, fileLines = 400) =>
   defineHarness("flood", (start) => ({
     async promptTurn(options) {
       const { emit } = options;
-      const wait = () => new Promise((resolve) => setTimeout(resolve, pace));
+      const wait = () => sleep(pace);
       startTurn(options, "flood");
       const { blocks, file } = floodScript(words, every, fileLines);
       const done = (async () => {

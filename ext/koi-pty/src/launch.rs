@@ -200,7 +200,10 @@ mod tests {
         assert_eq!(locale_after(&[("LANG", "C")], &installed), [("LANG".into(), "C.UTF-8".into())]);
         assert_eq!(locale_after(&[("LANG", "de_DE.ISO-8859-1")], &["en_US.UTF-8"]), [("LANG".into(), "en_US.UTF-8".into())]);
         // `LC_ALL` outranks `LANG`: it is the one replaced.
-        assert_eq!(locale_after(&[("LANG", "en_US.UTF-8"), ("LC_ALL", "C")], &installed), [("LANG".into(), "en_US.UTF-8".into()), ("LC_ALL".into(), "C.UTF-8".into())]);
+        assert_eq!(
+            locale_after(&[("LANG", "en_US.UTF-8"), ("LC_ALL", "C")], &installed),
+            [("LANG".into(), "en_US.UTF-8".into()), ("LC_ALL".into(), "C.UTF-8".into())]
+        );
     }
 
     #[test]

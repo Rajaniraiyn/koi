@@ -1,10 +1,10 @@
 // Main pane over a free host: prompts get a few paragraphs, `/wait` runs until stopped; buttons seed and switch sessions.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Workspace } from "../app/workspace";
-import { requestComposerFocus } from "../app/focus";
+import { requestComposerFocus } from "../lib/focus";
 import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
-import { createHost } from "../host";
 import { openSession } from "../app/nav";
 import { Toasts } from "../ui/toast";
 import { chooseTarget } from "../sidebar/model";
@@ -32,7 +32,7 @@ const talk = defineHarness("talk", () => ({
   close() {},
 }), { models: async () => [{ id: "talk", label: "Talk" }] });
 
-const host = createHost("desk", "desk", { "claude-code": { harness: talk }, codex: { harness: talk } });
+const host = previewHost({ name: "desk", harnesses: { "claude-code": { harness: talk }, codex: { harness: talk } } });
 host.addWorkspace("/work");
 chooseTarget({ host, path: "/work" });
 

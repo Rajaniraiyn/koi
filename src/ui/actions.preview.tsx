@@ -1,5 +1,6 @@
 // Test app: an item with actions (a right click's menu, a long press's sheet), a "more" button over the same actions,
 // and a picker of one value; each choice is written below.
+import "../app/theme";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Copy, Pencil, Pin, Share, Shield, ShieldAlert, Trash2 } from "nsh-icon-lucide";

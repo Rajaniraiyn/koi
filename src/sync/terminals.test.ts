@@ -2,8 +2,9 @@ import { expect, test } from "nsh/test";
 import { createHost, type TerminalEvent } from "../host";
 import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
-import { type Admit, connect, loopback, serve } from ".";
+import { type Admit, connect, serve } from ".";
 import { echoHarnesses, until } from "./testing";
+import { loopback } from "./loopback";
 
 const admit: Admit = (secret) => (secret === "token" ? "token" : undefined);
 

@@ -1,10 +1,9 @@
 // A session's conversation over the echo harness.
+import { previewHost } from "../preview";
 import { mount, signal, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { Conversation } from "./conversation";
 
-const host = createHost("preview", "preview", echoHarnesses);
+const host = previewHost();
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 mount(() => (

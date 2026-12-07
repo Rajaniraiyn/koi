@@ -1,13 +1,13 @@
 import { expect, open, test } from "nsh/test";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
-import { accents, palettes } from "./palettes";
-import { themeOf, look } from "./preferences";
-
-const desktop = { platform: "macos", width: 1100, height: 760 } as const;
+import { accents, palettes } from "../theme/palettes";
+import { themeOf } from "../app/theme";
+import { look } from "../theme/preferences";
+import { desktop } from "../forms";
 
 test("Settings opens from the sidebar, switches the scheme and the accent, and closes", async () => {
-  const app = await open("../../app.tsx", desktop);
+  const app = await open("../../app.tsx", desktop.macos);
   await app.press("label:Settings");
   await app.waitFor("text:New sessions");
   for (const page of ["General", "Appearance", "Keyboard", "Claude Code", "Codex", "Devices", "About"]) expect(app.shows(`label:${page}`)).toBe(true);
@@ -30,7 +30,7 @@ test("Settings opens from the sidebar, switches the scheme and the accent, and c
 });
 
 test("General keeps what Return does and which notifications show", async () => {
-  const app = await open("../../app.tsx", desktop);
+  const app = await open("../../app.tsx", desktop.macos);
   await app.press("label:Settings");
   await app.waitFor("text:Send with");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
@@ -92,7 +92,7 @@ const preview = "./settings.preview.tsx";
 const prompt = "text:Why does the config test fail in CI?";
 
 test("Appearance's palette, sizes, line height, code font and density apply at once, and are kept for the next launch", async () => {
-  const app = await open(preview, desktop);
+  const app = await open(preview, desktop.macos);
   await app.waitFor("label:Preview");
   const saved = () => JSON.parse(app.storage().appearance ?? "{}");
   expect(app.spanStyle(prompt).fontSize).toBe(14);
@@ -112,7 +112,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   await app.press("label:Density >> text:Compact");
   await app.waitUntil(() => saved().density === "compact");
   // The next launch starts with them.
-  const again = await open(preview, { ...desktop, storage: app.storage() });
+  const again = await open(preview, { ...desktop.macos, storage: app.storage() });
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 16);
   expect(again.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#ffffff/i);
   // Reset gives back Koi's own.
@@ -122,7 +122,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
 });
 
 test("what the conversation and the sidebar show is kept with the preferences", async () => {
-  const app = await open(preview, desktop);
+  const app = await open(preview, desktop.macos);
   await app.waitFor("text:Conversation");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
   await app.press("label:Show steps opened");
@@ -197,7 +197,7 @@ test("kept settings of an older or newer Koi cost only their own unfit fields", 
     appearance: JSON.stringify({ scheme: "dark", palette: "midnight", proseSize: 99, accent: "blue", future: true }),
     preferences: JSON.stringify({ sendKey: "mod+enter", followUp: "never", notifyOn: { finished: false }, times: "off", unknown: 1 }),
   };
-  const app = await open(preview, { ...desktop, storage });
+  const app = await open(preview, { ...desktop.macos, storage });
   await app.waitFor("label:Preview");
   await app.waitUntil(() => app.spanStyle(prompt).fontSize === 14);
   // Kept again on the first change, the unfit fields as their defaults.
@@ -235,7 +235,7 @@ test("on a 390-point phone Settings lines up: titles, rows and the page's descri
 });
 
 test("a Mac's Settings keeps the Mac's look: labels in the HIG's 13-point body, beside their controls", async () => {
-  const app = await open(preview, desktop);
+  const app = await open(preview, desktop.macos);
   await app.waitFor("text:Line height");
   expect(app.spanStyle("text:Line height").fontSize).toBe(13);
   const label = app.layout("text:Line height");
@@ -271,7 +271,7 @@ test("a touch laptop keeps the density choice after a finger's tap, while its ta
 
 // Content/state: the chosen page's row keeps its fill under the pointer (`aria-selected:` outranks `hover:`).
 test("selection precedence: a hovered selected Settings row keeps the selection's fill", async () => {
-  const app = await open(preview, desktop);
+  const app = await open(preview, desktop.macos);
   await app.waitFor("text:Accent");
   const fill = (selector: string) => app.viewStyle(selector)?.backgroundColor ?? undefined;
   const selected = fill("role:button[Appearance]");
@@ -285,7 +285,7 @@ test("selection precedence: a hovered selected Settings row keeps the selection'
 });
 
 test("Sounds is off until switched on under Notifications; switching it on plays the clip once, quietly", async () => {
-  const app = await open("../../app.tsx", desktop);
+  const app = await open("../../app.tsx", desktop.macos);
   await app.press("label:Settings");
   await app.waitFor("label:Play sounds");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
@@ -297,4 +297,16 @@ test("Sounds is off until switched on under Notifications; switching it on plays
   const plays = app.audio().filter((call) => call.command === "play");
   expect(plays).toHaveLength(1);
   expect(plays[0].volume).toBeLessThan(1);
+});
+
+test("a page row of the list takes the keyboard's focus and opens on Enter and Space", async () => {
+  const app = await open(preview, { platform: "linux", width: 390, height: 844 });
+  await app.waitFor("label:Devices");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:Send with");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Devices");
+  await app.keyboard.press("space");
+  await app.waitFor("text:Send with");
 });

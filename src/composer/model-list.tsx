@@ -9,11 +9,10 @@
 import { effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
 import { ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
-import { type Agent, agentIds, agents } from "../host";
+import { type Agent, agentIcons, agentIds, agents } from "../host";
 import { cells } from "../lib/traits";
-import { feedback } from "../app/feedback";
+import { feedback } from "../ui/feedback";
 import { openSettings } from "../app/nav";
-import { agentIcons } from "../ui/brand-icons";
 import { ChoiceRow, ChoiceSection, QuietRow } from "../ui/picker";
 import { Tip } from "../ui/button";
 import { Glyph, Icon } from "../ui/glyph";

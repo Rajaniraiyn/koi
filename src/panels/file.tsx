@@ -1,21 +1,22 @@
 import { Clipboard, computed, effect, Image, Scroll, signal, Text, token, View } from "nsh";
+import { Empty } from "../ui/empty";
 import { Editor, type EditorRef, TextView } from "nsh/base";
 import { isToolUIPart } from "ai";
 import { Copy, ExternalLink, FilePen, FileQuestion, FileText, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { FileContent, Host } from "../host";
 import { queries } from "../host/queries";
-import { followLink, folderOf, nameOf, normalize, openExternally } from "../app/links";
-import { display } from "../settings/preferences";
+import { followLink, openExternally } from "../app/links";
+import { folderOf, nameOf, normalize, resolvePath, shortPath } from "../lib/path";
+import { display } from "../theme/preferences";
 import { Button, IconButton } from "../ui/button";
 import { notify } from "../ui/toast";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
 import { definePanel, messagesIn, type Where } from "./kind";
-import { PanelBar, prose, State, Waiting } from "./parts";
-import { showsWait, waitPhase } from "../app/feedback";
+import { PanelBar, prose, Waiting } from "./parts";
+import { showsWait, waitPhase } from "../ui/feedback";
 import { Segmented } from "../ui/segmented";
 import { changesOf } from "../conversation/file-changes";
-import { resolvePath, shortPath } from "../conversation/scope";
 
 type FileData = { kind: "file"; path: string; line?: number };
 
@@ -94,9 +95,9 @@ function FilePanel(props: Where & { panel: FileData }) {
         else={
           <If when={failure()} else={<Waiting phase={phase()} title="Opening…" slow={`Still reading it from ${props.host.name}…`} onRetry={file.refetch} />}>
             {(message) => (
-              <State icon={TriangleAlert} title={`Couldn't open ${nameOf(path())}`} detail={message()}>
+              <Empty icon={TriangleAlert} title={`Couldn't open ${nameOf(path())}`} detail={message()}>
                 <Button label="Try again" onPress={file.refetch} />
-              </State>
+              </Empty>
             )}
           </If>
         }
@@ -132,16 +133,16 @@ function Content(props: { content: FileContent; host: Host; workspace: string; p
       </If>
       <If when={binary()}>
         {(binary) => (
-          <State icon={FileQuestion} title="Binary file" detail={`${sizeLabel(binary().size)} · Koi shows text and images`}>
+          <Empty icon={FileQuestion} title="Binary file" detail={`${sizeLabel(binary().size)} · Koi shows text and images`}>
             <OpenOutside host={props.host} path={props.path} />
-          </State>
+          </Empty>
         )}
       </If>
       <If when={large()}>
         {(large) => (
-          <State icon={FileQuestion} title="Too large to preview" detail={`${sizeLabel(large().size)} · Koi previews files up to ${sizeLabel(large().limit)}`}>
+          <Empty icon={FileQuestion} title="Too large to preview" detail={`${sizeLabel(large().size)} · Koi previews files up to ${sizeLabel(large().limit)}`}>
             <OpenOutside host={props.host} path={props.path} />
-          </State>
+          </Empty>
         )}
       </If>
     </>

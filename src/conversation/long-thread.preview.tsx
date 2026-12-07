@@ -6,10 +6,11 @@
 // streamed reply ("words,pace,every,fileLines", as `stream.preview.tsx`). "Report" puts in storage `calls`: the
 // longest JS calls since "Reset", by how late a 10 ms beat ran (NSH cuts a call off at 2 s). `reads` counts, by turn,
 // the reads of each turn's reply.
+import { previewHost } from "../preview";
 import { computed, mount, signal, Storage, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { flood } from "../harness/echo";
-import { createHost, type Host } from "../host";
+import type { Host } from "../host";
 import type { ChatView } from "../host/chat-state";
 import type { AgentMessage } from "../host/messages";
 import { Conversation } from "./conversation";
@@ -49,7 +50,7 @@ function read(turn: number) {
 
 /** One finished turn of a flood reply (its user message and reply), through the real pipeline. */
 async function templateTurn(script: ReturnType<typeof flood>) {
-  const host = createHost("template", "template", { "claude-code": { harness: script }, codex: { harness: script } });
+  const host = previewHost({ name: "template", harnesses: { "claude-code": { harness: script }, codex: { harness: script } } });
   const id = await host.createSession("/work");
   await host.send(id, "template");
   await new Promise<void>((resolve) => {
@@ -82,7 +83,7 @@ const turnAt = (n: number, template: AgentMessage[]): AgentMessage[] =>
 const turnsBetween = (from: number, to: number) =>
   Array.from({ length: to - from }, (_, at) => from + at).flatMap((n) => turnAt(n, everyTool || n === olderTurns + historyTurns - marked ? withTools : plain));
 
-const host = createHost("preview", "preview", { "claude-code": { harness: flood(words, pace, every, fileLines) }, codex: { harness: flood(words, pace, every, fileLines) } });
+const host = previewHost({ harnesses: { "claude-code": { harness: flood(words, pace, every, fileLines) }, codex: { harness: flood(words, pace, every, fileLines) } } });
 const session = await host.createSession("/work");
 const older = signal(turnsBetween(olderTurns, olderTurns + historyTurns));
 const paged = signal(0);

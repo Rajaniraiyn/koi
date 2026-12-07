@@ -1,11 +1,11 @@
 import { Text, token, View } from "nsh";
 import { RotateCw } from "nsh-icon-lucide";
-import { type WaitPhase } from "../app/feedback";
+import { type WaitPhase } from "../ui/feedback";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/glyph";
 import { Spinner } from "../ui/spinner";
 import type { JSX } from "nsh/jsx-runtime";
-import { proseText } from "../settings/preferences";
+import { proseText } from "../theme/preferences";
 import { paced } from "../ui/motion";
 import { buttonHeight, concentric, iconSize, small } from "../ui/scale";
 import { type } from "../ui/type";
@@ -34,17 +34,8 @@ export const BarField = (props: { icon: string; trailing?: JSX.Element; children
 );
 export const barInput = `h-full min-w-0 flex-1 bg-transparent pr-2 ${type.body} text-foreground placeholder:text-faint`;
 
-export const State = (props: { icon?: string; title: string; detail?: string; children?: JSX.Element }) => (
-  <View class="flex-1 items-center justify-center gap-(--space-gap) p-(--space-inset)">
-    <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.hero} class="text-faint" />}</If>
-    <Text class={`text-center ${type.label} font-medium text-foreground`}>{props.title}</Text>
-    <If when={props.detail}>{(detail) => <Text class={`text-center ${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
-    {props.children}
-  </View>
-);
-
 /**
- * A panel's wait, by its phase (`waitPhase` in `src/app/feedback.ts`): nothing drawn while `quiet`, then `title` over a
+ * A panel's wait, by its phase (`waitPhase` in `src/ui/feedback.ts`): nothing drawn while `quiet`, then `title` over a
  * spinner, fading in; from `slow` a line says so; once `late`, Try again (`onRetry`). Every part keeps its room from the
  * start (the slow line's and the button's are reserved, empty), so nothing moves as the wait grows, and it fills the
  * room the content takes, so nothing moves when that arrives.

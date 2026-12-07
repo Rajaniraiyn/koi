@@ -3,21 +3,20 @@ import { ColorPicker, ColorSwatch, TextView } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
 import base from "../../theme.json";
-import { feedback } from "../app/feedback";
-import { os } from "../lib/traits";
-import { compact } from "../ui/space";
+import { feedback } from "../ui/feedback";
+import { cells, os } from "../lib/traits";
+import { compact, stacked } from "../ui/space";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/states";
 import { iconSize } from "../ui/scale";
-import { accentOf, accents, type Mode, paletteOf, type Palette, palettes } from "./palettes";
-import { ChoiceRow, MenuRow, Row, Section, SwitchRow, Tiles } from "./parts";
+import { accentOf, accents, type Mode, paletteOf, type Palette, palettes } from "../theme/palettes";
+import { SegmentedRow, MenuRow, Row, Section, SwitchRow, Tiles } from "./parts";
 import {
   codeFonts,
   codeSizes,
   densityChoices,
   display,
   look,
-  paneChoices,
   proseLeading,
   proseSizes,
   resetLook,
@@ -25,7 +24,10 @@ import {
   setDisplay,
   setLook,
   typeChoices,
-} from "./preferences";
+} from "../theme/preferences";
+
+/** The main pane's inset and the conversation's width matter only side by side: a stacked page is the window. */
+const paneChoices = () => !cells && !stacked();
 
 const schemes: { id: Scheme; label: string; icon: string }[] = [
   { id: "system", label: "System", icon: SunMoon },
@@ -195,7 +197,7 @@ export function Appearance() {
       <If when={typeChoices}>
         <Section title="Text" detail={systemTextSize[os] ? `Sizes grow with your system's text size (${systemTextSize[os]}).` : undefined}>
           <MenuRow label="Reply text size" detail="The conversation's text." options={points(proseSizes)} value={String(look().proseSize)} onChange={(size) => setLook({ proseSize: Number(size) })} />
-          <ChoiceRow
+          <SegmentedRow
             label="Line height"
             options={[
               { id: "comfortable", label: "Relaxed" },
@@ -211,7 +213,7 @@ export function Appearance() {
         </Section>
         <Section title="Layout">
           <If when={densityChoices()}>
-            <ChoiceRow
+            <SegmentedRow
               label="Density"
               detail="The height of rows, buttons and fields."
               options={[
@@ -223,7 +225,7 @@ export function Appearance() {
             />
           </If>
           <If when={paneChoices()}>
-            <ChoiceRow
+            <SegmentedRow
               label="Main pane"
               detail="Inset as an island on the window, or flush beside the sidebar, edge to edge."
               options={[
@@ -234,7 +236,7 @@ export function Appearance() {
               onChange={(pane) => setLook({ pane })}
             />
           </If>
-          <ChoiceRow
+          <SegmentedRow
             label="Corners"
             detail="How round buttons, cards and the pane are."
             options={[
@@ -246,7 +248,7 @@ export function Appearance() {
             onChange={(corners) => setLook({ corners })}
           />
           <If when={paneChoices()}>
-            <ChoiceRow
+            <SegmentedRow
               label="Conversation width"
               detail="How wide replies and the composer grow in a large window."
               options={[
@@ -263,7 +265,7 @@ export function Appearance() {
         <SwitchRow label="Show steps opened" detail="A turn's commands, edits and searches, instead of a summary." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
         <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
         <SwitchRow label="Wrap long lines" detail="In diffs and files, rather than scrolling sideways." checked={display().wrapLines} onChange={(wrapLines) => setDisplay({ wrapLines })} />
-        <ChoiceRow
+        <SegmentedRow
           label="Diff layout"
           detail="Split where the panel is wide enough."
           options={[
@@ -275,7 +277,7 @@ export function Appearance() {
         />
       </Section>
       <Section title="Sidebar">
-        <ChoiceRow
+        <SegmentedRow
           label="Session times"
           detail={times[display().times]}
           options={[

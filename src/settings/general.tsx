@@ -2,18 +2,17 @@ import { keymap, Text, View } from "nsh";
 import { Icon } from "../ui/glyph";
 import { RotateCw } from "nsh-icon-lucide";
 import { PermissionPicker } from "../composer/permission-picker";
-import { type Agent, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
+import { type Agent, agentIcons, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
 import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
-import { hosts } from "../sync/machines";
+import { hosts } from "../app/machines";
 import { askToNotify } from "../app/notify";
-import { offersSounds, playClip } from "../app/feedback";
-import { agentIcons } from "../ui/brand-icons";
+import { offersSounds, playClip } from "../ui/feedback";
 import { Button } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize, tiny } from "../ui/scale";
-import { ChoiceRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
-import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey, setSounds, sounds } from "./preferences";
+import { SegmentedRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
+import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey, setSounds, sounds } from "../theme/preferences";
 import { defaultModelOf, modelCatalog, type CatalogModel } from "../composer/models";
 
 const needsDesktop = "Agents run on a desktop; connect to one under Devices.";
@@ -27,7 +26,7 @@ export function General() {
       <Section title="Composer">
         {/* A soft keyboard's Return adds a line: Send is the button. */}
         <If when={hardwareKeyboard()}>
-          <ChoiceRow
+          <SegmentedRow
             label="Send with"
             detail={`${keymap.label(sendKey() === "enter" ? "shift+enter" : "enter")} adds a line`}
             options={[
@@ -38,7 +37,7 @@ export function General() {
             onChange={setSendKey}
           />
         </If>
-        <ChoiceRow
+        <SegmentedRow
           label="Follow-ups"
           detail={`${followUp() === "steer" ? "A prompt sent while the agent works joins its turn" : "A prompt sent while the agent works waits for its turn to end"}.${hardwareKeyboard() ? ` ${keymap.label("alt+enter")} does the other.` : ""}`}
           options={[

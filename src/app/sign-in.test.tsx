@@ -1,9 +1,8 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "linux", width: 900, height: 700 } as const;
+import { desktop } from "../forms";
 
 test("a machine asking to sign in shows ssh's terminal in a sheet, takes the keys, and closes once the sign-in is over", async () => {
-  const app = await open("./sign-in.preview.tsx", desktop);
+  const app = await open("./sign-in.preview.tsx", desktop.linux);
   await app.waitFor("label:Sign in");
   expect(app.shows("text:Sign in to desk")).toBe(true);
   // The terminal is bound to the pty: its output is drawn, its size told to it.
@@ -19,7 +18,7 @@ test("a machine asking to sign in shows ssh's terminal in a sheet, takes the key
 });
 
 test("a dismissed sheet stays away until the machine asks with a new terminal", async () => {
-  const app = await open("./sign-in.preview.tsx", desktop);
+  const app = await open("./sign-in.preview.tsx", desktop.linux);
   await app.waitFor("label:Sign-in terminal");
   await app.press("role:button[Cancel]");
   await app.waitFor("label:Sign-in terminal", { state: "gone" });

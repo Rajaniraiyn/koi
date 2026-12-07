@@ -1,13 +1,7 @@
 // An AI SDK sandbox on an SSH machine, like src/harness/sandbox.ts here. Commands run through the far `sh`; files cross
 // as base64 lines, so the machine needs only a POSIX shell and core utilities (GNU or BSD).
-import type {
-  Experimental_SandboxProcess as SandboxProcess,
-  Experimental_SandboxSession as SandboxSession,
-  Experimental_SandboxSpawnOptions as SpawnOptions,
-  Experimental_SandboxSpawnOptionsWithStdin as SpawnWithStdin,
-  Experimental_SandboxSpawnOptionsWithoutStdin as SpawnWithoutStdin,
-  Experimental_WritableSandboxProcess as WritableProcess,
-} from "@ai-sdk/provider-utils";
+import type { SandboxProcess, SandboxSession, SpawnOptions, SpawnWithStdin, SpawnWithoutStdin, WritableProcess } from "../harness/sandbox";
+import { deferred } from "../lib/deferred";
 import type { ChildStream } from "../native/child";
 import { finished, type SshLink } from "./link";
 import { fromNulLine, nulAsLines, quote, script, tiedToChannel } from "./remote";
@@ -45,8 +39,7 @@ export function sshSandbox(link: SshLink, home: string) {
     const file = quote(at(path));
     const child = await link.exec(["sh", "-c", `[ -f ${file} ] && [ -r ${file} ] || exit 3\necho ok\nbase64 < ${file} | fold -w 76`], { cwd: home });
     child.end();
-    let found = (_: boolean) => {};
-    const there = new Promise<boolean>((resolve) => (found = resolve));
+    const { promise: there, resolve: found } = deferred<boolean>();
     const bytes = new ReadableStream<Uint8Array>({
       start(controller) {
         let header = true;

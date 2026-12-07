@@ -2,10 +2,9 @@
 // `ModelBrowser` in a popover sized to the window (flipping above or below, its list scrolling in a short one); for a
 // finger in a compact room, `ModelSections` in the sheet. A started session keeps its agent.
 import { signal, Text, View } from "nsh";
-import { agents, type Agent } from "../host";
-import { focusComposer } from "../app/focus";
-import { agentIcons } from "../ui/brand-icons";
-import { appKey } from "../ui/app-keys";
+import { agentIcons, agents, type Agent } from "../host";
+import { focusComposer } from "../lib/focus";
+import { appKey } from "../lib/keys";
 import { MenuTrigger } from "../ui/menu";
 import { ChoiceSurface, PickerBody, popoverHeight } from "../ui/picker";
 import { control, iconSize } from "../ui/scale";

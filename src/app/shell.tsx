@@ -12,12 +12,13 @@ import { Window } from "nsh/desktop";
 import type { Host } from "../host";
 // Side effect on purpose: address.ts exports nothing, it mirrors the shown page into the web URL fragment once loaded.
 import "./address";
-import { hostById, hosts } from "../sync/machines";
-import { requestComposerFocus } from "./focus";
+import { hostById, hosts } from "./machines";
+import { requestComposerFocus } from "../lib/focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { atHome, closeSettings, dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, pages, picking, reopenLastSession, type Route, settingsOpen, shown, sidebarDocked, sidebarWidth, shownSession, watchUnread } from "./nav";
+import { atHome, closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shown, shownSession, watchUnread } from "./nav";
+import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarWidth } from "../ui/sidebar-layout";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
 import { conventions, inPage, systemWindows, windowMaterial } from "../lib/traits";
@@ -39,6 +40,7 @@ import { IconButton } from "../ui/button";
 import { DrawerMenu } from "../ui/icons";
 import { ownWidths, stacked } from "../ui/space";
 import { type DrawerSwipe, SessionsDrawer } from "./sessions-drawer";
+import "./theme";
 
 const openDrawer = () => drawerOpen.set(true);
 
@@ -141,6 +143,9 @@ function Page(props: { route: Route; swipe: DrawerSwipe }) {
   }
 }
 
+/** Settings' window size: it opens at `opens`, and shrinks to a page's list and `least` high. */
+const settingsSize = { opens: { width: 880, height: 640 }, least: 420 };
+
 /** Settings' window, owned by the main one, where the OS opens windows. */
 const SettingsWindow = () => (
   <Window
@@ -149,8 +154,8 @@ const SettingsWindow = () => (
     parent="main"
     open={settingsOpen()}
     onOpenChange={({ open }) => !open && closeSettings()}
-    defaultSize={{ width: 880, height: 640 }}
-    minSize={{ width: ownWidths.settingsList, height: 420 }}
+    defaultSize={settingsSize.opens}
+    minSize={{ width: ownWidths.settingsList, height: settingsSize.least }}
     defaultPosition="parentCenter"
     restoreBounds
     titleBar={hiddenTitleBar()}

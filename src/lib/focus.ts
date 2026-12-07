@@ -1,7 +1,7 @@
 // Composer focus: desktops, the web and terminals keep it in the composer; touch screens raise
 // the keyboard only when the user asks for a new prompt or keeps typing as a draft becomes its session.
 import type { InputRef } from "nsh";
-import { hardwareKeyboard } from "../lib/input";
+import { hardwareKeyboard } from "./input";
 
 /** What the composer registers: its text area, focused with the caret at the end. */
 type Focusable = Pick<InputRef, "focus">;

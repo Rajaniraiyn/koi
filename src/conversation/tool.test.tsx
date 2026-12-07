@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { lineCounts } from "./file-changes";
-import { resolvePath, shortPath } from "./scope";
+import { resolvePath, shortPath } from "../lib/path";
 
 // The echo agent's `/exit` and `/tools` run each kind of call once, their results mapped by the real adapters.
 const run = async (prompt: string) => {

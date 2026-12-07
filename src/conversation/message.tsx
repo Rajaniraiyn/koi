@@ -3,7 +3,7 @@ import { TextView } from "nsh/base";
 import { MessageImages } from "../composer/attachments";
 import type { AgentMessage } from "../host/messages";
 import { type } from "../ui/type";
-import { proseText } from "../settings/preferences";
+import { proseText } from "../theme/preferences";
 import { untaken, type Words as SegmentWords } from "./segments";
 import { textOf } from "./turns";
 

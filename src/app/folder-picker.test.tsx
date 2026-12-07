@@ -1,9 +1,8 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "macos", width: 1000, height: 700 } as const;
+import { desktop } from "../forms";
 
 test("Tab in the path completes a folder's name when there is one to complete", async () => {
-  const app = await open("./folder-picker.preview.tsx", desktop);
+  const app = await open("./folder-picker.preview.tsx", desktop.macos);
   await app.waitFor("text:projects");
   await app.clear("label:Path");
   await app.type("label:Path", "/home/me/pro");
@@ -12,7 +11,7 @@ test("Tab in the path completes a folder's name when there is one to complete", 
 });
 
 test("Tab with nothing to complete leaves the path for the folders, as Tab does anywhere", async () => {
-  const app = await open("./folder-picker.preview.tsx", desktop);
+  const app = await open("./folder-picker.preview.tsx", desktop.macos);
   await app.waitFor("text:projects");
   await app.clear("label:Path");
   await app.type("label:Path", "/home/me/zzz");
@@ -40,10 +39,10 @@ test("for a finger in a compact room it is a sheet whose header holds Add and th
 });
 
 // Input: the path takes the focus as the picker opens only while a hardware keyboard types, so a phone's soft keyboard
-// does not rise over the folders (and a phone with a keyboard, or a desktop, types at once).
+// does not rise over the folders (and a phone with a keyboard, or a desktop.macos, types at once).
 test("the path is focused on opening where a hardware keyboard types, not on a phone with only its soft keyboard", async () => {
   // A key goes to the focused input, if there is one.
-  const mac = await open("./folder-picker.preview.tsx", desktop);
+  const mac = await open("./folder-picker.preview.tsx", desktop.macos);
   await mac.waitFor("text:projects");
   const was = mac.value("label:Path");
   await mac.keyboard.press("x");

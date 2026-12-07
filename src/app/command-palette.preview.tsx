@@ -1,7 +1,6 @@
 // Test-only app: sidebar, main pane and command palette over the echo harness, with one workspace.
+import { previewHost } from "../preview";
 import { mount, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { entryOf } from "../sidebar/machine";
 import { MachineSection } from "../sidebar/rows";
 import { Sidebar } from "../sidebar/sidebar";
@@ -10,7 +9,7 @@ import { Toasts } from "../ui/toast";
 import { CommandPalette } from "./command-palette";
 import { Workspace } from "./workspace";
 
-const host = createHost("preview", "preview", echoHarnesses);
+const host = previewHost();
 host.addWorkspace("/work");
 mount(() => (
   <View class="flex-1 flex-row bg-background">

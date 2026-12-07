@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import base from "../../theme.json";
 
-// The OS token layer (src/settings/tokens.ts `osTokens`), measured on each desktop OS in the same 1100×800 window, so
+// The OS token layer (src/theme/tokens.ts `osTokens`), measured on each desktop OS in the same 1100×800 window, so
 // only the OS changes: its type roles, its radii and hairline, its selection, and the neutral selection a window shows
 // without the focus. Sources: Apple's HIG (macOS built-in text styles), Fluent 2 (Windows type ramp, Windows 11
 // geometry); Linux is one neutral baseline.

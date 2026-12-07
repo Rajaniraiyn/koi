@@ -36,18 +36,18 @@ import {
   Trash2,
   X,
 } from "nsh-icon-lucide";
-import { agents, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
-import { hosts, pairing } from "../sync/machines";
+import { agents, agentIds, busy, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { hosts, pairing } from "./machines";
 import { conversationPlace, dockControls, moveConversation, newPanelId, openInShown, toggleDock, toggleTerminal } from "../panels";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
-import { appKey, composerKey } from "../ui/app-keys";
+import { appKey, composerKey, keys } from "../lib/keys";
 import { toggleSteps } from "../conversation/disclosure";
 import { noteKey } from "../lib/input";
 import { inPage, menuBar } from "../lib/traits";
 import { chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
-import { keys } from "./keys";
-import { closeSession, openSession, openSettings, pairingDialog, shown, shownSession, toggleSidebar } from "./nav";
+import { closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
+import { toggleSidebar } from "../ui/sidebar-layout";
 
 /** macOS's menus that hold commands. */
 export type MenuName = "Koi" | "File" | "View" | "Session" | "Help";
@@ -117,7 +117,6 @@ function onSession(
   };
 }
 
-const busy = (session: SessionInfo) => session.status === "submitted" || session.status === "streaming";
 const docked = () => !!dockControls();
 
 export const registry: Command[] = [
@@ -149,7 +148,7 @@ export const registry: Command[] = [
     when: (host, session) => host.chat(session.id).messages.length > 0,
     run: (host, session) => toggleSteps({ host, session: session.id }),
   }),
-  onSession({ id: "stop", title: "Stop the agent", icon: Square, keywords: ["cancel", "interrupt"], shortcut: keys.stop, menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session), run: (host, session) => host.stop(session.id) }),
+  onSession({ id: "stop", title: "Stop the agent", icon: Square, keywords: ["cancel", "interrupt"], shortcut: keys.stop, menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session.status), run: (host, session) => host.stop(session.id) }),
   onSession({
     id: "model",
     title: "Change model…",

@@ -15,7 +15,7 @@ export type Step = ToolPart | ReasoningUIPart;
 export type Words = { key: string; kind: "text"; text: string; streaming: boolean; part: AgentPart };
 export type Steer = { key: string; kind: "steer"; text: string; part: AgentPart };
 /** `alone`: never grouped with its neighbours (see `standsAlone`). */
-export type Atom = Words | Steer | { key: string; kind: "step"; step: Step; alone: boolean };
+type Atom = Words | Steer | { key: string; kind: "step"; step: Step; alone: boolean };
 export type Segment = Words | Steer | { key: string; kind: "work"; steps: Step[] };
 
 export const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";

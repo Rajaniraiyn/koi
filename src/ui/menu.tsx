@@ -5,7 +5,7 @@ import { Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { ChevronDown } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { focusComposer } from "../app/focus";
+import { focusComposer } from "../lib/focus";
 import { type Action, type ActionGroup, ActionAnchor, Actions, ActionsMenu, systemItems } from "./actions";
 import { Glyph, Icon } from "./glyph";
 import { control, iconSize } from "./scale";

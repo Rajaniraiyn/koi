@@ -20,6 +20,13 @@ use nsh_core::prelude::*;
 
 pub use child::{Child, ChildEvent};
 
+/// The `kill` target for the process group `pid` leads (a negative pid). `None` when `pid` is no pid here: signalling
+/// the wrapped negative of it would reach some other group.
+#[cfg(unix)]
+fn group_of(pid: u32) -> Option<libc::pid_t> {
+    libc::pid_t::try_from(pid).ok().map(|pid| -pid)
+}
+
 /// What `koi-pty` exports to TSX.
 #[native_module("koi-pty")]
 fn native(registry: &mut Registry) {
@@ -137,7 +144,7 @@ fn coalesce(first: PtyEvent, events: &async_channel::Receiver<PtyEvent>) -> PtyE
 
 /// Locks `mutex`, ignoring poisoning: a panicked holder leaves no half-done state here.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The error where nothing of `what` runs.
@@ -303,7 +310,8 @@ mod tests {
             events_until_exit(&events);
             // The sleep is not the shell's child process alone: it left with the group (a zombie awaiting init does not count).
             let gone = || {
-                let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|stat| stat.rsplit(") ").next().and_then(|rest| rest.chars().next()));
+                let state =
+                    std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|stat| stat.rsplit(") ").next().and_then(|rest| rest.chars().next()));
                 state.is_none_or(|state| state == 'Z')
             };
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);

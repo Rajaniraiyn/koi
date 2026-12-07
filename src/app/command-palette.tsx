@@ -7,19 +7,18 @@ import { Icon } from "../ui/glyph";
 import { Folder, FolderPlus, MessageSquare, MessageSquareDashed, Search } from "nsh-icon-lucide";
 import { z } from "zod";
 import { agents } from "../host";
+import { nameOf } from "../lib/path";
 import { persisted } from "../lib/persisted";
-import { hosts } from "../sync/machines";
-import { addWorkspaceOn, folderName, isScratch, startIn, stateOf } from "../sidebar/model";
+import { hosts } from "./machines";
+import { addWorkspaceOn, isScratch, startIn, stateOf } from "../sidebar/model";
 import { StateMark } from "../sidebar/state-mark";
 import { Shortcut } from "../ui/shortcut";
 import { ago, fullTime } from "../ui/age";
 import { Tip } from "../ui/button";
 import { Dialog } from "../ui/dialog";
-import { controlHeight, iconSize } from "../ui/scale";
-import { coarse } from "../lib/input";
+import { controlHeight, fieldHeight, iconSize } from "../ui/scale";
 import { cells } from "../lib/traits";
 import { allSessions, applies, type Command as AppCommand, registry, run } from "./commands";
-import { keys } from "./keys";
 import { openSession } from "./nav";
 import { close, commandsPage, type Entry, open, page, query, show } from "./palette";
 
@@ -51,10 +50,10 @@ function rootEntries(): Entry[] {
       return {
         id: `open\n${host.id}\n${session.id}`,
         title: session.title,
-        detail: [scratch ? "No workspace" : folderName(session.workspace), several ? host.name : undefined].filter(Boolean).join(" · "),
+        detail: [scratch ? "No workspace" : nameOf(session.workspace), several ? host.name : undefined].filter(Boolean).join(" · "),
         icon: scratch ? MessageSquareDashed : MessageSquare,
         group: "Sessions",
-        keywords: [host.name, agents[session.agent].label, folderName(session.workspace)],
+        keywords: [host.name, agents[session.agent].label, nameOf(session.workspace)],
         age: session.updated,
         state: stateOf(host, session),
         run: () => openSession(host, session.id),
@@ -63,7 +62,7 @@ function rootEntries(): Entry[] {
   const workspaces = hosts().flatMap((host) =>
     host.workspaces().map((path): Entry => ({
       id: `new\n${host.id}\n${path}`,
-      title: `New session in ${folderName(path)}`,
+      title: `New session in ${nameOf(path)}`,
       detail: [path.replace(host.home, "~"), several ? host.name : undefined].filter(Boolean).join(" · "),
       icon: Folder,
       group: "Workspaces",
@@ -105,7 +104,7 @@ export function CommandPalette() {
         searchPrefix={<Icon icon={Search} size={iconSize.inline} class="text-muted-foreground" />}
         searchSuffix={<If when={page()}>{(at) => <Text class="rounded-(--radius-control) bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{at().title}</Text>}</If>}
         searchBarClass="flex-row items-center gap-2 border-b-(length:--hairline) border-border px-4"
-        searchClass={`${coarse() ? "min-h-13" : "min-h-12"} flex-1 text-base text-foreground`}
+        searchClass={`${fieldHeight} flex-1 text-base text-foreground`}
         listClass="max-h-96 px-2 py-2"
         itemClass={`group ${controlHeight} justify-center rounded-(--radius-control) px-2 focus:bg-accent ${press.fill()}`}
         // A terminal draws rows from the list's edge, so an inset heading would sit a cell right of them.

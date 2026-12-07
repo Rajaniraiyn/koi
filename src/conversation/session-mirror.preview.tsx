@@ -1,11 +1,13 @@
 // One session shown by its host and by a mirror opened mid-turn, over the slow harness.
+import { previewHost } from "../preview";
 import { mount, signal, View } from "nsh";
 import { slowHarnesses } from "../harness/echo";
-import { createHost, type Host } from "../host";
-import { connect, loopback, serve } from "../sync";
+import type { Host } from "../host";
+import { connect, serve } from "../sync";
+import { loopback } from "../sync/loopback";
 import { Conversation } from "./conversation";
 
-const host = createHost("preview", "preview", slowHarnesses(400, 25));
+const host = previewHost({ harnesses: slowHarnesses(400, 25) });
 const [here, there] = loopback();
 serve(host, here, () => "token");
 const desk = signal<string>();

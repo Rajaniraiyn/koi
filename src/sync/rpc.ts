@@ -1,6 +1,7 @@
 // One framing for both ends: calls, replies and unasked events. `answer` runs calls, `caller` makes them.
 import { z } from "zod";
 import { messageOf } from "../lib/errors";
+import { parseJson } from "../lib/json";
 
 export type Channel = {
   send(text: string): void;
@@ -20,17 +21,14 @@ type Decoded<E> = { call: z.infer<typeof call> } | { reply: Reply } | { event: E
 
 /** Events are trusted to be the answering end's type, like a call's result. */
 function decode<E>(text: string): Decoded<E> | undefined {
-  try {
-    const json: unknown = JSON.parse(text);
-    const asCall = call.safeParse(json);
-    if (asCall.success) return { call: asCall.data };
-    const asReply = reply.safeParse(json);
-    if (asReply.success) return { reply: asReply.data };
-    const asEvent = z.custom<E>((value) => typeof value === "object" && value !== null && "event" in value).safeParse(json);
-    return asEvent.success ? { event: asEvent.data } : undefined;
-  } catch {
-    return undefined; // not a frame of ours: ignored
-  }
+  // Not a frame of ours: ignored.
+  const json = parseJson(text);
+  const asCall = call.safeParse(json);
+  if (asCall.success) return { call: asCall.data };
+  const asReply = reply.safeParse(json);
+  if (asReply.success) return { reply: asReply.data };
+  const asEvent = z.custom<E>((value) => typeof value === "object" && value !== null && "event" in value).safeParse(json);
+  return asEvent.success ? { event: asEvent.data } : undefined;
 }
 
 /**
@@ -102,17 +100,4 @@ export function methods<C extends Calls>(names: Record<keyof C, true>, invoke: (
 // The one place a names table becomes the calls' type.
 export function methods(names: Record<string, true>, invoke: (name: string, args: unknown[]) => Promise<unknown>): Calls {
   return Object.fromEntries(Object.keys(names).map((name) => [name, (...args: never[]) => invoke(name, args)]));
-}
-
-/** Two channels joined to each other. */
-export function loopback(): [Channel, Channel] {
-  const make = () => ({ message: new Set<(text: string) => void>(), close: new Set<() => void>() });
-  const [a, b] = [make(), make()];
-  const end = (self: typeof a, other: typeof a): Channel => ({
-    send: (text) => queueMicrotask(() => other.message.forEach((listener) => listener(text))),
-    onMessage: (listener) => void self.message.add(listener),
-    onClose: (listener) => void self.close.add(listener),
-    close: () => queueMicrotask(() => [...a.close, ...b.close].forEach((listener) => listener())),
-  });
-  return [end(a, b), end(b, a)];
 }

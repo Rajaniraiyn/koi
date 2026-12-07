@@ -1,11 +1,10 @@
 // Test app: the desktop shell as `App` lays it out (the window's own title bar, the docked sidebar, its resize handle
 // and the main pane), over one echo machine with one workspace, never a real agent. Buttons in the sidebar open the
 // draft, a session, and panels in the right and bottom docks; it opens on the draft with a panel on the right.
+import { previewHost } from "../preview";
 import { mount, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { isAvailable as hasWindow, Window } from "nsh/desktop";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { inputListeners } from "../lib/input";
 import { windowMaterial } from "../lib/traits";
 import { newPanelId, openPanelIn } from "../panels";
@@ -16,11 +15,12 @@ import { Sidebar } from "../sidebar/sidebar";
 import { ResizeHandle } from "../ui/resize-handle";
 import { list } from "../ui/row";
 import { gap, headerHeight, hiddenTitleBar, islands } from "../ui/title-bar";
-import { dragSidebar, nudgeSidebar, openSession, resetSidebar, sidebarDocked, sidebarWidth } from "./nav";
+import { openSession } from "./nav";
+import { dragSidebar, nudgeSidebar, resetSidebar, sidebarDocked, sidebarWidth } from "../ui/sidebar-layout";
 import { Workspace } from "./workspace";
 import { stacked } from "../ui/space";
 
-const host = createHost("preview", "preview", echoHarnesses);
+const host = previewHost();
 host.addWorkspace("/work");
 // It opens on the draft with a panel in the right dock, the state the title bar has most to lay out in.
 startIn({ host, path: "/work" });

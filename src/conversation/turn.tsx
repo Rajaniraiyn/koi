@@ -10,12 +10,13 @@ import { Button as Pressable, Collapsible, TextView } from "nsh/base";
 import { ChevronDown, ChevronRight, FileDiff, ListChecks, ListTodo } from "nsh-icon-lucide";
 import type { AgentMessage } from "../host/messages";
 import { openPanel } from "../panels";
-import { display } from "../settings/preferences";
+import { display } from "../theme/preferences";
 import { Button } from "../ui/button";
 import { Glyph, Icon } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
+import { type } from "../ui/type";
 import type { Approve } from "./approval";
 import { disclosure, reveals, stepsOpen } from "./disclosure";
 import { Counts } from "./file-changes";
@@ -271,5 +272,15 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
         </If>
       </View>
     </If>
+  );
+}
+
+/** A turn that ended in failure, with its retry. */
+export function FailedTurn(props: { message: string; onRetry: () => void; retrying: boolean }) {
+  return (
+    <View accessibilityLiveRegion="polite" class="flex-row items-start gap-3 rounded-(--radius) border-(length:--hairline) border-border bg-down-tint px-3 py-2">
+      <Text class={`min-w-0 flex-1 py-1 ${type.body} text-destructive`}>{props.message}</Text>
+      <Button label="Retry" disabled={props.retrying} onPress={props.onRetry} />
+    </View>
   );
 }

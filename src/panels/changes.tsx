@@ -1,24 +1,25 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
+import { Empty } from "../ui/empty";
+import { ownWidths } from "../ui/space";
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ChevronDown, ChevronRight, FileDiff, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
-import type { ChangedFile, Changes, Host } from "../host";
+import { busy as turnBusy, type ChangedFile, type Changes, type Host } from "../host";
 import { patchFiles } from "../host/files";
 import { queries } from "../host/queries";
 import type { AgentMessage, AgentPart } from "../host/messages";
-import { folderOf, nameOf, normalize } from "../app/links";
-import { display } from "../settings/preferences";
+import { folderOf, nameOf, normalize, shortPath } from "../lib/path";
+import { display } from "../theme/preferences";
 import { Button, IconButton } from "../ui/button";
 import { iconSize, small, tiny } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
 import { definePanel, type PanelProps } from "./kind";
-import { gripClass, PanelBar, State, Waiting } from "./parts";
-import { showsWait, waitPhase } from "../app/feedback";
+import { gripClass, PanelBar, Waiting } from "./parts";
+import { showsWait, waitPhase } from "../ui/feedback";
 import { Segmented } from "../ui/segmented";
 
 import { Counts } from "../conversation/file-changes";
-import { shortPath } from "../conversation/scope";
 import { focusRing, hover } from "../ui/states";
 
 /** Uncommitted changes (`git diff`), at `path` when given; with `turn` (a prompt's id, or one reply's), only that turn's tool-call edits. */
@@ -32,8 +33,6 @@ function turnMessages(messages: AgentMessage[], id: string) {
   return messages.slice(at + 1, next < 0 ? undefined : next);
 }
 
-/** Panel width from which the diff is side by side and the file list sits beside it. */
-const splitWidth = 760;
 /** File list rows shown above the diff before it scrolls, where narrow. */
 const listRows = 5;
 /** The file list's width where wide, and its minimum. */
@@ -115,7 +114,10 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
   const info = () => props.host.sessions().find((session) => session.id === props.session);
   // Own values: the session list changes far more often than these.
   const workspace = computed(() => props.workspace);
-  const busy = computed(() => info()?.status === "streaming" || info()?.status === "submitted");
+  const busy = computed(() => {
+    const status = info()?.status;
+    return status !== undefined && turnBusy(status);
+  });
   const changes = queries.changes(() => (props.panel.turn ? undefined : [props.host, workspace()]));
   // Read again when a turn ends: the agent changed files.
   let running = false;
@@ -139,7 +141,7 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
   const total = (count: "added" | "deleted") => repo()?.files.reduce((sum, file) => sum + file[count], 0) ?? 0;
 
   const width = signal(0);
-  const wide = () => width() >= splitWidth;
+  const wide = () => width() >= ownWidths.changesSplit;
   const chosenLayout = signal<"unified" | "split">(display().diffLayout);
   const layout = () => (wide() ? chosenLayout() : "unified");
   const failure = () => {
@@ -182,21 +184,21 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
         else={
           <If when={failure()} else={<Waiting phase={phase()} title="Reading changes…" slow={`Still asking git on ${props.host.name}…`} onRetry={changes.refetch} />}>
             {(message) => (
-              <State icon={TriangleAlert} title="Couldn't read the changes" detail={message()}>
+              <Empty icon={TriangleAlert} title="Couldn't read the changes" detail={message()}>
                 <Button label="Try again" onPress={changes.refetch} />
-              </State>
+              </Empty>
             )}
           </If>
         }
       >
         <If
           when={repo()}
-          else={<State icon={FolderGit2} title="Not a git repository" detail={`${nameOf(workspace())} isn't in a git repository, so Koi can't tell what changed.`} />}
+          else={<Empty icon={FolderGit2} title="Not a git repository" detail={`${nameOf(workspace())} isn't in a git repository, so Koi can't tell what changed.`} />}
         >
           {(found) => (
             <If
               when={found().files.length}
-              else={<State icon={GitBranch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
+              else={<Empty icon={GitBranch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
             >
               <Review host={props.host} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} open={props.open} />
             </If>

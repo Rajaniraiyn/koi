@@ -1,12 +1,13 @@
 import { effect } from "nsh";
 import { expect, test } from "nsh/test";
-import { claudeCodeTools } from "../harness/claude-code";
+import { claudeCodeTools } from "../harness/claude-tools";
 import { defineHarness, finishTurn, noHostTools, startTurn } from "../harness/define";
 import { slowHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import type { AgentMessage } from "../host/messages";
-import { type Admit, type Channel, connect, loopback, serve } from ".";
+import { type Admit, type Channel, connect, serve } from ".";
 import { echoHarnesses, failingOnce, until } from "./testing";
+import { loopback } from "./loopback";
 
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 const words = (messages: AgentMessage[]) => messages.at(-1)?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("|") ?? "";

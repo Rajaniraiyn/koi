@@ -3,7 +3,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ArrowUp } from "nsh-icon-lucide";
-import { followUp, sendKey } from "../settings/preferences";
+import { followUp, sendKey } from "../theme/preferences";
 import { iconSize, slopFor } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
 import { focusRing, hover, press } from "../ui/states";

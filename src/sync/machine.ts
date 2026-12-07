@@ -6,12 +6,12 @@ import type { Host } from "../host";
 import type { Pty } from "../native/pty";
 
 /** One way to a Koi: koi-lan at `address`, on `target`'s loopback over SSH, or on this machine's loopback (`here`). The last two read the secret from the Koi's rendezvous file each time. */
-export const routeSchema = z.discriminatedUnion("via", [
+const routeSchema = z.discriminatedUnion("via", [
   z.object({ via: z.literal("lan"), address: z.string() }),
   z.object({ via: z.literal("ssh"), target: z.string() }),
   z.object({ via: z.literal("here") }),
 ]);
-export type Route = z.infer<typeof routeSchema>;
+export type MachineRoute = z.infer<typeof routeSchema>;
 
 /** A kept machine. `id`: a Koi's own hello id (one machine across routes) or `ssh:<target>`. `token`: given at pairing (none over SSH). `target`: `~/.ssh/config` Host or `user@host[:port]`. */
 export const machineSchema = z.discriminatedUnion("kind", [

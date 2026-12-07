@@ -10,10 +10,14 @@ import type {
   Experimental_WritableSandboxProcess as WritableProcess,
 } from "@ai-sdk/provider-utils";
 
+// The one place that names the AI SDK's experimental sandbox API.
+export type { SandboxProcess, SandboxSession, SpawnOptions, SpawnWithStdin, SpawnWithoutStdin, WritableProcess };
+
 const encoder = new TextEncoder();
 
 export function createNshSandbox({ workDir }: { workDir: string }) {
   const at = (path: string) => (path.startsWith("/") ? path : `${workDir}/${path}`);
+  /** A file that cannot be read (missing, a folder, no access) reads as absent, which the sandbox contract allows. */
   const orNull = <T>(read: Promise<T>) => read.catch(() => null);
 
   function spawn(options: SpawnWithStdin): Promise<WritableProcess>;

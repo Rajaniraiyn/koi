@@ -20,9 +20,12 @@ export const durations = {
 /**
  * Waiting: how long before a wait shows, and how it grows (mewla's table), in milliseconds. Under `quiet` nothing is
  * drawn but the press (most answers arrive inside it); a placeholder once drawn stays at least `hold`, so it never
- * flashes; from `slow` it says it is slow; from `late` it offers Try again. `waitPhase` (`src/app/feedback.ts`) follows it.
+ * flashes; from `slow` it says it is slow; from `late` it offers Try again. `waitPhase` (`src/ui/feedback.ts`) follows it.
  */
 export const waits = { quiet: 150, hold: 300, slow: 3_000, late: 15_000 };
+
+/** A press this recent (ms) made the change it sees: a segment's slide, a composer's focus. Anything later, or none, is the app's own or the keyboard's. */
+export const pressReach = 600;
 
 /** The transition durations as classes, written out whole so the build checks them. */
 export const paced = {
@@ -68,7 +71,7 @@ export function glide(change: () => void) {
 
 /** The side of its trigger a popup went on (nsh's `onPosition` placement), and how it lines up along it. */
 export type PopupSide = "top" | "bottom" | "left" | "right";
-export type PopupAlign = "start" | "center" | "end";
+type PopupAlign = "start" | "center" | "end";
 
 /** The popup's corner nearest its trigger, written out whole: above or below it, the corner along the line mirrors for
  * a right-to-left language (`rtl:`); beside it, along the vertical. */

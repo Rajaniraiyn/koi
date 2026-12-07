@@ -12,9 +12,9 @@ import { suggestionsFor } from "../composer/completions";
 import { ComposerNotice, type Notice } from "../composer/notice";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
-import { type Agent, agentIds, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { type Agent, agentIds, busy as turnBusy, defaultAgent, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { followLink } from "../app/links";
-import { display, followUp } from "../settings/preferences";
+import { display, followUp } from "../theme/preferences";
 import { floats, material } from "../ui/material";
 import { ProgressiveBlur } from "../ui/progressive-blur";
 import { iconSize, small } from "../ui/scale";
@@ -30,12 +30,11 @@ import { ToolScope } from "./scope";
 import { SubagentBar } from "./subagents";
 import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
-import { TurnReply } from "./turn";
-import { FailedTurn } from "./turn-status";
+import { FailedTurn, TurnReply } from "./turn";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { type SendIntent } from "../composer/send-controls";
 import { agentHealth, type ModelCatalog, modelCatalog } from "../composer/models";
-import { folderName } from "../sidebar/model";
+import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
 import { compact, short } from "../ui/space";
 
@@ -57,7 +56,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
   const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
-  const busy = computed(() => chat().status === "submitted" || chat().status === "streaming");
+  const busy = computed(() => turnBusy(chat().status));
   // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
   streaming(busy);
   // Whether the room around the conversation is compact (its Region's, else the window's): summaries say less.
@@ -72,7 +71,7 @@ export function Conversation(props: { host: Host; id: string }) {
 
   const catalog = modelCatalog(() => props.host);
   const health = agentHealth(() => props.host, catalog);
-  const agent = (): Agent => info()?.agent ?? "claude-code";
+  const agent = (): Agent => info()?.agent ?? defaultAgent;
   const workspace = () => info()?.workspace ?? props.host.home;
   const choose = async (next: Agent, model: string) => {
     await props.host.setAgent(props.id, next);
@@ -216,7 +215,7 @@ export function Conversation(props: { host: Host; id: string }) {
             <If when={!started()}>
               <View class="gap-1.5 pb-4">
                 <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
-                <If when={folderName(info()?.workspace ?? "")}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
+                <If when={nameOf(info()?.workspace ?? "")}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
               </View>
             </If>
             <SubagentBar host={props.host} session={props.id} />

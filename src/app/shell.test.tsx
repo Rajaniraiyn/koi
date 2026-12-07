@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { targetTokens } from "../settings/tokens";
+import { targetTokens } from "../theme/tokens";
 
 // The shell lays itself out by the room it has, and its gestures act only where they belong (`app.preview.tsx`: an
 // echo machine's session, never a real agent).

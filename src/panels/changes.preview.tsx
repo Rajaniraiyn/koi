@@ -1,11 +1,12 @@
 // Test-only app: the changes panel for a repository with changes, a plain folder and a clean repository; the first
 // wide on its host and narrow on a mirror. The host answers from a fixed patch and counts requests.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { echoHarnesses } from "../harness/echo";
-import { type Changes, createHost, type Host } from "../host";
+import { type Changes, type Host } from "../host";
 import { patchFiles } from "../host/files";
-import { connect, loopback, serve } from "../sync";
+import { connect, serve } from "../sync";
+import { loopback } from "../sync/loopback";
 import { Toasts } from "../ui/toast";
 import { ChangesPanel } from "./changes";
 import { panelActions, workspaceOf } from "./index";
@@ -46,7 +47,7 @@ const answers: Record<string, Changes> = {
   "/work/clean": { repo: true, patch: "", files: [] },
 };
 const host = {
-  ...createHost("studio", "studio", echoHarnesses),
+  ...previewHost({ name: "studio" }),
   async changes(workspace: string) {
     asked.update((count) => count + 1);
     return answers[workspace] ?? { repo: false };

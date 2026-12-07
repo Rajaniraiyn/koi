@@ -1,5 +1,5 @@
 // The machine a host's agents run on, as one seam: `localSystem` is this machine's, `sshSystem` (src/ssh) another's.
-import type { Experimental_SandboxSession as SandboxSession } from "@ai-sdk/provider-utils";
+import type { SandboxSession } from "../harness/sandbox";
 import { mkdir } from "fs/promises";
 import { homedir } from "os";
 import { createNshSandbox } from "../harness/sandbox";

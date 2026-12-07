@@ -1,5 +1,6 @@
 // A test-only app: the sign-in sheet over one SSH machine that asks to sign in, in a fake terminal (no ssh runs): it
 // prints a password prompt, lists what the user typed and the size it was told, and Return ends the sign-in.
+import "./theme";
 import { mount, signal, Text, View } from "nsh";
 import type { Pty } from "../native/pty";
 import type { MachineEntry } from "../sync/machine";

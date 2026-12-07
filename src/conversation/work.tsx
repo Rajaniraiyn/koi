@@ -5,12 +5,13 @@ import type { ReasoningUIPart } from "ai";
 import { Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView } from "nsh/base";
 import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
-import { display } from "../settings/preferences";
+import { display } from "../theme/preferences";
 import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
 import { disclosure } from "./disclosure";
+import { running } from "./fold";
 import { replyImage } from "./message";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
@@ -18,7 +19,6 @@ import { isTool, type Step, stepKey } from "./segments";
 import { Tool } from "./tool";
 import { focusRing, hover, press } from "../ui/states";
 
-const running = (step: Step) => isTool(step) && (step.state === "input-streaming" || step.state === "input-available" || step.state === "approval-responded");
 
 // Buckets of what a group did, most telling first.
 const actions = [
@@ -88,7 +88,7 @@ export function Work(props: { steps: Step[]; onApprove: Approve }) {
   const group = () => `work:${props.steps[0] ? stepKey(props.steps[0], 0) : ""}`;
   const open = () => shown.opened(group()) ?? display().expandTools;
   const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
-  const live = () => steps().findLast(running);
+  const live = () => steps().findLast((step) => isTool(step) && running(step));
   const label = () => (live() ? "Working…" : summary(steps()));
   return (
     <If when={steps().length > 1} else={<Steps steps={steps()} group={group()} onApprove={props.onApprove} />}>

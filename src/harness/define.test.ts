@@ -1,6 +1,6 @@
 import { HarnessCapabilityUnsupportedError } from "@ai-sdk/harness";
 import { expect, test } from "nsh/test";
-import { claudeCodeTools } from "./claude-code";
+import { claudeCodeTools } from "./claude-tools";
 import { adapterTurn, promptContent } from "./define";
 import { echo } from "./echo";
 import { toolNamer } from "./tools";

@@ -1,7 +1,7 @@
 import { Fish, KeyRound, Laptop, Link, RotateCw, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import type { MachineEntry, MachineState } from "../sync/machine";
-import { machineList, pairMachineAgain, reconnectMachine, signIn } from "../sync/machines";
+import { machineList, pairMachineAgain, reconnectMachine, signIn } from "../app/machines";
 
 export const kinds: Record<MachineEntry["kind"], { icon: string; label: string }> = {
   this: { icon: Laptop, label: "This machine" },
@@ -14,10 +14,10 @@ export type Tone = "up" | "warn" | "destructive" | "faint";
 
 export const kindOf = (host: Host): MachineEntry["kind"] => machineList().find((machine) => machine.id === host.id)?.kind ?? "koi";
 
-export type MachineAction = { label: string; icon: string; run(machine: MachineEntry): unknown };
+type MachineAction = { label: string; icon: string; run(machine: MachineEntry): unknown };
 
 /** `text` is what a row shows: the status plus its action, e.g. `Offline · Reconnect`. */
-export type MachineStatus = { status: string; text: string; tone: Tone; busy?: boolean; action?: MachineAction };
+type MachineStatus = { status: string; text: string; tone: Tone; busy?: boolean; action?: MachineAction };
 
 const reconnect: MachineAction = { label: "Reconnect", icon: RotateCw, run: reconnectMachine };
 const pairAgain: MachineAction = { label: "Pair again", icon: Link, run: pairMachineAgain };

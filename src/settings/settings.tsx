@@ -9,10 +9,9 @@ import { Icon } from "../ui/glyph";
 import { Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { closeSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
-import { agentIds, agents } from "../host";
+import { agentIcons, agentIds, agents } from "../host";
 import { hardwareKeyboard } from "../lib/input";
 import { conventions, windowMaterial } from "../lib/traits";
-import { agentIcons } from "../ui/brand-icons";
 import { Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
@@ -60,8 +59,6 @@ const body = (id: SettingsSection) => untracked(pageOf(id).body);
 
 /** The open page's name, which titles Settings' window. */
 export const settingsTitle = () => pageOf(settingsSection()).label;
-/** Below this width the list of pages shows as icons (a small window); Settings' window is no narrower (`shell.tsx`). */
-export const compactWidth = ownWidths.settingsList;
 
 /** The page's description: lined up with its sections' titles on a page of its own (`inset`), under the page title
  * beside the list. */
@@ -142,7 +139,7 @@ function PageList(props: { onOpen: (id: SettingsSection) => void }) {
 function Panes(props: { window?: boolean }) {
   const width = signal(1000);
   // Space: the panes' own width (a tablet's pane, a small window), with its own threshold (`ownWidths`).
-  const iconsOnly = () => width() < compactWidth;
+  const iconsOnly = () => width() < ownWidths.settingsList;
   const pageRows = new Map<SettingsSection, ViewRef>();
   if (props.window) {
     // Escape in a text field focuses the page's row; a second one closes. Of two bindings of a key the newest that may

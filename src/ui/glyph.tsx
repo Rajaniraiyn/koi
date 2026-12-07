@@ -36,7 +36,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import { cells } from "../lib/traits";
-import { Claude, OpenAI } from "./brand-icons";
+import { Claude, OpenAI } from "./icons";
 import { iconSize, type IconRole } from "./scale";
 
 /**
@@ -82,7 +82,7 @@ const optical = new Map<string, number>([
 export const opticalScales: readonly number[] = [1, ...new Set(optical.values())];
 
 /** The drawn size of `icon` at a role's `size`. */
-export const opticalSize = (icon: string, size: number) => size * (optical.get(icon) ?? 1);
+const opticalSize = (icon: string, size: number) => size * (optical.get(icon) ?? 1);
 
 /**
  * One line weight at every size, as a stroked set draws its lines in its own 24 units (Lucide's 2): the weight grows
@@ -90,7 +90,7 @@ export const opticalSize = (icon: string, size: number) => size * (optical.get(i
  * those sizes), where a fixed 2 of 24 would draw 1.3pt at 16 and a heavy 2pt at 24. Kept within 1.25-2.25 units so a
  * small mark stays crisp and a hero picture stays light.
  */
-export const strokeFor = (size: number) => Math.min(2.25, Math.max(1.25, ((0.6 + 0.045 * size) * 24) / size));
+const strokeFor = (size: number) => Math.min(2.25, Math.max(1.25, ((0.6 + 0.045 * size) * 24) / size));
 
 /** `nsh-icon`'s icon at its optical size and line weight: use it, not nsh-icon's, so every icon gets both. */
 export const Icon = (props: { icon: string; size?: number; strokeWidth?: number; label?: string; class?: string }) => {

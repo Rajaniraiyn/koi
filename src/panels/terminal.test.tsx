@@ -1,10 +1,8 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "linux", width: 1000, height: 700 } as const;
-const phone = { platform: "ios", width: 390, height: 844 } as const;
+import { desktop, phone } from "../forms";
 
 test("a terminal starts a shell in the session's workspace at its size, shows its output and title, and takes what is typed", async () => {
-  const app = await open("./terminal.preview.tsx", desktop);
+  const app = await open("./terminal.preview.tsx", desktop.linux);
   await app.waitFor("text:Started in /work");
   await app.waitFor("text:/^\\$/");
   expect(app.shows("text:/^Size \\d+x\\d+$/")).toBe(true);
@@ -16,7 +14,7 @@ test("a terminal starts a shell in the session's workspace at its size, shows it
 });
 
 test("a shell that exits says how, and Restart starts another in the same panel", async () => {
-  const app = await open("./terminal.preview.tsx", desktop);
+  const app = await open("./terminal.preview.tsx", desktop.linux);
   await app.waitFor("text:Started in /work");
   await app.type("label:Terminal", "exit 3\n");
   await app.waitFor("text:The shell exited with code 3");
@@ -26,7 +24,7 @@ test("a shell that exits says how, and Restart starts another in the same panel"
 });
 
 test("a shell that exits cleanly closes its panel", async () => {
-  const app = await open("./terminal.preview.tsx", desktop);
+  const app = await open("./terminal.preview.tsx", desktop.linux);
   await app.waitFor("text:Started in /work");
   await app.type("label:Terminal", "exit 0\n");
   await app.waitFor("label:Terminal", { state: "gone" });
@@ -34,14 +32,14 @@ test("a shell that exits cleanly closes its panel", async () => {
 });
 
 test("the folder a shell says it is in names its tab over the title it sets, its whole path in the tooltip", async () => {
-  const app = await open("./terminal.preview.tsx", desktop);
+  const app = await open("./terminal.preview.tsx", desktop.linux);
   await app.waitFor("text:Title shell 1");
   await app.type("label:Terminal", "cd /work/src/app\n");
   await app.waitFor("text:Title app in /work/src/app");
 });
 
 test("a panel hidden and shown again draws the same shell's output, and closing it ends the shell", async () => {
-  const app = await open("./terminal.preview.tsx", desktop);
+  const app = await open("./terminal.preview.tsx", desktop.linux);
   await app.waitFor("text:Started in /work");
   await app.type("label:Terminal", "echo kept");
   await app.waitFor("text:$ echo kept");
@@ -56,7 +54,7 @@ test("a panel hidden and shown again draws the same shell's output, and closing 
 });
 
 test("on a phone the key bar sends Esc, Tab, the arrows, and Ctrl with the next key", async () => {
-  const app = await open("./terminal.preview.tsx", phone);
+  const app = await open("./terminal.preview.tsx", phone.ios);
   await app.waitFor("text:Started in /work");
   await app.press("role:button[Esc]");
   await app.press("role:button[Tab]");

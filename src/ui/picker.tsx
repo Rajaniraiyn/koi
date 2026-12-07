@@ -32,10 +32,10 @@ import { Button, MenuButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
 import { conventions } from "../lib/traits";
-import { feedback } from "../app/feedback";
+import { feedback } from "./feedback";
 import { buttonItems, KeepsFocus, sheeted } from "./actions";
 import { Surface } from "./material";
-import { concentric, iconSize, row, rowLarge } from "./scale";
+import { concentric, iconSize, overlay, row, rowLarge } from "./scale";
 import { BottomSheet } from "./sheet";
 import { hover, focusRing, press } from "./states";
 import { popupMotion, type PopupSide } from "./motion";
@@ -156,7 +156,7 @@ function arrowKeys(active: () => boolean, rows: () => (ViewRef | undefined)[], s
 }
 
 /** Where `PickerPanel` is drawn. */
-export type PickerForm = "popover" | "sheet";
+type PickerForm = "popover" | "sheet";
 
 /** Where the popover may grow: the window's height less a margin above and below it and the trigger's room, capped
  * at `cap`; a short window shrinks it and its rows scroll. */
@@ -207,8 +207,8 @@ export function ChoiceSurface(props: {
           onClose={() => props.onClose?.()}
           placement={props.placement ?? "bottom"}
           align="start"
-          offset={6}
-          margin={8}
+          offset={overlay.clear}
+          margin={overlay.margin}
           onPosition={({ placement }) => side.set(placement)}
           popupClass={`${props.popoverClass ?? "w-96"} max-w-full ${motion().class}`}
           popupStartingClass={motion().starting}

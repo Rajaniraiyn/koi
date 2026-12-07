@@ -34,7 +34,7 @@ export async function sshSystem(link: SshLink): Promise<System> {
   async function indexOf(workspace: string) {
     const entry = workspaces.get(workspace);
     if (!entry?.readAt) await refresh(workspace);
-    else if (Date.now() - entry.readAt > staleAfter) void refresh(workspace).catch(() => {});
+    else if (Date.now() - entry.readAt > staleAfter) void refresh(workspace).catch(() => {}); // the stale index still answers
     return workspaces.get(workspace)?.index ?? fileIndex();
   }
 

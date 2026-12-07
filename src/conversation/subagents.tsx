@@ -3,12 +3,12 @@ import { Text, View } from "nsh";
 import { Button as Pressable, HoverCard } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Bot, Check, Square, X } from "nsh-icon-lucide";
-import type { Host } from "../host";
+import { busy, type Host } from "../host";
 import { type SubagentRun, type SubagentStatus, subagentsIn } from "../host/messages";
 import { openPanel } from "../panels";
 import { Button } from "../ui/button";
 import { material } from "../ui/material";
-import { iconSize, small } from "../ui/scale";
+import { iconSize, overlay, small } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { cardLook } from "./row";
 import { runFacts, stepTitle, stepsSaid, subagentStates, ticking } from "./runs";
@@ -74,7 +74,7 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
   );
   return (
     <If when={hovers()} else={chip}>
-      <HoverCard trigger={chip} placement="top" align="start" offset={6} margin={8} {...cardLook()}>
+      <HoverCard trigger={chip} placement="top" align="start" offset={overlay.clear} margin={overlay.margin} {...cardLook()}>
         <SubagentCard run={props.run} live now={props.now} workspace={props.workspace} onOpen={props.onOpen} />
       </HoverCard>
     </If>
@@ -83,7 +83,7 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
 
 export function SubagentBar(props: { host: Host; session: string }) {
   const chat = () => props.host.chat(props.session);
-  const live = () => chat().status === "streaming" || chat().status === "submitted";
+  const live = () => busy(chat().status);
   const runs = () => {
     const last = chat().messages.at(-1);
     return live() && last?.role === "assistant" ? subagentsIn(last) : [];

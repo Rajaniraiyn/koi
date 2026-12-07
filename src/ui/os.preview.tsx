@@ -1,7 +1,7 @@
 // Test app: the OS's token layer on one screen (src/ui/os.test.tsx): the type roles, the radii and the hairline as
 // tokens, a selected sidebar row and a segmented control in the selection's fill, and a settings group.
 import { mount, Text, token, View } from "nsh";
-import "../settings/preferences";
+import "../app/theme";
 import { inputListeners } from "../lib/input";
 import { Row as SettingsRow, Section } from "../settings/parts";
 import { Row } from "./row";

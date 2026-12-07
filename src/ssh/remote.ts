@@ -5,7 +5,7 @@
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /** What a script runs with: the PATH to export, variables to set, and the folder to start in. */
-export type ScriptContext = { path?: string; env?: Record<string, string>; cwd?: string };
+type ScriptContext = { path?: string; env?: Record<string, string>; cwd?: string };
 
 /** `command` (any POSIX shell text) preceded by its PATH, environment and folder (failing at once without it). */
 export function script(command: string, { path, env = {}, cwd }: ScriptContext = {}): string {

@@ -3,7 +3,7 @@ import { readdir, readFile } from "fs/promises";
 import { homedir } from "os";
 
 /** A line of an ssh config that names destinations or brings in other files, in file order. */
-export type ConfigLine = { hosts: string[] } | { include: string[] };
+type ConfigLine = { hosts: string[] } | { include: string[] };
 
 /** The `Host` and `Include` lines of an ssh config's text (keywords in any case, `=` or spaces before the values, quoted values, comments). */
 export function parseSshConfig(text: string): ConfigLine[] {

@@ -9,7 +9,7 @@ export type Os = typeof platform.os;
 export const os: Os = platform.os;
 
 /**
- * The OS family whose type scale and conventions apply (`src/settings/tokens.ts`): the desktops' (and a browser in
+ * The OS family whose type scale and conventions apply (`src/theme/tokens.ts`): the desktops' (and a browser in
  * the desktop idiom, and terminals), iOS's (Mac Catalyst included), Android's, or `touch`, a browser that reports a
  * phone or tablet idiom and has no OS conventions of its own. It picks fonts and conventions, never target sizes:
  * those follow the input in use.
@@ -72,7 +72,7 @@ export const continuousCorners = os === "macos" || os === "ios";
 // Conventions: how this OS does a thing every OS does. One table, so a screen asks "what is the back icon here" rather
 // than "is this iOS".
 
-export interface Conventions {
+interface Conventions {
   /** The back button's glyph: iOS's chevron, Material's arrow. */
   backIcon: "chevron" | "arrow";
   /** A bar's title: centered on iOS (and macOS sheets), at the start elsewhere. */
@@ -114,6 +114,10 @@ export interface Conventions {
   settingsGroups: "inset" | "plain" | "plates" | "boxed";
   /** Settings' window has a close button only, no minimize or zoom (macOS's settings windows). */
   settingsCloseOnly: boolean;
+  /** Which controls the OS draws itself, through `nsh-system-controls` (it renders nothing elsewhere): UIKit's switch
+   * and segmented control on iOS, the framework's Material 3 switch on Android (which has no segmented control). Koi's
+   * own `Switch` and `Segmented` stand in everywhere else. */
+  systemControls: { switch: boolean; segmented: boolean };
 }
 
 const common: Conventions = {
@@ -133,13 +137,14 @@ const common: Conventions = {
   inactiveWindow: "none",
   settingsGroups: "boxed",
   settingsCloseOnly: false,
+  systemControls: { switch: false, segmented: false },
 };
 
 export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
-    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset" },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain" },
+    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true } },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", systemControls: { switch: true, segmented: false } },
     macos: {
       backIcon: "chevron",
       trayIcon: "template",

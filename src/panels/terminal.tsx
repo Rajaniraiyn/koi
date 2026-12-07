@@ -4,7 +4,7 @@ import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, SquareTerminal, TriangleAlert } from "nsh-icon-lucide";
-import { nameOf } from "../app/links";
+import { nameOf } from "../lib/path";
 import { Button } from "../ui/button";
 import { iconSize, small } from "../ui/scale";
 import { notify } from "../ui/toast";
@@ -43,6 +43,9 @@ const keyWidth = "min-w-(--control)";
 
 /** The least size worth telling a shell; a view measuring less is hidden, not small. */
 const minimum = { cols: 2, rows: 2 };
+
+/** A close or resize of a terminal that is gone already (or whose machine is) has nothing to report. */
+const quietly = (request: Promise<unknown>) => void request.catch(() => {});
 
 /** A write the shell refused: it has not read the last 4 MiB typed (`Pty.write`'s `ERR_INPUT_FULL`). A paired machine's
  * error comes as its message alone. */
@@ -95,11 +98,11 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       const asked = size;
       const terminal = await props.host.openTerminal(props.workspace, asked.cols, asked.rows);
       // The panel closed while it started: nothing shows it.
-      if (closedEarly.delete(at)) return void props.host.closeTerminal(terminal).catch(() => {});
+      if (closedEarly.delete(at)) return quietly(props.host.closeTerminal(terminal));
       opened.set(at, terminal);
       id.set(terminal);
       // Resized while it started.
-      if (size !== asked) void props.host.resizeTerminal(terminal, size.cols, size.rows).catch(() => {});
+      if (size !== asked) quietly(props.host.resizeTerminal(terminal, size.cols, size.rows));
       if (live) attach(terminal);
     } catch (error) {
       failure.set(messageOf(error));
@@ -110,7 +113,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
 
   function restart() {
     const ended = id();
-    if (ended) void props.host.closeTerminal(ended).catch(() => {});
+    if (ended) quietly(props.host.closeTerminal(ended));
     opened.delete(at);
     id.set(undefined);
     unsubscribe();
@@ -127,7 +130,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     size = { cols, rows };
     const terminal = id();
     if (!terminal) return void start();
-    void props.host.resizeTerminal(terminal, cols, rows).catch(() => {});
+    quietly(props.host.resizeTerminal(terminal, cols, rows));
     if (first) attach(terminal);
   }
 
@@ -245,7 +248,7 @@ export const terminalPanel = definePanel<TerminalData>({
     const at = placeOf(where, panel);
     const terminal = opened.get(at);
     opened.delete(at);
-    if (terminal) void where.host.closeTerminal(terminal).catch(() => {});
+    if (terminal) quietly(where.host.closeTerminal(terminal));
     else closedEarly.add(at);
   },
   tile: {

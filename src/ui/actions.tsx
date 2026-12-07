@@ -26,9 +26,9 @@ import { Icon } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { coarse } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
-import { feedback } from "../app/feedback";
+import { feedback } from "./feedback";
 import { material } from "./material";
-import { controlHeight, iconSize, row } from "./scale";
+import { controlHeight, iconSize, overlay, row } from "./scale";
 import { BottomSheet } from "./sheet";
 import { stacked } from "./space";
 import { hover, press } from "./states";
@@ -57,9 +57,9 @@ export type Action<Id extends string = string> = {
 export type ActionGroup<Id extends string = string> = { label?: string; actions: readonly Action<Id>[] };
 
 /** `anchor` is the item or button the actions came from, for what points back at it (a share popover). */
-export type OnAction<Id extends string> = (id: Id, anchor?: ViewRef) => void;
+type OnAction<Id extends string> = (id: Id, anchor?: ViewRef) => void;
 
-export type ActionsProps<Id extends string> = {
+type ActionsProps<Id extends string> = {
   groups: readonly ActionGroup<Id>[];
   /** The sheet's row of quick actions above the groups (a finger's only); a pointer's menu lists them first. */
   quick?: readonly Action<Id>[];
@@ -141,7 +141,7 @@ export const buttonItems = <Id extends string>(groups: readonly ActionGroup<Id>[
   }));
 
 /** The drawn menu's rows (in a `Menu` or `ContextMenu` of nsh), kept by id so a new list updates them in place. */
-export function MenuRows<Id extends string>(props: { groups: readonly ActionGroup<Id>[]; onSelect: (id: Id) => void }) {
+function MenuRows<Id extends string>(props: { groups: readonly ActionGroup<Id>[]; onSelect: (id: Id) => void }) {
   return (
     <Each of={props.groups.filter((group) => group.actions.length)} key={(group, index) => group.label ?? index}>
       {(group, index) => (
@@ -202,7 +202,7 @@ function SheetRow<Id extends string>(props: { action: Action<Id>; onSelect: (id:
  * A finger's actions: a bottom sheet with an optional heading, a row of quick actions, then each group as a card of
  * rows. Choosing one closes it, then runs it. It is dragged down, tapped outside or backed out of to dismiss.
  */
-export function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"> & { open: boolean; onOpenChange: (open: boolean) => void; onSelect: (id: Id) => void; onClose?: () => void }) {
+function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"> & { open: boolean; onOpenChange: (open: boolean) => void; onSelect: (id: Id) => void; onClose?: () => void }) {
   const choose = (id: Id) => {
     props.onOpenChange(false);
     props.onSelect(id);
@@ -287,7 +287,7 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
           }
           menu.set(open);
         }}
-        margin={8}
+        margin={overlay.margin}
         onPosition={({ placement }) => side.set(placement)}
         popupClass={menuPopupClass(side())}
         popupStartingClass={popupMotion(side()).starting}
@@ -338,7 +338,7 @@ export function ActionsMenu<Id extends string>(
           onClose={() => props.onClose?.(chosen)}
           trigger={props.trigger}
           placement={props.placement}
-          offset={6}
+          offset={overlay.clear}
           onPosition={({ placement }) => side.set(placement)}
           popupClass={menuPopupClass(side())}
           popupStartingClass={popupMotion(side()).starting}

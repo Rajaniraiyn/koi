@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph, Icon } from "../ui/glyph";
 import { ContextMenu, type MenuAction } from "../ui/menu";
-import { iconSize, smallHeight } from "../ui/scale";
+import { iconSize, overlay, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { hover as hovers } from "../lib/input";
 import { material } from "../ui/material";
@@ -53,7 +53,7 @@ export function Row(props: {
   );
   const carded = () => (
     <If when={props.card && hovers()} else={line()}>
-      <HoverCard trigger={line()} placement="bottom" align="start" offset={4} margin={8} {...cardLook()}>{props.card}</HoverCard>
+      <HoverCard trigger={line()} placement="bottom" align="start" offset={overlay.snug} margin={overlay.margin} {...cardLook()}>{props.card}</HoverCard>
     </If>
   );
   return (

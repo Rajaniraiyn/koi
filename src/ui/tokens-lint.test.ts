@@ -1,6 +1,6 @@
 // Holds the views to the tokens: no length written out in a class (`text-[13px]`, `rounded-[10px]`, `p-[6px]`) and no
 // time written out for a transition or an animation (`duration-200`, `delay: 60`). Sizes come from the theme's tokens
-// and the Tailwind scale (`src/settings/tokens.ts`, `src/ui/scale.ts`, `src/ui/type.ts`), times from
+// and the Tailwind scale (`src/theme/tokens.ts`, `src/ui/scale.ts`, `src/ui/type.ts`), times from
 // `src/ui/motion.ts`; a literal one drifts from the rest as the tokens change, which is what this catches.
 import { readdir, readFile } from "fs/promises";
 import { expect, test } from "nsh/test";

@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
+import { desktop } from "../forms";
 
-const desktop = (platform: "macos" | "linux") => ({ platform, width: 1000, height: 700 }) as const;
 const ready = async (app: { count(selector: string): number; waitUntil(check: () => boolean): Promise<void> }) => app.waitUntil(() => app.count("label:Needs approval") === 3);
 
 function at(app: { layout(selector: string): { x: number; y: number; width: number; height: number } | null }, selector: string) {
@@ -10,7 +10,7 @@ function at(app: { layout(selector: string): { x: number; y: number; width: numb
 }
 
 test("a session waiting on an approval says so with its mark's shape, not a label taking its title's room", async () => {
-  const app = await open("./groups.preview.tsx", desktop("macos"));
+  const app = await open("./groups.preview.tsx", desktop.macos);
   await ready(app);
   // Its row keeps its age, and the title most of the row's width.
   expect(app.shows("text:Needs approval")).toBe(false);
@@ -20,7 +20,7 @@ test("a session waiting on an approval says so with its mark's shape, not a labe
 });
 
 test("a workspace a search hides leaves no gap: the groups it shows are a group's step apart", async () => {
-  const app = await open("./groups.preview.tsx", desktop("macos"));
+  const app = await open("./groups.preview.tsx", desktop.macos);
   await ready(app);
   const step = (above: string, below: string) => {
     const end = at(app, above);
@@ -36,10 +36,10 @@ test("a workspace a search hides leaves no gap: the groups it shows are a group'
 });
 
 test("Settings' shortcut is drawn as keys, as each system writes it", async () => {
-  const linux = await open("./groups.preview.tsx", desktop("linux"));
+  const linux = await open("./groups.preview.tsx", desktop.linux);
   expect(linux.shows("label:Ctrl+,")).toBe(true);
   expect(linux.shows("text:Ctrl")).toBe(true);
   expect(linux.shows("text:,")).toBe(true);
-  const mac = await open("./groups.preview.tsx", desktop("macos"));
+  const mac = await open("./groups.preview.tsx", desktop.macos);
   expect(mac.shows("text:⌘,")).toBe(true);
 });

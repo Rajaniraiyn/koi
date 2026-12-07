@@ -1,8 +1,8 @@
 // Wires the machines this app drives: this machine first (in-process, or another Koi here that holds the instance lock), then the kept ones.
-import { LanServer } from "koi-lan";
+import { LanServer } from "../native/lan";
 import { effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } from "nsh";
 import { homedir } from "os";
-import { pairingDialog } from "../app/nav";
+import { pairingDialog } from "./nav";
 import { createHost, type Host } from "../host";
 import { thisHost } from "../host/storage";
 import { messageOf } from "../lib/errors";
@@ -10,10 +10,10 @@ import { deviceName, hostsAgents, inPage } from "../lib/traits";
 import { sshTargets as configuredTargets } from "../ssh/config";
 import { koiRoute, probeKoi, sshTransport } from "../ssh/transport";
 import { notify } from "../ui/toast";
-import { type Machine, type MachineEntry, type MachineState, type MachineStore, type Route, type SshMode, sshId } from "./machine";
-import { createRegistry, machineStore, routeId, routeName, webMachineStore } from "./registry";
-import { defaultPort, listen } from "./server";
-import { koiTransport, lanRoute } from "./transports";
+import { type Machine, type MachineEntry, type MachineState, type MachineStore, type MachineRoute, type SshMode, sshId } from "../sync/machine";
+import { createRegistry, machineStore, routeId, routeName, webMachineStore } from "../sync/registry";
+import { defaultPort, listen } from "../sync/pairing-server";
+import { koiTransport, lanRoute } from "../sync/transports";
 
 // Only machines that run agents have a home folder (a phone has none).
 const thisName = () => `${homedir().split("/").pop()} on ${deviceName}`;
@@ -66,7 +66,7 @@ const whileAdding = async <T>(machine: Machine, work: (show: (state: MachineStat
   }
 };
 
-const whereOf = (machine: Machine) => (machine.kind === "ssh" ? machine.target : machine.routes.flatMap((route: Route) => (route.via === "here" ? [] : [routeName(route)]))[0]);
+const whereOf = (machine: Machine) => (machine.kind === "ssh" ? machine.target : machine.routes.flatMap((route: MachineRoute) => (route.via === "here" ? [] : [routeName(route)]))[0]);
 
 export function machineList(): MachineEntry[] {
   const states = registry.states();

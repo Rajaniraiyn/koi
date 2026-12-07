@@ -26,7 +26,8 @@ const softKeyboard = 120;
 const pointerNow = signal<Pointer>(likelyPointer);
 const keyboardNow = signal(likelyKeyboard);
 let lastTouch = Number.NEGATIVE_INFINITY;
-let lastMouse: { x: number; y: number } | undefined;
+let lastX = Number.NaN;
+let lastY = Number.NaN;
 
 /** The pointer that acted last: `"touch"`, `"mouse"` (a trackpad too) or `"pen"`. */
 export const pointer: Accessor<Pointer> = pointerNow;
@@ -65,8 +66,9 @@ let lastMove = Number.NEGATIVE_INFINITY;
 
 function moved(e: MouseEvent) {
   const at = e.pagePosition;
-  const still = lastMouse !== undefined && lastMouse.x === at.x && lastMouse.y === at.y;
-  lastMouse = { x: at.x, y: at.y };
+  const still = lastX === at.x && lastY === at.y;
+  lastX = at.x;
+  lastY = at.y;
   const now = Date.now();
   // A modifier change reports a move without one; a move just after a touch is the touch's echo.
   if (still || (e.pointerType === "mouse" && now - lastTouch < touchEcho)) return;

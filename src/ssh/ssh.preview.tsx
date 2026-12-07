@@ -9,7 +9,7 @@ import { finished, type SshCommand, sshLink } from "./link";
 import { sshSandbox } from "./sandbox";
 import { sshSystem } from "./system";
 import { createHost } from "../host";
-import { installId, listen } from "../sync/server";
+import { installId, listen } from "../sync/pairing-server";
 import { koiTransport } from "../sync/transports";
 import { koiRoute, linkTo, probeKoi, readRendezvous, sshTransport } from "./transport";
 

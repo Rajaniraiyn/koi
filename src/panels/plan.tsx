@@ -1,8 +1,8 @@
 import { Scroll, Text, View } from "nsh";
+import { Empty } from "../ui/empty";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../conversation/todos";
 import { definePanel, messagesIn, type Where } from "./kind";
-import { State } from "./parts";
 
 type PlanData = { kind: "plan" };
 
@@ -14,7 +14,7 @@ export function PlanPanel(props: Where & { panel: PlanData }) {
   return (
     <If
       when={plan()}
-      else={<State icon={ListTodo} title="No plan yet" detail={props.session ? "The agent has made no plan in this session yet." : "A session's plan shows here once its agent makes one."} />}
+      else={<Empty icon={ListTodo} title="No plan yet" detail={props.session ? "The agent has made no plan in this session yet." : "A session's plan shows here once its agent makes one."} />}
     >
       {(shown) => (
         <View accessibilityLabel="Plan panel" class="flex-1">

@@ -2,13 +2,14 @@
 // it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
 // Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no images wait.
 import { cleanup, computed, createMotion, effect, keyboardFrame, keymap, Overlay, reduceMotion, signal, token, untracked, View, type ViewRef } from "nsh";
-import { feedback } from "../app/feedback";
-import { composerFocused, registerComposer } from "../app/focus";
-import { followUp } from "../settings/preferences";
-import { approvalKeys, approvalPending, denyPending } from "../conversation/approval";
-import { overComposer } from "../ui/app-keys";
+import { feedback } from "../ui/feedback";
+import { composerFocused, registerComposer } from "../lib/focus";
+import { followUp } from "../theme/preferences";
+import { approvalKeys, approvalPending, denyPending } from "../lib/approval";
+import { overComposer } from "../lib/keys";
 import { Surface } from "../ui/material";
-import { durations, glide, paced } from "../ui/motion";
+import { durations, glide, paced, pressReach } from "../ui/motion";
+import { overlay } from "../ui/scale";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { browserChords, cells } from "../lib/traits";
@@ -23,13 +24,8 @@ import { holdStop, otherIntent, SendControls, type SendIntent } from "./send-con
 import type { ComposerSuggestions } from "./completions";
 import type { JSX } from "nsh/jsx-runtime";
 
-/** Space: the card's own width in points under which the composer is compact (a pill at rest, a footer of compact
- * chips). Its own threshold, not the window's: the card is narrower than the room it sits in. */
-const compactWidth = ownWidths.composer;
 /** Browsers keep Mod+L for the address bar. */
 const focusKey = browserChords ? "alt+l" : "mod+l";
-/** A press within the composer this recently took the focus from its text: the composer is still in use. */
-const pressReach = 600;
 /** Pill to card and back: one critically damped spring for the height, the corners following on the same beat. */
 const grow = { type: "spring", stiffness: 520, damping: 2 * Math.sqrt(520), mass: 1 } as const;
 
@@ -58,7 +54,7 @@ export function Composer(props: {
   // Space: 0 until laid out, when the nearest room's class (a Region's, else the window's) stands in, never the input.
   const width = signal(0);
   const room = roomCompact();
-  const compact = () => (width() ? width() < compactWidth : room());
+  const compact = () => (width() ? width() < ownWidths.composer : room());
   // A popover at the caret for a pointer with room; for a finger, a band of the card with rows to tap.
   const floatingList = () => !coarse() && !compact();
   const placement = () => (props.docked ? "top" : "bottom");
@@ -96,7 +92,7 @@ export function Composer(props: {
   const engaged = signal(false);
   const pressedJustNow = () => Date.now() - pressedAt < pressReach;
   // Input axis: with a finger and no hardware keyboard, taking the focus raises the soft keyboard over the thread, so the
-  // text takes it only when asked: a press on the composer, the app's request (`focusAtEnd`, which `app/focus` calls),
+  // text takes it only when asked: a press on the composer, the app's request (`focusAtEnd`, which `lib/focus` calls),
   // or its showing with the focus (`takeFocusOnShow`). A focus the platform hands on by itself (Android's, when a
   // focused button that answered an approval goes away) is given back at once.
   const madeAt = Date.now();
@@ -198,7 +194,7 @@ export function Composer(props: {
       <View onTouchStartCapture={() => (pressedAt = Date.now())}>
         {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
         <If when={field.showsList() && floatingList()}>
-          <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={4} margin={8} class="w-(--completion-width)">
+          <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={overlay.snug} margin={overlay.margin} class="w-(--completion-width)">
             {field.list(true)}
           </Overlay>
         </If>

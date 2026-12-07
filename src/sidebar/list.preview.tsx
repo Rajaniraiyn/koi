@@ -1,9 +1,9 @@
 // Screenshot app: the sidebar over a lived-in list beside an empty main pane. Two machines (this one and a paired
 // desk), workspaces of a few and of many sessions (one folds behind "Show more"), sessions waiting, failed and idle,
 // and the scratch workspace.
+import { previewHost } from "../preview";
 import { mount, Scroll, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost, type Host, scratchPath } from "../host";
+import { type Host, scratchPath } from "../host";
 import { list } from "../ui/row";
 import { entryOf } from "./machine";
 import { MachineSection } from "./rows";
@@ -15,7 +15,7 @@ async function seed(host: Host, path: string, titles: string[]) {
   for (const title of [...titles].reverse()) await host.send(await host.createSession(path), `/rename ${title}`);
 }
 
-const studio = createHost("studio", "studio", echoHarnesses);
+const studio = previewHost({ name: "studio" });
 // Workspaces list newest first: the last added leads.
 await studio.addWorkspace("/src/empty");
 await seed(studio, "/src/nsh", ["Release 0.8.2 notes", "GTK menu anchoring"]);
@@ -34,7 +34,7 @@ await seed(studio, "/src/koi", [
 // A session without a workspace: the scratch folder is no workspace of the list.
 await studio.send(await studio.createSession(scratchPath(studio.home)), "/rename What is a CRDT?");
 
-const desk = createHost("desk", "desk", echoHarnesses);
+const desk = previewHost({ name: "desk" });
 await seed(desk, "/home/desk/api", ["Rate limiter", "Migrate the cron jobs"]);
 
 mount(() => (

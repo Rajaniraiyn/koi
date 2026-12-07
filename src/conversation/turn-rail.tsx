@@ -3,9 +3,10 @@
 // Motion: a press glides to a near turn; steps by key or wheel land at once (a scrub plays nothing), and the ticks follow
 // the pointer without easing, as a scrub wants.
 import { signal, Text, View, type WheelEvent } from "nsh";
-import { Tooltip } from "nsh/base";
-import { appKey } from "../ui/app-keys";
+import { Button, Tooltip } from "nsh/base";
+import { appKey } from "../lib/keys";
 import { paced } from "../ui/motion";
+import { overlay } from "../ui/scale";
 import { hover } from "../ui/states";
 
 export const turnKeys = { previous: "mod+alt+up", next: "mod+alt+down" };
@@ -89,14 +90,13 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
               };
               const more = () => tick().last - tick().first;
               return (
-                <View
-                  role="button"
+                <Button
                   accessibilityLabel={`Jump to prompt ${turnOf(tick()) + 1}: ${previewOf(turn()?.text ?? "")}`}
                   accessibilityState={{ selected: current() }}
                   onPress={() => jump(turnOf(tick()), true)}
                   onMouseEnter={() => hovered.set(index())}
                   tooltip={
-                    <Tooltip placement="right" delay={150} offset={6} class="max-w-72 gap-1 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2.5 py-1.5 shadow-sm">
+                    <Tooltip placement="right" delay={150} offset={overlay.clear} class="max-w-72 gap-1 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2.5 py-1.5 shadow-sm">
                       <Text class="line-clamp-4 text-xs text-popover-foreground">{previewOf(turn()?.text ?? "")}</Text>
                       <If when={more()}>
                         <Text class="text-xs text-faint">{`and ${more()} more ${more() === 1 ? "prompt" : "prompts"}`}</Text>
@@ -110,7 +110,7 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
                       current() || near() === 0 ? "w-4" : near() === 1 ? "w-3" : "w-2"
                     }`}
                   />
-                </View>
+                </Button>
               );
             }}
           </Each>

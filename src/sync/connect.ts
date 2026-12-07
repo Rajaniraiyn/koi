@@ -4,9 +4,40 @@ import type { Actions, Connection, Host, SessionInfo, TerminalEvent } from "../h
 import { Chat } from "../host/chat-state";
 import type { AgentMessage } from "../host/messages";
 import { Scrollback } from "../host/terminals";
-import { actionNames, remoteNames, type Event, type Pairing, type Remote, type StreamFrame } from "./protocol";
-import { connectionState } from "./connection";
+import type { Pairing } from "../host/pairing";
+import { actionNames, remoteNames, type Event, type Remote, type StreamFrame } from "./protocol";
 import { type Channel, caller, methods } from "./rpc";
+
+export class OfflineError extends Error {
+  constructor(name: string) {
+    super(`${name} is offline`);
+    this.name = "OfflineError";
+  }
+}
+
+/** `reconnecting` until first settled; `name()` names the machine in an `OfflineError`. */
+export function connectionState(name: () => string) {
+  const connection = signal<Connection>("reconnecting");
+  const waiting = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
+  return {
+    connection,
+    settle(next: Connection) {
+      connection.set(next);
+      if (next === "reconnecting") return;
+      for (const each of waiting) {
+        if (next === "connected") each.resolve();
+        else each.reject(new OfflineError(name()));
+      }
+      waiting.clear();
+    },
+    ready(): Promise<void> {
+      const now = untracked(connection);
+      if (now === "connected") return Promise.resolve();
+      if (now === "offline") return Promise.reject(new OfflineError(name()));
+      return new Promise<void>((resolve, reject) => void waiting.add({ resolve, reject }));
+    },
+  };
+}
 
 export type Mirror = Host & {
   token: string;
@@ -25,8 +56,14 @@ export type Mirror = Host & {
 
 /** Mirrors the paired host on `channel`. After a close, calls wait for `reconnect` until `setRetrying(false)` makes it offline; `retry` backs its Reconnect action. */
 export async function connect(channel: Channel, secret: string, options: { retry?: () => void } = {}): Promise<Mirror> {
-  const workspaces = signal<string[]>([]);
-  const sessions = signal<SessionInfo[]>([]);
+  const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, index) => item === b[index]);
+  const workspaces = signal<string[]>([], { equals: sameItems });
+  const sessions = signal<SessionInfo[]>([], { equals: sameItems });
+  // A list arrives whole, as fresh objects: a session unchanged keeps its object, so only rows that changed rerun.
+  const setSessions = (now: SessionInfo[]) => {
+    const was = untracked(sessions);
+    sessions.set(now.map((next) => was.find((each) => each.id === next.id && JSON.stringify(each) === JSON.stringify(next)) ?? next));
+  };
   const pairing = signal<Pairing>();
   const chats = new Map<string, Chat>();
   const requests = new Map<string, { session: string; stream: ReadableStreamDefaultController<UIMessageChunk>; sequence: number }>();
@@ -75,7 +112,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
   const heard = (event: Event) => {
     switch (event.event) {
       case "lists":
-        return void (workspaces.set(event.workspaces), sessions.set(event.sessions));
+        return void (workspaces.set(event.workspaces), setSessions(event.sessions));
       case "pairing":
         return pairing.set(event.pairing);
       case "turn":
@@ -120,7 +157,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     }
     current = { channel, ...rpc };
     workspaces.set(hello.workspaces);
-    sessions.set(hello.sessions);
+    setSessions(hello.sessions);
     name = hello.name;
     settle("connected");
     return hello;

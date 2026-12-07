@@ -8,6 +8,8 @@ import type { Host, SessionInfo } from "../host";
 import { type AgentMessage, type AgentTools, parentOf } from "../host/messages";
 import { notify } from "../ui/toast";
 
+const fileVerb = { create: "created", modify: "changed", delete: "deleted" } as const;
+
 /** The session header's view, while one shows: where a share without an anchor of its own points. */
 let fallback: ViewRef | undefined;
 
@@ -49,7 +51,7 @@ export function transcript(title: string, messages: AgentMessage[]) {
     for (const part of message.parts.filter((each) => !parentOf(each))) {
       if (part.type === "text" && part.text.trim()) lines.push(part.text.trim());
       else if (part.type === "file") lines.push(`*[${part.filename ?? "image"}]*`);
-      else if (part.type === "data-file-change") lines.push(`- ${part.data.event === "delete" ? "deleted" : part.data.event === "create" ? "created" : "changed"} \`${part.data.path}\``);
+      else if (part.type === "data-file-change") lines.push(`- ${fileVerb[part.data.event]} \`${part.data.path}\``);
       else if (isToolUIPart(part)) lines.push(`- ${toolLine(part)}`);
     }
     if (!lines.length) continue;

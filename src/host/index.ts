@@ -2,7 +2,7 @@
 import type { Accessor } from "nsh";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
 import type { FileEntry, FileMatch } from "../native/find";
-import type { Pairing } from "../sync/protocol";
+import type { Pairing } from "./pairing";
 import { type Agent, agents, type Harnesses } from "./agents";
 import { createCatalog } from "./catalog";
 import type { ChatView } from "./chat-state";
@@ -17,15 +17,15 @@ import { localSystem, type System } from "./system";
 import { type TerminalEvent, terminals } from "./terminals";
 import { createWorkspaces, folders, scratchPath } from "./workspaces";
 
-export { agentIds, agents, permissionModesOf } from "./agents";
-export type { Agent } from "./agents";
+export { agentIcons, agentIds, agents, defaultAgent, permissionModesOf } from "./agents";
+export type { Agent, Harnesses } from "./agents";
 export type { ApprovalDecision, FileEntry, FileMatch, Health, HarnessModel, PermissionMode, SlashCommand };
 export type { ChangedFile, Changes, FileContent } from "./files";
 export type { TerminalEvent } from "./terminals";
 export type { DefaultsChange, WorkspaceDefaults } from "./defaults";
 export type { HostEvent } from "./events";
 export { type ImageAttachment, imageLimits } from "./images";
-export type { QueuedPrompt, SessionInfo } from "./sessions";
+export { busy, type QueuedPrompt, type SessionInfo } from "./sessions";
 export { plainLine, titleLength, titleOf } from "./title";
 export { scratchPath } from "./workspaces";
 
@@ -188,7 +188,7 @@ export function createHost(id: string, name: string, harnesses: Harnesses = agen
       prompts.move(id, prompt, index);
     },
     unqueue: prompts.take,
-    approve: (id, approvalId, answer) => sessions.approve(id, approvalId, answer === true ? "allow" : answer === false ? "deny" : answer),
+    approve: (id, approvalId, answer) => sessions.approve(id, approvalId, typeof answer === "boolean" ? (answer ? "allow" : "deny") : answer),
     stop: prompts.stop,
     models: catalog.models,
     async setModel(id, model) {

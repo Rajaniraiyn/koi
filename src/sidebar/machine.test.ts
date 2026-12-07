@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
 import type { Pty } from "../native/pty";
-import { pairMachineAgain, reconnectMachine, signIn } from "../sync/machines";
+import { pairMachineAgain, reconnectMachine, signIn } from "../app/machines";
 import { actionFor, connected } from "./machine";
 
 const host = createHost("machine-test", "machine-test", echoHarnesses);

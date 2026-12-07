@@ -10,12 +10,13 @@ import { cameraAvailable } from "../composer/images";
 import { hostsAgents } from "../lib/traits";
 import { Segmented } from "../ui/segmented";
 import type { SshMode } from "../sync/machine";
-import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "../sync/machines";
+import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "./machines";
 import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { focusRing, hover, press } from "../ui/states";
 import { pairingDialog } from "./nav";
+import { defaultPort } from "../sync/pairing-server";
 
 /** What the dialog asks of the app's machines; previews and tests give their own. */
 export type MachineCalls = {
@@ -158,7 +159,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
               value={address()}
               onChange={({ value }) => (address.set(value), error.set(""))}
               onSubmit={connect}
-              placeholder="Address (192.168.1.20:7650)"
+              placeholder={`Address (192.168.1.20:${defaultPort})`}
               accessibilityLabel="Address"
               keyboardType="url"
               autoCapitalize="none"

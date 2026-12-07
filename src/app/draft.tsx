@@ -8,12 +8,12 @@ import { ImageDrop } from "../composer/attachments";
 import { Composer } from "../composer/composer";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
-import { hosts } from "../sync/machines";
+import { hosts } from "./machines";
 import { addWorkspace, chooseTarget, type Target, targetName, targets } from "../sidebar/model";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { cells } from "../lib/traits";
 import { short, stacked } from "../ui/space";
-import { keepComposerFocus } from "./focus";
+import { keepComposerFocus } from "../lib/focus";
 import { opening, openSession, openSettings } from "./nav";
 import { ComposerNotice } from "../composer/notice";
 import { suggestionsFor } from "../composer/completions";
@@ -87,7 +87,8 @@ export function Draft(props: { target: Target }) {
         made = id;
       } catch (error) {
         opening.set(undefined);
-        target.host.removeSession(id).catch(() => {});
+        // The send failed and rethrows; a cleanup that fails too leaves an empty session, which is listed and can be deleted.
+        target.host.removeSession(id).catch((cleanup) => console.error("Could not remove the unsent session", cleanup));
         throw error;
       }
     });

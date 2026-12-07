@@ -3,7 +3,7 @@
 // by session, then by id (a turn section's key, a call's id), in memory like the scroll places (`position.ts`). Only
 // explicit choices are kept; without one, the caller's default holds.
 import { cleanup, type Signal, signal } from "nsh";
-import { display } from "../settings/preferences";
+import { display } from "../theme/preferences";
 import type { ToolScope } from "./scope";
 
 type Scope = ReturnType<typeof ToolScope>;

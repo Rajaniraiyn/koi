@@ -1,4 +1,4 @@
-// Control geometry from the theme's target tokens, which follow the input in use (`src/settings/tokens.ts`): dense
+// Control geometry from the theme's target tokens, which follow the input in use (`src/theme/tokens.ts`): dense
 // for a mouse, trackpad or pen, the OS's touch sizes after a finger. The classes never change; the tokens under them do.
 import { token } from "nsh";
 import { continuousCorners } from "../lib/traits";
@@ -13,6 +13,10 @@ export const tiny = "h-(--control-xs) min-w-(--control-xs)";
 /** A list row; `rowLarge` one with a detail line. */
 export const row = "min-h-(--row)";
 export const rowLarge = "min-h-(--row-lg)";
+/** A file tree's row. */
+export const treeRow = "h-(--tree-row)";
+/** A search field's least height, as the command palette's. */
+export const fieldHeight = "min-h-(--search)";
 /** A bar over a page or panel, as tall as the scale's `--bar`, which is the short one in a short room (`roomTokens`). */
 export const bar = "min-h-(--bar)";
 /** A bar's row: its controls `--bar-inset` from its edges and `--bar-gap` apart. */
@@ -26,6 +30,9 @@ export const space = {
   gap: "gap-(--space-gap)",
   section: "gap-(--space-section)",
 };
+
+/** Where a floating panel sits: kept `margin` from the window's edge, `snug` or `clear` points from its anchor (a field's own list, a hover card below its line: snug; menus, pickers, a card above, a tooltip: clear). */
+export const overlay = { margin: 8, snug: 4, clear: 6 };
 
 /** Icon sizes in points, by role. Read them in a binding (a JSX prop). */
 export const iconSize = {

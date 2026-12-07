@@ -3,6 +3,7 @@
 // parts repaired. The transport's turn composes them.
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { SubagentEvent } from "../harness/define";
+import { parseJson } from "../lib/json";
 import { type AgentChunk, type AgentMetadata, providerMetadataSchema, type Subagent } from "./messages";
 
 type Part<T extends HarnessV1StreamPart["type"]> = Extract<HarnessV1StreamPart, { type: T }>;
@@ -68,11 +69,7 @@ export function toChunks(part: HarnessV1StreamPart, dynamic: (toolName: string) 
 
 /** A call's input parsed, or its text where it is not JSON: a call never fails the turn. */
 function inputOf(input: string): unknown {
-  try {
-    return JSON.parse(input || "{}");
-  } catch {
-    return input;
-  }
+  return parseJson(input || "{}") ?? input;
 }
 
 /** Only a subagent step's parent (`nested`) is kept of the harness's metadata. */

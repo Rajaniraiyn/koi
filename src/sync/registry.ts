@@ -2,7 +2,7 @@
 // number of times (`reconnecting`, calls wait), then goes `offline` (calls fail) until a user action or resume retries.
 // A Koi refusing its token is `unpaired`; an SSH machine needing a password or host key waits for `signIn`.
 // A Koi kept under a route id takes its hello's id once reached, merging with any machine already kept under it.
-import { signal, Storage } from "nsh";
+import { computed, signal } from "nsh";
 import { z } from "zod";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
@@ -16,7 +16,7 @@ import {
   machineSchema,
   type Reached,
   type ReachOptions,
-  type Route,
+  type MachineRoute,
   SignInRequired,
   type Transports,
 } from "./machine";
@@ -28,15 +28,34 @@ const maxAttempts = 6;
 export const backoff = (attempt: number) => Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1)) * (0.5 + Math.random() / 2);
 
 /** The id a Koi is kept under until its hello names it. */
-export const routeId = (route: Route) => (route.via === "lan" ? `lan:${route.address}` : route.via === "ssh" ? `koi-ssh:${route.target}` : "here");
+export function routeId(route: MachineRoute): string {
+  switch (route.via) {
+    case "lan":
+      return `lan:${route.address}`;
+    case "ssh":
+      return `koi-ssh:${route.target}`;
+    case "here":
+      return "here";
+  }
+}
+
 /** A machine's name until its hello names it. */
-export const routeName = (route: Route) => (route.via === "lan" ? route.address : route.via === "ssh" ? route.target : "This machine");
+export function routeName(route: MachineRoute): string {
+  switch (route.via) {
+    case "lan":
+      return route.address;
+    case "ssh":
+      return route.target;
+    case "here":
+      return "This machine";
+  }
+}
 
 /** `machine` plus the routes and token `other` (the same machine) adds. */
 function merged(machine: Machine, other: Machine): Machine {
   if (machine.kind !== "koi" || other.kind !== "koi") return other;
-  const key = (route: Route) => JSON.stringify(route);
-  const routes = [...machine.routes, ...other.routes.filter((route) => !machine.routes.some((kept) => key(kept) === key(route)))];
+  const known = new Set(machine.routes.map(routeId));
+  const routes = [...machine.routes, ...other.routes.filter((route) => !known.has(routeId(route)))];
   return { ...machine, name: other.name, routes, token: other.token ?? machine.token };
 }
 
@@ -87,7 +106,7 @@ export function createRegistry(options: {
   function open(entry: Entry, machine: Machine, reach: ReachOptions, fresh: boolean): Promise<Reached> {
     const known = fresh ? undefined : entry.reached;
     if (known) return known.reconnect({ signIn: reach.signIn }).then(() => known);
-    const withRetry = { ...reach, retry: () => void retryNow(entry.id).catch(() => {}) };
+    const withRetry = { ...reach, retry: () => retryQuietly(entry.id) };
     return machine.kind === "koi" ? transports.koi.reach(machine, withRetry) : transports.ssh.reach(machine, withRetry);
   }
 
@@ -152,7 +171,7 @@ export function createRegistry(options: {
     const retrying = entry.attempt < attempts && online();
     entry.reached?.setRetrying(retrying);
     update(id, { retrying });
-    if (retrying) entry.timer = setTimeout(() => ((entry.timer = undefined), void tryOnce(entry.id).catch(() => {})), delay(++entry.attempt));
+    if (retrying) entry.timer = setTimeout(() => ((entry.timer = undefined), void tryOnce(entry.id).catch(() => {})), delay(++entry.attempt)); // a failure schedules the next try itself
   }
 
   /** Reaches kept machine `id`; a failure schedules the next try unless the machine refused this device (unpaired, or awaiting sign-in). */
@@ -201,6 +220,11 @@ export function createRegistry(options: {
     return tryOnce(id);
   }
 
+  /** A failed try is already in `states` (and scheduled again), so nobody else needs the rejection. */
+  function retryQuietly(id: string) {
+    retryNow(id).catch(() => {});
+  }
+
   const showSignIn =
     (entry: Entry): ReachOptions["signIn"] =>
     (terminal) =>
@@ -224,7 +248,7 @@ export function createRegistry(options: {
   const loaded: Promise<void> = store.loaded.then(() => {
     const made = states();
     restored.set(true);
-    for (const { id } of store()) if (!made[id]) retryNow(id).catch(() => {});
+    for (const { id } of store()) if (!made[id]) retryQuietly(id);
   });
 
   return {
@@ -232,7 +256,7 @@ export function createRegistry(options: {
     states,
     restored,
     loaded,
-    pair(route: Route, code: string): Promise<Host> {
+    pair(route: MachineRoute, code: string): Promise<Host> {
       const machine: KoiMachine = { id: routeId(route), kind: "koi", name: routeName(route), routes: [route] };
       return reachNew(machine, { secret: code });
     },
@@ -245,7 +269,7 @@ export function createRegistry(options: {
     retryAll() {
       for (const { id } of store()) {
         const state = states()[id];
-        if (!connected(entries.get(id)) && !state?.unpaired && !state?.signIn && !entries.get(id)?.reaching) retryNow(id).catch(() => {});
+        if (!connected(entries.get(id)) && !state?.unpaired && !state?.signIn && !entries.get(id)?.reaching) retryQuietly(id);
       }
     },
     goneOffline() {
@@ -257,7 +281,7 @@ export function createRegistry(options: {
     },
     async signIn(id: string): Promise<Host> {
       const entry = entryOf(id);
-      await entry.reaching?.catch(() => {});
+      await entry.reaching?.catch(() => {}); // only waits for it to settle; its failure is in `states`
       clearTimeout(entry.timer);
       entry.timer = undefined;
       entry.reached?.setRetrying(true);
@@ -281,17 +305,12 @@ export function machineStore(): MachineStore {
 
 /** The web build's one machine, the Koi serving the page, always listed; only its token is kept ("web-token"). */
 export function webMachineStore(address: string): MachineStore {
-  const route: Route = { via: "lan", address };
-  const page = (token?: string): Machine => ({ id: routeId(route), kind: "koi", name: address, routes: [route], ...(token ? { token } : {}) });
-  const machines = signal<Machine[]>([page()]);
-  const loaded = Storage.getItem("web-token").then(
-    (token) => void (token && machines.update((now) => (now.some((machine) => machine.kind === "koi" && machine.token) ? now : [page(token)]))),
-    () => {},
-  );
+  const route: MachineRoute = { via: "lan", address };
+  const token = persisted("web-token", "", z.string());
+  const machines = computed((): Machine[] => [{ id: routeId(route), kind: "koi", name: address, routes: [route], ...(token() ? { token: token() } : {}) }]);
   const set = (next: Machine[]) => {
-    machines.set(next.length ? next : [page()]);
-    const token = next.flatMap((machine) => (machine.kind === "koi" && machine.routes.some((each) => each.via === "lan" && each.address === address) ? [machine.token] : []))[0];
-    void (token ? Storage.setItem("web-token", token) : Storage.removeItem("web-token")).catch(() => {});
+    const served = next.find((machine) => machine.kind === "koi" && machine.routes.some((each) => each.via === "lan" && each.address === address));
+    token.set(served?.kind === "koi" ? (served.token ?? "") : "");
   };
-  return Object.assign(() => machines(), { set, loaded });
+  return Object.assign(() => machines(), { set, loaded: token.loaded });
 }

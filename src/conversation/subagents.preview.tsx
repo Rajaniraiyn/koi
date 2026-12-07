@@ -1,12 +1,11 @@
 // Echo-harness conversation beside the subagent panel the session last asked to open.
+import { previewHost } from "../preview";
 import { mount, signal, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { Conversation } from "./conversation";
 import { panelsIn, requested } from "../panels";
 import { SubagentPanel } from "../panels/subagent";
 
-const host = createHost("preview", "preview", echoHarnesses);
+const host = previewHost();
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 const subagent = () => {

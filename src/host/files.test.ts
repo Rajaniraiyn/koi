@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { type Answer, fakeSystem, type Script } from "./testing";
-import { fileLimits, imageType, isWithin, patchFiles, readFileContent, workspaceChanges } from "./files";
+import { fileLimits, imageType, patchFiles, readFileContent, workspaceChanges } from "./files";
+import { isWithin } from "../lib/path";
 import { folders } from "./workspaces";
 
 /** `git diff HEAD` as `changes` runs it, in a repository with a deletion, a binary change, a rename and an edit. */

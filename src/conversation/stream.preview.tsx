@@ -1,14 +1,14 @@
 // A conversation over the flood harness. Size comes from storage (`flood`: "words,pace,every,fileLines"); `result` reports whether every word arrived.
+import { previewHost } from "../preview";
 import { mount, signal, Storage, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { flood, floodScript } from "../harness/echo";
-import { createHost } from "../host";
 import { Conversation } from "./conversation";
 
 const saved = (await Storage.getItem("flood"))?.split(",").map(Number) ?? [];
 const [words = 3000, pace = 10, every = 150, fileLines = 400] = saved;
 const harness = flood(words, pace, every, fileLines);
-const host = createHost("preview", "preview", { "claude-code": { harness }, codex: { harness } });
+const host = previewHost({ harnesses: { "claude-code": { harness }, codex: { harness } } });
 const session = signal<string>();
 host.createSession("/work").then(session.set);
 

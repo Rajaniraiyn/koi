@@ -13,6 +13,8 @@
       "row": "28px",
       "row-lg": "44px",
       "row-gap": "2px",
+      "tree-row": "28px",
+      "search": "48px",
       "bar": "40px",
       "bar-short": "32px",
       "bar-inset": "8px",

@@ -106,6 +106,7 @@
         "share",
         "camera"
       ]
-    }
+    },
+    "nsh-system-controls": "0.2"
   }
 }

@@ -1,10 +1,11 @@
 // Test-only app: one session on the echo harness, shown by its host and by a mirror, for link tests. The host reads made-up files.
+import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
-import { echoHarnesses } from "../harness/echo";
-import { createHost, type FileContent, type Host } from "../host";
+import { type FileContent, type Host } from "../host";
 import { Conversation } from "../conversation/conversation";
 import { PanelDock } from "../panels/dock";
-import { connect, loopback, serve } from "../sync";
+import { connect, serve } from "../sync";
+import { loopback } from "../sync/loopback";
 import { Toasts } from "../ui/toast";
 
 export const files: Record<string, FileContent> = {
@@ -16,7 +17,7 @@ export const files: Record<string, FileContent> = {
   "/work/koi/dump.log": { kind: "too-large", size: 40_000_000, limit: 1024 * 1024 },
 };
 
-const local = createHost("studio", "studio", echoHarnesses);
+const local = previewHost({ name: "studio" });
 const host = {
   ...local,
   async readFile(path: string) {

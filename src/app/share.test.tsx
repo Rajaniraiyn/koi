@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { until } from "../sync/testing";
+import { desktop } from "../forms";
 
-const desktop = { platform: "macos", width: 1100, height: 720 } as const;
 const palette = "label:Command palette";
 
 test("every way to share a transcript points the share sheet somewhere: the menu's trigger, the row, else the session's header", async () => {
@@ -13,7 +13,7 @@ test("every way to share a transcript points the share sheet somewhere: the menu
       "Share.show": (options: { anchor?: unknown }) => (anchors.push(options.anchor), { action: "shared", target: null }),
     },
   };
-  const app = await open("./command-palette.preview.tsx", { ...desktop, modules });
+  const app = await open("./command-palette.preview.tsx", { ...desktop.macos, modules });
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");

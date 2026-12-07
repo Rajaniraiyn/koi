@@ -1,7 +1,8 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
-import { type Admit, connect, loopback, serve } from ".";
+import { type Admit, connect, serve } from ".";
 import { echoHarnesses, until } from "./testing";
+import { loopback } from "./loopback";
 
 const admit: Admit = (secret) => (secret === "424242" ? "token" : undefined);
 const image = { mediaType: "image/png", data: "iVBORw0KGgo=", name: "cat.png" };

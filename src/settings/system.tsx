@@ -3,19 +3,19 @@ import { Icon } from "../ui/glyph";
 import { Monitor, Plus } from "nsh-icon-lucide";
 import { shortcuts } from "../app/commands";
 import { pairingDialog } from "../app/nav";
-import { QrCode } from "../app/qr-code";
+import { QrCode, qrSizes } from "../app/qr-code";
 import { turnKeys } from "../conversation/turn-rail";
 import { deviceName, inPage as web, hostsAgents as runsAgents } from "../lib/traits";
 import { compact } from "../ui/space";
 import { rowLarge } from "../ui/scale";
 import { act, actionFor, kinds, type Tone } from "../sidebar/machine";
 import type { MachineEntry } from "../sync/machine";
-import { local, machineList, pairing } from "../sync/machines";
-import { pairUrl } from "../sync/server";
+import { local, machineList, pairing } from "../app/machines";
+import { pairUrl } from "../sync/pairing-server";
 import { Button } from "../ui/button";
 import { iconSize } from "../ui/scale";
 import { divider, Row, Section } from "./parts";
-import { sendKey } from "./preferences";
+import { sendKey } from "../theme/preferences";
 import { askForget } from "../sidebar/actions";
 
 export function Devices() {
@@ -27,7 +27,7 @@ export function Devices() {
           <Section title="Pair a device" detail="Scan with a phone's camera, or enter this address and code on the other device. The code works once, for five minutes.">
             <View class={`${isCompact() ? "" : "flex-row"} items-center gap-5 p-4`}>
               <View class="rounded-md bg-background p-2">
-                <QrCode value={pairUrl(at())} size={isCompact() ? 136 : 112} accessibilityLabel="Pairing QR code" />
+                <QrCode value={pairUrl(at())} size={isCompact() ? qrSizes.stacked : qrSizes.beside} accessibilityLabel="Pairing QR code" />
               </View>
               <View selectable class="flex-1 gap-3">
                 <View class="gap-0.5">

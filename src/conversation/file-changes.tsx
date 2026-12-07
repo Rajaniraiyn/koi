@@ -21,8 +21,14 @@ const linesOf = (text?: string) => (text ? text.replace(/\n$/, "").split("\n") :
 /** Lines added and removed: from a patch, else from before/after (approximate beyond a size). */
 export function lineCounts(change: FileChange) {
   if (change.patch !== undefined) {
-    const lines = linesOf(change.patch).filter((line) => !line.startsWith("+++") && !line.startsWith("---"));
-    return { added: lines.filter((line) => line.startsWith("+")).length, removed: lines.filter((line) => line.startsWith("-")).length };
+    let added = 0;
+    let removed = 0;
+    for (const line of linesOf(change.patch)) {
+      if (line.startsWith("+++") || line.startsWith("---")) continue;
+      if (line.startsWith("+")) added++;
+      else if (line.startsWith("-")) removed++;
+    }
+    return { added, removed };
   }
   const before = linesOf(change.oldValue);
   const after = linesOf(change.newValue);
@@ -38,8 +44,16 @@ export function lineCounts(change: FileChange) {
   return { added: after.length - kept, removed: before.length - kept };
 }
 
-export const countsOf = (part: ToolPart) =>
-  changesOf(part).map(lineCounts).reduce((sum, each) => ({ added: sum.added + each.added, removed: sum.removed + each.removed }), { added: 0, removed: 0 });
+const counted = new WeakMap<ToolPart, { added: number; removed: number }>();
+
+/** The lines a finished call added and removed, worked out once per part (the diff is quadratic in the lines). */
+export function countsOf(part: ToolPart) {
+  const known = counted.get(part);
+  if (known) return known;
+  const total = changesOf(part).map(lineCounts).reduce((sum, each) => ({ added: sum.added + each.added, removed: sum.removed + each.removed }), { added: 0, removed: 0 });
+  counted.set(part, total);
+  return total;
+}
 
 export const Counts = (props: { added: number; removed: number }) => (
   <View accessibilityLabel={`${props.added} added, ${props.removed} removed`} class="flex-row gap-1">

@@ -8,9 +8,11 @@
 // chosen one carries the fill itself, so nothing is missing in the first frame.
 import { effect, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
-import { feedback } from "../app/feedback";
+import { SegmentedControl } from "nsh-system-controls";
+import { conventions } from "../lib/traits";
+import { feedback } from "./feedback";
 import { Icon } from "./glyph";
-import { structural } from "./motion";
+import { pressReach, structural } from "./motion";
 import { selectionFill } from "./row";
 import { concentric, corners, iconSize, slopFor, smallHeight } from "./scale";
 import { focusRing, hover } from "./states";
@@ -19,12 +21,31 @@ import { type } from "./type";
 /** The track's edge (the OS's hairline) and padding round the segments: a segment's corners nest in the track's that far
  * in. */
 const trackInset = () => token("hairline") + 2;
-/** A press this recent made the change: it slides. Anything else (the arrow keys, the app) lands at once. */
-const pressReach = 600;
 
 export type SegmentOption<Id extends string> = { id: Id; label: string; icon?: string };
 
-export function Segmented<Id extends string>(props: { label: string; options: readonly SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void }) {
+type SegmentedProps<Id extends string> = { label: string; options: readonly SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void };
+
+/** The system's segmented control where the OS has one (OS axis, `conventions.systemControls`: iOS), else Koi's own.
+ * The system's shows titles only (its icons are SF Symbols, Koi's are drawings) and plays its own haptics. */
+export function Segmented<Id extends string>(props: SegmentedProps<Id>) {
+  return (
+    <If when={conventions.systemControls.segmented} else={<DrawnSegmented {...props} />}>
+      <SegmentedControl
+       
+        accessibilityLabel={props.label}
+        items={props.options.map((option) => ({ title: option.label }))}
+        selectedIndex={props.options.findIndex((option) => option.id === props.value)}
+        onChange={({ index }) => {
+          const option = props.options[index];
+          if (option) props.onChange(option.id);
+        }}
+      />
+    </If>
+  );
+}
+
+function DrawnSegmented<Id extends string>(props: SegmentedProps<Id>) {
   const frames = signal<Partial<Record<string, { x: number; width: number }>>>({});
   const chosen = () => frames()[props.value];
   let thumb: ViewRef | undefined;

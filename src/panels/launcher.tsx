@@ -7,20 +7,16 @@ import { Input } from "../ui/input";
 import { controlHeight, iconSize } from "../ui/scale";
 import type { PanelKind, Tile, Where } from "./kind";
 import type { Panel } from "./kinds";
-import { keys } from "../app/keys";
+import { keys } from "../lib/keys";
 import { focusRing, hover, press } from "../ui/states";
 import { Shortcut } from "../ui/shortcut";
 import { ownWidths } from "../ui/space";
-
-/** Space: the launcher's own width (not the window's: it sits in a dock or a pane) from which its tiles form a grid of
- * two, then three, columns. */
-const gridWidth = { two: ownWidths.launcherTwo, three: ownWidths.launcherThree };
 
 export type Offer = Pick<PanelKind<Panel>, "kind" | "name" | "icon" | "tile" | "suggest">;
 
 export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (panel: Panel) => void }) {
   const width = signal(0);
-  const columns = () => (width() < gridWidth.two ? 1 : width() < gridWidth.three ? 2 : 3);
+  const columns = () => (width() < ownWidths.launcherTwo ? 1 : width() < ownWidths.launcherThree ? 2 : 3);
   const tiles = () => props.offers.flatMap((offer) => (offer.tile && (offer.tile.offered?.(props) ?? true) ? [{ ...offer, tile: offer.tile }] : []));
   const sections = () => props.offers.flatMap((offer) => offer.suggest?.(props) ?? []).filter((section) => section.rows.length);
 

@@ -1,21 +1,22 @@
 // Seconds into the agent's turn, counted from the prompt's `createdAt` so every device agrees.
-import { effect, signal, untracked } from "nsh";
+import { effect, signal } from "nsh";
 import type { AgentMessage } from "../host/messages";
+import { ticker } from "../ui/ticker";
 import { lastPrompt } from "./turns";
+
+const second = ticker(1000);
 
 export function turnClock(messages: () => readonly AgentMessage[], busy: () => boolean) {
   // Fallback start for a prompt without `createdAt`.
   const seen = signal(Date.now());
-  const now = signal(Date.now());
-  const start = () => lastPrompt(messages())?.metadata?.createdAt ?? seen();
+  // The turn's last reading: once it ends, the count stays where it stopped.
+  let latest = Date.now();
   effect(() => {
-    if (!busy()) return;
-    seen.set(Date.now());
-    // Ticks land on whole seconds of the turn so devices turn over together.
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => untracked(() => (now.set(Date.now()), (timer = setTimeout(tick, 1000 - ((Date.now() - start()) % 1000)))));
-    tick();
-    return () => clearTimeout(timer);
+    if (busy()) seen.set(Date.now());
   });
-  return () => Math.max(0, Math.floor((now() - start()) / 1000));
+  const start = () => lastPrompt(messages())?.metadata?.createdAt ?? seen();
+  return () => {
+    if (busy()) latest = second();
+    return Math.max(0, Math.floor((latest - start()) / 1000));
+  };
 }

@@ -1,12 +1,12 @@
 import { expect, open, test } from "nsh/test";
+import { desktop } from "../forms";
 
-const desktop = { platform: "macos", width: 1000, height: 700 } as const;
 /** The session's row in the sidebar: its mark says it needs approval (the approval itself says so in words). */
 const row = "label:Needs approval >> nth=0";
 const inSidebar = (app: { count(selector: string): number }) => app.count("label:Needs approval") > app.count("text:Needs approval");
 
 test("a workspace's New session opens the draft, which its first prompt makes a session; its context menu deletes it", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop);
+  const app = await open("./sidebar.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.waitFor("label:Prompt");
   expect(app.enabled("role:button[Send]")).toBe(false);
@@ -30,7 +30,7 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
 });
 
 test("a workspace folds its sessions away, and the search field narrows them by title", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop);
+  const app = await open("./sidebar.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
@@ -51,7 +51,7 @@ test("a workspace folds its sessions away, and the search field narrows them by 
 });
 
 test("the draft adds no line and no fill to the sidebar; with its last workspace removed, the machine says it has none and offers to add one", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop);
+  const app = await open("./sidebar.preview.tsx", desktop.macos);
   // No sessions yet: no search field.
   expect(app.shows("label:Search sessions")).toBe(false);
   await app.press("role:button[New session in work]");
@@ -68,7 +68,7 @@ test("the draft adds no line and no fill to the sidebar; with its last workspace
 });
 
 test("the sidebar's lines share one grid: one row height, the titles on their heading's edge, the meta trailing", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop);
+  const app = await open("./sidebar.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");

@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
-import { isLocalPage, linkTarget, normalize, pageUrl } from "./links";
+import { normalize } from "../lib/path";
+import { isLocalPage, linkTarget, pageUrl } from "./links";
 
 test("a reply's links point at pages, at the workspace's files (lines too) or at places in the reply", () => {
   const at = (url: string) => linkTarget(url, "/work/koi", "/home/me");

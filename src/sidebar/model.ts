@@ -1,15 +1,16 @@
 import { computed, signal } from "nsh";
-import { type Host, scratchPath, type SessionInfo } from "../host";
-import { hosts, local, machineList } from "../sync/machines";
+import { nameOf } from "../lib/path";
+import { busy, type Host, scratchPath, type SessionInfo } from "../host";
+import { hosts, local, machineList } from "../app/machines";
 import { browseLocal, canBrowseLocal } from "../app/folder-picker";
-import { closeDrawer, isUnread, picking, placeKey, search, settingsOpen, shown, shownSession } from "../app/nav";
+import { isUnread, picking, placeKey, search, settingsOpen, shown, shownSession } from "../app/nav";
+import { closeDrawer } from "../ui/sidebar-layout";
 
-export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 export type SessionState = "approval" | "working" | "failed" | "unread" | "idle";
 export function stateOf(host: Host, session: SessionInfo): SessionState {
   if (session.waiting) return "approval";
-  if (session.status === "submitted" || session.status === "streaming") return "working";
+  if (busy(session.status)) return "working";
   if (session.status === "error") return "failed";
   if (isUnread(host, session.id)) return "unread";
   return "idle";
@@ -22,7 +23,7 @@ export const urgency: readonly SessionState[] = ["approval", "working", "failed"
 export type Target = { host: Host; path: string; scratch?: boolean };
 export const isScratch = (host: Host, path: string) => path === scratchPath(host.home);
 export const targetOf = (host: Host, session: SessionInfo): Target => ({ host, path: session.workspace, scratch: isScratch(host, session.workspace) });
-export const targetName = (target: Target) => (target.scratch ? "No workspace" : folderName(target.path));
+export const targetName = (target: Target) => (target.scratch ? "No workspace" : nameOf(target.path));
 
 export const targets = (): Target[] => hosts().flatMap((host) => [...host.workspaces().map((path) => ({ host, path })), { host, path: scratchPath(host.home), scratch: true }]);
 
@@ -51,7 +52,6 @@ export const draftTarget = computed(() => {
   return target;
 });
 export const chooseTarget = (target: Target) => chosenTarget.set(target);
-export const drafting = (host: Host, path: string) => !shown() && !settingsOpen() && draftTarget()?.host === host && draftTarget()?.path === path;
 
 /** Shows the draft for `target`; the session is made when its first prompt is sent. */
 export function startIn(target: Target) {
@@ -86,9 +86,12 @@ export function startScratch() {
 /** The sidebar names machines only once there is more than one. */
 export const severalMachines = () => machineList().length > 1;
 
-export const matches = (session: SessionInfo) => !search().trim() || session.title.toLowerCase().includes(search().trim().toLowerCase());
+const needle = computed(() => search().trim().toLowerCase());
+export const matches = (session: SessionInfo) => !needle() || session.title.toLowerCase().includes(needle());
 export const sessionsIn = (host: Host, path: string) =>
   host
     .sessions()
     .filter((session) => session.workspace === path && matches(session))
     .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+
+export const sameSessions = (a: readonly SessionInfo[], b: readonly SessionInfo[]) => a.length === b.length && a.every((session, index) => session === b[index]);

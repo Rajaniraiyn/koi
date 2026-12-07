@@ -10,7 +10,7 @@
 // Unchanged items, blocks and sections are returned as in `before`, so a streamed word touches only its own view.
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import { startsSubagent, statusOf, subagentRun } from "../host/messages";
-import { changesOf, lineCounts } from "./file-changes";
+import { changesOf, countsOf } from "./file-changes";
 import { elapsed, stepsSaid } from "./runs";
 import { atoms, isTool, type Step, type Steer, type Words } from "./segments";
 import { type Plan, planIn } from "./todos";
@@ -19,14 +19,15 @@ export type Item = Words | { key: string; kind: "step"; step: Step } | { key: st
 /** A run of folded items, drawn only while the section is open; or an item shown either way. */
 export type Block = { key: string; kind: "log"; items: Item[] } | { key: string; kind: "shown"; item: Item };
 /** What a section's log holds: tool calls (plan writes aside), failed and denied ones, thoughts, interim words. */
-export type Facts = { steps: number; failed: number; denied: number; thoughts: number; said: number };
+type Facts = { steps: number; failed: number; denied: number; thoughts: number; said: number };
 /** `key` is unique in the session (the disclosure store's); `first` is the turn's first section; `logged` counts its log's items. */
 export type Section = { key: string; first: boolean; steer?: Steer; blocks: Block[]; facts: Facts; logged: number; tail: Item[] };
 export type Files = { count: number; added: number; removed: number };
 export type Fold = { sections: Section[]; files: Files };
 
 const isPlanWrite = (step: Step) => step.type === "tool-TodoWrite" || step.type === "tool-update_plan";
-const running = (part: ToolPart) => part.state === "input-streaming" || part.state === "input-available" || (part.state === "approval-responded" && part.approval.approved);
+/** A call in flight: its input streams or waits to run, or the user approved it and it runs. */
+export const running = (part: ToolPart) => part.state === "input-streaming" || part.state === "input-available" || (part.state === "approval-responded" && part.approval.approved);
 const denied = (part: ToolPart) => part.state === "output-denied" || (part.state === "approval-responded" && !part.approval.approved);
 
 /** Shown whatever the fold: a call waiting for the user, or a subagent still running. */
@@ -75,16 +76,15 @@ const filesOfPart = new WeakMap<AgentPart, { paths: string[]; added: number; rem
 function editOf(part: AgentPart) {
   let found = filesOfPart.get(part);
   if (!found) {
-    const changes = "toolCallId" in part && part.state === "output-available" ? changesOf(part) : [];
-    const counts = changes.map(lineCounts);
-    found = { paths: changes.map((change) => change.path), added: counts.reduce((sum, each) => sum + each.added, 0), removed: counts.reduce((sum, each) => sum + each.removed, 0) };
+    const edit = "toolCallId" in part && part.state === "output-available" ? part : undefined;
+    found = { paths: edit ? changesOf(edit).map((change) => change.path) : [], ...(edit ? countsOf(edit) : { added: 0, removed: 0 }) };
     filesOfPart.set(part, found);
   }
   return found;
 }
 
 /** The files the turn's finished edits changed (a subagent's too), and their lines added and removed. */
-export function filesOf(replies: readonly AgentMessage[]): Files {
+function filesOf(replies: readonly AgentMessage[]): Files {
   const paths = new Set<string>();
   let added = 0;
   let removed = 0;

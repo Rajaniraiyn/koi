@@ -1,15 +1,14 @@
 // Test app: Settings open over one echo machine, as the shell shows it: its window's content where the OS opens
 // windows, else its pages on the app's stack (at Appearance where a page shows beside the list).
+import { previewHost } from "../preview";
 import { mount, View } from "nsh";
 import { NavStack } from "nsh/base";
-import { echoHarnesses } from "../harness/echo";
-import { createHost } from "../host";
 import { openSettings, pages, settingsSection } from "../app/nav";
 import { inputListeners } from "../lib/input";
 import { systemWindows } from "../lib/traits";
 import { Settings, SettingsPage } from "./settings";
 
-createHost("preview", "preview", echoHarnesses);
+previewHost();
 // Appearance beside the list where there is room; the list alone where stacked.
 settingsSection.set("appearance");
 openSettings();

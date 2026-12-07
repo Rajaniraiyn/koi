@@ -1,9 +1,8 @@
 import { expect, open, test } from "nsh/test";
-
-const desktop = { platform: "linux", width: 1000, height: 700 } as const;
+import { desktop } from "../forms";
 
 test("the sidebar and Settings give each machine one status line from the same table, and an action only where one helps", async () => {
-  const app = await open("./machines.preview.tsx", desktop);
+  const app = await open("./machines.preview.tsx", desktop.linux);
   await app.waitFor("text:Offline · Reconnect");
   // The sidebar's lines say the status and its action; a connected machine and one still being reached have none to press.
   expect(app.shows("role:button[Reconnect (desk)]")).toBe(true);
