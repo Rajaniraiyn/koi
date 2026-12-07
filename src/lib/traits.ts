@@ -66,12 +66,12 @@ export const blurs = !cells && os !== "linux" && !(os === "android" && major < 3
 export const masksBlur = blurs && os !== "windows";
 /**
  * The system material every window of Koi's is made of, showing wherever the app draws nothing (the window's ground:
- * the band, the sidebar, the gaps between islands). `sidebar` is the material both OSes give a window whose title bar
- * holds its tabs: macOS's sidebar material, Windows 11's Mica Alt (`window` would be Mica, tinted less by the desktop;
- * the others are Acrylic, for transient surfaces). None where the OS has no window material (GTK, terminals, phones).
- * nsh.json's `window.backdrop` names it too: Windows composes a window for its material only as the window is made.
+ * the band, the sidebar, the gaps between islands), as the OS's own apps wear it: Windows 11's Mica (`window`, Task
+ * Manager's and Settings'; `sidebar` would be Mica Alt, darker and more opaque), macOS's sidebar material (its
+ * `window` is the plain window background). None where the OS has no window material (GTK, terminals, phones).
+ * nsh.json's `window.backdrop` asks for one too: Windows composes a window for a material only as the window is made.
  */
-export const windowBackdrop: Backdrop = os === "macos" || os === "windows" ? "sidebar" : "none";
+export const windowBackdrop: Backdrop = os === "windows" ? "window" : os === "macos" ? "sidebar" : "none";
 /** The window's ground is the system's material (`windowBackdrop`), else the theme's sidebar color. */
 export const windowMaterial = windowBackdrop !== "none";
 /** The window's ground as a class: clear over the system's material, else the sidebar's color. */

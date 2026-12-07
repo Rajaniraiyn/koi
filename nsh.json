@@ -19,7 +19,7 @@
   ],
   "singleInstance": true,
   "window": {
-    "backdrop": "sidebar"
+    "backdrop": "window"
   },
   "macos": {
     "infoPlist": {
