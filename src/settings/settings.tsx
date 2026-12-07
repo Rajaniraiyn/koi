@@ -11,7 +11,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { closeSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
 import { agentIcons, agentIds, agents } from "../host";
 import { hardwareKeyboard } from "../lib/input";
-import { conventions, windowMaterial } from "../lib/traits";
+import { conventions, groundClass } from "../lib/traits";
 import { Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
@@ -158,7 +158,7 @@ function Panes(props: { window?: boolean }) {
   const window = props.window ? currentWindow() : undefined;
   const dim = inactive("title");
   return (
-    <View class={`flex-1 flex-row ${window ? (windowMaterial ? "bg-transparent" : "bg-sidebar") : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View class={`flex-1 flex-row ${window ? groundClass : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <View class={`shrink-0 ${window ? "" : "border-r-(length:--hairline) border-line"} ${iconsOnly() ? "w-14" : "w-56"}`}>
         <If when={window}>
           <TitleBar>{null}</TitleBar>

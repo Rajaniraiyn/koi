@@ -22,7 +22,7 @@ import { atHome, closeSettings, pages, picking, reopenLastSession, type Route, s
 import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
-import { conventions, inPage, systemWindows, windowMaterial } from "../lib/traits";
+import { conventions, groundClass, inPage, systemWindows, windowBackdrop } from "../lib/traits";
 import { Sidebar } from "../sidebar/sidebar";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
 import { draftTarget, newSession, targetName, targetOf } from "../sidebar/model";
@@ -48,7 +48,7 @@ const openDrawer = () => drawerOpen.set(true);
 /** The window's base: the system's sidebar material where there is one, else the theme's sidebar color; stacked, the
  * page's. The shell's page wears it too, since a page is opaque where the OS draws pages (Android's is the system
  * theme's white). */
-const windowBase = () => (stacked() ? "bg-background" : windowMaterial ? "bg-transparent" : "bg-sidebar");
+const windowBase = () => (stacked() ? "bg-background" : groundClass);
 
 /** New session from the stacked header: the draft, with the keyboard up. */
 function newPrompt() {
@@ -162,10 +162,16 @@ function Page(props: { route: Route; swipe: DrawerSwipe }) {
 /** Settings' window size: it opens at `opens`, and shrinks to a page's list and `least` high. */
 const settingsSize = { opens: { width: 880, height: 640 }, least: 420 };
 
-/** Settings' window, owned by the main one, where the OS opens windows. */
+/**
+ * Settings' window, owned by the main one, where the OS opens windows: nsh's `dialog` kind, so each OS gives it what
+ * its settings windows have (a close button only, no taskbar entry of its own, above its owner). Escape is Koi's
+ * (`settings.tsx` `Panes`): in a text field it leaves the field first, where the platform's would close the window.
+ */
 const SettingsWindow = () => (
   <Window
     id="settings"
+    kind="dialog"
+    closeOnEscape={false}
     title={settingsTitle()}
     parent="main"
     open={settingsOpen()}
@@ -175,10 +181,7 @@ const SettingsWindow = () => (
     defaultPosition="parentCenter"
     restoreBounds
     titleBar={hiddenTitleBar()}
-    backdrop={windowMaterial ? "sidebar" : undefined}
-    // OS axis: macOS's settings windows close, but neither minimize nor zoom.
-    minimizable={!conventions.settingsCloseOnly}
-    maximizable={!conventions.settingsCloseOnly}
+    backdrop={windowBackdrop}
   >
     <Settings />
   </Window>

@@ -17,7 +17,7 @@ import { App } from "./src/app/shell";
 import { hosts } from "./src/app/machines";
 import { hideMain, hidesOnClose, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
-import { menuBar as hasMenuBar, windowMaterial } from "./src/lib/traits";
+import { menuBar as hasMenuBar, windowBackdrop } from "./src/lib/traits";
 
 showPresence(hosts);
 
@@ -55,10 +55,9 @@ mount(() => (
     minSize={mainSize.least}
     restoreBounds
     titleBar={hiddenTitleBar()}
-    // nsh.json's `window.backdrop` makes the window with it: Windows composes a window for its Mica only as it is made,
-    // so this prop alone came too late and the main window stayed opaque. Here it keeps it, or drops it where the OS
-    // has no sidebar material.
-    backdrop={windowMaterial ? "sidebar" : "none"}
+    // nsh.json's `window.backdrop` makes the window with it (Windows composes a window for its material only as it is
+    // made); this keeps it, or drops it where the OS has none.
+    backdrop={windowBackdrop}
     closeOnPress={!hidesOnClose}
     onClosePress={hidesOnClose ? hideMain : undefined}
   >

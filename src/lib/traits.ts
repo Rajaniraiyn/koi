@@ -4,6 +4,7 @@
 // conventions. A phone can run a desktop session (DeX) and a laptop can have a touch screen, so nothing here says how
 // big a screen is or which input drives it.
 import { platform } from "nsh";
+import type { Backdrop } from "nsh/desktop";
 
 export type Os = typeof platform.os;
 export const os: Os = platform.os;
@@ -63,8 +64,18 @@ export const opaqueSheets = os === "android";
 export const blurs = !cells && os !== "linux" && !(os === "android" && major < 31);
 /** Backdrop blurs take a mask (a progressive blur from layers): not on Windows. */
 export const masksBlur = blurs && os !== "windows";
-/** The window's own backdrop material behind the sidebar: macOS's sidebar material, Windows 11's Mica Alt. */
-export const windowMaterial = os === "macos" || os === "windows";
+/**
+ * The system material every window of Koi's is made of, showing wherever the app draws nothing (the window's ground:
+ * the band, the sidebar, the gaps between islands). `sidebar` is the material both OSes give a window whose title bar
+ * holds its tabs: macOS's sidebar material, Windows 11's Mica Alt (`window` would be Mica, tinted less by the desktop;
+ * the others are Acrylic, for transient surfaces). None where the OS has no window material (GTK, terminals, phones).
+ * nsh.json's `window.backdrop` names it too: Windows composes a window for its material only as the window is made.
+ */
+export const windowBackdrop: Backdrop = os === "macos" || os === "windows" ? "sidebar" : "none";
+/** The window's ground is the system's material (`windowBackdrop`), else the theme's sidebar color. */
+export const windowMaterial = windowBackdrop !== "none";
+/** The window's ground as a class: clear over the system's material, else the sidebar's color. */
+export const groundClass = windowMaterial ? "bg-transparent" : "bg-sidebar";
 /** Rounded surfaces take continuous corners, whose curvature eases into the edges, as Apple's own (macOS, iOS); the
  * other OSes round circularly (`ui/scale.ts` `corners`). */
 export const continuousCorners = os === "macos" || os === "ios";
@@ -97,9 +108,6 @@ interface Conventions {
   closeHides: boolean;
   /** How dragging a list puts the soft keyboard away: following the finger (iOS, as Messages), at once (Android). */
   keyboardDismiss?: "interactive" | "on-drag";
-  /** How the window's controls sit in the bar the app draws: macOS's traffic lights inset in it, Windows' caption
-   * buttons flush with its top right corner, the system's own elsewhere (GTK); none without system windows. */
-  windowControls: "inset" | "flush" | "system" | "none";
   /** An overflow menu's icon: Material's and GNOME's vertical dots, Apple's and Windows' horizontal ones. */
   overflowIcon: "horizontal" | "vertical";
   /** The command that shows a file in its folder, by the file manager's name: Finder, Explorer, else the desktop's. */
@@ -112,8 +120,6 @@ interface Conventions {
    * `plain` list, else Koi's own boxed groups (rows parted by hairlines), whose edge follows the OS: a fill without a
    * border on macOS (`plates`, as its grouped forms), a hairline border elsewhere (`boxed`). */
   settingsGroups: "inset" | "plain" | "plates" | "boxed";
-  /** Settings' window has a close button only, no minimize or zoom (macOS's settings windows). */
-  settingsCloseOnly: boolean;
   /** Which controls the OS draws itself, through `nsh-system-controls` (it renders nothing elsewhere): UIKit's switch
    * and segmented control on iOS, the framework's Material 3 switch on Android (which has no segmented control). Koi's
    * own `Switch` and `Segmented` stand in everywhere else. */
@@ -131,12 +137,10 @@ const common: Conventions = {
   dialogButtons: "primary-last",
   trayIcon: "color",
   closeHides: false,
-  windowControls: systemWindows ? "system" : "none",
   overflowIcon: "horizontal",
   revealLabel: "Open Containing Folder",
   inactiveWindow: "none",
   settingsGroups: "boxed",
-  settingsCloseOnly: false,
   systemControls: { switch: false, segmented: false },
 };
 
@@ -150,16 +154,13 @@ export const conventions: Conventions = {
       trayIcon: "template",
       contextMenu: systemWindows ? "system" : "drawn",
       closeHides: true,
-      windowControls: systemWindows ? "inset" : "none",
       revealLabel: "Show in Finder",
       inactiveWindow: systemWindows ? "chrome" : "none",
       settingsGroups: "plates",
-      settingsCloseOnly: true,
     },
     windows: {
       dialogButtons: "primary-first",
       contextMenu: systemWindows ? "system" : "drawn",
-      windowControls: systemWindows ? "flush" : "none",
       revealLabel: "Show in Explorer",
       inactiveWindow: systemWindows ? "title" : "none",
     },

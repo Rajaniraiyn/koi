@@ -30,7 +30,9 @@ const controlsOffset = () => {
   const at = (headerHeight() - 14) / 2;
   return { x: at, y: at };
 };
-export const hiddenTitleBar = () => ({ style: "hidden" as const, height: headerHeight(), controlsOffset: conventions.windowControls === "inset" ? controlsOffset() : undefined });
+/** The window's own title bar, hidden for the band: nsh places the system's controls in it on each OS (the offset is
+ * macOS's traffic lights'; Windows and GTK lay out their own buttons and ignore it). */
+export const hiddenTitleBar = () => ({ style: "hidden" as const, height: headerHeight(), controlsOffset: controlsOffset() });
 
 /** A soft keyboard fills most of a short window (a phone on its side): the bars step aside for the field being typed
  * in, as a page panned up under the keyboard would, and come back with the keyboard's going. They stay mounted. */

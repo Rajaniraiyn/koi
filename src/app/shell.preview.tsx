@@ -6,7 +6,7 @@ import { mount, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { isAvailable as hasWindow, Window } from "nsh/desktop";
 import { inputListeners } from "../lib/input";
-import { windowMaterial } from "../lib/traits";
+import { groundClass, windowBackdrop } from "../lib/traits";
 import { newPanelId, openPanelIn } from "../panels";
 import { MachineSection } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
@@ -59,14 +59,14 @@ function Split() {
 }
 
 const Shell = () => (
-  <View {...inputListeners} class={`flex-1 ${windowMaterial ? "bg-transparent" : "bg-sidebar"}`}>
+  <View {...inputListeners} class={`flex-1 ${groundClass}`}>
     <Split />
   </View>
 );
 
 mount(() =>
   hasWindow ? (
-    <Window id="main" title="Koi" defaultSize={{ width: 1400, height: 800 }} titleBar={hiddenTitleBar()} backdrop={windowMaterial ? "sidebar" : undefined}>
+    <Window id="main" title="Koi" defaultSize={{ width: 1400, height: 800 }} titleBar={hiddenTitleBar()} backdrop={windowBackdrop}>
       {Shell}
     </Window>
   ) : (
