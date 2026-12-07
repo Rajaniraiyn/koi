@@ -364,7 +364,7 @@ mod tests {
         fn a_shell_or_folder_not_granted_is_refused() {
             let refused =
                 |capabilities: &str, cwd: &str| Terminal::login(&system(capabilities), cwd, 80, 24).err().and_then(|error| error.code().map(str::to_owned));
-            assert_eq!(refused(r#"{ "fs": { "write": ["/"] } }"#, "/").as_deref(), Some("ERR_ACCESS_DENIED"));
+            assert_eq!(refused(r#"{ "fs": { "read": ["/"] } }"#, "/").as_deref(), Some("ERR_ACCESS_DENIED"));
             let home_only = granting(&[&shell()]).replace(r#"["/"]"#, r#"["/nonexistent-koi"]"#);
             assert_eq!(refused(&home_only, "/").as_deref(), Some("ERR_ACCESS_DENIED"));
         }

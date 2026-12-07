@@ -7,10 +7,13 @@ use crate::Rendezvous;
 
 const FILE: &str = "lan.json";
 
-/// `$XDG_STATE_HOME/koi`, else `$HOME/.local/state/koi`. The same on every OS, so an SSH client can read it with a shell expansion.
+/// `$XDG_STATE_HOME/koi`, else `~/.local/state/koi`. The same on every OS, so an SSH client can read it with a shell expansion.
+/// `~` is `$HOME`, else on Windows `%USERPROFILE%`: a Windows app has no `HOME`, and the `sh` an SSH client reaches there
+/// (Git for Windows', MSYS2's) sets `HOME` to the profile folder.
 pub(crate) fn directory() -> Option<PathBuf> {
     let absolute = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-    let state = absolute("XDG_STATE_HOME").or_else(|| absolute("HOME").map(|home| home.join(".local/state")))?;
+    let home = absolute("HOME").or_else(|| if cfg!(windows) { absolute("USERPROFILE") } else { None });
+    let state = absolute("XDG_STATE_HOME").or_else(|| home.map(|home| home.join(".local").join("state")))?;
     Some(state.join("koi"))
 }
 

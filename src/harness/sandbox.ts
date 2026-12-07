@@ -1,7 +1,9 @@
-// AI SDK sandbox on nsh: `fs/promises` and `process.spawn`, limited to what `nsh.json` grants.
+// AI SDK sandbox on nsh: `fs/promises` and koi-pty's children, limited to what `nsh.json` grants.
 // Claude Code needs the granted USER variable to find its login in the macOS Keychain.
+// Children are koi-pty's, not nsh's `process.spawn`: on Windows that starts no `.cmd` (npm installs Claude Code and
+// Codex as `claude.cmd` and `codex.cmd`), and it wants a write grant for the workspace (a project on `D:`).
 import * as fs from "fs/promises";
-import { spawn as spawnChild } from "process";
+import { spawnChild } from "../native/child";
 import type {
   Experimental_SandboxProcess as SandboxProcess,
   Experimental_SandboxSession as SandboxSession,
@@ -17,7 +19,8 @@ export type { SandboxProcess, SandboxSession, SpawnOptions, SpawnWithStdin, Spaw
 const encoder = new TextEncoder();
 
 export function createNshSandbox({ workDir }: { workDir: string }) {
-  const at = (path: string) => (path.startsWith("/") ? path : `${workDir}/${path}`);
+  // Absolute: `/…`, and on Windows `C:\…`, `C:/…` or `\\server\share`.
+  const at = (path: string) => (/^([a-zA-Z]:)?[\\/]/.test(path) ? path : `${workDir}/${path}`);
   /** A file that cannot be read (missing, a folder, no access) reads as absent, which the sandbox contract allows. */
   const orNull = <T>(read: Promise<T>) => read.catch(() => null);
 
@@ -26,17 +29,18 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
   function spawn(options: SpawnOptions): Promise<SandboxProcess | WritableProcess>;
   async function spawn({ command, workingDirectory, stdin, abortSignal }: SpawnOptions): Promise<SandboxProcess | WritableProcess> {
     const [program, ...args] = splitCommand(command);
-    // nsh kills a child with its reactive owner; spawned a job later it has none, so a shared server (Codex's app-server) outlives the first view.
-    await Promise.resolve();
-    // nsh splits output into lines; `\n` is restored per chunk.
-    const child = spawnChild(program, args, { cwd: at(workingDirectory ?? workDir), stdin: stdin ? "pipe" : "null", lines: true });
+    // Started a job later, owned by no view, so a shared server (Codex's app-server) outlives the first one.
+    const child = await spawnChild(program, args, at(workingDirectory ?? workDir));
+    // Without input it reads end of file at once, as from a closed stdin.
+    if (!stdin) child.end();
     let exited = false;
-    const exit = new Promise<{ exitCode: number }>((resolve) => child.on("exit", ({ code }) => ((exited = true), resolve({ exitCode: code ?? 1 }))));
+    const exit = new Promise<{ exitCode: number }>((resolve) => child.onExit((code) => ((exited = true), resolve({ exitCode: code ?? 1 }))));
     const output = (event: "stdout" | "stderr") => {
       let open = true; // until the process exits or the reader cancels
       return new ReadableStream<Uint8Array>({
         start(controller) {
-          child.on(event, (line) => open && controller.enqueue(encoder.encode(`${line}\n`)));
+          // Output comes as lines; `\n` is restored per line.
+          child.onLine(event, (line) => open && controller.enqueue(encoder.encode(`${line}\n`)));
           exit.then(() => open && ((open = false), controller.close()));
         },
         cancel: () => void (open = false),
@@ -44,7 +48,7 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
     };
     const kill = async () => void (exited || child.kill());
     abortSignal?.addEventListener("abort", kill, { once: true });
-    const process: SandboxProcess = { pid: child.pid, stdout: output("stdout"), stderr: output("stderr"), wait: () => exit, kill };
+    const process: SandboxProcess = { stdout: output("stdout"), stderr: output("stderr"), wait: () => exit, kill };
     if (!stdin) return process;
     const input = new TextDecoderStream();
     input.readable.pipeTo(new WritableStream({ write: (text) => child.write(text), close: () => child.end() }));

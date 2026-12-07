@@ -17,7 +17,7 @@ export type ChildStream = {
 };
 
 /**
- * Starts `program` (granted by capabilities.process.execute) with `args` in `cwd` (granted by capabilities.fs.write).
+ * Starts `program` (granted by capabilities.process.execute) with `args` in `cwd` (granted by capabilities.fs.read).
  * Like every spawn, it is owned by no view: it starts after a microtask, outside the reactive owner that asked (nsh
  * kills a child with its owner). A line over 32 MiB ends it, the error arriving as a line of its stderr. Rejects where
  * programs do not run (`canSpawn`), when a grant is missing (`ERR_ACCESS_DENIED`), or when it does not start.

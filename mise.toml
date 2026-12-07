@@ -2,7 +2,7 @@
 idiomatic_version_file_enable_tools = ["bun"] # bun's version from package.json's "packageManager"
 
 [env]
-NSH_HOME = "{{ env.HOME }}/.local/share/nsh"
+NSH_HOME = "{{ xdg_data_home }}/nsh" # ~/.local/share/nsh on Linux and macOS, %LOCALAPPDATA%\nsh on Windows (no HOME there)
 
 [plugins]
 android-sdk = "./.mise/plugins/android-sdk"

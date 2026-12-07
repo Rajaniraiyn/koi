@@ -7,32 +7,90 @@ use nsh_core::prelude::*;
 
 /// The variables every child gets from the host, as `process.spawn`'s do
 /// (with `LC_*`); the rest need `capabilities.process.env`.
-const CHILD_ENV: &[&str] = &["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG"];
-
-/// The user's session: identity, login shell, SSH agent, and on Windows the profile folders. Only the login shell and `ssh` get it.
-const SHELL_ENV: &[&str] = &[
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "SSH_AUTH_SOCK",
-    "USERNAME",
+///
+/// On Windows that includes where the system and the profile's folders are: without `APPDATA` and `LOCALAPPDATA` an npm
+/// CLI (Claude Code's, Codex's) finds neither its install nor its sign-in, and without `PATHEXT` and `ComSpec` a
+/// `.cmd` shim cannot start what it wraps. They name folders, not the user's session.
+const CHILD_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
     "ComSpec",
     "PATHEXT",
     "APPDATA",
     "LOCALAPPDATA",
     "ProgramData",
     "ProgramFiles",
+    "ProgramFiles(x86)",
+    "CommonProgramFiles",
     "SystemDrive",
     "windir",
     "HOMEDRIVE",
     "HOMEPATH",
-    "PSModulePath",
 ];
 
-/// A program's name as `capabilities.process.execute` grants it: its file's name, on Windows without `.exe`.
+/// The user's session: identity, login shell, SSH agent. Only the login shell and `ssh` get it.
+const SHELL_ENV: &[&str] = &["USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "USERNAME", "PSModulePath"];
+
+/// The extensions of the files Windows starts as programs (`CreateProcess` runs `.exe` and `.com`; the standard
+/// library runs `.cmd` and `.bat` through `cmd.exe`, escaping their arguments), in `PATHEXT`'s order when it has them.
+#[cfg(any(windows, test))]
+const RUNNABLE: &[&str] = &[".com", ".exe", ".bat", ".cmd"];
+
+/// A program's name as `capabilities.process.execute` grants it: its file's name, on Windows without the extension
+/// that makes it runnable (`claude.cmd`, `CMD.EXE`: `claude`, `CMD`).
 pub fn name(program: &str) -> &str {
     let name = Path::new(program).file_name().and_then(|name| name.to_str()).unwrap_or_default();
-    if cfg!(windows) { name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name) } else { name }
+    if cfg!(windows) { without_runnable_extension(name) } else { name }
+}
+
+/// `name` without a `RUNNABLE` extension, in any case.
+#[cfg(any(windows, test))]
+fn without_runnable_extension(name: &str) -> &str {
+    RUNNABLE
+        .iter()
+        .find_map(|extension| {
+            let cut = name.len().checked_sub(extension.len()).filter(|&cut| cut > 0 && name.is_char_boundary(cut))?;
+            name[cut..].eq_ignore_ascii_case(extension).then(|| &name[..cut])
+        })
+        .unwrap_or(name)
+}
+#[cfg(not(any(windows, test)))]
+fn without_runnable_extension(name: &str) -> &str {
+    name
+}
+
+/// The file Windows should start for `program`, looked up as a shell would: a bare name in each folder of `path`, else
+/// the path as given, trying each runnable extension of `pathext` (`claude` is npm's `claude.cmd`). `CreateProcess`
+/// only ever adds `.exe`, so without this an npm-installed CLI reads as missing. `program` itself when nothing is found,
+/// so starting it fails as it would have.
+#[cfg(any(windows, test))]
+pub fn resolve(program: &str, path: Option<&std::ffi::OsStr>, pathext: Option<&std::ffi::OsStr>) -> PathBuf {
+    let extensions: Vec<String> = {
+        let listed = pathext.and_then(|list| list.to_str()).unwrap_or_default();
+        let listed: Vec<String> = listed.split(';').map(str::to_ascii_lowercase).filter(|extension| RUNNABLE.contains(&extension.as_str())).collect();
+        if listed.is_empty() { RUNNABLE.iter().map(ToString::to_string).collect() } else { listed }
+    };
+    let candidates = |file: &Path| -> Vec<PathBuf> {
+        let named = file.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        if without_runnable_extension(named) != named {
+            return vec![file.to_owned()];
+        }
+        extensions.iter().map(|extension| file.with_file_name(format!("{named}{extension}"))).collect()
+    };
+    let given = Path::new(program);
+    let bare = given.components().count() == 1 && !given.has_root() && !program.contains(':');
+    let found = if bare {
+        std::env::split_paths(path.unwrap_or_default()).filter(|dir| dir.is_absolute()).find_map(|dir| candidates(&dir.join(given)).into_iter().find(|file| file.is_file()))
+    } else {
+        candidates(given).into_iter().find(|file| file.is_file())
+    };
+    found.unwrap_or_else(|| given.to_owned())
 }
 
 /// Whether `program` is OpenSSH's client, the one program besides the login shell that gets the user's session.
@@ -103,12 +161,14 @@ pub fn grant_program(sys: &System, program: &str) -> Result<(), JsError> {
     Err(JsError::access_denied(format!("`{program}` is not granted by capabilities.process.execute (add `{name}`)"), "process", program.to_owned()))
 }
 
-/// `cwd`, once granted and known to be a folder. A child may write where it runs: its folder needs a write grant.
+/// `cwd`, once granted and known to be a folder. A read grant is enough: what limits a child is `process.execute`, and
+/// a program granted there writes wherever its user may (an agent edits the workspace it runs in, wherever it is), so
+/// requiring `fs.write` only refused workspaces outside the home folder (a project on Windows' `D:`).
 pub fn grant_folder(sys: &System, cwd: &str) -> Result<PathBuf, JsError> {
     let folder = sys
         .access
-        .authorize_file_with_paths(Path::new(cwd), &sys.data_dir.clone().unwrap_or_default(), &sys.paths, true)
-        .map_err(|_| JsError::access_denied(format!("`{cwd}` is not granted by capabilities.fs.write"), "fs", cwd.to_owned()))?;
+        .authorize_file_with_paths(Path::new(cwd), &sys.data_dir.clone().unwrap_or_default(), &sys.paths, false)
+        .map_err(|_| JsError::access_denied(format!("`{cwd}` is not granted by capabilities.fs.read"), "fs", cwd.to_owned()))?;
     if !folder.is_dir() {
         return Err(JsError::Error(format!("`{}` is not a folder", folder.display())).with_code("ENOTDIR"));
     }
@@ -152,10 +212,10 @@ pub mod testing {
         panic!("the program did not exit: {output}");
     }
 
-    /// Capabilities granting `programs` and writing anywhere.
+    /// Capabilities granting `programs` and reading anywhere.
     pub fn granting(programs: &[&str]) -> String {
         let programs = programs.iter().map(|program| format!("\"{program}\"")).collect::<Vec<_>>().join(", ");
-        format!(r#"{{ "process": {{ "execute": [{programs}] }}, "fs": {{ "write": ["/"] }} }}"#)
+        format!(r#"{{ "process": {{ "execute": [{programs}] }}, "fs": {{ "read": ["/"] }} }}"#)
     }
 }
 
@@ -227,5 +287,43 @@ mod tests {
         assert!(grant_program(&system(&granting(&["/usr/bin/ssh"])), "/usr/bin/ssh").is_ok());
         let refused = grant_program(&system(&granting(&["git"])), "ssh").unwrap_err();
         assert_eq!(refused.code(), Some("ERR_ACCESS_DENIED"));
+    }
+}
+
+#[cfg(test)]
+mod windows_lookup {
+    use super::*;
+
+    #[test]
+    fn a_runnable_extension_comes_off_in_any_case() {
+        assert_eq!(without_runnable_extension("claude.cmd"), "claude");
+        assert_eq!(without_runnable_extension("CMD.EXE"), "CMD");
+        assert_eq!(without_runnable_extension("pwsh.Exe"), "pwsh");
+        assert_eq!(without_runnable_extension("run.Bat"), "run");
+        assert_eq!(without_runnable_extension("notes.txt"), "notes.txt");
+        assert_eq!(without_runnable_extension(".exe"), ".exe");
+        assert_eq!(without_runnable_extension("codex"), "codex");
+    }
+
+    #[test]
+    fn a_bare_name_is_found_by_its_runnable_extensions_in_path_order() {
+        let root = std::env::temp_dir().join(format!("koi-pty-resolve-{}", std::process::id()));
+        let (first, npm) = (root.join("first"), root.join("npm"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&npm).unwrap();
+        // npm leaves an extensionless sh script beside the shim: it is not what Windows runs.
+        for file in [first.join("codex.js"), npm.join("claude"), npm.join("claude.cmd"), npm.join("codex.cmd")] {
+            std::fs::write(file, "").unwrap();
+        }
+        let path = std::env::join_paths([&first, &npm]).unwrap();
+        let pathext = std::ffi::OsString::from(".COM;.EXE;.BAT;.CMD;.VBS;.JS");
+        assert_eq!(resolve("claude", Some(&path), Some(&pathext)), npm.join("claude.cmd"));
+        assert_eq!(resolve("codex", Some(&path), Some(&pathext)), npm.join("codex.cmd"), "a .js is not runnable");
+        assert_eq!(resolve("claude", Some(&path), None), npm.join("claude.cmd"), "no PATHEXT: the runnable ones");
+        // A path is tried as given, then with each extension; a miss stays as asked.
+        let shim = npm.join("claude");
+        assert_eq!(resolve(shim.to_str().unwrap(), None, Some(&pathext)), npm.join("claude.cmd"));
+        assert_eq!(resolve("git", Some(&path), Some(&pathext)), PathBuf::from("git"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

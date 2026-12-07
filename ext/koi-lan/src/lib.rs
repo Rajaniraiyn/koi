@@ -139,12 +139,12 @@ impl LanServer {
         }
     }
 
-    /// Writes the rendezvous file, `$XDG_STATE_HOME/koi/lan.json` (else `$HOME/.local/state/koi/lan.json`),
+    /// Writes the rendezvous file, `$XDG_STATE_HOME/koi/lan.json` (else `~/.local/state/koi/lan.json`, `~` being `$HOME` or Windows' `%USERPROFILE%`),
     /// for other Koi and SSH clients on this machine to find the port and secret. Removed when the server
     /// drops, unless a newer Koi has replaced it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn advertise(&self, id: String, secret: String) -> Result<(), String> {
-        let dir = rendezvous::directory().ok_or("no state directory (neither XDG_STATE_HOME nor HOME is set)")?;
+        let dir = rendezvous::directory().ok_or("no state directory (none of XDG_STATE_HOME, HOME or, on Windows, USERPROFILE is set)")?;
         self.advertise_in(dir, id, secret)
     }
 

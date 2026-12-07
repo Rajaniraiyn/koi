@@ -32,6 +32,10 @@ impl Process {
     pub fn start(sys: &System, program: &str, args: &[String], cwd: &str) -> Result<(Self, async_channel::Receiver<ChildEvent>), JsError> {
         launch::grant_program(sys, program)?;
         let cwd = launch::grant_folder(sys, cwd)?;
+        // `Command` adds only `.exe` to a bare name: npm's `claude.cmd` would read as missing.
+        #[cfg(windows)]
+        let mut command = Command::new(launch::resolve(program, std::env::var_os("PATH").as_deref(), std::env::var_os("PATHEXT").as_deref()));
+        #[cfg(not(windows))]
         let mut command = Command::new(program);
         command.args(args).current_dir(cwd).env_clear();
         command.envs(launch::environment(sys, launch::is_ssh(program), std::env::vars_os()));
