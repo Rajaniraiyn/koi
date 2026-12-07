@@ -22,7 +22,7 @@ import { atHome, closeSettings, pages, picking, reopenLastSession, type Route, s
 import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
-import { conventions, groundClass, inPage, systemWindows, windowBackdrop } from "../lib/traits";
+import { conventions, groundClass, inPage, os, systemWindows, windowBackdrop } from "../lib/traits";
 import { Sidebar } from "../sidebar/sidebar";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
 import { draftTarget, newSession, targetName, targetOf } from "../sidebar/model";
@@ -132,22 +132,36 @@ function Home(props: { swipe: DrawerSwipe }) {
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
       header={stacked() ? <Header title={title()} left={sessions()} right={right()} /> : undefined}
     >
-      <View class={`flex-1 flex-row pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "" : "pt-[env(safe-area-inset-top)]"}`}>
-        <If when={!stacked()}>
-          <SidebarSide>
-            <Sidebar />
-          </SidebarSide>
-        </If>
-        {/* The same view stacked or side by side, so the session in it stays mounted as the room changes. */}
-        {/* Beside islands the ground round them is the window's to drag, as the band is; the islands' content never is
-            (`island`), and what takes presses inside the ground (tabs, buttons, handles) keeps them. */}
-        <View testID="main-pane" {...props.swipe} desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
-          <Workspace />
-        </View>
-      </View>
+      <HomeBody swipe={props.swipe} />
     </NavPage>
   );
 }
+
+/** The shell's page under its header: the sidebar beside the main pane, or the main pane alone (stacked). */
+function HomeBody(props: { swipe: DrawerSwipe }) {
+  return (
+    <View class={`flex-1 flex-row pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "" : "pt-[env(safe-area-inset-top)]"}`}>
+      <If when={!stacked()}>
+        <SidebarSide>
+          <Sidebar />
+        </SidebarSide>
+      </If>
+      {/* The same view stacked or side by side, so the session in it stays mounted as the room changes. */}
+      {/* Beside islands the ground round them is the window's to drag, as the band is; the islands' content never is
+          (`island`), and what takes presses inside the ground (tabs, buttons, handles) keeps them. */}
+      <View testID="main-pane" {...props.swipe} desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
+        <Workspace />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * TODO(nsh#4850): on Windows nsh's NavStack paints a solid page color over the window's Mica. Side by side the stack
+ * only ever holds the shell's page there (Settings is a window), so the page goes without it; stacked it keeps the
+ * stack for its header. Crossing between the two remounts the page. Drop this once nsh clears the page.
+ */
+const bareHome = () => os === "windows" && systemWindows && !stacked();
 
 function Page(props: { route: Route; swipe: DrawerSwipe }) {
   const route = props.route;
@@ -211,10 +225,18 @@ export function App() {
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
       <SessionsDrawer drawer={<Sidebar />} backOpens={backOpens}>
         {(swipe) => (
-          // TODO(nsh#4850): on Windows the stack paints a solid page color over the window's Mica.
-          <NavStack state={pages} class="flex-1">
-            {(route) => <Page route={route} swipe={swipe} />}
-          </NavStack>
+          <If
+            when={!bareHome()}
+            else={
+              <View class={`flex-1 ${windowBase()}`}>
+                <HomeBody swipe={swipe} />
+              </View>
+            }
+          >
+            <NavStack state={pages} class="flex-1">
+              {(route) => <Page route={route} swipe={swipe} />}
+            </NavStack>
+          </If>
         )}
       </SessionsDrawer>
       <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
