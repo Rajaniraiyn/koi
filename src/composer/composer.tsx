@@ -1,7 +1,7 @@
 // The prompt box. In a compact room it rests as a pill (attach, the placeholder, mic, send) and grows into a card while
 // it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
 // Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no images wait.
-import { cleanup, computed, createMotion, effect, keyboardFrame, keymap, Overlay, reduceMotion, signal, token, untracked, View, type ViewRef } from "nsh";
+import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, reduceMotion, signal, token, untracked, View, type ViewRef } from "nsh";
 import { feedback } from "../ui/feedback";
 import { composerFocused, registerComposer } from "../lib/focus";
 import { followUp } from "../theme/preferences";
@@ -9,25 +9,43 @@ import { approvalKeys, approvalPending, denyPending } from "../lib/approval";
 import { overComposer } from "../lib/keys";
 import { Surface } from "../ui/material";
 import { durations, glide, paced, pressReach } from "../ui/motion";
-import { overlay } from "../ui/scale";
+import { overlay, pill } from "../ui/scale";
+import { SheetHost } from "../ui/sheet";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { browserChords, cells } from "../lib/traits";
 import { AttachButton, AttachmentStrip } from "./attachments";
-import { createDictation, DictationButton } from "./dictation";
+import { createDictation, DictationButton, StopDictation } from "./dictation";
 import { createField } from "./editor";
 import { acceptImages, type ImageAttachment } from "./images";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
 import { promptRecall } from "./recall";
-import { holdStop, otherIntent, SendControls, type SendIntent } from "./send-controls";
+import { Face, holdStop, otherIntent, RoundSlot, SendControls, type SendIntent } from "./send-controls";
 import type { ComposerSuggestions } from "./completions";
 import type { JSX } from "nsh/jsx-runtime";
 
 /** Browsers keep Mod+L for the address bar. */
 const focusKey = browserChords ? "alt+l" : "mod+l";
-/** Pill to card and back: one critically damped spring for the height, the corners following on the same beat. */
+/** Pill to card and back: one critically damped spring for the height; the corners stay as they are. */
 const grow = { type: "spring", stiffness: 520, damping: 2 * Math.sqrt(520), mass: 1 } as const;
+
+/**
+ * The press handler of a page around a composer, where no scroll view is (a draft's hero, a session not started): a tap
+ * there puts the soft keyboard away, as a messenger's does, and the composer's text loses the focus, so an empty one
+ * rests as a pill again. A thread's list does it by itself (nsh: a scroll view's `keyboardShouldPersistTaps`), and its
+ * controls take the tap. Input axis: only for a finger typing on the soft keyboard; a mouse's click on the page leaves the
+ * focus where it is, as desktop apps do. Read it in a binding.
+ */
+export const tapPutsKeyboardAway = () => (coarse() && !hardwareKeyboard() ? () => Keyboard.dismiss() : undefined);
+
+/**
+ * The band under a composer floating over the page's bottom edge (a draft's, a session's dock), as a class, so it sits
+ * at the same height in both: over the home indicator, a page inset (16) as the messengers' pills float; over the soft
+ * keyboard, or in a short room, twice the pill's inset (8: the composer's own band round its controls, doubled), so
+ * it rides close on the keyboard as ChatGPT's (12) and Gemini's do rather than standing off it. Read it in a binding.
+ */
+export const composerBand = () => (keyboardFrame().height > 0 || short() ? "pb-2" : "pb-4");
 
 export function Composer(props: {
   draft: string;
@@ -73,6 +91,7 @@ export function Composer(props: {
   const sendOther = () => send(props.busy ? otherIntent() : "send");
   const { stopping, stop } = holdStop(() => props.busy, () => props.onStop);
 
+  const dictation = createDictation({ text: () => props.draft, onText: (text) => props.onDraft(text) });
   const field = createField(
     {
       get draft() { return props.draft; },
@@ -80,6 +99,7 @@ export function Composer(props: {
       get suggestions() { return props.suggestions; },
       send,
       sendOther,
+      provisional: dictation.provisional,
       // A terminal pastes text alone.
       paste: (files, tooLarge) => props.attachments && !cells && (files.length || tooLarge.length) && void acceptImages(images().length, files, tooLarge).then(attach),
     },
@@ -87,10 +107,20 @@ export function Composer(props: {
   );
   let card: ViewRef | undefined;
   const focused = signal(false);
-  // In use: its text has the focus, or had it until a press within the composer (a chip, the attach menu) took it.
+  // In use: its text has the focus, or had it until a press within the composer (a chip, the attach menu) took it, or
+  // a sheet the composer opened (a picker's, the attach menu's) is open. The text may keep the focus under the sheet
+  // and lose it long after the press (Android's, when a finger lands on the sheet), or the keyboard go down meanwhile:
+  // neither ends the use while the sheet is open, so the card never folds back into the pill under its own sheet,
+  // which would go with the picker that holds it. Closed, the card stays until the next focus change ends its use.
+  // An open sheet does not grow the pill by itself (`expanded`): the pill's attach button would move into the card,
+  // and its action sheet with it. The card's controls are unmounted in the pill rather than kept mounted and hidden
+  // (`display: none`, React's Activity): nsh hides a sheet whose owner is `display: none`, and assistive technologies
+  // still list the hidden views.
   let pressedAt = Number.NEGATIVE_INFINITY;
   const engaged = signal(false);
   const pressedJustNow = () => Date.now() - pressedAt < pressReach;
+  const sheets = signal(0);
+  const stillInUse = () => pressedJustNow() || untracked(sheets) > 0;
   // Input axis: with a finger and no hardware keyboard, taking the focus raises the soft keyboard over the thread, so the
   // text takes it only when asked: a press on the composer, the app's request (`focusAtEnd`, which `lib/focus` calls),
   // or its showing with the focus (`takeFocusOnShow`). A focus the platform hands on by itself (Android's, when a
@@ -105,14 +135,13 @@ export function Composer(props: {
     engaged.set(true);
     composerFocused(true);
   };
-  const onBlur = () => (focused.set(false), engaged.set(pressedJustNow()), composerFocused(false));
+  const onBlur = () => (focused.set(false), engaged.set(stillInUse()), composerFocused(false));
   // A soft keyboard put away (Android's Back) leaves the text focused but the composer done with, as a messenger's is;
   // raised again by a tap on the text, it is in use again.
   effect(() => {
     const up = keyboardFrame().height > 0;
-    untracked(() => focused() && !hardwareKeyboard() && engaged.set(up || pressedJustNow()));
+    untracked(() => focused() && !hardwareKeyboard() && engaged.set(up || stillInUse()));
   });
-  const dictation = createDictation({ text: () => props.draft, onText: (text) => props.onDraft(text) });
   const expanded = computed(() => !compact() || engaged() || !empty() || field.showsList() || dictation.listening());
   const focusAtEnd = () => {
     askedAt = Date.now();
@@ -161,25 +190,60 @@ export function Composer(props: {
     shape = now;
     if (!reduceMotion()) card?.animateLayout(grow);
   });
-  /** The pill's ends are half its height: a control and its padding. */
-  const corners = () => (expanded() ? token("radius-pane") : token("control") / 2 + 4);
+  // One radius for pill and card (`pill.radius`, half a control and the band round it): the pill's ends become the card's
+  // corners, and attach, mic and Send keep their places against the bottom edge, so growing is the height alone. A
+  // round control in a corner shares its curve's centre (nsh's guides, "Nested surfaces should read as concentric
+  // shapes"), and the text takes the band and the icon's padding on its leading and top edges, starting over the ink of
+  // attach below it. The tokens follow the input, so a pointer's denser card is as concentric as a finger's.
+  // Space axis: the shared pill radius only where there is a pill to grow from (a compact room). A wide room's card never
+  // was a pill, so it is one of the OS's surfaces, with their corner (`radius-pane`: 12 on macOS, 8 on Windows, Linux's).
+  const radius = () => (compact() ? pill.radius : token("radius-pane"));
+  const textInset = () => (expanded() ? { paddingLeft: pill.text, paddingRight: pill.text, paddingTop: pill.text, paddingBottom: pill.inset } : {});
   // One line in a compact room (the pill holds none: it rests only while empty), two in a wide one. The text area keeps
   // its bounds through pill and card: on Android a RichEditor whose bounds change while it takes the focus loses it.
   const textArea = () => `${compact() ? "min-h-6" : "min-h-12"} ${short() ? "max-h-28" : "max-h-52"}`;
 
-  const placeholder = () => (!props.busy ? "Ask anything" : followUp() === "queue" ? "Queue a follow-up" : "Steer the agent while it works");
+  // Content/state: listening says so where the words will land, as the phones' assistants do.
+  const placeholder = () => (dictation.listening() ? "Listening…" : !props.busy ? "Ask anything" : followUp() === "queue" ? "Queue a follow-up" : "Steer the agent while it works");
   const attachButton = () => (
     <If when={props.attachments}>
       <AttachButton count={images().length} onAttach={attach} />
     </If>
   );
+  // Content/state: with nothing to send and no turn to stop, the mic takes Send's slot, as ChatGPT's, Claude's and
+  // Codex's apps have it; the first word or image brings Send into the slot (the swap fades and grows in place over
+  // `durations.quick`, at once under reduced motion: `Face`) and the mic beside it, to add to the text by voice. While
+  // dictation listens, Stop dictating stands in the mic's place and Send in its slot sends at once what was heard.
   // Send never gives way: the chips beside it truncate first.
-  const ending = () => (
-    <View class="shrink-0 flex-row items-center gap-1">
-      <DictationButton dictation={dictation} />
-      <SendControls busy={props.busy} empty={empty()} disabled={props.disabled} stoppable={!!props.onStop} stopping={stopping()} onStop={stop} onSend={() => send() && feedback.sent()} />
-    </View>
-  );
+  const micInSlot = () => !dictation.listening() && empty() && !(props.busy && props.onStop) && dictation.available();
+  const sendNow = () => (dictation.listening() ? dictation.finish(() => send() && feedback.sent()) : send() && feedback.sent());
+  const ending = () => {
+    // The slot's face it opened with is simply there: only a swap moves.
+    const opened = untracked(micInSlot);
+    let swapped = false;
+    const swap = () => untracked(() => (swapped ||= micInSlot() !== opened));
+    return (
+      <View class="shrink-0 flex-row items-center gap-1">
+        <If when={dictation.listening()} else={<If when={!micInSlot()}><DictationButton dictation={dictation} /></If>}>
+          <StopDictation dictation={dictation} />
+        </If>
+        <RoundSlot>
+          <If
+            when={micInSlot()}
+            else={
+              <Face swapped={swap()}>
+                <SendControls busy={props.busy} empty={empty()} disabled={props.disabled} stoppable={!!props.onStop && !dictation.listening()} stopping={stopping()} onStop={stop} onSend={sendNow} />
+              </Face>
+            }
+          >
+            <Face swapped={swap()}>
+              <DictationButton dictation={dictation} />
+            </Face>
+          </If>
+        </RoundSlot>
+      </View>
+    );
+  };
   return (
     <Surface
       kind={props.docked ? "bar" : "card"}
@@ -187,54 +251,56 @@ export function Composer(props: {
       onLayout={({ bounds }) => width.set(bounds.size.width)}
       edge={focused() && !coarse() ? "border-foreground/25" : undefined}
       scrollEdge={props.scrollEdge && { scrollView: props.scrollEdge, edge: "bottom" }}
-      // The corners' morph; reduced motion (Settings) snaps them.
-      class={`overflow-hidden transition-all ${paced.morph} motion-reduce:transition-none`}
-      style={{ borderRadius: corners(), borderCurve: "continuous" }}
+      // The focus edge eases in; reduced motion (Settings) snaps it.
+      class={`overflow-hidden transition-colors ${paced.morph} motion-reduce:transition-none`}
+      style={{ borderRadius: radius(), borderCurve: "continuous" }}
     >
-      <View onTouchStartCapture={() => (pressedAt = Date.now())}>
-        {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
-        <If when={field.showsList() && floatingList()}>
-          <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={overlay.snug} margin={overlay.margin} class="w-(--completion-width)">
-            {field.list(true)}
-          </Overlay>
-        </If>
-        <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
-        <AttachmentStrip images={images()} onRemove={(index) => setImages(images().filter((_, at) => at !== index))} />
-        {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
-        <View class={expanded() ? "" : "flex-row items-center gap-1 p-1"}>
-          <If when={!expanded()}>
-            <Appearing class="flex-row items-center">{attachButton()}</Appearing>
+      <SheetHost.Provider value={(open) => sheets.update((count) => count + (open ? 1 : -1))}>
+        <View onTouchStartCapture={() => (pressedAt = Date.now())}>
+          {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
+          <If when={field.showsList() && floatingList()}>
+            <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={overlay.snug} margin={overlay.margin} class="w-(--completion-width)">
+              {field.list(true)}
+            </Overlay>
           </If>
-          {/* The padding around the text is the text area's too: a press there focuses it, as a messenger's whole pill does. */}
-          <View class={expanded() ? "px-4 pt-3.5 pb-2" : "flex-1 px-2"} focusable={false} onPress={() => field.focus()}>
-            {field.view({ placeholder: placeholder(), onFocus, onBlur, class: textArea() })}
+          <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
+          <AttachmentStrip images={images()} onRemove={(index) => setImages(images().filter((_, at) => at !== index))} />
+          {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
+          <View class={expanded() ? "" : "flex-row items-center gap-1 p-(--pill-inset)"}>
+            <If when={!expanded()}>
+              <Appearing class="flex-row items-center">{attachButton()}</Appearing>
+            </If>
+            {/* The padding around the text is the text area's too: a press there focuses it, as a messenger's whole pill does. */}
+            <View class={expanded() ? "" : "flex-1 px-2"} style={textInset()} focusable={false} onPress={() => field.focus()}>
+              {field.view({ placeholder: placeholder(), onFocus, onBlur, class: textArea() })}
+            </View>
+            <If when={!expanded()}>
+              <Appearing class="flex-row items-center gap-1">{ending()}</Appearing>
+            </If>
           </View>
-          <If when={!expanded()}>
-            <Appearing class="flex-row items-center gap-1">{ending()}</Appearing>
+          <If when={field.showsList() && !floatingList() && !props.docked}>{field.list(false)}</If>
+          <If when={expanded()}>
+            <Appearing class="flex-row items-center gap-1 px-(--pill-inset) pb-(--pill-inset)">
+              {attachButton()}
+              <ModelPicker
+                catalog={props.model.catalog}
+                agent={props.model.agent}
+                model={props.model.model}
+                lockedAgent={props.model.lockedAgent}
+                onChange={props.model.onChange}
+                agentIssues={props.model.agentIssues}
+                placement={placement()}
+                compact={compact()}
+              />
+              <If when={props.permission}>
+                {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
+              </If>
+              <View class="flex-1" />
+              {ending()}
+            </Appearing>
           </If>
         </View>
-        <If when={field.showsList() && !floatingList() && !props.docked}>{field.list(false)}</If>
-        <If when={expanded()}>
-          <Appearing class="flex-row items-center gap-1 px-2 pb-2">
-            {attachButton()}
-            <ModelPicker
-              catalog={props.model.catalog}
-              agent={props.model.agent}
-              model={props.model.model}
-              lockedAgent={props.model.lockedAgent}
-              onChange={props.model.onChange}
-              agentIssues={props.model.agentIssues}
-              placement={placement()}
-              compact={compact()}
-            />
-            <If when={props.permission}>
-              {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
-            </If>
-            <View class="flex-1" />
-            {ending()}
-          </Appearing>
-        </If>
-      </View>
+      </SheetHost.Provider>
     </Surface>
   );
 }

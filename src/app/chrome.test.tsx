@@ -10,8 +10,6 @@ const islandRadius = 12;
 const tabRadius = 8;
 /** Between two tabs, and from a rail's ends to its first tab and last control (`tabGap`). */
 const tabGap = 4;
-/** Above and below a strip's tabs (`stripMargin`). */
-const stripMargin = 2;
 type Box = { x: number; y: number; width: number; height: number };
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -57,12 +55,9 @@ for (const platform of ["linux", "macos", "windows"] as const)
         }
       expect(apart.length).toBeGreaterThan(0);
       for (const each of apart) expect(close(each, gap)).toBe(true);
-      // Under the conversation, the bottom dock's strip on the ground: the room between the two islands is the gap and a
-      // tab with its strip's margins, no bar's height.
+      // Under the conversation, the bottom dock's rail is all that lies between the two islands: a bar, as the band is.
       const [top, under] = islands.filter((box) => close(box.x, islands[0].x)).sort((a, b) => a.y - b.y);
-      const tab = all(app, "id:tab").find((box) => box.y > top.y + top.height && box.y < under.y);
-      if (!tab) throw new Error("no tab between the islands");
-      expect(under.y - (top.y + top.height)).toBeLessThanOrEqual(gap + tab.height + 2 * stripMargin);
+      expect(under.y - (top.y + top.height)).toBe(bar);
     });
 
 test("every bar's icon buttons are one size, centered on its middle line", async () => {
@@ -111,29 +106,47 @@ test("the sidebar's edge lies in the seam under the band, and a double press giv
   expect(app.layout("id:title-bar >> nth=0")?.width).toBe(side.width);
 });
 
-test("a strip between islands is its tabs and their margins: its tabs on its middle, a gap apart, a gap from its ends", async () => {
-  const app = await docked(1400, 800);
-  await app.press("id:strip >> label:New tab");
-  await app.waitFor("id:tab >> text:New tab");
-  const strip = app.layout("id:strip");
-  if (!strip) throw new Error("no strip");
+/** Every rail on screen, each with its island under it and what lies over it (the window's top or another island). */
+function rails(app: App) {
   const islands = all(app, "id:island");
-  const under = islands.find((box) => close(box.y, strip.y + strip.height));
-  if (!under) throw new Error("no island under the strip");
-  const tabs = all(app, "id:tab").filter((box) => box.y >= strip.y && box.y < strip.y + strip.height).sort((a, b) => a.x - b.x);
-  expect(tabs.length).toBe(2);
-  // No taller than its content: a tab and the margins over and under it.
-  expect(strip.height).toBe(tabs[0].height + 2 * stripMargin);
-  for (const tab of tabs) expect(close(tab.y + tab.height / 2, strip.y + strip.height / 2)).toBe(true);
-  // The first tab a gap from the start, the second a gap after it, the strip's last button a gap from the end.
-  expect(tabs[0].x - under.x).toBe(tabGap);
-  expect(tabs[1].x - (tabs[0].x + tabs[0].width)).toBe(tabGap);
-  const buttons = all(app, "id:strip >> role:button");
-  const end = Math.max(...buttons.map((box) => box.x + box.width));
-  expect(under.x + under.width - end).toBe(tabGap);
-  const first = Math.min(...buttons.map((box) => box.x));
-  expect(first - (tabs[1].x + tabs[1].width)).toBe(tabGap);
-});
+  return all(app, "id:tab").flatMap((tab) => {
+    const under = islands.find((box) => tab.x >= box.x && tab.x < box.x + box.width && box.y > tab.y && !islands.some((other) => other !== box && other.y > tab.y && other.y < box.y && tab.x >= other.x && tab.x < other.x + other.width));
+    if (!under) return [];
+    const over = islands.filter((box) => tab.x >= box.x && tab.x < box.x + box.width && box.y + box.height <= tab.y).map((box) => box.y + box.height);
+    return [{ tab, under, top: Math.max(0, ...over) }];
+  });
+}
+
+// Every shape the area takes: one group, a split side by side, one over another, and one nested in another.
+const shapes: [string, (app: App) => Promise<void>][] = [
+  ["one group", async () => {}],
+  ["left and right", async (app) => void (await app.keyboard.press("mod+\\"))],
+  ["top and bottom", async (app) => void (await app.press("label:Open bottom panel"))],
+  ["nested", async (app) => {
+    await app.press("label:Open bottom panel");
+    await app.waitFor("text:Terminal");
+    await app.keyboard.press("mod+\\");
+  }],
+];
+for (const [shape, make] of shapes)
+  test(`${shape}: every rail is one bar, its tabs with the same room over and under them, whatever is above it`, async () => {
+    const app = await open(preview, { platform: "linux", width: 1400, height: 800 });
+    await app.waitFor("label:Prompt");
+    await app.press("label:Show session");
+    await app.press("id:tab >> label:Close Changes");
+    await make(app);
+    await app.wait(200);
+    const bar = barOf(app);
+    const found = rails(app);
+    expect(found.length).toBeGreaterThanOrEqual(shape === "one group" ? 0 : 1);
+    for (const { tab, under, top } of found) {
+      // The rail fills what lies between: a bar from the window's top or the island over it to its own island.
+      expect(under.y - top).toBe(bar);
+      expect(tab.y - top).toBe(under.y - (tab.y + tab.height));
+    }
+    // The rails, top and lower alike, are the band's bars: one height.
+    expect(new Set(all(app, "id:title-bar").map((box) => box.height))).toEqual(new Set([bar]));
+  });
 
 test("a tab's corners nest in its island's: its radius is the island's less its distance in from the island's edge", async () => {
   const app = await docked(1400, 800);
@@ -164,7 +177,8 @@ test("the band's text shares one type and one middle line: the sidebar's name, t
 
 test("the tab shown in each group wears its island's surface and the others the ground, as the rail's selection says", async () => {
   const app = await docked(1400, 800);
-  await app.press("id:strip >> label:New tab");
+  // The bottom rail's New tab: its rail is the third bar (the sidebar's, the conversation's, the bottom dock's).
+  await app.press("label:New tab >> nth=1");
   await app.waitFor("id:tab >> text:New tab");
   const filled = Array.from({ length: app.count("id:tab") }, (_, index) => app.viewStyle(`id:tab >> nth=${index}`)?.backgroundColor !== undefined);
   // The strip's Terminal behind its New tab, and the shown New tab and Changes.
@@ -179,18 +193,8 @@ async function counting(options: { reducedMotion?: boolean } = {}) {
   return { app, glides };
 }
 
-test("what a pointer asks of the layout glides: the sidebar's buttons, the secondary sidebar's toggle, Maximize, a tab's close", async () => {
+test("what a pointer asks of the docks glides: Maximize, a tab's close", async () => {
   const { app, glides } = await counting();
-  await app.press("label:Hide sidebar");
-  await app.waitFor("label:Show sidebar");
-  expect(glides.count).toBe(1);
-  await app.press("label:Show sidebar");
-  await app.waitFor("label:Hide sidebar");
-  expect(glides.count).toBe(2);
-  await app.press("label:Hide secondary sidebar");
-  await app.waitFor("label:Show secondary sidebar");
-  expect(glides.count).toBe(3);
-  await app.press("label:Show secondary sidebar");
   await app.press("label:Open bottom panel");
   await app.waitFor("text:Terminal");
   const before = glides.count;
@@ -207,33 +211,66 @@ test("a glide waits while a turn streams: it would animate the growing rows with
   await app.type("label:Prompt", "/wait");
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Stop]");
-  await app.press("label:Hide sidebar");
-  await app.waitFor("label:Show sidebar");
+  await app.press("label:Maximize >> nth=0");
+  await app.waitFor("label:Restore");
   expect(glides.count).toBe(0);
   await app.keyboard.press("escape");
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  await app.press("label:Hide secondary sidebar");
-  await app.waitFor("label:Show secondary sidebar");
+  await app.press("label:Restore");
+  await app.waitFor("label:Maximize >> nth=0");
   expect(glides.count).toBe(1);
 });
 
 test("under reduced motion the same presses change the layout at once", async () => {
   const { app, glides } = await counting({ reducedMotion: true });
-  await app.press("label:Hide sidebar");
-  await app.waitFor("label:Show sidebar");
-  await app.press("label:Hide secondary sidebar");
-  await app.waitFor("label:Show secondary sidebar");
+  await app.press("label:Maximize >> nth=0");
+  await app.waitFor("label:Restore");
   expect(glides.count).toBe(0);
 });
 
-test("the sidebar's edge snaps shut and open with a glide, and follows the pointer between without one", async () => {
+// The sidebar's button and its edge's snap glide: one layout, its frames sprung on the UI thread (a glide never fades,
+// so the panes beside it keep their content as it is, whatever the dock holds). A frame-scoped slide re-laid the panes
+// every frame, terminals and editors included, and stuttered.
+test("the sidebar's button and its edge's snap glide, the panes' content kept", async () => {
   const { app, glides } = await counting();
+  await app.press("label:Open bottom panel");
+  await app.waitFor("text:Terminal");
+  const before = glides.count;
+  await app.press("label:Hide sidebar");
+  await app.waitFor("label:Show sidebar");
+  // Once it has slid away under the pane's edge, out of layout and the accessibility tree.
+  await app.wait(600);
+  expect(all(app, "text:Koi")).toEqual([]);
+  await app.press("label:Show sidebar");
+  await app.waitFor("label:Hide sidebar");
   const width = app.layout("id:title-bar >> nth=0")?.width ?? 0;
   await app.drag("label:Resize the sidebar", { x: 40, y: 0 });
-  expect(glides.count).toBe(0);
-  await app.drag("label:Resize the sidebar", { x: -(width + 40), y: 0 });
+  await app.drag("label:Resize the sidebar", { x: -(width + 80), y: 0 });
   await app.waitFor("label:Show sidebar");
-  expect(glides.count).toBe(1);
+  // Hide, show, and the snap shut: one glide each.
+  expect(glides.count).toBe(before + 3);
+  expect(app.shows("text:Terminal")).toBe(true);
+});
+
+// A narrow area with a split under the conversation (the user's tiled window) keeps it as the sidebar comes and goes:
+// the width decides only what sits side by side, so showing the sidebar never swaps the bottom dock for a sheet.
+test("with a bottom split in a narrow window, hiding and showing the sidebar keeps both, the split and the sidebar", async () => {
+  const app = await open("../app/app.preview.tsx", { platform: "linux", width: 757, height: 927 });
+  await app.setViewport(757, 927);
+  await app.waitFor("label:Prompt");
+  await app.keyboard.press("mod+`");
+  await app.waitFor("text:Terminal");
+  const islands = () => all(app, "id:island").length;
+  expect(islands()).toBe(2);
+  await app.press("label:Hide sidebar");
+  await app.waitFor("label:Show sidebar");
+  expect(islands()).toBe(2);
+  await app.press("label:Show sidebar");
+  await app.waitFor("label:Hide sidebar");
+  expect(all(app, "text:Koi").length).toBe(1);
+  expect(app.layout("id:title-bar >> nth=0")?.x).toBe(0);
+  expect(islands()).toBe(2);
+  expect(app.shows("text:Terminal")).toBe(true);
 });
 
 test("Mod+B shows and hides the sidebar at once: a keystroke never waits on motion", async () => {
@@ -257,3 +294,40 @@ for (const [platform, bar, title] of [["linux", 0.5, 1], ["macos", 0.5, 1], ["wi
     await app.setLifecycle("active");
     await app.waitUntil(() => opacity().bar === 1 && opacity().title === 1);
   });
+
+// Every Appearance a split can be seen in: the rails, the rail between islands and the one gap follow the tokens in each.
+for (const density of ["comfortable", "compact"] as const)
+  for (const corners of ["rounded", "subtle", "square"] as const)
+    for (const pane of ["inset", "flush"] as const)
+      for (const reducedMotion of [false, true])
+        test(`${density}, ${corners}, ${pane}${reducedMotion ? ", reduced motion" : ""}: a top and bottom split keeps one rail and one gap`, async () => {
+          const storage = { appearance: JSON.stringify({ density, corners, pane }) };
+          const app = await open(preview, { platform: "linux", width: 1400, height: 800, storage, reducedMotion });
+          await app.waitFor("label:Prompt");
+          await app.press("label:Show session");
+          await app.press("label:Open bottom panel");
+          await app.waitFor("text:Terminal");
+          const bar = barOf(app);
+          expect(new Set(all(app, "id:title-bar").map((box) => box.height))).toEqual(new Set([bar]));
+          const islands = all(app, "id:island");
+          expect(islands.length).toBe(3);
+          const [top, under] = islands.filter((box) => close(box.x, islands[0].x)).sort((a, b) => a.y - b.y);
+          // The lower rail is all that lies between the two cards, its tab on its middle.
+          expect(under.y - (top.y + top.height)).toBe(bar);
+          const tab = all(app, "id:tab").find((box) => box.y > top.y + top.height && box.y < under.y);
+          if (!tab) throw new Error("no tab between the islands");
+          expect(close(tab.y - (top.y + top.height), under.y - (tab.y + tab.height))).toBe(true);
+          // One gap: from the window's right and bottom edges, and between the cards side by side; none when flush.
+          const right = Math.max(...islands.map((box) => box.x + box.width));
+          const bottom = Math.max(...islands.map((box) => box.y + box.height));
+          const side = islands.find((box) => box.x >= top.x + top.width - 0.5);
+          if (!side) throw new Error("no side island");
+          const gaps = [1400 - right, 800 - bottom, side.x - (top.x + top.width)];
+          if (pane === "flush") expect(gaps).toEqual([0, 0, 0]);
+          else {
+            expect(gaps[0]).toBeGreaterThan(0);
+            for (const each of gaps) expect(close(each, gaps[0])).toBe(true);
+            // The first tab nests in its island's corner, a tab's gap in.
+            expect(tab.x - under.x).toBe(tabGap);
+          }
+        });

@@ -74,6 +74,24 @@ export const hitSlop = () => token("hit-slop");
  * it keeps `least` (a control's softest corner). */
 export const concentric = (outer: number, inset: number, least = 4) => Math.max(least, outer - inset);
 
+/** A pill of controls (the composer at rest) and the card it grows into, from the input's tokens. Read it in a binding.
+ * - `inset`: the band from its edge to its controls' frames;
+ * - `radius`: half a control plus that band, so a round control at an end shares the centre of the curve round it
+ *   (`concentric(radius, inset)` is the control's own half), in the pill and in the card alike;
+ * - `text`: the card's text inset from its leading and top edges, as far in as a control's icon, so the text starts
+ *   over the ink of the button under it. */
+export const pill = {
+  get inset() {
+    return token("pill-inset");
+  },
+  get radius() {
+    return token("control") / 2 + token("pill-inset");
+  },
+  get text() {
+    return token("pill-inset") + (token("control") - token("icon")) / 2;
+  },
+};
+
 /** The OS's corner curve, for a rounded surface's class beside its `rounded-*` (OS axis): continuous on macOS and iOS,
  * as their own surfaces are, circular elsewhere (nsh: `corner-squircle`, docs/styling.md "Borders"). */
 export const corners = continuousCorners ? "corner-squircle" : "";

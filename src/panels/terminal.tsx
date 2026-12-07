@@ -122,16 +122,28 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     view?.focus();
   }
 
+  // The view measured nothing since it last drew the shell's screen whole (see `resized`).
+  let collapsed = false;
+
   // The first size starts the shell, or reattaches the one the panel had; later sizes resize it.
   function resized(cols: number, rows: number) {
-    // A hidden or collapsed panel measures nothing: the shell keeps the last good size (and never starts at none).
-    if (cols < minimum.cols || rows < minimum.rows) return;
+    // A hidden or collapsed panel measures nothing (a hidden dock keeps its panels mounted): the shell keeps the last
+    // good size (and never starts at none). The view does not: it redraws its screen at a cell, every row cut to its
+    // first character and those above the cursor pushed into its scrollback, which a shell not told has no reason to
+    // redraw. Shown again, the panel draws the shell's output anew from the host's tail, as a panel mounted again does.
+    if (cols < minimum.cols || rows < minimum.rows) {
+      collapsed = true;
+      return;
+    }
     const first = !size;
+    const redraw = collapsed;
+    collapsed = false;
     size = { cols, rows };
     const terminal = id();
     if (!terminal) return void start();
     quietly(props.host.resizeTerminal(terminal, cols, rows));
-    if (first) attach(terminal);
+    if (redraw) view?.reset();
+    if (first || redraw) attach(terminal);
   }
 
   function send(data: string) {
@@ -178,6 +190,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
           unfocusable();
           unfocusable = props.focusable(() => ref.focus());
         }}
+        testID="terminal"
         accessibilityLabel="Terminal"
         sendComposing={!hardwareKeyboard()}
         cursorClass={exit() ? "bg-transparent" : "bg-foreground/60"}

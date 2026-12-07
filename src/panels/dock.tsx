@@ -8,14 +8,14 @@
 import { cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { DockArea, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { Maximize2, MessageSquare, Minimize2, PanelRight, PanelRightClose, Plus } from "nsh-icon-lucide";
+import { Maximize2, MessageSquare, Minimize2, Plus } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { type Space, spaceOf, stacked } from "../ui/space";
 import { material } from "../ui/material";
 import { bar } from "../ui/scale";
 import { Tab, tabGap } from "../ui/tab";
 import { glide } from "../ui/motion";
-import { gap, inactive, islandClass, islands as islandsShown, stripHeight, TitleBar } from "../ui/title-bar";
+import { gap, islandClass, islands as islandsShown, TitleBar } from "../ui/title-bar";
 import {
   closePanelIn,
   conversationKey,
@@ -34,15 +34,13 @@ import {
   setPanelsIn,
   showSession,
   type Side,
-  toggleIn,
 } from "./index";
 import { iconOf, kindNameOf, PanelContent, titleOf } from "./kinds";
 import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topGroupsIn } from "./layout";
 import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
-import { adoptIds } from "./workarounds";
-import { keys } from "../lib/keys";
+import { adoptIds, replaced } from "./workarounds";
 import { IconButton } from "../ui/button";
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
@@ -85,10 +83,18 @@ export function PanelDock(props: {
 
   const width = signal(Number.POSITIVE_INFINITY);
   const height = signal(Number.POSITIVE_INFINITY);
-  // Compact by the area's own width, at the app's one threshold and its settle band (`spaceOf`), so a resize that hovers
+  const open = (side: Side | "left") => {
+    const dock = layout()[side];
+    return !!dock && dock.open !== false && keysIn(dock.layout).length > 0;
+  };
+  // Narrow by the area's own width, at the app's one threshold and its settle band (`spaceOf`), so a resize that hovers
   // on it does not swap the presentation at every step; the area is told rather than left to its own 600.
   const space = computed<Space>((was) => spaceOf({ width: width(), height: height() }, was));
-  const compact = () => space().width === "compact";
+  const narrow = () => space().width === "compact";
+  // Compact (a drawer and a sheet over the conversation) when a dock beside the conversation has no room across a narrow
+  // area. The width decides only what sits side by side: a bottom dock and the splits under the conversation keep their
+  // place at any width, so a sidebar shown or hidden beside a narrow area never swaps them away.
+  const compact = () => narrow() && (open("left") || open("right"));
   // The area shows the docks no larger than leaves the conversation its room; the layout keeps the sizes the user chose,
   // which come back as the window grows.
   const fit = computed((): DockAreaLayout => {
@@ -111,16 +117,19 @@ export function PanelDock(props: {
   const page = createPhonePage(() => keysOf(layout()).filter((key) => key !== conversationKey));
   // Compact drawers and sheets shown (`onDockOpenChange`); the full presentation reads the layout.
   const presented = signal<Partial<Record<Side, boolean>>>({});
-  const open = (side: Side | "left") => {
-    const dock = layout()[side];
-    return !!dock && dock.open !== false && keysIn(dock.layout).length > 0;
-  };
   const shown = (side: Side) => (compact() ? (presented()[side] ?? false) : open(side));
   const dockOf = (key: string): Side | undefined => dockSideOf(regionOf(layout(), key));
 
   // Stacked, the panels are a page over the conversation; else the area's docks. It follows the room as it changes.
   const pageControls: DockControls = { host: props.host, workspace: props.workspace, shown: page.open, holds: () => page.panels().length > 0, toggle: () => page.setOpen(!page.open()) };
-  const areaControls: DockControls = { host: props.host, workspace: props.workspace, shown, holds: (side) => keysIn(regionIn(layout(), side)).length > 0, toggle: (side) => area?.toggleDock(side) };
+  // A side dock opened in a narrow area makes the area compact (`compact`), where a dock shows only when presented: it
+  // comes in as its drawer once the area is, as a requested panel does.
+  const toggleDock = (side: Side) => {
+    const drawer = side === "right" && untracked(narrow) && !untracked(compact);
+    area?.toggleDock(side);
+    if (drawer) queueMicrotask(() => area?.setDockOpen(side, true));
+  };
+  const areaControls: DockControls = { host: props.host, workspace: props.workspace, shown, holds: (side) => keysIn(regionIn(layout(), side)).length > 0, toggle: toggleDock };
   effect(() => dockControls.set(stacked() ? pageControls : areaControls));
   cleanup(() => {
     const now = untracked(dockControls);
@@ -151,6 +160,15 @@ export function PanelDock(props: {
     );
   });
 
+  /** How many times each panel's content was built again, moved in the tree (`workarounds.ts`, 3). */
+  const builds = signal<Record<string, number>>({});
+  let laid = untracked(layout);
+  effect(() => {
+    const next = layout();
+    const moved = replaced(laid, next);
+    laid = next;
+    if (moved.length) untracked(() => builds.update((was) => ({ ...was, ...Object.fromEntries(moved.map((key) => [key, (was[key] ?? 0) + 1])) })));
+  });
   const panelOf = (key: string) => state().panels[key];
   const title = (key: string) => {
     if (key === conversationKey) return props.title;
@@ -166,11 +184,10 @@ export function PanelDock(props: {
   const docked = (side: "left" | "right") => (!compact() && open(side) ? regionIn(layout(), side) : undefined);
   const row = () => {
     const [left, center, right] = [topGroupsIn(docked("left")), topGroupsIn(layout().center), topGroupsIn(docked("right"))];
-    return { all: [...left, ...center, ...right], first: left[0] ?? center[0], last: right.at(-1) ?? center.at(-1) };
+    return { all: [...left, ...center, ...right], first: left[0] ?? center[0] };
   };
   const inRow = (tab: DockTab) => tab.zoomed || (compact() ? dockOf(tab.panel) === undefined : row().all.some((group) => group.panels.includes(tab.panel)));
   const first = (tab: DockTab) => inRow(tab) && (tab.zoomed || compact() || !!row().first?.panels.includes(tab.panel));
-  const last = (tab: DockTab) => inRow(tab) && (tab.zoomed || compact() || !!row().last?.panels.includes(tab.panel));
   const several = () =>
     groupsIn(layout().center).length + groupsIn(docked("left")).length + groupsIn(docked("right")).length + (shown("bottom") ? groupsIn(regionIn(layout(), "bottom")).length : 0) > 1;
 
@@ -179,8 +196,8 @@ export function PanelDock(props: {
     closePanelIn(props.host, props.workspace, key);
     if (side && compact() && !keysIn(regionIn(untracked(layout), side)).length) area?.setDockOpen(side, false);
   };
-  // What a pointer asks of the islands glides: they spring to their new frames as one dock or tab group comes or goes,
-  // what leaves fading where it stood while its neighbours close the gap (`glide`). A compact drawer or sheet has its
+  // What a pointer asks of the islands glides: they spring to their new frames as a dock or a tab group comes or goes
+  // (`glide`; nothing fades). A new tab moves no island and lands at once, selected. A compact drawer or sheet has its
   // own slide, and a keystroke (Mod+`, the palette, the menu bar) changes the layout at once.
   const pressed = (change: () => void) => (compact() ? change() : glide(change));
   const closable = (key: string) => key !== conversationKey && !(panelOf(key)?.kind === "launcher" && keysIn(layout().center).join() === key);
@@ -195,20 +212,12 @@ export function PanelDock(props: {
     return side === "bottom" && names.size === 1 ? [...names][0] : "Panels";
   };
 
-  // The one toggle in the title row, VS Code's secondary sidebar's, the row's last item: in the dock's bar while the
-  // dock shows, else the conversation's. Sized as the bar's other trailing actions, so its glyph sits the bar's inset
-  // from the edge (a finger's full target; a pointer's dense one). The bottom dock comes with its panels (Mod+`, a
-  // terminal) and goes with its last tab or its keystroke.
-  const SidebarToggle = () => (
-    <IconButton
-      kind="bar"
-      icon={shown("right") ? PanelRightClose : PanelRight}
-      label={shown("right") ? "Hide secondary sidebar" : "Show secondary sidebar"}
-      shortcut={keys.panel}
-      onPress={() => pressed(() => toggleIn(areaControls, "right"))}
-      selected={shown("right")}
-    />
-  );
+  // Every group's tab bar is one rail, wherever the group sits (the window's top row, under another island, beside one,
+  // in a nested split): a bar tall (`--bar`), its tabs on its middle, its controls the band's, `tabGap` from its ends.
+  // Its prefix and toolbar are `TitleBar`s, which drag the window and step clear of the window's controls only where
+  // they meet them, so a rail along the window's top is the band with nothing of its own. Docks come with their panels
+  // (New tab, the palette, Mod+`, a tab dragged to an edge) and go with their last tab or their keystroke: no rail holds
+  // a toggle for them.
 
   // The rail's start: the window's controls while the sidebar is away, else room so the first tab is `tabGap` in, as far
   // as two tabs are apart (its slot's margin makes up the rest). Alone, the conversation's header starts the toolbar.
@@ -219,19 +228,14 @@ export function PanelDock(props: {
   );
 
   // The rest of a group's tab bar: the conversation's header while it is alone (here rather than in its tab: the tabs
-  // scroll at their content's width, so a long title would run under the buttons), New tab, the session's actions,
-  // Maximize, and the secondary sidebar's toggle at the window's top right. Its first control is `tabGap` from the last
-  // tab and its last from the rail's end, as its first tab is from the start. In the window's top row its buttons are
-  // the band's; on a strip between islands they are the size of the tabs' close buttons, so the strip is no taller
-  // than its tabs.
+  // scroll at their content's width, so a long title would run under the buttons), New tab, the session's actions and
+  // Maximize. Its first control is `tabGap` from the last tab and its last from the rail's end, as its first tab is from
+  // the start.
   const Toolbar = (tab: DockTab) => {
-    const kind = () => (inRow(tab) ? "bar" : "chip");
-    // A strip is a bar between islands: it dims as the band's rows do (`TitleBar`).
-    const dim = inactive("bar");
     // After the tabs, the last tab's slot keeps half the gap already.
     const inset = () => ({ start: alone(tab.panel) ? tabGap : tabGap - tabMargin, end: tabGap });
-    const items = () => (
-      <>
+    return (
+      <TitleBar class="min-w-0 flex-1" inset={inset()}>
         {/* The bar's part for the toolbar never shrinks below what it holds, so the header and New tab are out of the
             flow, in the room left: the header truncates where it runs out rather than pushing the buttons off. */}
         <View class="min-w-(--control-sm) flex-1 self-stretch">
@@ -240,43 +244,36 @@ export function PanelDock(props: {
               {/* The header's text starts where a tab's mark does: a tab's padding in. */}
               <View class="min-w-0 shrink flex-row items-center self-stretch pl-2">{props.header()}</View>
             </If>
-            <IconButton kind={kind()} icon={Plus} label="New tab" onPress={() => pressed(() => newTab(tab.panel))} />
+            {/* A new tab's page lists every kind itself: its rail repeats none of it. */}
+            <If when={panelOf(tab.panel)?.kind !== "launcher"}>
+              <IconButton kind="bar" icon={Plus} label="New tab" onPress={() => newTab(tab.panel)} />
+            </If>
           </View>
         </View>
         <If when={tab.panel === conversationKey}>{props.actions?.()}</If>
         <If when={!compact() && several()}>
-          <IconButton kind={kind()} icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => pressed(() => area?.toggleZoom(tab.group))} />
+          <IconButton kind="bar" icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => pressed(() => area?.toggleZoom(tab.group))} />
         </If>
-        <If when={last(tab)}>
-          <SidebarToggle />
-        </If>
-      </>
-    );
-    return (
-      <If
-        when={inRow(tab)}
-        else={
-          <View testID="strip" class={`flex-1 flex-row items-center gap-(--bar-gap) self-stretch ${dim()}`} style={{ minHeight: stripHeight(), paddingLeft: inset().start, paddingRight: inset().end }}>
-            {items()}
-          </View>
-        }
-      >
-        <TitleBar class="min-w-0 flex-1" inset={inset()}>
-          {items()}
-        </TitleBar>
-      </If>
+      </TitleBar>
     );
   };
 
-  // Islands: each group's panels on a card under its rail, the rail on the window's ground. Every group keeps half the gap
-  // round it (a DockArea handle takes no room in the flow: its band lies over the groups' margins), so two cards are one
-  // gap apart as the window's edges are from them; the area reaches past its own edges by that half so the rails meet the window's top and the cards its
-  // edge's gap. Compact, the one group shown keeps no margin of its own and the area keeps the gap.
+  // Islands: each group is its rail on the window's ground and its panels on a card right under it. Beside each other,
+  // groups keep half the gap on either side (a DockArea handle takes no room in the flow: its band lies over what meets
+  // there), so two cards side by side are one gap apart, as the window's edges are from them. Over each other, the lower
+  // group's rail is what lies between: the card above ends where the rail starts, so a rail's tabs have the same room
+  // over and under them whether the window's edge or a card is above, and no padding stacks up between two cards. The
+  // area reaches past its sides by that half so the cards keep the gap from the window's edge, and its rails meet the
+  // window's top. Compact, the one group shown keeps no margin of its own and the area keeps the gap.
   const islands = () => islandsShown();
   const half = () => (islands() && !compact() ? gap() / 2 : 0);
-  const placed = () => (islands() ? { marginTop: -half(), marginRight: gap() - half(), marginBottom: gap() - half(), marginLeft: -half() } : undefined);
-  /** A panel's card: none in a compact drawer or sheet, which is a surface of its own. */
-  const island = (key: string) => (islands() && !(compact() && dockOf(key)) ? `flex-1 ${islandClass}` : "flex-1 bg-background");
+  const placed = () => (islands() ? { marginRight: gap() - half(), marginBottom: gap(), marginLeft: -half() } : undefined);
+  /** A panel's card: none in a compact drawer or sheet, which is a surface of its own. Flush, its top hairline sets it
+   * apart from its rail, inside the pane, so the rail stays a bar tall as it is beside islands. */
+  const island = (key: string) => {
+    if (compact() && dockOf(key)) return "flex-1 bg-background";
+    return islands() ? `flex-1 ${islandClass}` : "flex-1 border-t-(length:--hairline) border-line bg-background";
+  };
 
   const content = (key: string) => {
     const actions = panelActions(props.host, props.workspace, key);
@@ -311,6 +308,7 @@ export function PanelDock(props: {
       title={(key) => (panelOf(key)?.kind === "launcher" ? "New panel" : title(key))}
       icon={icon}
       content={content}
+      fresh={(key) => panelOf(key)?.kind === "launcher"}
       onNew={() => {
         const launcher = page.panels().find((key) => panelOf(key)?.kind === "launcher");
         if (launcher) page.show(launcher);
@@ -336,8 +334,8 @@ export function PanelDock(props: {
       onDockOpenChange={({ placement, open }) => placement !== "left" && placement !== "center" && presented.update((was) => ({ ...was, [placement]: open }))}
       panels={[{ id: conversationKey, closable: false }]}
       groupClass={islands() ? "flex-1" : "flex-1 bg-background"}
-      groupStyle={{ margin: half() }}
-      tabBarClass={islands() ? "flex-row" : "flex-row border-b-(length:--hairline) border-line bg-background"}
+      groupStyle={{ marginHorizontal: half() }}
+      tabBarClass={`flex-row ${bar} ${islands() ? "" : "bg-background"}`}
       tabClass="group justify-center self-stretch"
       contentClass="flex-1"
       handleClass={islands() ? "" : "bg-line"}
@@ -351,7 +349,10 @@ export function PanelDock(props: {
       backdropClass="bg-scrim"
       renderPanel={(panel) => (
         <View testID="island" desktop={{ windowDrag: false }} class={island(panel.id)}>
-          {panel.id === conversationKey ? props.conversation() : content(panel.id)}
+          {/* Built again when a drop splits it into a group of its own (`replaced`). */}
+          <Each of={[builds()[panel.id] ?? 0]} key={(build) => String(build)}>
+            {() => (panel.id === conversationKey ? props.conversation() : content(panel.id))}
+          </Each>
         </View>
       )}
       // Each part is one view whatever it shows: the area places a component's root by its first kind.

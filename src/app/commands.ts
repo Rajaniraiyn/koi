@@ -10,6 +10,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bot,
+  Columns2,
   Command as CommandIcon,
   Copy,
   Cpu,
@@ -26,6 +27,7 @@ import {
   PanelLeft,
   PanelRight,
   QrCode,
+  Rows2,
   Search,
   Settings,
   Share,
@@ -38,7 +40,8 @@ import {
 } from "nsh-icon-lucide";
 import { agents, agentIds, busy, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { hosts, pairing } from "./machines";
-import { conversationPlace, dockControls, moveConversation, newPanelId, openInShown, toggleDock, toggleTerminal } from "../panels";
+import { activeShares, conversationPlace, dockControls, moveConversation, moveToSplit, newPanelId, openInShown, splitShown, toggleDock, toggleTerminal } from "../panels";
+import { stacked } from "../ui/space";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
 import { appKey, composerKey, keys } from "../lib/keys";
@@ -118,6 +121,8 @@ function onSession(
 }
 
 const docked = () => !!dockControls();
+/** Splits are the side-by-side layout's: a stacked window shows its panels as one page. */
+const splits = () => docked() && !stacked();
 
 export const registry: Command[] = [
   { id: "settings", title: "Settings", icon: Settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: keys.settings, menu: { in: "Koi", title: "Settings…" }, run: () => openSettings() },
@@ -129,7 +134,13 @@ export const registry: Command[] = [
   { id: "sidebar", title: "Toggle sidebar", icon: PanelLeft, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, run: () => toggleSidebar() },
   { id: "previous", title: "Previous session", icon: ArrowUp, group: "Commands", keywords: ["up", "go"], shortcut: keys.previous, menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
   { id: "next", title: "Next session", icon: ArrowDown, group: "Commands", keywords: ["down", "go"], shortcut: keys.next, menu: { in: "View", title: "Next Session" }, run: () => step(1) },
-  { id: "panel", title: "Toggle secondary sidebar", icon: PanelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Secondary Sidebar", separated: true }, when: docked, run: () => toggleDock("right") },
+  // The keyboard's way to the side panels (VS Code's Mod+Alt+B); a pointer's are the rails' New tab, a tab dragged to
+  // an edge and the palette. Empty, they open with the launcher; on a phone they are the panels' page.
+  { id: "panel", title: "Toggle side panels", icon: PanelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Side Panels", separated: true }, when: docked, run: () => toggleDock("right") },
+  { id: "split-right", title: "Split right", icon: Columns2, group: "Panels", keywords: ["split", "group", "side", "editor"], shortcut: keys.split, binding: "keymap", menu: { in: "View", title: "Split Right" }, when: splits, run: () => splitShown("right") },
+  { id: "split-down", title: "Split down", icon: Rows2, group: "Panels", keywords: ["split", "group", "below", "editor"], menu: { in: "View", title: "Split Down" }, when: splits, run: () => splitShown("down") },
+  { id: "move-right", title: "Move tab into a split on the right", icon: Columns2, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("right") },
+  { id: "move-down", title: "Move tab into a split below", icon: Rows2, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("down") },
   { id: "terminal", title: "Toggle terminal", icon: SquareTerminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], shortcut: keys.terminal, binding: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
   { id: "bottom", title: "Toggle bottom panel", icon: PanelBottom, group: "Panels", keywords: ["dock", "hide", "show"], shortcut: keys.bottom, binding: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
   { id: "changes", title: "Show changes", icon: FileDiff, group: "Panels", keywords: ["diff", "git", "review"], shortcut: keys.changes, binding: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },

@@ -3,7 +3,9 @@
 // a `TitleBar` exactly a bar tall at the window's top, so the system's window controls (macOS's traffic lights, Windows'
 // caption buttons, a GTK desktop's buttons) sit on the same middle line as every bar's controls, outside the panes. The
 // panes are islands under it: rounded cards on the ground, one gap (`--pane-inset`) from the window's edges and from each
-// other. Appearance's "flush" panes, a terminal's cells and a stacked window have no islands.
+// other side by side. Every tab rail is that same bar wherever its group sits (`panels/dock.tsx`): over a lower island
+// the rail itself lies between the two cards, so its tabs have the same room over and under them as the band's do.
+// Appearance's "flush" panes, a terminal's cells and a stacked window have no islands.
 import { keyboardFrame, lifecycle, token, View } from "nsh";
 import { TitleBar as Base } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
@@ -19,12 +21,6 @@ import { short, stacked } from "./space";
  * share one height and one middle line across panes and pages. Views read the class (`scale.bar`); this is for what
  * needs the number (the window's own title bar, what lines up under the band). */
 export const headerHeight = () => token("bar");
-
-/** A rail between islands (a lower group's, a compact drawer's): as tall as its tabs (`--control-sm`) and a hairline's
- * margin round them, no more, so with the gap above it the room between two islands reads as the gap and a tab. Only the
- * window's top row is a bar tall, for the window's controls. */
-export const stripMargin = 2;
-export const stripHeight = () => token("control-sm") + 2 * stripMargin;
 
 /** macOS's traffic lights (14 points tall), centered in the band and as far from the left edge as from the top. GTK
  * centers its buttons in the height asked for and ignores the offset; Windows draws its caption buttons the band's

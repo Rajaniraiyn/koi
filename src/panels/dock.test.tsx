@@ -2,12 +2,11 @@ import { expect, open, test } from "nsh/test";
 
 const desktop = { platform: "macos", width: 1200, height: 760 } as const;
 
-test("one title bar: the side panel's tabs sit in the row of the conversation's header, the secondary sidebar's toggle at its end", async () => {
+test("one title bar: the side panel's tabs sit in the row of the conversation's header, with no toggle of their own", async () => {
   const app = await open("./dock.preview.tsx", desktop);
   await app.waitFor("text:What should we work on?");
-  // Alone in its group the conversation's header leads its bar; the row ends with the secondary sidebar's toggle.
+  // Alone in its group the conversation's header leads its bar.
   const header = app.layout("role:tablist >> nth=0");
-  expect(app.shows("role:button[Show secondary sidebar]")).toBe(true);
 
   await app.press("role:button[Open file]");
   await app.waitFor("role:tab[README.md]");
@@ -16,12 +15,11 @@ test("one title bar: the side panel's tabs sit in the row of the conversation's 
   expect(tab?.x ?? 0).toBeGreaterThan(1200 - 450);
   expect(tab?.y).toBe(header?.y);
   expect(app.layout("role:tabpanel >> nth=0")?.y).toBe(app.layout("role:tabpanel >> nth=1")?.y);
-  // The toggle moved to the end of the side panel's bar, the window's top right; no second Hide in the dock.
-  expect(app.layout("role:button[Hide secondary sidebar]")?.x ?? 0).toBeGreaterThan(tab?.x ?? 0);
-  expect(app.count("label:Hide secondary sidebar")).toBe(1);
+  // The docks come with their panels: no rail holds a toggle for them.
+  expect(app.count("label:/secondary sidebar/i")).toBe(0);
 
-  // Hidden and shown again (the toggle, Mod+Alt+B), the panel as it was.
-  await app.press("role:button[Hide secondary sidebar]");
+  // Hidden and shown again (Mod+Alt+B), the panel as it was.
+  await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:tab[README.md]", { state: "gone" });
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:tab[README.md]");
@@ -40,7 +38,7 @@ test("one title bar: the side panel's tabs sit in the row of the conversation's 
   expect(app.shows("role:tab[README.md]")).toBe(true);
 });
 
-test("closing a dock's last tab hides it; shown again it offers the launcher, whose choice takes the tab's place", async () => {
+test("closing a dock's last tab hides it; Mod+\\ splits the conversation's group with the launcher, whose choice takes its place", async () => {
   const app = await open("./dock.preview.tsx", desktop);
   await app.waitFor("text:What should we work on?");
   await app.press("role:button[Open file]");
@@ -48,15 +46,16 @@ test("closing a dock's last tab hides it; shown again it offers the launcher, wh
   await app.hover("role:tab[README.md]");
   await app.press("label:Close README.md");
   await app.waitFor("role:tab[README.md]", { state: "gone" });
-  expect(app.shows("role:button[Show secondary sidebar]")).toBe(true);
+  expect(app.count("role:tablist")).toBe(1);
 
-  await app.press("role:button[Show secondary sidebar]");
+  await app.keyboard.press("mod+\\");
   await app.waitFor("role:tab[New tab]");
-  // A terminal goes anywhere: chosen in the side panel, it opens there.
+  expect(app.count("role:tablist")).toBe(2);
+  // A terminal goes anywhere: chosen in the split on the right, it opens there.
   await app.press("role:button[Terminal]");
   await app.waitFor("role:tab[Terminal]");
   expect(app.shows("role:tab[New tab]")).toBe(false);
-  expect(app.layout("role:tab[Terminal]")?.x ?? 0).toBeGreaterThan(700);
+  expect(app.layout("role:tab[Terminal]")?.x ?? 0).toBeGreaterThan(500);
 });
 
 test("Mod+J shows the bottom dock with the launcher; each bar's New tab adds another", async () => {
@@ -114,8 +113,8 @@ test("the palette's panel commands act on the dock shown", async () => {
   await app.press("role:option[Show changes]");
   await app.waitFor("role:tab[Changes]");
   await app.keyboard.press("mod+k");
-  await app.type("label:Search commands", "Toggle secondary sidebar");
-  await app.press("role:option[Toggle secondary sidebar]");
+  await app.type("label:Search commands", "Toggle side panels");
+  await app.press("role:option[Toggle side panels]");
   await app.waitFor("role:tab[Changes]", { state: "gone" });
 });
 
@@ -201,7 +200,7 @@ test("without a session (the draft) the dock opens terminals, files and changes;
   await app.keyboard.press("mod+j");
   await app.press("role:button[Terminal]");
   await app.waitFor("role:tab[Terminal]");
-  await app.press("role:button[Show secondary sidebar]");
+  await app.keyboard.press("mod+\\");
   await app.press("role:button[Files]");
   await app.waitFor("role:tab[Files]");
 });
@@ -213,19 +212,32 @@ test("a narrow pane presents the right dock as a drawer over the conversation", 
   await app.setViewport(820, 700);
   await app.waitFor("label:Prompt");
   expect(app.shows("role:tab[Changes]")).toBe(false);
-  await app.press("role:button[Show secondary sidebar]");
+  await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:tab[Changes]");
   expect(app.shows("role:button[Maximize]")).toBe(false);
   await app.press("label:Close");
   await app.waitFor("role:tab[Changes]", { state: "gone" });
-  // The panel stays: the header's toggle presents it again.
-  await app.press("role:button[Show secondary sidebar]");
+  // The panel stays: Mod+Alt+B presents it again.
+  await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:tab[Changes]");
-  // Its last tab closed, the drawer goes; shown again it offers the launcher.
+  // Its last tab closed, the drawer goes, and the area is a split again: nothing is beside the conversation.
   await app.press("label:Close Changes");
   await app.waitFor("role:tab[Changes]", { state: "gone" });
-  await app.press("role:button[Show secondary sidebar]");
-  await app.waitFor("role:button[Terminal]");
+  expect(app.shows("label:Prompt")).toBe(true);
+});
+
+test("a narrow pane keeps a split under the conversation in place: only what sits beside it goes into a drawer", async () => {
+  const app = await open("../app/shell.preview.tsx", { platform: "linux", width: 820, height: 700 });
+  await app.setViewport(820, 700);
+  await app.waitFor("label:Prompt");
+  await app.press("label:Show session");
+  await app.keyboard.press("mod+alt+b");
+  await app.press("label:Close Changes");
+  await app.waitFor("role:tab[Changes]", { state: "gone" });
+  await app.press("label:Open bottom panel");
+  await app.waitFor("text:Terminal");
+  expect(app.count("id:island")).toBe(2);
+  expect(app.layout("role:tab[Terminal]")?.y ?? 0).toBeGreaterThan(300);
 });
 
 const android = { platform: "android", width: 432, height: 900 } as const;
@@ -344,4 +356,97 @@ test("the conversation moved into a dock of its own still takes presses once ano
   await app.type("label:Prompt", "hi");
   await app.press("role:button[Send]");
   await app.waitFor("text:echo: hi");
+});
+
+/** Drags a new tab of the conversation's group onto the lower part of its island: a split under it. */
+async function newTabBelow(app: Awaited<ReturnType<typeof open>>) {
+  const rails = app.count("role:tablist");
+  await app.press("role:button[New tab] >> nth=0");
+  await app.waitFor("role:tab[New tab]");
+  const [pane, tab] = [app.layout("role:tabpanel >> nth=0"), app.layout("role:tab[New tab]")];
+  await app.dragAndHold("role:tab[New tab]", { x: (pane?.x ?? 0) + (pane?.width ?? 0) / 2 - (tab?.x ?? 0), y: (pane?.y ?? 0) + (pane?.height ?? 0) * 0.9 - (tab?.y ?? 0) });
+  await app.drop();
+  await app.waitUntil(() => app.count("role:tablist") === rails + 1);
+  return app.layout("role:tab[New tab]");
+}
+
+// The browser's tile asks for an address first: the launcher's own tests cover it.
+for (const [tile, tab] of [["Changes", "Changes"], ["Files", "Files"], ["Terminal", "Terminal"]] as const)
+  test(`a new tab dropped into a split under the conversation turns into ${tile} there, in its place`, async () => {
+    const app = await open("./dock.preview.tsx", { platform: "linux", width: 1400, height: 860 });
+    await app.waitFor("text:What should we work on?");
+    const below = await newTabBelow(app);
+    expect(below?.y ?? 0).toBeGreaterThan(300);
+    await app.press(`role:button[${tile}]`);
+    await app.waitFor(`role:tab[${tab}]`);
+    expect(app.count("role:tab[New tab]")).toBe(0);
+    expect(app.layout(`role:tab[${tab}]`)?.y).toBe(below?.y);
+  });
+
+test("each group of a nested split adds its new tab to its own rail, and its launcher opens there", async () => {
+  const app = await open("./dock.preview.tsx", { platform: "linux", width: 1400, height: 860 });
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:tab[Changes]");
+  await newTabBelow(app);
+  await app.press("role:button[Terminal]");
+  await app.waitFor("role:tab[Terminal]");
+  // The conversation's group, the terminal's under it, and the side panel's.
+  const rails = Array.from({ length: app.count("role:tablist") }, (_, index) => app.layout(`role:tablist >> nth=${index}`));
+  expect(rails.length).toBe(3);
+  for (let index = 0; index < rails.length; index++) {
+    const rail = rails[index];
+    const plus = Array.from({ length: app.count("role:button[New tab]") }, (_, at) => at).find((at) => {
+      const box = app.layout(`role:button[New tab] >> nth=${at}`);
+      return !!box && !!rail && box.y >= rail.y && box.y < rail.y + rail.height && box.x >= rail.x && box.x < rail.x + rail.width;
+    });
+    expect(plus).toBeDefined();
+    await app.press(`role:button[New tab] >> nth=${plus}`);
+    await app.waitFor("role:tab[New tab]");
+    const made = app.layout("role:tab[New tab]");
+    expect((made?.y ?? -1) >= (rail?.y ?? 0) && (made?.x ?? -1) >= (rail?.x ?? 0) && (made?.x ?? 0) < (rail?.x ?? 0) + (rail?.width ?? 0)).toBe(true);
+    await app.press("role:button[Terminal]");
+    await app.waitFor("role:tab[New tab]", { state: "gone" });
+  }
+  expect(app.count("role:tab[Terminal]")).toBe(4);
+});
+
+test("a split that collapses as its last tab closes leaves the group above whole: it still takes presses", async () => {
+  const app = await open("./dock.preview.tsx", { platform: "linux", width: 1400, height: 860 });
+  await app.waitFor("text:What should we work on?");
+  await newTabBelow(app);
+  await app.press("role:button[Terminal]");
+  await app.waitFor("role:tab[Terminal]");
+  await app.hover("role:tab[Terminal]");
+  await app.press("label:Close Terminal");
+  await app.waitUntil(() => app.count("role:tablist") === 1);
+  await app.type("label:Prompt", "hi");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:echo: hi");
+});
+
+test("an empty group is one new tab page: its launcher lists every kind, and nothing on its rail repeats it", async () => {
+  const app = await open("./dock.preview.tsx", { platform: "linux", width: 1400, height: 860 });
+  await app.waitFor("text:What should we work on?");
+  await app.keyboard.press("mod+j");
+  await app.waitFor("role:tab[New tab]");
+  for (const kind of ["Changes", "Files", "Terminal", "Browser"]) expect(app.shows(`role:button[${kind}]`)).toBe(true);
+  // The conversation's rail keeps its New tab; the bottom one, holding only the new tab, has none.
+  expect(app.count("role:button[New tab]")).toBe(1);
+  await app.press("role:button[Terminal]");
+  await app.waitFor("role:tab[Terminal]");
+  expect(app.count("role:button[New tab]")).toBe(2);
+});
+
+test("on a phone the panels page on a new tab is the launcher alone: no New panel, no menu repeating it", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+  await app.waitFor("role:button[Terminal]");
+  expect(app.shows("role:toolbar[Panel] >> role:button[New panel]")).toBe(false);
+  expect(app.shows("role:toolbar[Panel] >> role:button[Open panels]")).toBe(false);
+  await app.press("role:button[Terminal]");
+  await app.waitFor("role:toolbar[Panel] >> text:Terminal");
+  expect(app.shows("role:toolbar[Panel] >> role:button[New panel]")).toBe(true);
 });

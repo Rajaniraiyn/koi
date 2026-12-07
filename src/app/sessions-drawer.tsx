@@ -57,7 +57,7 @@ const pageSteps = shaderBlurs
         { radius: 1, from: 0.15, to: 0.5 },
       ];
 /** The page's tint at the drawer's full progress: thinner over a blur, which already sets the page back. */
-const tintAlpha = pageSteps.length > 0 ? 0.8 : 0.95;
+const tintAlpha = pageSteps.length > 0 ? 0.72 : 0.95;
 
 /** What a view spreads to open the drawer with a swipe: the shell's page content. */
 export interface DrawerSwipe {
@@ -159,7 +159,8 @@ export function SessionsDrawer(props: {
     onPanEnd: release,
   };
 
-  const radius = () => 2 * token("blur-bar");
+  // A bar's blur: soft enough that the page still reads as there, under the drawer, not frosted away.
+  const radius = () => token("blur-bar");
   // The blurs show while it is out, and while a finger can draw it out: at nothing then, but showing, so the drag's
   // first frames draw them on the UI thread (shown from `onPanStart`, they would miss the finger's first steps and jump
   // in). Otherwise hidden, blurring nothing. The content shows only while it is out, kept out of the focus order and

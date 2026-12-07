@@ -3,14 +3,17 @@ import { expect, open, test } from "nsh/test";
 test("a reply streams in, its tool asks for approval, and its result replaces the request", async () => {
   const app = await open("./session.preview.tsx", { platform: "macos" });
   await app.waitFor("text:What should we work on?");
-  expect(app.enabled("role:button[Send]")).toBe(false);
+  // Nothing to send: the mic holds Send's slot.
+  expect(app.shows("role:button[Send]")).toBe(false);
   await app.type("label:Prompt", "hi");
   await app.press("role:button[Send]");
   await app.waitFor("text:echo: hi");
   expect(app.shows("text:What should we work on?")).toBe(false);
   await app.waitFor("text:Needs approval");
   await app.press("role:button[Allow]");
-  await app.waitFor("role:button[Send]");
+  // The turn ended: Stop gives the slot back to the mic.
+  await app.waitFor("role:button[Stop]", { state: "gone" });
+  expect(app.shows("role:button[Dictate]")).toBe(true);
   expect(app.shows("role:button[Allow]")).toBe(false);
   // Done, the call folds into the turn's summary; opened, its row opens to the command's output.
   expect(app.shows("role:button[ls]")).toBe(false);

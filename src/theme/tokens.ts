@@ -80,6 +80,9 @@ interface TargetTokens {
   "bar-inset": number;
   /** Between a bar's controls (none on touch, where the targets themselves space them). */
   "bar-gap": number;
+  /** From a pill's edge to the control frames it holds (the composer's), so a round control in it shares the centre of
+   * the pill's end, and the pill's radius is `control / 2 + pill-inset` (`scale.ts`'s `pill`). */
+  "pill-inset": number;
   /** Icons by role: `icon-xs` a disclosure mark beside meta text; `icon-sm` inline with body text (a row's mark, a
    * field's); `icon` in a control (a button, an icon button); `icon-bar` in a header or toolbar; `icon-hero` an empty
    * state's one picture. */
@@ -245,6 +248,7 @@ const pointerTargets: TargetTokens = {
   "bar-short": 32,
   "bar-inset": 8,
   "bar-gap": 4,
+  "pill-inset": 4,
   "icon-xs": 12,
   "icon-sm": 14,
   icon: 16,
@@ -292,6 +296,7 @@ const touchTargets = (family: Family): TargetTokens => {
     // The bar's first icon lines up with the page's 16-point margin: the inset plus the target's padding round the icon.
     "bar-inset": Math.max(0, 16 - (target - iconBar) / 2),
     "bar-gap": 0,
+    "pill-inset": 4,
     "icon-xs": 14,
     "icon-sm": 16,
     icon: 20,

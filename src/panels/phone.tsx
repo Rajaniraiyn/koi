@@ -48,6 +48,8 @@ export function PhonePanels(props: {
   title: (key: string) => string;
   icon: (key: string) => string;
   content: (key: string) => JSX.Element;
+  /** The panel at `key` is a new tab's page (the launcher): it offers every kind itself. */
+  fresh: (key: string) => boolean;
   onNew: () => void;
   onClose: (key: string) => void;
   children: JSX.Element;
@@ -133,7 +135,7 @@ export function PhonePanels(props: {
           // Android's host resolves `env(safe-area-inset-top)` to nothing, so the header went under the status bar.
           style={{ translate: [offset(), 0], paddingTop: safeArea().top, paddingBottom: keyboardFrame().height || safeArea().bottom }}
         >
-          <Header panels={page.panels()} shown={page.shown()} title={props.title} icon={props.icon} onBack={back} onShow={page.show} onNew={props.onNew} onClose={close} />
+          <Header panels={page.panels()} shown={page.shown()} fresh={props.fresh} title={props.title} icon={props.icon} onBack={back} onShow={page.show} onNew={props.onNew} onClose={close} />
           <View class="min-h-0 flex-1">
             <Each of={page.panels()}>
               {(key) => (
@@ -151,10 +153,13 @@ export function PhonePanels(props: {
 
 type Choice = "new" | "close" | `show:${string}`;
 
-/** Back, the panel's title as the menu of the open panels (and New panel, Close), and New panel. */
+/** Back, the panel's title as the menu of the open panels (and New panel, Close), and New panel. On a new tab's page,
+ * which lists every kind itself, nothing repeats it: no New panel, and the title is the menu only while there are other
+ * panels to switch to. */
 function Header(props: {
   panels: string[];
   shown?: string;
+  fresh: (key: string) => boolean;
   title: (key: string) => string;
   icon: (key: string) => string;
   onBack: () => void;
@@ -163,6 +168,7 @@ function Header(props: {
   onClose: (key: string) => void;
 }) {
   const title = () => (props.shown ? props.title(props.shown) : "");
+  const fresh = () => !!props.shown && props.fresh(props.shown);
   const items = (): MenuAction<Choice>[] => [
     ...props.panels.map((key): MenuAction<Choice> => ({ id: `show:${key}`, label: props.title(key), icon: props.icon(key), checked: key === props.shown })),
     { id: "new", label: "New panel", icon: Plus, symbol: "plus", separated: true },
@@ -179,19 +185,23 @@ function Header(props: {
     <View role="toolbar" accessibilityLabel="Panel" class={`${bar} flex-row items-center gap-(--bar-gap) border-b-(length:--hairline) border-line px-(--bar-inset)`}>
       <IconButton icon={conventions.backIcon === "chevron" ? ChevronLeft : ArrowLeft} label="Back" onPress={props.onBack} />
       <View class={`min-w-0 flex-1 flex-row ${conventions.titleAlign === "center" ? "justify-center" : ""}`}>
-        <Menu
-          items={items()}
-          onSelect={choose}
-          accessibilityLabel="Open panels"
-          refocus={false}
-          trigger={
-            <MenuTrigger accessibilityLabel="Open panels" chevron>
-              <Text class="line-clamp-1 shrink text-base font-semibold text-foreground">{title()}</Text>
-            </MenuTrigger>
-          }
-        />
+        <If when={!fresh() || props.panels.length > 1} else={<Text role="header" class="line-clamp-1 shrink self-center text-base font-semibold text-foreground">{title()}</Text>}>
+          <Menu
+            items={items()}
+            onSelect={choose}
+            accessibilityLabel="Open panels"
+            refocus={false}
+            trigger={
+              <MenuTrigger accessibilityLabel="Open panels" chevron>
+                <Text class="line-clamp-1 shrink text-base font-semibold text-foreground">{title()}</Text>
+              </MenuTrigger>
+            }
+          />
+        </If>
       </View>
-      <IconButton icon={Plus} label="New panel" onPress={props.onNew} />
+      <If when={!fresh()}>
+        <IconButton icon={Plus} label="New panel" onPress={props.onNew} />
+      </If>
     </View>
   );
 }

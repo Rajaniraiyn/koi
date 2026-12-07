@@ -19,6 +19,7 @@
       "bar-short": "32px",
       "bar-inset": "8px",
       "bar-gap": "4px",
+      "pill-inset": "4px",
       "hit-slop": "0px",
       "indent": "16px",
       "swatch": "24px",

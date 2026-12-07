@@ -1,6 +1,7 @@
 // Test-only app: a terminal panel over a made-up shell that sets a title, echoes input, goes to a folder on `cd <path>`
 // and ends on `exit <code>`.
-// Lines show what the host's shells were asked; buttons hide and close the panel.
+// Lines show what the host's shells were asked; buttons hide, collapse (to no height, still mounted, as a hidden dock
+// keeps it) and close the panel.
 import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -55,6 +56,7 @@ const host = previewHost({ system: { ...localSystem(), spawnShell: madeUpShell }
 const panel: Panel = { kind: "terminal", id: "t1" };
 const session = signal<string>();
 const hidden = signal(false);
+const collapsed = signal(false);
 host.createSession("/work").then((id) => {
   openPanelIn(host, "/work", panel);
   session.set(id);
@@ -83,6 +85,7 @@ mount(() => (
   <View class="flex-1 bg-background">
     <View class="flex-row">
       <Action label={hidden() ? "Show panel" : "Hide panel"} onPress={() => hidden.set(!hidden())} />
+      <Action label={collapsed() ? "Expand panel" : "Collapse panel"} onPress={() => collapsed.set(!collapsed())} />
       <Action label="Close panel" onPress={close} />
     </View>
     <Text>{`Started in ${started().join(", ")}`}</Text>
@@ -90,7 +93,7 @@ mount(() => (
     <Text>{`Size ${size()}`}</Text>
     <Text>{`Title ${title()}`}</Text>
     <Text>{`Typed [${JSON.stringify(typed())}]`}</Text>
-    <View class="flex-1">
+    <View class={collapsed() ? "h-0 w-0 overflow-hidden" : "flex-1"}>
       <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} {...panelActions(host, "/work", keyOf(panel))} />}</If>
     </View>
   </View>

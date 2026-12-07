@@ -9,6 +9,7 @@ import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
 import { PanelRight, SquarePen } from "nsh-icon-lucide";
 import { Window } from "nsh/desktop";
+import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 // Side effect on purpose: address.ts exports nothing, it mirrors the shown page into the web URL fragment once loaded.
 import "./address";
@@ -18,7 +19,7 @@ import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
 import { atHome, closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shown, shownSession, watchUnread } from "./nav";
-import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarWidth } from "../ui/sidebar-layout";
+import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
 import { conventions, inPage, systemWindows, windowMaterial } from "../lib/traits";
@@ -64,6 +65,26 @@ function subtitle() {
   return `${targetName(target)} · ${target.host.name}`;
 }
 
+/**
+ * The sidebar beside the main pane (side by side) and its edge. Its frame stays, as wide as the sidebar or none, so
+ * showing and hiding it is one frame changing (`pressSidebar` slides it, and nothing else in the window animates or
+ * fades); its content keeps its own width inside, clipped while the frame moves. A terminal's sidebar has no island
+ * beside it to set it apart: a divider does.
+ */
+export function SidebarSide(props: { children: JSX.Element }) {
+  let drag: ReturnType<typeof dragSidebar> | undefined;
+  return (
+    <>
+      <View ref={sidebarFrame} class={`overflow-hidden ${sidebarDocked() ? "terminal:border-r terminal:border-sidebar-border" : ""}`} style={{ width: sidebarDocked() ? sidebarWidth() : 0 }}>
+        <View class={`flex-1 ${sidebarLaidOut() ? "" : "hidden"}`} style={{ width: sidebarWidth() }}>
+          {props.children}
+        </View>
+      </View>
+      <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />
+    </>
+  );
+}
+
 /** The panels page is up over the conversation (stacked). */
 const panelsUp = () => dockControls()?.shown("right") ?? false;
 
@@ -99,7 +120,6 @@ function Home(props: { swipe: DrawerSwipe }) {
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: systemMenu(sessionActions.filter((action) => action.id !== "new"), (id) => void runSessionAction(here.host, here.session, id)) }] : []),
     ];
   };
-  let drag: ReturnType<typeof dragSidebar> | undefined;
   return (
     <NavPage
       title={title()}
@@ -113,14 +133,10 @@ function Home(props: { swipe: DrawerSwipe }) {
       header={stacked() ? <Header title={title()} left={sessions()} right={right()} /> : undefined}
     >
       <View class={`flex-1 flex-row pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "" : "pt-[env(safe-area-inset-top)]"}`}>
-        <If when={sidebarDocked()}>
-          {/* A terminal's sidebar has no island beside it to set it apart: a divider does. */}
-          <View class="terminal:border-r terminal:border-sidebar-border" style={{ width: sidebarWidth() }}>
-            <Sidebar />
-          </View>
-        </If>
         <If when={!stacked()}>
-          <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />
+          <SidebarSide>
+            <Sidebar />
+          </SidebarSide>
         </If>
         {/* The same view stacked or side by side, so the session in it stays mounted as the room changes. */}
         {/* Beside islands the ground round them is the window's to drag, as the band is; the islands' content never is

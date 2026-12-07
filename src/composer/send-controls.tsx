@@ -4,7 +4,7 @@ import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ArrowUp } from "nsh-icon-lucide";
 import { followUp, sendKey } from "../theme/preferences";
-import { iconSize, slopFor } from "../ui/scale";
+import { control, iconSize, slopFor } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
 import { focusRing, hover, press } from "../ui/states";
 import { durations, paced } from "../ui/motion";
@@ -40,15 +40,23 @@ export function holdStop(busy: () => boolean, onStop: () => (() => void) | undef
   };
 }
 
-/** One round button: Stop while the agent works and nothing is typed, Send (steering the turn) once there is text. A round button a little smaller than a control, whose press reaches past it to a full target. */
+/** A filled round button (Send, Stop): a little smaller than a control, whose press reaches past it to a full target
+ * (`slopFor("control-sm")`). */
 const round = "h-(--control-sm) w-(--control-sm)";
+
+/** Send's slot at the composer's end: a control's frame, as the icon buttons beside it have, so in the pill Send's circle
+ * sits as far from the pill's end on every side and shares the end's centre (`scale.ts`'s `pill`), and the mic that
+ * takes the slot while there is nothing to send fills it exactly: swapping them moves nothing. */
+export function RoundSlot(props: { children: JSX.Element }) {
+  return <View class={`${control} items-center justify-center`}>{props.children}</View>;
+}
 
 /**
  * Send and Stop are one button whose face swaps (nsh's guides, "A changed glyph swaps, it does not jump"): its fill
  * eases from the accent to the ink over `paced.quick`, and the new glyph grows in from 60 % and clear while the old one
  * is gone, so the change reads as the same control changing its mind, in place. Reduced motion swaps at once.
  */
-function Face(props: { swapped: boolean; children: JSX.Element }) {
+export function Face(props: { swapped: boolean; children: JSX.Element }) {
   // The face it opened with is simply there: only a swap moves.
   const motion = createMotion(props.swapped ? { enter: { duration: durations.quick, keyframes: { opacity: [0, 1], scale: [0.6, 1] } } } : {});
   return <View style={motion.style}>{props.children}</View>;

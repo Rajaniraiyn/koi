@@ -42,6 +42,8 @@ type FieldInput = {
   suggestions?: ComposerSuggestions;
   send: () => void;
   sendOther: () => void;
+  /** How many characters at the end of the draft dictation may still revise: shown lighter until they settle. */
+  provisional: () => number;
   /** Absent where the composer takes no images. */
   paste?: (files: File[], tooLarge: { name: string; type: string; size: number }[]) => void;
 };
@@ -114,6 +116,7 @@ function richField(input: FieldInput): Field {
   const enterKey = new RichEditorPlugin("send").captureKeys(["Enter"], () => input.send());
   const otherKey = new RichEditorPlugin("send-other").captureKeys(["Alt-Enter"], () => input.sendOther());
   const historyKeys = { up: new RichEditorPlugin("history-up"), down: new RichEditorPlugin("history-down") };
+  const provisional = new RichEditorPlugin("provisional");
   const historyRuns: { up?: () => void; down?: () => void } = {};
   historyKeys.up.captureKeys(["ArrowUp"], () => historyRuns.up?.());
   historyKeys.down.captureKeys(["ArrowDown"], () => historyRuns.down?.());
@@ -128,6 +131,7 @@ function richField(input: FieldInput): Field {
       otherKey,
       historyKeys.up,
       historyKeys.down,
+      provisional,
       editorKeys({ "Shift-Enter": command("splitBlock") }),
     ],
   });
@@ -158,6 +162,15 @@ function richField(input: FieldInput): Field {
     if (draft === shown) return;
     setText(draft);
     placeCaret("end");
+  });
+  // Content/state: the words dictation may still revise read lighter (`muted-foreground`) after the settled text, as
+  // Claude's app shows them, and take the text's ink as the recognizer settles them. After the draft's own effect, so
+  // the range is the text just set.
+  effect(() => {
+    const length = input.provisional();
+    if (input.draft !== shown) return;
+    const end = size() - 1;
+    editor.setDecorations(provisional.key, length ? [{ from: Math.max(1, end - length), to: end, kind: "inline", attrs: { class: "text-muted-foreground" } }] : []);
   });
   editor.on("transaction", () => {
     const doc = editor.getJSON();

@@ -5,7 +5,7 @@
 // scrim, Back and Escape close it. Android's sheets are opaque, Material's surface container (a sheet's popup draws no
 // backdrop blur there, so the translucent material would show the page through it); elsewhere it is the sheet
 // material. In a wide room it is no wider than Material's sheets (640), centered, rather than a strip across the window.
-import { effect, keymap } from "nsh";
+import { context, effect, keymap } from "nsh";
 import { Sheet, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { opaqueSheets } from "../lib/traits";
@@ -13,6 +13,15 @@ import { material, sheetCorners } from "./material";
 
 // OS: Android's sheets are opaque (`traits.opaqueSheets`).
 const surface = () => (opaqueSheets ? { class: "bg-popover", style: undefined } : material("sheet"));
+
+/**
+ * What a sheet opened from inside it tells as it opens and as it closes (or goes away): a surface whose shape depends on
+ * being in use keeps it while its own sheet is open. The composer's card would otherwise fall back to its pill when its
+ * text loses the focus under the sheet (Android's, as a finger lands on it), and take the picker, and its sheet with
+ * it, away mid-drag. (Hiding the picker instead of unmounting it does not keep the sheet: a sheet whose owner is
+ * `display: none` is hidden with it.)
+ */
+export const SheetHost = context<((open: boolean) => void) | undefined>(undefined);
 
 export function BottomSheet(props: {
   open: boolean;
@@ -24,6 +33,12 @@ export function BottomSheet(props: {
   onClose?: () => void;
   children: JSX.Element;
 }) {
+  const host = SheetHost();
+  effect(() => {
+    if (!props.open || !host) return;
+    host(true);
+    return () => host(false);
+  });
   // The newest binding of a key runs first, so Escape closes the sheet ahead of the composer's (which would deny an
   // approval waiting under it).
   effect(() => {

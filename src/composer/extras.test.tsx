@@ -49,16 +49,36 @@ test("a sent image opens full screen from its bubble, and closes", async () => {
   await app.waitFor("role:button[Close image]", { state: "gone" });
 });
 
-test("dictation writes what is said after what was typed, until stopped", async () => {
+test("dictation writes what is said after what was typed; while it listens Stop keeps the words and Send sends them at once", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "macos" });
   await app.waitFor("text:What should we work on?");
+  // Nothing typed: the mic in Send's slot, no Send.
+  expect(app.shows("role:button[Dictate]")).toBe(true);
+  expect(app.shows("role:button[Send]")).toBe(false);
   await app.type("label:Prompt", "Please");
+  await app.waitFor("role:button[Send]");
   await app.press("role:button[Dictate]");
   await app.fake("nsh-extra/speech", "hear", ["fix the build"]);
   await app.waitFor("text:Please fix the build");
-  await app.press("role:button[Stop dictation]");
+  // The words the recognizer may still revise read lighter than the settled text.
+  expect(app.spanStyle("text:fix the build").color).not.toBe(app.spanStyle("text:Please").color);
+  // Listening: Stop in the mic's place, Send in its slot.
+  expect(app.shows("role:button[Dictate]")).toBe(false);
+  expect(app.shows("role:button[Send]")).toBe(true);
+  await app.press("role:button[Stop dictating]");
   await app.waitFor("role:button[Dictate]");
-  expect(app.shows("text:Please fix the build")).toBe(true);
+  expect(app.shows("role:button[Stop dictating]")).toBe(false);
+  expect(app.value("label:Prompt")).toBe("Please fix the build");
+  // Settled, the words take the text's ink.
+  expect(app.spanStyle("text:fix the build").color).toBe(app.spanStyle("text:Please").color);
+  // Dictating again adds to the text; Send stops listening and sends it all.
+  await app.press("role:button[Dictate]");
+  await app.fake("nsh-extra/speech", "hear", ["and the tests"]);
+  await app.waitFor("text:Please fix the build and the tests");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Stop dictating]", { state: "gone" });
+  await app.waitUntil(() => app.value("label:Prompt") === "");
+  await app.waitFor("text:Please fix the build and the tests");
 });
 
 test("a session's transcript goes to the share sheet", async () => {
@@ -99,6 +119,8 @@ test("a pressed Stop holds, off, until the turn has ended, so it is asked once",
   await expect(app.press("label:Wide >> role:button[Stop]")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
   await app.press("End turn Wide");
   await app.waitFor("label:Wide >> role:button[Stop]", { state: "gone" });
-  expect(app.shows("label:Wide >> role:button[Send]")).toBe(true);
+  // Nothing typed and no turn: the mic takes the slot.
+  expect(app.shows("label:Wide >> role:button[Send]")).toBe(false);
+  expect(app.shows("label:Wide >> role:button[Dictate]")).toBe(true);
   expect(app.shows("text:Wide: 1 stop asked")).toBe(true);
 });

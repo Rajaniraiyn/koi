@@ -5,7 +5,7 @@ import { keyboardFrame, resource, safeArea, signal, Text, View } from "nsh";
 import { Folder, FolderPlus, MessageSquareDashed } from "nsh-icon-lucide";
 import { type Agent, agentIds, permissionModesOf } from "../host";
 import { ImageDrop } from "../composer/attachments";
-import { Composer } from "../composer/composer";
+import { Composer, composerBand, tapPutsKeyboardAway } from "../composer/composer";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
 import { hosts } from "./machines";
@@ -102,7 +102,13 @@ export function Draft(props: { target: Target }) {
       {/* In a terminal the hero sits low, like a shell's prompt; stacked, it is centered over the composer at the bottom, in the thumb's reach.
           Short (a phone on its side), the composer sits on the bottom edge under the place alone, and a soft keyboard
           leaves it the room by itself. */}
-      <View class={`px-4 ${short() ? "flex-1 justify-end pb-3" : `pb-6 ${cells ? "grow-2 justify-end" : stacked() ? "flex-1 justify-center" : "flex-1 justify-end"}`}`}>
+      {/* The page above the composer: a tap on it puts the soft keyboard away (`tapPutsKeyboardAway`); the workspace
+          button in it takes its own. */}
+      <View
+        onPress={tapPutsKeyboardAway()}
+        focusable={false}
+        class={`px-4 ${short() ? "flex-1 justify-end pb-3" : `pb-6 ${cells ? "grow-2 justify-end" : stacked() ? "flex-1 justify-center" : "flex-1 justify-end"}`}`}
+      >
         <If when={!short() || !keyboardFrame().height}>
           <View class="w-full max-w-(--content-width) items-center gap-2 self-center">
             <If when={!short()}>
@@ -115,7 +121,9 @@ export function Draft(props: { target: Target }) {
           </View>
         </If>
       </View>
-      <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 ${short() ? "pb-2" : ""}`}>
+      {/* Floats as far over the bottom edge (the home indicator, or the soft keyboard's top) as a session's composer does
+          (`composerBand`), so it does not move between a draft and its session. */}
+      <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 ${composerBand()}`}>
         <If when={sender.notice()}>{(notice) => <ComposerNotice notice={notice()} />}</If>
         <Composer
           draft={sender.draft()}

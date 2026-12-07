@@ -1,5 +1,5 @@
 // Dictation through the platform's recognizer (nsh-extra `Speech`); shown only where speech is recognized.
-import { cleanup, signal } from "nsh";
+import { cleanup, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
 import { Icon } from "../ui/glyph";
@@ -21,52 +21,95 @@ const failures: Partial<Record<string, string>> = {
 };
 
 /** Dictation into `text`, which outlives the button showing it: the composer moves its mic between the pill and the
- * card, and a session must not end with the button that started it. */
+ * card, and a session must not end with the button that started it. It goes on until `finish`, which keeps what was
+ * heard in the text (to edit, send, or add to by dictating again: a new dictation joins the text it finds). */
 export function createDictation(props: { text: () => string; onText: (text: string) => void }) {
   const listening = signal<SpeechSession>();
+  /** The words the recognizer still revises: the running session's transcript, at the end of the text, until the
+   * session ends at a pause (or `finish`) and they are final. */
+  const heard = signal("");
+  /** `finish` was asked: the session ending now ends dictation, then this runs (Send now's send). */
+  let finishing: (() => void) | undefined;
   cleanup(() => listening()?.abort());
-  const start = () => {
+  const listen = () => {
     const before = props.text().trimEnd();
     const join = (said: string) => (before && said ? `${before} ${said}` : before || said);
     const session = Speech.start();
-    session.on("result", ({ text }) => props.onText(join(text)));
+    session.on("result", ({ text, isFinal }) => {
+      if (listening() !== session) return;
+      heard.set(isFinal ? "" : text);
+      props.onText(join(text));
+    });
     session.on("end", ({ text, error }) => {
+      if (listening() !== session) return;
+      heard.set("");
       if (text) props.onText(join(text));
-      if (listening() === session) listening.set(undefined);
+      // The platform's recognizer ends at a pause; dictation goes on while the user keeps talking, until Stop or Send
+      // now, as a phone's assistant's does. A session that heard nothing (the user stopped talking) ends it.
+      if (!finishing && !error && text) return listen();
+      listening.set(undefined);
+      const then = finishing;
+      finishing = undefined;
       const failure = error && failures[error];
       if (failure) notify(failure, { tone: "error" });
+      then?.();
     });
     listening.set(session);
   };
   return {
     available,
     listening: () => listening() !== undefined,
-    toggle: () => (listening() ? listening()?.stop() : start()),
+    /** How many characters at the end of the text are still provisional (none while it does not listen). */
+    provisional: () => (listening() ? heard().length : 0),
+    start: () => {
+      finishing = undefined;
+      listen();
+    },
+    /** Stops listening once the recognizer has the last words in the text, then runs `then`. */
+    finish: (then: () => void = () => {}) => {
+      const session = listening();
+      if (!session) return then();
+      finishing = then;
+      session.stop();
+    },
   };
 }
 
 export type Dictation = ReturnType<typeof createDictation>;
 
+/** The mic, at rest: an icon button as attach is, where speech is recognized. The composer shows it in Send's slot
+ * while there is nothing to send, else beside Send. */
 export function DictationButton(props: { dictation: Dictation }) {
-  const label = () => (props.dictation.listening() ? "Stop dictation" : "Dictate");
   return (
     <If when={props.dictation.available()}>
       <Button
-        accessibilityLabel={label()}
-        // A toggle: listening is its pressed state (content/state), which outranks the hover wash (Input) and is heard.
-        accessibilityState={{ pressed: props.dictation.listening() }}
-        onPress={props.dictation.toggle}
-        tooltip={<Tip label={label()} />}
-        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-pressed:bg-primary`}
+        accessibilityLabel="Dictate"
+        onPress={props.dictation.start}
+        tooltip={<Tip label="Dictate" />}
+        class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} ${press.fill()} ${press.give}`}
       >
-        {/* Listening is live, so the mic breathes while it hears (nsh's guides: "something live" moves, and rests when it
-            stops); reduced motion holds it still. */}
-        <Icon
-          icon={Mic}
-          size={iconSize.control}
-          class={`text-muted-foreground ${hover("group-hover:text-foreground")} group-aria-pressed:text-primary-foreground ${props.dictation.listening() ? "animate-pulse motion-reduce:animate-none" : ""}`}
-        />
+        <Icon icon={Mic} size={iconSize.control} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />
       </Button>
     </If>
+  );
+}
+
+/**
+ * Stop dictating, in the mic's place while it listens (content/state): the words stay in the text, to edit, send, or
+ * add to with the mic again, as ChatGPT's and Claude's apps do. Its square is the one live mark of listening, so it
+ * breathes while the recognizer hears (nsh's guides: "something live" moves, and rests when it stops); reduced motion
+ * (Settings) holds it still. It is drawn as heavy as the outline glyphs beside it: a filled square inks more per point,
+ * so it is a step under the icon's box (`iconSize.control`).
+ */
+export function StopDictation(props: { dictation: Dictation }) {
+  return (
+    <Button
+      accessibilityLabel="Stop dictating"
+      onPress={() => props.dictation.finish()}
+      tooltip={<Tip label="Stop dictating" />}
+      class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} ${press.fill()} ${press.give}`}
+    >
+      <View class="size-3.5 animate-pulse rounded-xs bg-foreground motion-reduce:animate-none" />
+    </Button>
   );
 }

@@ -12,11 +12,10 @@ import { MachineSection } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
 import { startIn } from "../sidebar/model";
 import { Sidebar } from "../sidebar/sidebar";
-import { ResizeHandle } from "../ui/resize-handle";
 import { list } from "../ui/row";
-import { gap, headerHeight, hiddenTitleBar, islands } from "../ui/title-bar";
+import { hiddenTitleBar, islands } from "../ui/title-bar";
 import { openSession } from "./nav";
-import { dragSidebar, nudgeSidebar, resetSidebar, sidebarDocked, sidebarWidth } from "../ui/sidebar-layout";
+import { SidebarSide } from "./shell";
 import { Workspace } from "./workspace";
 import { stacked } from "../ui/space";
 
@@ -40,21 +39,17 @@ const actions = [
 ];
 
 function Split() {
-  let drag: ReturnType<typeof dragSidebar> | undefined;
   return (
     <View class="flex-1 flex-row">
-      <If when={sidebarDocked()}>
-        <View style={{ width: sidebarWidth() }}>
+      <If when={!stacked()}>
+        <SidebarSide>
           <Sidebar>
             <View class={`flex-1 ${list.inset}`}>
               <MachineSection machine={entryOf(host)} />
               <Each of={actions}>{(action) => <Action label={action().label} onPress={() => void action().run()} />}</Each>
             </View>
           </Sidebar>
-        </View>
-      </If>
-      <If when={!stacked()}>
-        <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />
+        </SidebarSide>
       </If>
       <View desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
         <Workspace />

@@ -174,14 +174,45 @@ test("in a compact room the composer rests as a pill and grows into a card while
   // At rest: one row of attach, the placeholder, mic and stop or send; the chips wait for the card.
   expect(app.shows("label:Narrow >> role:button[Model]")).toBe(false);
   expect(app.shows("label:Narrow >> role:button[Stop]")).toBe(true);
+  // The round button sits in its pill's end concentrically: as far from the end as from the top.
+  const fromEnd = () => {
+    const card = app.layout("label:Narrow");
+    const stop = app.layout("label:Narrow >> role:button[Stop]");
+    return (card?.x ?? 0) + (card?.width ?? 0) - (stop?.x ?? 0) - (stop?.width ?? 0);
+  };
+  const atRest = fromEnd();
+  expect(atRest).toBeGreaterThan(4);
+  expect((app.layout("label:Narrow >> role:button[Stop]")?.y ?? 0) - (app.layout("label:Narrow")?.y ?? 0)).toBe(atRest);
   // A press anywhere on the pill focuses its text, and it grows into the card with the chips under the text.
   await app.press("label:Narrow >> label:Prompt");
   await app.waitFor("label:Narrow >> role:button[Model]");
   expect(app.layout("label:Narrow")?.height ?? 0).toBeGreaterThan(rest);
+  // The card keeps the pill's radius, so the button keeps its place against the end.
+  expect(fromEnd()).toBe(atRest);
   // A chip pressed takes the focus from the text, and the card stays for its sheet.
   await app.press("label:Narrow >> role:button[Model]");
   await app.waitFor("label:Models");
   expect(app.shows("label:Narrow >> role:button[Model]")).toBe(true);
+});
+
+test("with nothing to send the mic takes Send's slot; the first word brings Send into it and the mic beside it", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "android", width: 390, height: 844 });
+  await app.waitFor("label:Prompt");
+  expect(app.shows("role:button[Send]")).toBe(false);
+  const mic = app.layout("role:button[Dictate]");
+  await app.press("label:Prompt");
+  await app.waitFor("role:button[Model]");
+  const slot = app.layout("role:button[Dictate]");
+  await app.type("label:Prompt", "hi");
+  await app.waitFor("role:button[Send]");
+  const send = app.layout("role:button[Send]");
+  if (!mic || !slot || !send) throw new Error("no layout");
+  // The slot is the pill's end and the card's corner alike, and Send's circle is centred where the mic was.
+  expect(slot.x + slot.width / 2).toBe(mic.x + mic.width / 2);
+  expect(send.x + send.width / 2).toBe(slot.x + slot.width / 2);
+  expect(send.y + send.height / 2).toBe(slot.y + slot.height / 2);
+  // The mic stays, beside Send, to add to the text by voice.
+  expect(app.shows("role:button[Dictate]")).toBe(true);
 });
 
 test("while the agent works one round button: Stop with nothing typed, Send to steer once there is text", async () => {

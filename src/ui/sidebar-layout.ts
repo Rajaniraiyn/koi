@@ -2,10 +2,10 @@
 // - Side by side: a hideable sidebar beside the session, of a width the user can drag.
 // - Stacked (a phone in portrait, a narrow window): the sessions in a drawer over the page (`sessions-drawer.tsx`).
 // Persisted under the Storage key "sidebar".
-import { effect, signal, token, untracked } from "nsh";
+import { effect, signal, token, untracked, type ViewRef } from "nsh";
 import { z } from "zod";
 import { persisted } from "../lib/persisted";
-import { glide } from "./motion";
+import { glide, settle } from "./motion";
 import { stacked } from "./space";
 
 /** The desktop's sidebar: shown (Mod+B) and the width the user gave it (until then the theme's). */
@@ -35,15 +35,39 @@ export const sidebarDocked = () => sidebarShown() && !stacked();
 /** The sidebar is a drawer over the session (stacked), not beside it. */
 export const drawer = () => stacked();
 
+/** The sidebar's frame beside the session (`shell.tsx`): what its button and its edge's snap slide. */
+let frame: ViewRef | undefined;
+export const sidebarFrame = (ref: ViewRef) => {
+  frame = ref;
+};
+/** The sidebar is going: its content stays laid out, clipped by its closing frame, until the slide settles. */
+const leaving = signal(false);
+let left: ReturnType<typeof setTimeout> | undefined;
+/** The sidebar's content is laid out: beside the session, or sliding away from it. Else it takes no part in layout,
+ * focus or the accessibility tree, and comes back as it was (its scroll, what it had open). */
+export const sidebarLaidOut = () => sidebarDocked() || leaving();
+
+/** The sidebar's frame moving: a `glide`, whose layout animation springs the commit's frames on the UI thread from one
+ * layout, so the pane beside it moves without being laid out again each frame (a scoped `animateLayout` of the frame
+ * alone re-laid the panes' content, terminals and editors included, every frame: choppy). Nothing fades. */
+function slideSidebar(change: () => void) {
+  const was = untracked(sidebarDocked);
+  glide(change);
+  if (!was || untracked(sidebarDocked)) return;
+  leaving.set(true);
+  clearTimeout(left);
+  left = setTimeout(() => leaving.set(false), settle);
+}
+
 /** Shows or hides the sidebar, at once: a keystroke's (Mod+B, the palette, the menu bar), which never waits on motion. */
 const setSidebarShown = (shown: boolean) => layout.update((was) => ({ ...was, shown }));
 export const toggleSidebar = () => (drawer() ? keyDrawer(!drawerOpen()) : setSidebarShown(!sidebarShown()));
-/** Shows or hides the sidebar from its button: docked, the pane glides over to the new edge as the sidebar fades in
- * or out where it stands (`glide`); stacked, the drawer slides as under the finger. */
-export const pressSidebar = () => (drawer() ? drawerOpen.set(!drawerOpen()) : glide(toggleSidebar));
+/** Shows or hides the sidebar from its button: docked, it slides in or out beside the pane (`slideSidebar`); stacked,
+ * the drawer slides as under the finger. */
+export const pressSidebar = () => (drawer() ? drawerOpen.set(!drawerOpen()) : slideSidebar(toggleSidebar));
 
 /** A drag of the sidebar's edge: follows within the theme's range, snaps shut below half its smallest width and open
- * again past it. Kept when it ends. The edge follows the pointer 1:1; only the snap glides, since there the sidebar's
+ * again past it. Kept when it ends. The edge follows the pointer 1:1; only the snap slides, since there the sidebar's
  * frame jumps by its whole smallest width while the pointer moves a step. */
 export function dragSidebar() {
   const start = sidebarShown() ? sidebarWidth() : 0;
@@ -54,7 +78,7 @@ export function dragSidebar() {
       const open = width >= min / 2;
       const next = { shown: open, width: open ? Math.min(Math.max(width, min), token("sidebar-max")) : untracked(current).width };
       if (open === untracked(current).shown) dragged.set(next);
-      else glide(() => dragged.set(next));
+      else slideSidebar(() => dragged.set(next));
     },
     end() {
       const last = dragged();

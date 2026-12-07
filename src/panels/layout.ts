@@ -11,6 +11,8 @@ export type Placement = Side | "center";
 type Group = Extract<DockNode, { type: "tabs" }>;
 
 const docks = ["left", "right", "bottom"] as const;
+/** Every region, the center first. */
+export const regions = ["center", ...docks] as const;
 
 /** A region's tree: the center's, or a dock's (none when the layout has no dock there). */
 export const regionIn = (layout: DockAreaLayout, region: DockPlacement): DockNode | undefined =>
@@ -100,6 +102,19 @@ export const show = (layout: DockAreaLayout, key: string, placement: Placement, 
 /** `layout` with `key` after the tabs of the group holding `beside`, shown (a bar's New tab). */
 export const appendBeside = (layout: DockAreaLayout, beside: string, key: string) =>
   mapRegions(layout, (node) => mapGroups(node, (group) => (group.panels.includes(beside) ? added(group, key) : group)));
+
+/** Where a split puts its new group: after the group split, beside it or under it (VS Code's Split Right and Down). */
+export type SplitSide = "right" | "down";
+
+/** `layout` with `key` alone in a new group on `side` of the group holding `beside`, shown there. */
+export function splitBeside(layout: DockAreaLayout, beside: string, key: string, side: SplitSide): DockAreaLayout {
+  const axis = side === "right" ? "horizontal" : "vertical";
+  const split = (node: DockNode): DockNode => {
+    if (node.type !== "tabs") return { ...node, children: node.children.map(split) };
+    return node.panels.includes(beside) ? { type: "split", axis, children: [node, { type: "tabs", panels: [key] }] } : node;
+  };
+  return mapRegions(layout, split);
+}
 
 /** `layout` without `keys` (a closed tab, a session's panels); a dock left without panels closes. */
 export function without(layout: DockAreaLayout, keys: string[]): DockAreaLayout {

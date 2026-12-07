@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { targetTokens } from "../theme/tokens";
 
 // The title row: the sidebar's, the conversation's (its header, New tab, the session's actions, Maximize) and the
-// secondary sidebar's (its tab, New tab, Maximize, its toggle). None may cover another or be cut off.
+// side panel's (its tab, New tab, Maximize). None may cover another or be cut off.
 const title = "Fix the title bar layout on the desktop and the secondary sidebar";
 const items = [
   "text:Koi",
@@ -16,7 +16,6 @@ const items = [
   "label:Maximize",
   "text:Changes",
   "label:Close Changes",
-  "label:Hide secondary sidebar",
 ];
 
 type Box = { name: string; x: number; y: number; width: number; height: number };
@@ -60,13 +59,19 @@ function glyphInset(app: Awaited<ReturnType<typeof open>>, selector: string, gly
   return bar && bar.x + bar.width - (button.x + button.width) + (button.width - glyph) / 2;
 }
 
-test("the secondary sidebar's toggle ends the title row as a rail's controls do: no divider, as far in from the rail's end as its first tab is from its start", async () => {
-  // A pointer's dense rail: the toggle's frame as far from the rail's end as the dock's tab is from its start.
+/** The title row's last control: the rightmost Maximize (the side panel's rail's). */
+function lastOf(app: Awaited<ReturnType<typeof open>>) {
+  const xs = Array.from({ length: app.count("label:Maximize") }, (_, index) => app.layout(`label:Maximize >> nth=${index}`)?.x ?? -1);
+  return `label:Maximize >> nth=${xs.indexOf(Math.max(...xs))}`;
+}
+
+test("the title row ends as a rail's controls do: no divider, its last control as far in from the rail's end as its first tab is from its start", async () => {
+  // A pointer's dense rail: the last control's frame as far from the rail's end as the dock's tab is from its start.
   const desk = await open("../app/shell.preview.tsx", { platform: "linux", width: 1400, height: 760 });
   await desk.waitFor("label:Prompt");
   await desk.press("label:Open right panel");
   await desk.waitFor("id:tab");
-  const toggle = glyphInset(desk, "label:Hide secondary sidebar", desk.layout("label:Hide secondary sidebar")?.width ?? 0);
+  const toggle = glyphInset(desk, lastOf(desk), desk.layout(lastOf(desk))?.width ?? 0);
   const tab = desk.layout("id:tab");
   // The rail spans its island: the tab's start is measured from the island's.
   const island = Array.from({ length: desk.count("id:island") }, (_, index) => desk.layout(`id:island >> nth=${index}`)).find(
@@ -79,5 +84,5 @@ test("the secondary sidebar's toggle ends the title row as a rail's controls do:
   const phone = await open("../app/shell.preview.tsx", { platform: "android", width: 900, height: 420 });
   await phone.waitFor("label:Prompt");
   const target = targetTokens("android", "touch");
-  expect(glyphInset(phone, "label:Hide secondary sidebar", target["icon-bar"])).toBe(typeof toggle === "number" ? toggle + (target.control - target["icon-bar"]) / 2 : undefined);
+  expect(glyphInset(phone, lastOf(phone), target["icon-bar"])).toBe(typeof toggle === "number" ? toggle + (target.control - target["icon-bar"]) / 2 : undefined);
 });

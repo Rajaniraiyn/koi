@@ -7,7 +7,7 @@ import { Icon } from "../ui/glyph";
 import { streaming } from "../ui/motion";
 import { ArrowDown } from "nsh-icon-lucide";
 import { ImageDrop } from "../composer/attachments";
-import { Composer } from "../composer/composer";
+import { Composer, composerBand } from "../composer/composer";
 import { suggestionsFor } from "../composer/completions";
 import { ComposerNotice, type Notice } from "../composer/notice";
 import { promptSender } from "../composer/sender";
@@ -210,7 +210,7 @@ export function Conversation(props: { host: Host; id: string }) {
             </Button>
           </View>
         </If>
-        <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 ${cramped() ? "pb-2" : "pb-4"}`}>
+        <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 ${composerBand()}`}>
           <If when={!cramped()}>
             <If when={!started()}>
               <View class="gap-1.5 pb-4">

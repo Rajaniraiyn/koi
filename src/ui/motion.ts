@@ -3,7 +3,7 @@
 // for structure (`structural`) and the layout glide on it (`glide`) are here too, and so are the shared patterns built on
 // these tokens (`popupMotion`; the press is `states.press`). Reduced motion is each transition's own decision: a class
 // transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`.
-import { cleanup, effect, LayoutAnimation, reduceMotion, signal, untracked } from "nsh";
+import { cleanup, effect, LayoutAnimation, reduceMotion, signal, untracked, type ViewRef } from "nsh";
 
 /** Milliseconds by what moves. */
 export const durations = {
@@ -35,10 +35,11 @@ export const paced = {
 };
 
 /** Structural motion: a critically damped spring, which settles without overshoot (from a flick in about 300 ms, as
- * ChatGPT's drawer does). The sessions drawer, the panels' page and every glide of the window's layout move on it. */
+ * ChatGPT's drawer does). The sessions drawer, the panels' page, the sidebar's slide and every glide of the window's
+ * layout move on it. */
 export const structural = { stiffness: 420, damping: 42, mass: 1 };
 /** How long `structural` takes to settle from rest to within a thousandth of its way (ωt ≈ 9.2 at ω = √420). */
-const settle = 450;
+export const settle = 450;
 
 const streams = signal(0);
 /**
@@ -55,17 +56,29 @@ export function streaming(live: () => boolean) {
 }
 
 /**
- * Makes `change` a glide: the frames it moves (an island, a dock, the pane beside a sidebar) spring to their new places
- * on the UI thread, what it adds fades in at its place and what it removes fades out at its own while its neighbours
- * close the gap (a removed view takes no room from the start). For a change the pointer or a finger asked for: a
- * keystroke's (a shortcut, the palette, the menu bar) is `change` at once, as is every change under reduced motion and
- * while a conversation streams (`streaming`).
+ * Makes `change` a glide: the frames it moves (an island, a dock) spring to their new places on the UI thread. What it
+ * adds shows at once at its place and what it removes goes at once: no view fades. A glide covers every frame of its
+ * commit, app-wide, and a dock's change rebuilds parts of the area (a split that collapses frames its surviving group
+ * anew, a new tab's content takes the group's place): faded in, those would wash the panes' content out and back, the
+ * flash a glide must never make. Only frames move. For a change the pointer or a finger asked for: a keystroke's (a
+ * shortcut, the palette, the menu bar) is `change` at once, as is every change under reduced motion and while a
+ * conversation streams (`streaming`).
  */
 export function glide(change: () => void) {
-  if (!reduceMotion() && untracked(streams) === 0) {
-    const fade = { type: "easeOut", property: "opacity", duration: durations.quick } as const;
-    LayoutAnimation.configureNext({ duration: settle, update: { type: "spring", ...structural }, create: fade, delete: { ...fade, type: "easeIn" } });
-  }
+  if (!reduceMotion() && untracked(streams) === 0) LayoutAnimation.configureNext({ duration: settle, update: { type: "spring", ...structural } });
+  change();
+}
+
+/**
+ * Makes `change` a slide of `frame` alone: the frame springs to its new size, and what that pushes along (its siblings,
+ * the content of the views it resizes) moves with it, while the rest of the commit lands at once and nothing fades in or
+ * out (nsh's `animateLayout`, scoped where `glide` is app-wide). For a part whose size is the whole change, beside a
+ * heavy neighbour that must not be animated or faded as a whole: the sidebar opening beside the panes. A pointer's or a
+ * finger's change, as `glide`'s: a keystroke's is `change` at once, as is every change under reduced motion and while a
+ * conversation streams.
+ */
+export function slide(frame: ViewRef | undefined, change: () => void) {
+  if (!reduceMotion() && untracked(streams) === 0) frame?.animateLayout({ type: "spring", ...structural });
   change();
 }
 

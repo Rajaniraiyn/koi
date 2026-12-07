@@ -147,3 +147,28 @@ test("on a phone the model sheet is the topmost layer: a hardware Escape or a dr
   await app.waitFor("label:Models", { state: "gone" });
   expect(app.shows("role:button[Allow]")).toBe(true);
 });
+
+test("on a phone a sheet opened from a new session's empty composer stays open when the text loses the focus under it", async () => {
+  const app = await open("../app/app.preview.tsx", { platform: "android", width: 390, height: 844 });
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await inUse(app);
+  await app.press("label:Permission mode: Default");
+  await app.waitFor("label:Permission mode sheet height");
+  // Android leaves the focus in the text under the sheet as it opens (Mod+L puts it there), and the text loses it long
+  // after the press that opened the sheet, when something in the sheet takes it (a finger landing on the sheet; here
+  // Down, which moves the focus to a row). The composer is in use while its sheet is open: it stays the card, and the
+  // sheet stays in it.
+  await app.keyboard.press("mod+l");
+  await app.wait(1000);
+  await app.keyboard.press("down");
+  await app.wait(500);
+  expect(app.shows("label:Permission mode sheet height")).toBe(true);
+  expect(app.shows("label:Permission mode >> role:menuitemradio[Plan]")).toBe(true);
+  // A short drag on the grabber settles it back open; a long one closes it, and the composer is still the card.
+  await app.drag("label:Permission mode sheet height", { x: 0, y: 30 });
+  await app.wait(500);
+  expect(app.shows("label:Permission mode sheet height")).toBe(true);
+  await app.drag("label:Permission mode sheet height", { x: 0, y: 600 });
+  await app.waitFor("label:Permission mode sheet height", { state: "gone" });
+  expect(app.shows("label:Permission mode: Default")).toBe(true);
+});

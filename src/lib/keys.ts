@@ -16,6 +16,8 @@ export const keys = {
   stop: "mod+.",
   model: "mod+shift+m",
   panel: "mod+alt+b",
+  /** VS Code's Split Editor. */
+  split: browserChords ? "alt+\\" : "mod+\\",
   terminal: "mod+`",
   bottom: browserChords ? "alt+j" : "mod+j",
   changes: browserChords ? "alt+shift+d" : "mod+d",

@@ -9,7 +9,8 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
   const app = await open("./sidebar.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.waitFor("label:Prompt");
-  expect(app.enabled("role:button[Send]")).toBe(false);
+  // Nothing to send: the mic holds Send's slot.
+  expect(app.shows("role:button[Send]")).toBe(false);
   // No session yet: the draft makes none until it is sent.
   expect(app.shows("text:now")).toBe(false);
   await app.type("label:Prompt", "Hello");

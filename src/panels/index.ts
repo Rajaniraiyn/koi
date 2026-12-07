@@ -7,14 +7,14 @@ import type { DockAreaLayout } from "nsh/base";
 import type { Host } from "../host";
 import { newPanelId, type Where } from "./kind";
 import { closed, keyOf, type Panel, sessionBound, sideOf } from "./kinds";
-import { append, appendBeside, dockSideOf, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, without } from "./layout";
+import { append, appendBeside, dockSideOf, groupOf, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, splitBeside, type SplitSide, without } from "./layout";
 import { holdCenter } from "./workarounds";
 
 export type { Panel } from "./kinds";
 export { keyOf, sessionBound, sideOf } from "./kinds";
 export { newPanelId } from "./kind";
 export type { PanelProps, Where } from "./kind";
-export { keysIn, type Placement, type Side } from "./layout";
+export { keysIn, type Placement, type Side, type SplitSide } from "./layout";
 
 /** The conversation's key in the layout; it is never closed. */
 export const conversationKey = "conversation";
@@ -241,6 +241,44 @@ export function conversationPlace(): Placement | undefined {
 export function moveConversation(to: Placement) {
   const dock = dockControls();
   if (dock) movePanelIn(dock.host, dock.workspace, conversationKey, to);
+}
+
+/** The panel a split acts on (VS Code's active editor): the one with the keyboard focus in the dock on screen, else the
+ * conversation. */
+function activeIn(dock: DockControls) {
+  const prefix = `${workspaceKey(dock.host, dock.workspace)}\n`;
+  return focusedAt?.startsWith(prefix) ? focusedAt.slice(prefix.length) : conversationKey;
+}
+
+/** Splits the active panel's group (Mod+\ to the right): a new group on `side` with the launcher, to choose what goes
+ * there. */
+export function splitShown(side: SplitSide) {
+  const dock = dockControls();
+  if (!dock) return;
+  const beside = activeIn(dock);
+  const launcher: Panel = { kind: "launcher", id: newPanelId() };
+  const key = keyOf(launcher);
+  update(dock.host, dock.workspace, (current) => ({ ...current, layout: splitBeside(current.layout, beside, key, side), panels: { ...current.panels, [key]: launcher } }));
+  request(dock.host, dock.workspace, key, true);
+}
+
+/** Whether the active panel shares its group, so it can move into a split of its own beside the rest. */
+export function activeShares() {
+  const dock = dockControls();
+  return !!dock && (groupOf(panelsIn(dock.host, dock.workspace).layout, activeIn(dock))?.panels.length ?? 0) > 1;
+}
+
+/** Moves the active panel out of its group into a new one on `side` of it, as a tab dragged to that edge does. */
+export function moveToSplit(side: SplitSide) {
+  const dock = dockControls();
+  if (!dock || !activeShares()) return;
+  const key = activeIn(dock);
+  update(dock.host, dock.workspace, (current) => {
+    const group = groupOf(current.layout, key);
+    const beside = group?.panels.find((each) => each !== key);
+    return beside ? { ...current, layout: splitBeside(without(current.layout, [key]), beside, key, side) } : current;
+  });
+  request(dock.host, dock.workspace, key, true);
 }
 
 export function openInShown(panel: Panel) {

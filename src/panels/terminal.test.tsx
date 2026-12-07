@@ -72,3 +72,38 @@ test("Ctrl and a key send its control character", async () => {
   expect(withControl("ab")).toBe("\x01b");
   expect(withControl("1")).toBe("1");
 });
+
+test("a fresh terminal fills its frame and no more: the rows it tells the shell fit inside it, so nothing scrolls", async () => {
+  const app = await open("./terminal.preview.tsx", desktop.linux);
+  await app.waitFor("text:/^Size \\d+x\\d+$/");
+  const frame = app.layout("id:terminal");
+  const size = app.texts().find((text) => /^Size \d+x\d+$/.test(text)) ?? "";
+  const rows = Number(size.split("x")[1]);
+  // The theme's line (18 points) a row, under the terminal's padding: the rows never run past its frame, and leave less
+  // than a row's height of it.
+  const line = 18;
+  expect(rows).toBeGreaterThan(1);
+  expect(rows * line).toBeLessThanOrEqual(frame?.height ?? 0);
+  expect((frame?.height ?? 0) - rows * line).toBeLessThan(line + 8);
+});
+
+test("a panel collapsed to nothing and shown again draws its shell's screen whole: nothing cut short, nothing to scroll", async () => {
+  const app = await open("./terminal.preview.tsx", desktop.linux);
+  await app.waitFor("text:/^Size \\d+x\\d+$/");
+  const size = app.texts().find((text) => /^Size \d+x\d+$/.test(text));
+  await app.type("label:Terminal", "echo kept\n");
+  await app.waitFor("text:$ echo kept");
+  // Still mounted, the view measures no cells, past the time a size takes to hold; the shell is not told.
+  await app.press("role:button[Collapse panel]");
+  await app.wait(500);
+  await app.press("role:button[Expand panel]");
+  await app.wait(500);
+  expect(app.texts()).toContain(size);
+  expect(app.shows("text:$ echo kept")).toBe(true);
+  // The screen's rows and no more: the lines above the cursor did not go to the scrollback.
+  const scrolled = await app.scroll("id:terminal", -100).then(
+    () => "scrolled",
+    (error: unknown) => String(error),
+  );
+  expect(scrolled).toMatch(/at 0 of 0/);
+});

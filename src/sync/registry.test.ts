@@ -4,7 +4,7 @@ import { createHost, type Host } from "../host";
 import { messageOf } from "../lib/errors";
 import type { Pty } from "../native/pty";
 import { type Admit, type Channel, OfflineError, serve } from ".";
-import { type Machine, type Reached, SignInRequired, type SshMachine, sshId, type Transport } from "./machine";
+import { type Machine, type MachineStore, type Reached, SignInRequired, type SshMachine, sshId, type Transport } from "./machine";
 import { createRegistry, machineStore, routeName, webMachineStore } from "./registry";
 import { koiTransport } from "./transports";
 import { echoHarnesses, memoryMachines, until } from "./testing";
@@ -91,7 +91,7 @@ function sshMachines() {
 
 const desk = (token = "token", address = "a:1"): Machine => ({ id: "desk", kind: "koi", name: "desk", routes: [{ via: "lan", address }], token });
 
-function registry(net: ReturnType<typeof network>, store = memoryMachines().store, options: { delay?: () => number; attempts?: number; ssh?: Transport<SshMachine> } = {}) {
+function registry(net: ReturnType<typeof network>, store: MachineStore = memoryMachines().store, options: { delay?: () => number; attempts?: number; ssh?: Transport<SshMachine> } = {}) {
   const ssh = options.ssh ?? sshMachines().transport;
   return createRegistry({ store, transports: { koi: koiTransport({ lan: net.open, ssh: () => Promise.reject(new Error("No SSH here")), here: () => Promise.reject(new Error("No other Koi here")) }), ssh }, ...options });
 }
@@ -329,5 +329,45 @@ test("the web page always lists the Koi serving it, keeping its token under what
     expect(store().map((machine) => machine.id)).toEqual(["lan:desk:7650"]);
   } finally {
     await Storage.removeItem("web-token");
+  }
+});
+
+test("forgetting one machine leaves another's host, state and sessions as they were", async () => {
+  const net = network();
+  net.add("echo", "e:1");
+  const deskHost = net.add("desk", "a:1");
+  await deskHost.addWorkspace("/work");
+  const session = await deskHost.createSession("/work");
+  const echo: Machine = { id: "echo", kind: "koi", name: "echo", routes: [{ via: "lan", address: "e:1" }], token: "token" };
+  const { store } = memoryMachines([echo, desk()]);
+  net.set("e:1", false);
+  const machines = registry(net, store, { delay: () => 5 });
+  await until(() => machines.states()["desk"]?.host?.connection?.() === "connected");
+  const host = machines.states()["desk"]?.host;
+  expect(host?.sessions().map((each) => each.id)).toEqual([session]);
+  await machines.forget("echo");
+  expect(machines.machines().map((each) => each.id)).toEqual(["desk"]);
+  expect(machines.states()["desk"]?.host).toBe(host);
+  expect(host?.connection?.()).toBe("connected");
+  expect(host?.sessions().map((each) => each.id)).toEqual([session]);
+  expect(host?.workspaces()).toEqual(["/work"]);
+});
+
+test("forgetting one kept machine keeps the other in Storage", async () => {
+  const net = network();
+  net.add("echo", "e:1");
+  net.add("desk", "a:1");
+  const echo: Machine = { id: "echo", kind: "koi", name: "echo", routes: [{ via: "lan", address: "e:1" }], token: "token" };
+  await Storage.setItem("machines", JSON.stringify([echo, desk()]));
+  try {
+    net.set("e:1", false);
+    const store = machineStore();
+    const machines = registry(net, store, { delay: () => 5 });
+    await until(() => machines.states()["desk"]?.host?.connection?.() === "connected");
+    await machines.forget("echo");
+    await stored("machines", (value) => value === JSON.stringify([desk()]));
+    expect(machines.machines().map((each) => each.id)).toEqual(["desk"]);
+  } finally {
+    await Storage.removeItem("machines");
   }
 });
