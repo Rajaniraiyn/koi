@@ -8,8 +8,12 @@
 //    group the drop splits off), or left alone when the split it was in collapses round it (a tab dropped among another
 //    group's tabs keeps its presses, but is caught too). `replaced` names those panels, and the dock builds their content
 //    again where they are now.
+import { context, type Accessor } from "nsh";
 import type { DockAreaLayout, DockAreaRef, DockNode } from "nsh/base";
 import { append, identified, keysIn, keysOf, regionIn, regions } from "./layout";
+
+/** Rebuild a browser's Rust controls on a move while its native web view stays mounted. */
+export const DockRevision = context<Accessor<number>>(() => 0);
 
 /** Once the area has an app-written `layout`, passes the area's own (same panels, with ids, as the area tidied it) to
  * `adopt` when it differs. */

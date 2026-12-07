@@ -40,7 +40,7 @@ import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topG
 import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
-import { adoptIds, replaced } from "./workarounds";
+import { adoptIds, DockRevision, replaced } from "./workarounds";
 import { IconButton } from "../ui/button";
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
@@ -103,15 +103,20 @@ export function PanelDock(props: {
     const left = at.left && at.left.open !== false ? (at.left.size ?? 0) : 0;
     return { ...at, right: fitted(at.right, width() - left - room.center, room.side), bottom: fitted(at.bottom, height() - room.centerHeight, room.bottom) };
   });
-  /** `next` from the area, with the size the user chose for each dock that only the fit made smaller. */
+  /** Keep the user's dock sizes and close any dock that lost its last panel. */
   const chosen = (next: DockAreaLayout): DockAreaLayout => {
     const [was, shown] = [untracked(layout), untracked(fit)];
-    const keep = (side: Side) => {
+    const keep = (side: Side | "left") => {
       const dock = next[side];
+      if (!dock) return dock;
       const size = was[side]?.size;
-      return dock && size != null && dock.size === shown[side]?.size ? { ...dock, size } : dock;
+      return {
+        ...dock,
+        size: size != null && dock.size === shown[side]?.size ? size : dock.size,
+        open: keysIn(dock.layout).length ? dock.open : false,
+      };
     };
-    return { ...next, right: keep("right"), bottom: keep("bottom") };
+    return { ...next, left: keep("left"), right: keep("right"), bottom: keep("bottom") };
   };
   // The stacked layout's page of panels: every one but the conversation.
   const page = createPhonePage(() => keysOf(layout()).filter((key) => key !== conversationKey));
@@ -349,10 +354,11 @@ export function PanelDock(props: {
       backdropClass="bg-scrim"
       renderPanel={(panel) => (
         <View testID="island" desktop={{ windowDrag: false }} class={island(panel.id)}>
-          {/* Built again when a drop splits it into a group of its own (`replaced`). */}
-          <Each of={[builds()[panel.id] ?? 0]} key={(build) => String(build)}>
-            {() => (panel.id === conversationKey ? props.conversation() : content(panel.id))}
-          </Each>
+          <DockRevision.Provider value={() => builds()[panel.id] ?? 0}>
+            <Each of={[panelOf(panel.id)?.kind === "browser" ? 0 : builds()[panel.id] ?? 0]} key={String}>
+              {() => (panel.id === conversationKey ? props.conversation() : content(panel.id))}
+            </Each>
+          </DockRevision.Provider>
         </View>
       )}
       // Each part is one view whatever it shows: the area places a component's root by its first kind.
