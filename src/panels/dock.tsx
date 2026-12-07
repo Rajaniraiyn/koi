@@ -240,7 +240,7 @@ export function PanelDock(props: {
     // After the tabs, the last tab's slot keeps half the gap already.
     const inset = () => ({ start: alone(tab.panel) ? tabGap : tabGap - tabMargin, end: tabGap });
     return (
-      <TitleBar class="min-w-0 flex-1" inset={inset()}>
+      <TitleBar class="min-w-0 flex-1" inset={inset()} band={inRow(tab)}>
         {/* The bar's part for the toolbar never shrinks below what it holds, so the header and New tab are out of the
             flow, in the room left: the header truncates where it runs out rather than pushing the buttons off. */}
         <View class="min-w-(--control-sm) flex-1 self-stretch">

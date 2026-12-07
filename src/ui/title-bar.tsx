@@ -72,20 +72,28 @@ export function inactive(part: "bar" | "title"): () => string {
  * A row of the band, or any bar of the app's own drawing in a desktop window: it drags the window and steps clear of the
  * window's controls only where it meets them (nsh's `TitleBar` measures that where it is). `fit`: as wide as its content.
  * `inset`: from its start and end to its first and last control, where not the bar's (a tab rail's, its tabs' gap).
+ * `band: false`: a bar below the window's top (a lower pane group's rail), which never meets the controls.
  */
-export function TitleBar(props: { class?: string; fit?: boolean; inset?: { start: number; end: number }; children: JSX.Element }) {
+export function TitleBar(props: { class?: string; fit?: boolean; inset?: { start: number; end: number }; band?: boolean; children: JSX.Element }) {
   const dim = inactive("bar");
+  const row = () => (
+    // Base's padding only clears the window controls; this view adds the row's own.
+    <View
+      testID="bar"
+      desktop={{ windowDrag: true }}
+      class={`${bar} min-w-0 flex-row items-center gap-(--bar-gap) ${props.inset === undefined ? "px-(--bar-inset)" : ""} ${props.fit ? "" : "flex-1"} ${dim()}`}
+      style={{ paddingLeft: props.inset?.start, paddingRight: props.inset?.end }}
+    >
+      {props.children}
+    </View>
+  );
+  // TODO(nsh#4855): nsh's TitleBar steps aside by its place across the window alone, so a lower rail under the
+  // controls would too: a bar off the window's top is a plain row.
   return (
-    <Base testID="title-bar" class={`shrink-0 ${bar} ${props.class ?? ""} ${!systemWindows && yielding() ? "hidden" : ""}`}>
-      {/* Base's padding only clears the window controls; this view adds the row's own. */}
-      <View
-        testID="bar"
-        desktop={{ windowDrag: true }}
-        class={`${bar} min-w-0 flex-row items-center gap-(--bar-gap) ${props.inset === undefined ? "px-(--bar-inset)" : ""} ${props.fit ? "" : "flex-1"} ${dim()}`}
-        style={{ paddingLeft: props.inset?.start, paddingRight: props.inset?.end }}
-      >
-        {props.children}
-      </View>
-    </Base>
+    <If when={props.band !== false} else={<View testID="title-bar" class={`shrink-0 flex-row ${bar} ${props.class ?? ""}`}>{row()}</View>}>
+      <Base testID="title-bar" class={`shrink-0 ${bar} ${props.class ?? ""} ${!systemWindows && yielding() ? "hidden" : ""}`}>
+        {row()}
+      </Base>
+    </If>
   );
 }

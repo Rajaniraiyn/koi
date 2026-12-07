@@ -159,7 +159,8 @@ function HomeBody(props: { swipe: DrawerSwipe }) {
 /**
  * TODO(nsh#4850): on Windows nsh's NavStack paints a solid page color over the window's Mica. Side by side the stack
  * only ever holds the shell's page there (Settings is a window), so the page goes without it; stacked it keeps the
- * stack for its header. Crossing between the two remounts the page. Drop this once nsh clears the page.
+ * stack for its header. Crossing between the two remounts the page. Past nsh 0.8.1, `<NavPage contentBackground={false}>`
+ * replaces this.
  */
 const bareHome = () => os === "windows" && systemWindows && !stacked();
 

@@ -37,7 +37,7 @@ export const TabLabel = (props: { title: string; icon: string; active?: boolean;
       </View>
     </If>
     <Text
-      class={`line-clamp-1 max-w-48 shrink ${type.label} font-medium ${props.class ?? ""} ${
+      class={`line-clamp-1 max-w-40 shrink ${type.label} font-medium ${props.class ?? ""} ${
         props.active ? "text-foreground" : `text-muted-foreground ${hovering("group-hover:text-foreground")} group-aria-selected:text-foreground`
       }`}
     >
@@ -55,7 +55,7 @@ export function Tab(props: { title: string; icon: string; closable: boolean; onC
       onMouseUp={(event) => event.button === "middle" && props.closable && props.onClose()}
       tooltip={<Tip label={props.title} detail={props.detail} />}
       // The mark's side reads heavier than the name's end, so the name's end keeps a little more room (2.5 to 2).
-      class={`${small} min-w-0 flex-row items-center gap-1.5 border-(length:--hairline) border-transparent pl-2 ${props.closable ? "" : "pr-2.5"} ${hovering(
+      class={`${small} min-w-24 flex-row items-center gap-1.5 border-(length:--hairline) border-transparent pl-2 ${props.closable ? "" : "pr-2.5"} ${hovering(
         "group-hover:bg-hover",
       )} group-aria-selected:border-line group-aria-selected:bg-background group-aria-selected:shadow-xs`}
       style={{ borderRadius: tabRadius(), paddingRight: props.closable ? closeInset() - border() : undefined }}
