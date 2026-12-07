@@ -12,25 +12,36 @@ android-sdk = "./.mise/plugins/android-sdk"
 rust = { version = "latest", profile = "minimal" } # nsh builds ext/'s Rust into the app's host
 
 [tasks]
-check = ["bun check", "nsh check"]
-test = "nsh test"
-adb = { tools = { android-sdk = "35" }, run = "adb" } # `mise adb pair <ip:port>`, `mise adb connect <ip:port>`
+# Wrappers hand nsh (or adb) every argument, `--help` included: `mise test --help` is `nsh test --help`
+check = { raw_args = true, run = ["bun check", "nsh check"] }
+test = { raw_args = true, run = "nsh test" }
+adb = { raw_args = true, tools = { android-sdk = "35" }, run = "adb" } # `mise adb pair <ip:port>`, `mise adb connect <ip:port>`
 
-# `dev [target]` and `package <target>` run nsh with the toolchain the target needs, installed on its first run.
+# `dev` is `nsh run` and `package` is `nsh package`, in the toolchain `--target` needs (its nsh:<kit> task's), installed on its first run.
+# Every other argument is nsh's, flags included; `--target` goes first. `mise dev --help` is this task's help, `mise dev -- -- --help` nsh's.
 [tasks.dev]
-usage = 'arg "[target]" help="this desktop (default), tui, web, android, ios, macos, linux, windows, gpui, catalyst"'
-depends = ["nsh:{% set kit = usage.target | default(value='') | split(pat='-') | first %}{% if kit in ['web', 'android', 'ios'] %}{{ kit }}{% else %}host{% endif %} run {{ usage.target }}"]
+description = "nsh run: Koi with hot reload, on this desktop by default"
+usage = '''
+flag "--target <target>" help="tui, web, android, ios, macos, linux, windows, gpui or catalyst (default: this desktop)"
+arg "[nsh]..." var=#true double_dash="automatic" help="nsh run's arguments and flags"
+'''
+depends = ["nsh:{% set kit = usage.target | default(value='') | split(pat='-') | first %}{% if kit in ['web', 'android', 'ios'] %}{{ kit }}{% else %}host{% endif %} run --{% if usage.target %} --target {{ usage.target }}{% endif %}{% for arg in usage.nsh | default(value=[]) %} {{ arg | quote }}{% endfor %}"]
 
 [tasks.package]
-usage = 'arg "<target>" help="linux, macos, windows, web, android, ios or ios-simulator"'
-depends = ["nsh:{% set kit = usage.target | default(value='') | split(pat='-') | first %}{% if kit in ['web', 'android', 'ios'] %}{{ kit }}{% else %}host{% endif %} package {{ usage.target }}"]
+description = "nsh package: an installable Koi"
+usage = '''
+flag "--target <target>" required=#true help="linux, macos, windows, web, android, ios or ios-simulator"
+arg "[nsh]..." var=#true double_dash="automatic" help="nsh package's arguments and flags"
+'''
+depends = ["nsh:{% set kit = usage.target | split(pat='-') | first %}{% if kit in ['web', 'android', 'ios'] %}{{ kit }}{% else %}host{% endif %} package -- --target {{ usage.target }}{% for arg in usage.nsh | default(value=[]) %} {{ arg | quote }}{% endfor %}"]
 
+# nsh with the toolchain of each kind of target
 [task_templates.nsh]
 usage = '''
 arg "<command>"
-arg "[target]"
+arg "[nsh]..." var=#true double_dash="automatic"
 '''
-run = "nsh {{ usage.command }}{% if usage.target %} --target {{ usage.target }}{% endif %}"
+run = "nsh {{ usage.command }}{% for arg in usage.nsh | default(value=[]) %} {{ arg | quote }}{% endfor %}"
 
 [tasks."nsh:host"]
 extends = "nsh"
