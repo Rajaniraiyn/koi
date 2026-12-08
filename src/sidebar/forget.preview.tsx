@@ -46,7 +46,7 @@ mount(() => (
   <View class="flex-1 bg-background">
     <Button variant="secondary" label="Forget Echo machine" onPress={() => void registry.forget("echo")} />
     <View class={`w-72 gap-5 ${list.inset}`}>
-      <Each of={entries()} key={(machine) => machine.id}>{(machine) => <MachineSection machine={machine()} />}</Each>
+      <Each of={entries()} key={(machine) => machine.id}>{(machine) => <MachineSection machine={machine()} named={kept().length > 1} />}</Each>
     </View>
   </View>
 ));

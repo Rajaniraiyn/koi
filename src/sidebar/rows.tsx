@@ -95,8 +95,8 @@ function StatusRow(props: { machine: MachineEntry }) {
   );
 }
 
-/** `named` shows its heading even as the only machine (previews); by default a machine is named once there are several,
- * or while it cannot be reached. */
+/** `named` shows its heading even as the only machine (previews); otherwise it shows when there are several machines,
+ * the machine cannot be reached, or its contents are folded. */
 export function MachineSection(props: { machine: MachineEntry; named?: boolean }) {
   const machine = () => props.machine;
   const reached = () => connected(machine().state);
@@ -105,7 +105,7 @@ export function MachineSection(props: { machine: MachineEntry; named?: boolean }
   const sessions = () => machine().state.host?.sessions() ?? [];
   return (
     <View class={list.groups}>
-      <If when={props.named || severalMachines() || !reached()}>
+      <If when={props.named || severalMachines() || !reached() || !open()}>
         <View>
           <Actions title={machine().name} groups={machine().kind === "this" ? [] : groupsOf(machineActions)} onSelect={() => void askForget(machine())}>
             <Row
