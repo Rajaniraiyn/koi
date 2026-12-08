@@ -24,12 +24,13 @@ export function catalogOf(models: HarnessModel[]): CatalogModel[] {
   const newest = new Map<string, number[]>();
   for (const model of listed) {
     const { family, version } = familyOf(model.label);
-    const best = newest.get(family);
-    if (!best || newer(version, best)) newest.set(family, version);
+    const series = JSON.stringify([model.group, family]);
+    const best = newest.get(series);
+    if (!best || newer(version, best)) newest.set(series, version);
   }
   return listed.map((model) => {
     const { family, version } = familyOf(model.label);
-    return { ...model, legacy: newer(newest.get(family) ?? [], version) };
+    return { ...model, legacy: newer(newest.get(JSON.stringify([model.group, family])) ?? [], version) };
   });
 }
 
@@ -48,7 +49,7 @@ export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
   const activeModels = queries.models(() => [host(), active()]);
   const activeHealth = queries.harnessHealth(() => [host(), active()]);
   type Extra = { models: ModelCatalog; health: Partial<Record<Agent, Health>> };
-  const createExtra = () => ({ value: signal<Extra>({ models: {}, health: {} }), models: new Set<Agent>(), health: new Set<Agent>() });
+  const createExtra = () => ({ value: signal<Extra>({ models: {}, health: {} }), models: new Set<Agent>(), health: new Map<Agent, object>() });
   const extras = new WeakMap<Host, ReturnType<typeof createExtra>>();
   const extra = (machine: Host) => {
     const existing = extras.get(machine);
@@ -63,7 +64,7 @@ export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
     const cached = extra(host()).value().models;
     return { ...cached, [active()]: own ?? cached[active()] };
   });
-  const issues = () => {
+  const issues = computed<AgentIssues["issues"]>(() => {
     const machine = host();
     const cached = extra(machine).value().health;
     const states = { ...cached, [active()]: activeHealth() ?? cached[active()] };
@@ -71,12 +72,25 @@ export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
       const issue = healthIssue(agent, states[agent], machine.name);
       return issue ? [[agent, issue]] : [];
     }));
+  }, { equals: (before, after) => agentIds.every((agent) => before[agent] === after[agent]) });
+  const askHealth = (machine: Host, agent: Agent, refresh: boolean) => {
+    const kept = extra(machine);
+    if (!refresh && kept.health.has(agent)) return;
+    const request = {};
+    kept.health.set(agent, request);
+    void machine.health(refresh, true, agent).then((states) => {
+      if (kept.health.get(agent) !== request) return;
+      const health = states[agent];
+      queries.harnessHealth.set([machine, agent], health);
+      kept.value.update((value) => ({ ...value, health: { ...value.health, [agent]: health } }));
+    }, () => {}).finally(() => { if (kept.health.get(agent) === request) kept.health.delete(agent); });
   };
   const load: LoadModels = (requested, checkHealth = false) => {
     const machine = untracked(host);
     const selected = untracked(active);
     const kept = extra(machine);
     for (const agent of requested) {
+      if (checkHealth) askHealth(machine, agent, false);
       if (agent === selected) continue;
       if (!untracked(kept.value).models[agent] && !kept.models.has(agent)) {
         kept.models.add(agent);
@@ -85,18 +99,12 @@ export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
           kept.value.update((value) => ({ ...value, models: { ...value.models, [agent]: models } }));
         });
       }
-      if (checkHealth && !untracked(kept.value).health[agent] && !kept.health.has(agent)) {
-        kept.health.add(agent);
-        void queries.harnessHealth.load(machine, agent).then((health) => {
-          if (health) kept.value.update((value) => ({ ...value, health: { ...value.health, [agent]: health } }));
-        }, () => {}).finally(() => kept.health.delete(agent));
-      }
     }
   };
   const check = (agent = untracked(active)) => {
     const machine = untracked(host);
+    askHealth(machine, agent, true);
     if (agent === untracked(active)) {
-      activeHealth.refetch();
       activeModels.refetch();
     } else {
       const kept = extra(machine);
@@ -104,13 +112,10 @@ export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
         queries.models.set([machine, agent], models);
         kept.value.update((value) => ({ ...value, models: { ...value.models, [agent]: catalogOf(models) } }));
       }, () => {});
-      void machine.health(true, true, agent).then((states) => {
-        queries.harnessHealth.set([machine, agent], states[agent]);
-        kept.value.update((value) => ({ ...value, health: { ...value.health, [agent]: states[agent] } }));
-      }, () => {});
     }
   };
-  return Object.assign(catalog, { load, issues, check, picker: (): AgentIssues => ({ issues: issues(), onCheckAgain: check }) });
+  const picker = computed<AgentIssues>(() => ({ issues: issues(), onCheckAgain: check }));
+  return Object.assign(catalog, { load, issues, check, picker });
 }
 
 export const defaultModelOf = (models: CatalogModel[] | undefined) => (models?.find((model) => model.isDefault) ?? models?.find((model) => !model.legacy) ?? models?.[0])?.id;

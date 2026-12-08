@@ -1,8 +1,9 @@
-import { efforts, optionSchema, type HarnessOption, type NativeOption, type OptionValue } from "../harness/settings";
+import { defaultEfforts, efforts, optionSchema, type HarnessOption, type NativeOption, type OptionValue } from "../harness/settings";
 import { Input, SearchField } from "../ui/input";
 import { parseJson } from "../lib/json";
 import { messageOf } from "../lib/errors";
 import { keymap, signal, Text, View } from "nsh";
+import { Slider } from "nsh/base";
 import { RotateCw } from "nsh-icon-lucide";
 import { type Agent, agentIcons, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
 import { queries } from "../host/queries";
@@ -88,7 +89,13 @@ function MachineDefaults(props: { host: Host }) {
         value={choice()}
         onChange={(id) => void change({ agent: agentIds.find((agent) => agent === id) ?? null })}
       />
-      <MenuRow label="Reasoning effort" detail="Applies to harnesses that support it." options={efforts} value={defaults()?.effort ?? "provider-default"} onChange={(effort) => void change({ effort })} />
+      <MenuRow
+        label="Reasoning effort"
+        detail="Applies to harnesses that support it."
+        options={efforts.filter((entry) => defaultEfforts.some(({ id }) => id === entry.id) || defaults()?.effort === entry.id)}
+        value={defaults()?.effort ?? "provider-default"}
+        onChange={(effort) => void change({ effort })}
+      />
     </>
   );
 }
@@ -153,6 +160,10 @@ function HarnessOptions(props: { host: Host; agent: Agent }) {
     error.set("");
     try {
       await change({ agents: { [props.agent]: { options: { [id]: value } } } });
+      if (fields().some((field) => field.id === id && field.refreshCatalog)) {
+        queries.models.refetch(props.host, props.agent);
+        queries.harnessHealth.refetch(props.host, props.agent);
+      }
     } catch (failure) {
       error.set(messageOf(failure));
     }
@@ -189,16 +200,25 @@ function HarnessOptions(props: { host: Host; agent: Agent }) {
 }
 
 function NativeDefault(props: { option: NativeOption; value?: OptionValue; onChange: (value: OptionValue | null) => Promise<void> }) {
-  const choices = () => props.option.kind === "switch"
-    ? [{ id: "true", label: "On" }, { id: "false", label: "Off" }]
-    : props.option.choices.map((choice) => ({ ...choice, label: choice.group ? `${choice.group} · ${choice.label}` : choice.label }));
+  if (props.option.kind === "switch") {
+    return (
+      <SwitchRow
+        label={props.option.label}
+        detail={props.option.detail ?? (props.value === undefined ? "Harness default" : undefined)}
+        checked={typeof props.value === "boolean" ? props.value : props.option.value === true}
+        onChange={(value) => void props.onChange(value)}
+        reset={props.value === undefined ? undefined : () => void props.onChange(null)}
+      />
+    );
+  }
+  const choices = () => props.option.kind === "choice" ? props.option.choices.map((choice) => ({ ...choice, label: choice.group ? `${choice.group} · ${choice.label}` : choice.label })) : [];
   return (
     <MenuRow
       label={props.option.label}
       detail={props.option.detail}
       options={[{ id: "", label: "Harness default" }, ...choices()]}
       value={String(props.value ?? "")}
-      onChange={(value) => void props.onChange(value === "" ? null : props.option.kind === "switch" ? value === "true" : value)}
+      onChange={(value) => void props.onChange(value || null)}
     />
   );
 }
@@ -206,7 +226,7 @@ function NativeDefault(props: { option: NativeOption; value?: OptionValue; onCha
 function HarnessOptionRow(props: { field: HarnessOption; value?: OptionValue; onChange: (value: OptionValue | null) => Promise<void> }) {
   const field = props.field;
   if (field.kind === "switch") {
-    return <SwitchRow label={field.label} detail={field.detail} checked={typeof props.value === "boolean" ? props.value : field.default ?? false} onChange={(value) => void props.onChange(value)} />;
+    return <SwitchRow label={field.label} detail={field.detail} checked={typeof props.value === "boolean" ? props.value : field.default ?? false} onChange={(value) => void props.onChange(value)} reset={props.value === undefined ? undefined : () => void props.onChange(null)} />;
   }
   if (field.kind === "choice") {
     return <MenuRow label={field.label} detail={field.detail} options={[{ id: "", label: "Harness default" }, ...field.choices]} value={String(props.value ?? "")} onChange={(value) => void props.onChange(value || null)} />;
@@ -223,8 +243,22 @@ function HarnessOptionRow(props: { field: HarnessOption; value?: OptionValue; on
   const invalid = () => !!text().trim() && !parsed().success;
   return (
     <Row label={field.label} detail={invalid() ? field.kind === "number" ? `Enter a whole number from ${field.min} to ${field.max}.` : parsed().error?.issues[0]?.message : field.detail} stacked>
+      {field.kind === "number" && (
+        <Slider
+          accessibilityLabel={`${field.label} range`}
+          min={field.min}
+          max={field.max}
+          scale={field.min > 0 && field.max / field.min > 20 ? "logarithmic" : "linear"}
+          value={text().trim() && !invalid() ? Number(text()) : field.min}
+          onChange={({ value }) => typeof value === "number" && draft.set(String(value))}
+          trackClass="mx-2 h-9 justify-center"
+          indicatorClass="h-1.5 rounded-full bg-muted"
+          rangeClass="rounded-full bg-primary"
+          thumbClass="size-4 rounded-full border-(length:--hairline) border-border bg-background shadow-sm"
+        />
+      )}
       <View class="flex-row gap-2">
-        <Input class={field.kind === "json" ? "min-h-20 flex-1" : "flex-1"} multiline={field.kind === "json"} accessibilityLabel={field.label} placeholder={field.kind === "json" ? "{}" : "Harness default"} value={text()} onChange={({ value }) => draft.set(value)} autoCapitalize="none" autoCorrect={false} />
+        <Input class={field.kind === "json" ? "min-h-20 flex-1" : "flex-1"} multiline={field.kind === "json"} keyboardType={field.kind === "number" ? "number-pad" : undefined} accessibilityLabel={field.label} placeholder={field.kind === "json" ? "{}" : "Harness default"} value={text()} onChange={({ value }) => draft.set(value)} autoCapitalize="none" autoCorrect={false} />
         <Button label="Save" accessibilityLabel={`Save ${field.label}`} disabled={invalid() || text() === stored()} onPress={() => void save()} />
       </View>
     </Row>

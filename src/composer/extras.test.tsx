@@ -58,6 +58,25 @@ test("the phone attachment sheet returns to an active prompt after choosing or c
   await app.waitUntil(() => app.value(prompt) === "yx");
 });
 
+test("the phone opens attachments after the model sheet without losing the draft", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "android", width: 390, height: 844 });
+  const prompt = "label:Prompt";
+  const model = "role:button[Model]";
+  await app.type(prompt, "Keep this");
+  await app.press(model);
+  await app.waitFor("label:Models sheet height");
+  await app.drag("label:Models sheet height", { x: 0, y: 600 });
+  await app.waitFor("label:Models sheet height", { state: "gone" });
+  await app.press("role:button[Attach files]");
+  await app.waitFor("role:button[Photo library]");
+  expect(app.shows("label:Models sheet height")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Photo library]", { state: "gone" });
+  expect(app.value(prompt)).toBe("Keep this");
+  await app.press(model);
+  await app.waitFor("label:Models sheet height");
+});
+
 test("cancelling the photo picker from a collapsed phone composer keeps the editor unfocused", async () => {
   const app = await open("../conversation/session.preview.tsx", {
     platform: "ios",

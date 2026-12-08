@@ -14,6 +14,7 @@ import { SegmentedRow, MenuRow, Row, Section, SwitchRow, Tiles } from "./parts";
 import {
   codeFonts,
   codeSizes,
+  conversationBackground,
   densityChoices,
   display,
   look,
@@ -134,11 +135,10 @@ function Sample() {
   );
 }
 
-/** Appearance's preview, pinned above the options so each change shows as it is made. */
-export function AppearancePreview() {
+function AppearancePreview() {
   return (
     <View class="relative px-4 py-2">
-      <View class="overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card">
+      <View class="overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card" style={{ backgroundImage: conversationBackground() }}>
         <Sample />
       </View>
       <View class="absolute top-3 right-5">
@@ -168,6 +168,7 @@ export function Appearance() {
   const isCompact = compact();
   return (
     <>
+      <AppearancePreview />
       <Section title="Theme" detail={look().scheme === "system" ? "Follows your system's appearance." : undefined}>
         <View class="p-4">
           <Tiles label="Theme" gap={isCompact() ? "gap-3" : "gap-4"} of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
@@ -262,6 +263,9 @@ export function Appearance() {
         </Section>
       </If>
       <Section title="Conversation">
+        <If when={!cells}>
+          <SegmentedRow label="Conversation background" options={[{ id: "plain", label: "Plain" }, { id: "gradient", label: "Gradient" }]} value={look().conversationBackground} onChange={(conversationBackground) => setLook({ conversationBackground })} />
+        </If>
         <SwitchRow label="Show steps opened" detail="A turn's commands, edits and searches, instead of a summary." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
         <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
         <SwitchRow label="Wrap long lines" detail="In diffs and files, rather than scrolling sideways." checked={display().wrapLines} onChange={(wrapLines) => setDisplay({ wrapLines })} />

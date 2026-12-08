@@ -3,7 +3,9 @@
 // workspace's last), sends it and opens it. A failed send keeps the text and shows why.
 import { keyboardFrame, resource, safeArea, signal, Text, View } from "nsh";
 import { Folder, FolderPlus, MessageSquareDashed } from "nsh-icon-lucide";
-import { type Agent, agentIds, permissionModesOf } from "../host";
+import { type Agent, agentIds, agents, permissionModesOf } from "../host";
+import { compatibleEffort, withNativeValue, type Effort, type HarnessOptions, type OptionValue } from "../harness/settings";
+import { queries } from "../host/queries";
 import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand, tapPutsKeyboardAway } from "../composer/composer";
 import { promptSender } from "../composer/sender";
@@ -55,11 +57,31 @@ const draftKey = (target: Target) => `new\n${target.path}`;
 export function Draft(props: { target: Target }) {
   const host = () => props.target.host;
   const defaults = resource(() => ({ host: host(), path: props.target.path }), ({ host, path }) => host.workspaceDefaults(path));
-  const picked = signal<{ agent?: Agent; models: Partial<Record<Agent, string>>; modes: Partial<Record<Agent, string>> }>({ models: {}, modes: {} });
+  const picked = signal<{ agent?: Agent; models: Partial<Record<Agent, string>>; modes: Partial<Record<Agent, string>>; efforts: Partial<Record<Agent, Effort>> }>({ models: {}, modes: {}, efforts: {} });
   const agent = (): Agent => picked().agent ?? defaults()?.agent ?? agentIds[0];
   const catalog = modelCatalog(host, agent);
   const model = () => picked().models[agent()] ?? defaults()?.agents[agent()]?.model ?? defaultModelOf(catalog()?.[agent()]);
   const mode = () => picked().modes[agent()] ?? defaults()?.agents[agent()]?.permissionMode;
+  const nativePicked = signal<Record<string, HarnessOptions>>({});
+  const nativeKey = () => JSON.stringify([host().id, props.target.path, agent(), model()]);
+  const discovered = queries.composerOptions(() => {
+    const machine = host();
+    const active = agent();
+    return machine.scopedHarnessOptions && agents[active].harness.discoverOptions && catalog()?.[active] && !catalog.issues()[active]
+      ? [machine, active, props.target.scratch ? machine.home : props.target.path, model() ?? "", ""]
+      : undefined;
+  });
+  const nativeOptions = () => discovered()?.map((option) =>
+    withNativeValue(option, nativePicked()[nativeKey()]?.[option.id]));
+  const chooseNative = (id: string, value: OptionValue) => {
+    const key = nativeKey();
+    nativePicked.update((values) => ({ ...values, [key]: { ...values[key], [id]: value } }));
+  };
+  const effort = () => {
+    const value = picked().efforts[agent()] ?? defaults()?.effort ?? "provider-default";
+    const levels = catalog()?.[agent()]?.find(({ id }) => id === model())?.effortLevels;
+    return compatibleEffort(value, levels) ?? "provider-default";
+  };
   const sender = promptSender({
     host,
     key: () => draftKey(props.target),
@@ -72,16 +94,21 @@ export function Draft(props: { target: Target }) {
   /** Makes the session in the chosen workspace and starts it; one that fails to start is removed. */
   const send = async () => {
     const target = props.target;
+    const active = agent();
+    const chosen = model();
+    const permissionMode = mode();
+    const chosenEffort = picked().efforts[active] !== undefined ? effort() : undefined;
+    const nativeOverrides = nativePicked()[nativeKey()];
     let made: string | undefined;
     const sent = await sender.submit(async ({ text, files }) => {
       const id = await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path));
       opening.set({ host: target.host, id });
       try {
-        await target.host.setAgent(id, agent());
-        const chosen = model();
+        await target.host.setAgent(id, active);
         if (chosen) await target.host.setModel(id, chosen);
-        const permissionMode = mode();
         if (permissionMode) await target.host.setPermissionMode(id, permissionMode);
+        if (chosenEffort !== undefined) await target.host.setEffort(id, chosenEffort);
+        for (const [key, value] of Object.entries(nativeOverrides ?? {})) await target.host.setHarnessOption(id, key, value);
         await target.host.send(id, text, files);
         made = id;
       } catch (error) {
@@ -140,6 +167,9 @@ export function Draft(props: { target: Target }) {
             loadModels: catalog.load,
           }}
           permission={{ modes: permissionModesOf(agent()), value: mode() ?? "", onChange: (chosen) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: chosen } })) }}
+          effort={agents[agent()].harness.supportsEffort ? { value: effort(), onChange: (effort) => picked.update((was) => ({ ...was, efforts: { ...was.efforts, [agent()]: effort } })) } : undefined}
+          nativeOptions={nativeOptions()}
+          onNativeOption={chooseNative}
           docked={stacked()}
           attachments={{ files: sender.files(), onChange: sender.setFiles }}
         />

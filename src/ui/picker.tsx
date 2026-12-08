@@ -139,7 +139,7 @@ export function ChoiceSection(props: { label?: string; icon?: string; note?: str
 }
 
 /** Up and Down move the keyboard's focus along `rows` while `active`; it starts on the chosen row. */
-function arrowKeys(active: () => boolean, rows: () => (ViewRef | undefined)[], start: () => number) {
+export function pickerArrowKeys(active: () => boolean, rows: () => (ViewRef | undefined)[], start: () => number) {
   let at = 0;
   effect(() => {
     if (!active()) return;
@@ -308,7 +308,7 @@ export function Picker<Id extends string>(props: {
     feedback.selectionChanged();
     props.onChange(choice.id);
   };
-  arrowKeys(open, () => rows, chosenAt);
+  pickerArrowKeys(open, () => rows, chosenAt);
   if (conventions.picker === "system")
     return (
       <MenuButton

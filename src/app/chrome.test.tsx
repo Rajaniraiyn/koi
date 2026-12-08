@@ -17,6 +17,20 @@ const all = (app: App, selector: string): Box[] =>
   Array.from({ length: app.count(selector) }, (_, index) => app.layout(`${selector} >> nth=${index}`)).flatMap((box) => (box && !box.hidden ? [box] : []));
 const close = (a: number, b: number) => Math.abs(a - b) <= 0.5;
 
+test("the session title reveals its workspace and machine on hover", async () => {
+  const app = await open("./app.preview.tsx", { platform: "linux", width: 1000, height: 740 });
+  await app.waitFor("id:session-title");
+  expect(app.shows("id:title-bar >> text:preview")).toBe(false);
+  await app.hover("id:session-title");
+  await app.waitFor("label:Session details >> text:/work");
+  await app.waitFor("label:Session details >> text:preview");
+  await app.keyboard.press("escape");
+  await app.press("label:New tab");
+  await app.waitFor("role:tab[New tab]");
+  await app.hover("id:tab >> nth=0");
+  await app.waitFor("label:Session details >> text:/work");
+});
+
 async function docked(width: number, height: number, platform: "linux" | "macos" | "windows" = "linux") {
   const app = await open(preview, { platform, width, height });
   await app.setViewport(width, height);

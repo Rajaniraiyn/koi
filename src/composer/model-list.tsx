@@ -1,7 +1,8 @@
 // On either surface, the model list shows one harness at a time. Desktop search can also look across harnesses.
-import { effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
 import { ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
+import type { JSX } from "nsh/jsx-runtime";
 import { type Agent, agentIcons, agentIds, agents } from "../host";
 import { cells } from "../lib/traits";
 import { feedback } from "../ui/feedback";
@@ -16,6 +17,15 @@ import { type } from "../ui/type";
 import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, type LoadModels, toggleFavorite } from "./models";
 
 type Entry = { agent: Agent; model: CatalogModel };
+
+function mediaOf(model: CatalogModel | undefined) {
+  const inputs = model?.inputModalities;
+  if (!inputs) return;
+  return [inputs.includes("image") && "Images", inputs.includes("audio") && "Audio"].filter(Boolean).join(" · ") || undefined;
+}
+
+const sessionMedia = (models: CatalogModel[] | undefined) => mediaOf(models?.find((model) => model.inputModalityScope === "session"));
+const modelMedia = (model: CatalogModel | undefined) => model?.inputModalityScope === "session" ? undefined : mediaOf(model);
 
 /** Why an agent cannot run, under its header, with what fixes it. */
 function AgentIssue(props: { agent: Agent; text: string; onCheckAgain: () => void }) {
@@ -43,6 +53,7 @@ export function ModelSections(props: {
   lockedAgent?: Agent;
   agentIssues?: AgentIssues;
   loadModels?: LoadModels;
+  onBrowse?: (agent: Agent) => void;
   onChange: (agent: Agent, model: string) => void;
 }) {
   const tab = signal(props.agent);
@@ -50,17 +61,22 @@ export function ModelSections(props: {
   const filter = signal("");
   const limit = signal(30);
   const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
+  const unavailable = (agent: Agent) => locked(agent) || Boolean(props.agentIssues?.issues[agent]);
   const pick = (agent: Agent) => {
     tab.set(agent);
+    props.onBrowse?.(agent);
     older.set(false);
     filter.set("");
     limit.set(30);
     props.loadModels?.([agent], true);
   };
-  effect(() => props.loadModels?.(favoriteAgents()));
+  effect(() => {
+    const favorite = favoriteAgents();
+    untracked(() => props.loadModels?.(favorite, true));
+  });
   const shown = (agent: Agent) => {
     const search = filter().trim().toLowerCase();
-    return (props.catalog[agent] ?? []).filter((model) => search ? `${model.label} ${model.id}`.toLowerCase().includes(search) : !model.legacy || older() || model.id === props.chosen);
+    return (props.catalog[agent] ?? []).filter((model) => search ? `${model.label} ${model.id} ${model.group ?? ""}`.toLowerCase().includes(search) : !model.legacy || older() || model.id === props.chosen);
   };
   const favorite = (): Entry[] => {
     const byKey = byKeyOf(props.catalog);
@@ -70,11 +86,13 @@ export function ModelSections(props: {
   // A finger favorites a model by long pressing its row, with a haptic; the Favorites section shows what it did.
   const Row = (row: { entry: Entry; detail?: string }) => {
     const key = keyOf(row.entry.agent, row.entry.model.id);
+    const detail = () => props.agentIssues?.issues[row.entry.agent] ||
+      [row.entry.model.group, modelMedia(row.entry.model), row.detail ?? row.entry.model.description].filter(Boolean).join(" · ") || undefined;
     return (
       <ChoiceRow
-        choice={{ id: key, label: row.entry.model.label, detail: row.detail ?? row.entry.model.description, disabled: locked(row.entry.agent) }}
+        choice={{ id: key, label: row.entry.model.label, detail: detail(), disabled: unavailable(row.entry.agent) }}
         checked={row.entry.agent === props.agent && row.entry.model.id === props.chosen}
-        onPress={() => !locked(row.entry.agent) && props.onChange(row.entry.agent, row.entry.model.id)}
+        onPress={() => !unavailable(row.entry.agent) && props.onChange(row.entry.agent, row.entry.model.id)}
         onLongPress={() => (toggleFavorite(key), feedback.longPressed())}
       />
     );
@@ -96,6 +114,9 @@ export function ModelSections(props: {
       <ChoiceSection label={agents[tab()].label} icon={agentIcons[tab()]}>
         <If when={issue()} else={
           <>
+            <If when={sessionMedia(listing())}>
+              {(media) => <Text class="px-3 pb-1 text-xs text-muted-foreground">{`Harness input · ${media()}`}</Text>}
+            </If>
             <If when={(listing()?.length ?? 0) > 12}>
               <SearchField value={filter()} onChange={(value) => { filter.set(value); limit.set(30); }} placeholder="Search models" />
             </If>
@@ -174,22 +195,24 @@ export function ModelBrowser(props: {
   lockedAgent?: Agent;
   agentIssues?: AgentIssues;
   loadModels?: LoadModels;
+  modelControls?: JSX.Element;
   onChange: (agent: Agent, model: string) => void;
   onClose: () => void;
 }) {
   const chosenModel = () => props.catalog[props.agent]?.find((model) => model.id === props.chosen);
   const tab = signal<Tab>(props.agent);
   const query = signal("");
-  const searching = () => query().trim() !== "";
+  const searching = computed(() => query().trim() !== "");
   const searchingCatalogs = () => agentIds.filter((agent) => !locked(agent)).some((agent) => !props.catalog[agent]);
   const waiting = () => !!props.loadModels && (searching() ? searchingCatalogs() : tab() === "favorites" ? favoriteAgents().some((agent) => !props.catalog[agent]) : !props.catalog[tab() as Agent]);
   effect(() => {
-    if (searching()) props.loadModels?.(agentIds.filter((agent) => !locked(agent)));
+    if (searching()) untracked(() => props.loadModels?.(agentIds.filter((agent) => !locked(agent)), true));
   });
   const older = signal(Boolean(chosenModel()?.legacy));
   let command: CommandRef | undefined;
   const locked = (agent: Agent) => Boolean(props.lockedAgent && props.lockedAgent !== agent);
-  const byKey = () => byKeyOf(props.catalog);
+  const unavailable = (agent: Agent) => locked(agent) || Boolean(props.agentIssues?.issues[agent]);
+  const byKey = computed(() => byKeyOf(props.catalog));
   // The keyboard's way to the star: Mod+D (a bookmark's chord) stars or unstars the highlighted model.
   const highlighted = signal<string | null>(null);
   const favoriteKey = "mod+d";
@@ -202,10 +225,10 @@ export function ModelBrowser(props: {
   const item = (agent: Agent, model: CatalogModel, group?: string) => ({
     id: keyOf(agent, model.id),
     label: model.label,
-    keywords: [model.id, agents[agent].label],
-    group,
+    keywords: [model.id, agents[agent].label, model.group ?? ""],
+    group: group ?? model.group,
     checked: agent === props.agent && model.id === props.chosen,
-    disabled: locked(agent),
+    disabled: unavailable(agent),
   });
   const olderToggle = (count: number) => ({ id: olderRow, label: older() ? "Hide older models" : `Older models (${count})`, keywords: [], checked: false, disabled: false });
   const favoriteItems = () =>
@@ -218,7 +241,7 @@ export function ModelBrowser(props: {
     const text = !searching() && at !== "favorites" ? props.agentIssues?.issues[at] : undefined;
     return text && at !== "favorites" ? { agent: at, text } : undefined;
   };
-  const items = () => {
+  const items = computed(() => {
     const at = tab();
     // A search covers every agent, the tab's (else the session's) first.
     if (searching()) {
@@ -230,7 +253,7 @@ export function ModelBrowser(props: {
     const current = (props.catalog[at] ?? []).filter((model) => !model.legacy).map((model) => item(at, model));
     const legacy = (props.catalog[at] ?? []).filter((model) => model.legacy);
     return legacy.length ? [...current, olderToggle(legacy.length), ...(older() ? legacy.map((model) => item(at, model)) : [])] : current;
-  };
+  });
   // A row names its agent where the list mixes them: favorites and a search.
   const mixed = () => searching() || tab() === "favorites";
   const placeholder = () => {
@@ -239,7 +262,7 @@ export function ModelBrowser(props: {
   };
   const pick = (next: Tab) => {
     tab.set(next);
-    if (next === "favorites") props.loadModels?.(favoriteAgents());
+    if (next === "favorites") props.loadModels?.(favoriteAgents(), true);
     else props.loadModels?.([next], true);
     older.set(false);
     query.set("");
@@ -257,7 +280,7 @@ export function ModelBrowser(props: {
         onSelect={({ id }) => {
           if (id === olderRow) return older.update((shown) => !shown);
           const found = byKey().get(keyOfRow(id));
-          if (found && !locked(found.agent)) props.onChange(found.agent, found.model.id);
+          if (found && !unavailable(found.agent)) props.onChange(found.agent, found.model.id);
         }}
         onCancel={props.onClose}
         autoFocus
@@ -274,9 +297,17 @@ export function ModelBrowser(props: {
         groupClass="px-2 pt-2 pb-1"
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         footer={
-          <If when={props.lockedAgent && searching()}>
-            <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
-          </If>
+          <>
+            <If when={props.lockedAgent && searching()}>
+              <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
+            </If>
+            <If when={!searching() && tab() !== "favorites" && !issue() ? sessionMedia(props.catalog[tab() as Agent]) : undefined}>
+              {(media) => <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{`Harness input · ${media()}`}</Text>}
+            </If>
+            <If when={tab() === props.agent && !searching() && !issue()}>
+              {() => props.modelControls}
+            </If>
+          </>
         }
         empty={
           <If when={!!issue()} else={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{waiting() ? "Loading models…" : searching() ? "No models match" : tab() === "favorites" ? "No favorites yet" : "No models listed"}</Text>}>
@@ -296,13 +327,25 @@ export function ModelBrowser(props: {
             );
           const key = keyOfRow(entry.id);
           const favorite = () => favorites().includes(key);
+          const issueForRow = () => {
+            const agent = byKey().get(key)?.agent;
+            return agent && props.agentIssues?.issues[agent];
+          };
           return (
             <View class="w-full min-w-0 flex-row items-center gap-2">
               <If when={mixed()}>
                 <Icon icon={agentIcons[byKey().get(key)?.agent ?? props.agent]} size={iconSize.inline} class="text-muted-foreground" />
               </If>
-              <Text class="min-w-0 shrink text-sm text-popover-foreground line-clamp-1 group-checked:font-medium">{entry.label}</Text>
+              <View class="min-w-0 shrink py-1">
+                <Text class="text-sm text-popover-foreground line-clamp-1 group-checked:font-medium">{entry.label}</Text>
+                <If when={issueForRow() ?? (mixed() ? byKey().get(key)?.model.group : undefined)}>
+                  {(detail) => <Text class="text-xs text-muted-foreground line-clamp-1">{detail()}</Text>}
+                </If>
+              </View>
               <View class="flex-1" />
+              <If when={!issueForRow() ? modelMedia(byKey().get(key)?.model) : undefined}>
+                {(media) => <Text class="shrink text-xs text-muted-foreground">{media()}</Text>}
+              </If>
               <Button
                 accessibilityLabel={favorite() ? `Remove ${entry.label} from favorites` : `Add ${entry.label} to favorites`}
                 tooltip={<Tip label={favorite() ? "Remove from favorites" : "Add to favorites"} shortcut={favoriteKey} />}

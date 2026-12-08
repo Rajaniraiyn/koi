@@ -63,14 +63,23 @@ test("harness pages show and save their own options", async () => {
   await app.type("label:Search harnesses", "claude");
   expect(app.shows("label:Codex")).toBe(false);
   await app.press("label:Claude Code");
-  await app.waitFor("label:Maximum turns");
-  await app.type("label:Maximum turns", "12");
-  await app.press("label:Save Maximum turns");
-  await app.waitUntil(() => JSON.parse(app.storage()["host:this:defaults"] ?? "{}").agents?.["claude-code"]?.options?.maxTurns === 12);
+  await app.waitFor("label:API base URL");
+  await app.type("label:API base URL", "https://gateway.example.test/anthropic");
+  await app.press("label:Save API base URL");
+  const saved = () => JSON.parse(app.storage()["host:this:defaults"] ?? "{}").agents;
+  await app.waitUntil(() => saved()?.["claude-code"]?.options?.apiBaseURL === "https://gateway.example.test/anthropic");
+  await app.press("label:Artifacts");
+  await app.waitUntil(() => saved()?.["claude-code"]?.options?.artifacts === true);
+  expect(app.shows("label:Image generation")).toBe(false);
   await app.press("label:All harnesses");
   await app.press("label:Codex");
   await app.waitFor("label:Service tier");
-  expect(app.shows("label:Maximum turns")).toBe(false);
+  expect(app.shows("label:API base URL")).toBe(true);
+  await app.press("label:Image generation");
+  await app.waitUntil(() => saved()?.codex?.options?.imageGeneration === true);
+  expect(app.shows("label:App connectors")).toBe(true);
+  expect(app.shows("label:Browser use")).toBe(true);
+  expect(app.shows("label:Artifacts")).toBe(false);
 });
 
 test("a machine's defaults start the sessions of workspaces that remember nothing", async () => {
@@ -92,6 +101,31 @@ test("a machine's defaults start the sessions of workspaces that remember nothin
   expect(back.agents.codex).toEqual({ model: undefined, permissionMode: "plan" });
 });
 
+test("native discovery follows catalog-affecting settings and keeps other changes cached", async () => {
+  let asked = 0;
+  const host = createHost("catalog-test", "catalog-test", {
+    ...echoHarnesses,
+    codex: { ...echoHarnesses.codex, harness: {
+      ...echoHarnesses.codex.harness,
+      options: [
+        { id: "appConnectors", label: "App connectors", kind: "switch", refreshCatalog: true },
+        { id: "unrelated", label: "Unrelated setting", kind: "switch" },
+      ],
+      async commands(_sandbox, _workspace, options) {
+        asked++;
+        return options?.appConnectors ? [{ name: "connector", kind: "command" }] : [];
+      },
+    } },
+  });
+  expect(await host.slashCommands("codex", "/work")).toEqual([]);
+  await host.setDefaults({ agents: { codex: { options: { unrelated: true } } } });
+  expect(await host.slashCommands("codex", "/work")).toEqual([]);
+  expect(asked).toBe(1);
+  await host.setDefaults({ agents: { codex: { options: { appConnectors: true } } } });
+  expect(await host.slashCommands("codex", "/work")).toEqual([{ name: "connector", kind: "command" }]);
+  expect(asked).toBe(2);
+});
+
 test("Settings' window is titled with its page, leaves closing to the desktop (its own bar, or a tiling one's keys) and Escape", async () => {
   const app = await open("../../app.tsx", { platform: "linux", width: 1100, height: 760 });
   await app.press("label:Settings");
@@ -107,6 +141,30 @@ test("Settings' window is titled with its page, leaves closing to the desktop (i
 });
 
 const preview = "./settings.preview.tsx";
+
+test("Usage plots daily totals and filters by harness and date", async () => {
+  const app = await open(preview, { platform: "linux", width: 1000, height: 800, host: { params: { usage: true } } });
+  await app.press("role:button[Usage]");
+  await app.waitFor("label:Daily tokens");
+  await app.waitFor("text:19,000");
+  await app.press("label:Chart metric");
+  await app.press("role:option[Reported cost]");
+  await app.waitFor("label:Daily reported cost");
+  await app.press("label:Usage model");
+  await app.press("role:option[opus-example]");
+  await app.waitFor("text:7,000");
+  await app.press("label:Usage harness");
+  await app.press("role:option[Codex]");
+  await app.waitFor("text:12,000");
+  expect(app.shows("text:opus-example")).toBe(false);
+  await app.press("label:Usage dates");
+  await app.press("text:Last 7 days");
+  await app.waitFor("label:Usage harness >> text:Codex");
+  await app.press("label:Usage harness");
+  await app.press("role:option[All harnesses]");
+  await app.waitFor("text:12,000");
+  expect(app.shows("text:opus-example")).toBe(false);
+});
 const prompt = "text:Why does the config test fail in CI?";
 
 test("Linux model defaults can be searched, chosen, and reset", async () => {
@@ -147,6 +205,8 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   await app.waitUntil(() => saved().codeFont === "Menlo");
   await app.press("label:Density >> text:Compact");
   await app.waitUntil(() => saved().density === "compact");
+  await app.press("label:Conversation background >> text:Gradient");
+  await app.waitUntil(() => saved().conversationBackground === "gradient");
   // The next launch starts with them.
   const again = await open(preview, { ...desktop.macos, storage: app.storage() });
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 16);
@@ -154,7 +214,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   // Reset gives back Koi's own.
   await again.press("label:Reset appearance");
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 14);
-  expect(JSON.parse(again.storage().appearance ?? "{}")).toMatchObject({ palette: "koi", density: "comfortable", codeFont: "" });
+  expect(JSON.parse(again.storage().appearance ?? "{}")).toMatchObject({ palette: "koi", density: "comfortable", codeFont: "", conversationBackground: "plain" });
 });
 
 test("what the conversation and the sidebar show is kept with the preferences", async () => {
@@ -162,7 +222,7 @@ test("what the conversation and the sidebar show is kept with the preferences", 
   await app.waitFor("text:Conversation");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
   await app.press("label:Show steps opened");
-  await app.waitUntil(() => saved().expandTools === true);
+  await app.waitUntil(() => saved().expandTools === false);
   await app.press("label:Show reasoning");
   await app.waitUntil(() => saved().showReasoning === false);
   await app.press("label:Wrap long lines");
@@ -263,7 +323,8 @@ test("on a 390-point phone Settings lines up: titles, rows and the page's descri
     expect(app.layout("text:Line height")?.width ?? 0).toBeGreaterThan(100);
     expect(Math.abs((app.layout("text:Relaxed")?.y ?? 0) - (app.layout("text:Line height")?.y ?? 99))).toBeLessThan(4);
     await app.press("label:Line height");
-    await app.waitFor("role:option[Compact]");
+    await app.waitFor("role:menuitemradio[Compact]");
+    expect(app.shows("label:Line height sheet height")).toBe(true);
   }
 });
 

@@ -19,7 +19,7 @@
 //
 // Each form is decided as it opens, from the gesture that opened it and the room. A phone with a mouse gets the menu, a
 // phone's finger the sheet, and a touch laptop's or a tablet's long press the drawn menu at the finger.
-import { context, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
+import { context, effect, keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button, ContextMenu as BaseContextMenu, Menu as BaseMenu, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
 import { Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "./glyph";
@@ -209,7 +209,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
   };
   return (
     <BottomSheet open={props.open} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.title ?? "Actions"}>
-      <View class="gap-3 px-4 pt-1 pb-4">
+      <Scroll class="shrink" contentClass="gap-3 px-4 pt-1 pb-4">
         <If when={props.title}>{(title) => <Text role="header" class="line-clamp-1 px-1 text-sm font-medium text-muted-foreground">{title()}</Text>}</If>
         <If when={props.quick?.length}>
           <View class="flex-row gap-2">
@@ -247,7 +247,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
             </View>
           )}
         </Each>
-      </View>
+      </Scroll>
     </BottomSheet>
   );
 }

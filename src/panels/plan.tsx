@@ -2,6 +2,7 @@ import { Scroll, Text, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../conversation/todos";
+import { useChatLease } from "../conversation/scope";
 import { definePanel, messagesIn, type Where } from "./kind";
 
 type PlanData = { kind: "plan" };
@@ -10,6 +11,7 @@ type PlanData = { kind: "plan" };
 const planIn = (where: Where) => latestPlan(messagesIn(where));
 
 export function PlanPanel(props: Where & { panel: PlanData }) {
+  useChatLease(() => props.host, () => props.session);
   const plan = () => planIn(props);
   return (
     <If

@@ -1,5 +1,5 @@
 // Persisted settings: each signal is validated by a schema whose every field falls back to its own default (`.catch`).
-import { computed } from "nsh";
+import { computed, token } from "nsh";
 import { z } from "zod";
 import { pointer } from "../lib/input";
 import { persisted } from "../lib/persisted";
@@ -11,7 +11,7 @@ const oneOf = <T extends string | number>(allowed: readonly T[], fallback: T) =>
 
 const displaySchema = z.object({
   times: z.enum(["relative", "absolute", "off"]).catch("relative"),
-  expandTools: z.boolean().catch(false),
+  expandTools: z.boolean().catch(true),
   showReasoning: z.boolean().catch(true),
   wrapLines: z.boolean().catch(false),
   diffLayout: z.enum(["unified", "split"]).catch("unified"),
@@ -102,6 +102,7 @@ export const lookSchema = z.object({
   width: z.enum(["default", "wide"]).catch("default"),
   pane: z.enum(["inset", "flush"]).catch("inset"),
   corners: z.enum(["rounded", "subtle", "square"]).catch("rounded"),
+  conversationBackground: z.enum(["plain", "gradient"]).catch("plain"),
 });
 
 export type Look = z.infer<typeof lookSchema>;
@@ -110,6 +111,10 @@ export type Corners = Look["corners"];
 
 export const defaultLook = lookSchema.parse({});
 export const look = persisted("appearance", defaultLook, lookSchema);
+
+export const conversationBackground = () => look().conversationBackground === "gradient" && !cells
+  ? `radial-gradient(ellipse at top, ${token("primary").slice(0, 7)}18, transparent 70%)`
+  : undefined;
 
 /** A class, not a token: a multiple of the size grows with the system's text size, a length in points would not. */
 export const proseLeading = () => (look().leading === "compact" ? "leading-normal" : "leading-relaxed");

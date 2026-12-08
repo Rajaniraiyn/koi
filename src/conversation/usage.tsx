@@ -1,8 +1,13 @@
-import { Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
 import { Tooltip } from "nsh/base";
+import type { Host } from "../host";
 import type { AgentMetadata } from "../host/messages";
 import { agents, isAgent } from "../host/agents";
+import { queries } from "../host/queries";
 import { efforts } from "../harness/settings";
+import { messageOf } from "../lib/errors";
+import { Button } from "../ui/button";
+import { Dialog } from "../ui/dialog";
 import { elapsed } from "./runs";
 
 /** "940", "12.4k", "1.2M". */
@@ -38,7 +43,7 @@ export function usageOf(metadata: AgentMetadata | undefined, modelName: ModelNam
     ...count("Written to cache", usage?.inputTokenDetails?.cacheWriteTokens),
     ...count("Output tokens", usage?.outputTokens),
     ...count("Reasoning", usage?.outputTokenDetails?.reasoningTokens),
-    ...(costUsd === undefined ? [] : [`Cost: $${costUsd.toFixed(4)}`]),
+    ...(costUsd === undefined ? [] : [`Estimated cost: $${costUsd.toFixed(4)}`]),
     ...(harnessLabel ? [`Harness: ${harnessLabel}`] : []),
     ...(model ? [`Model: ${model}`] : []),
     ...(requestedModel && reportedModel && requestedModel !== reportedModel ? [`Requested model: ${requestedModel}`] : []),
@@ -65,5 +70,46 @@ export function TurnUsage(props: { metadata?: AgentMetadata; modelName?: ModelNa
         </View>
       )}
     </If>
+  );
+}
+
+type Counts = NonNullable<Awaited<ReturnType<NonNullable<Host["usage"]>>>>["total"];
+
+export function UsageCounts(props: { counts: Counts }) {
+  const rows = () => [
+    { label: "Total tokens", count: props.counts.totalTokens },
+    { label: "Input", count: props.counts.inputTokens },
+    { label: "Output", count: props.counts.outputTokens },
+    { label: "Read from cache", count: props.counts.cacheReadTokens },
+    { label: "Written to cache", count: props.counts.cacheWriteTokens },
+    { label: "Reasoning", count: props.counts.reasoningTokens },
+  ].filter(({ count }) => count !== null && count !== undefined);
+  return (
+    <View class="gap-1">
+      <Each of={rows()} key={(row) => row.label}>{(row) => <View class="flex-row justify-between gap-3"><Text class="text-sm text-muted-foreground">{row().label}</Text><Text class="text-sm tabular-nums">{row().count?.toLocaleString()}</Text></View>}</Each>
+      <If when={props.counts.costUsd != null}><View class="flex-row justify-between gap-3"><Text class="text-sm text-muted-foreground">Reported cost</Text><Text class="text-sm tabular-nums">{dollars(props.counts.costUsd ?? 0)}</Text></View></If>
+    </View>
+  );
+}
+
+export function SessionUsageDialog(props: { host: Host; session: string; onClose(): void }) {
+  const usage = queries.usage(() => [props.host, props.session]);
+  return (
+    <Dialog open onClose={props.onClose} accessibilityLabel="Session usage">
+      <Text class="text-base font-semibold">Session usage</Text>
+      <Scroll class="max-h-80" contentClass="gap-3">
+        <If when={usage.error()}>{(error) => <Text class="text-sm text-destructive">{messageOf(error())}</Text>}</If>
+        <If when={usage.loading() && !usage()}><Text class="text-sm text-muted-foreground">Loading usage…</Text></If>
+        <If when={!usage.loading() && !usage.error() && !usage()?.total.messages}><Text class="text-sm text-muted-foreground">No usage reported for this session.</Text></If>
+        <If when={usage()?.total.messages ? usage() : undefined}>
+          {(report) => <>
+            <UsageCounts counts={report().total} />
+            <Each of={report().models} key="index">{(model) => <View class="gap-1 border-t-(length:--hairline) border-line pt-2"><Text class="text-sm font-medium">{model().model ?? model().harness ?? "Unknown model"}</Text><UsageCounts counts={model()} /></View>}</Each>
+            <If when={report().modelsTruncated}><Text class="text-xs text-muted-foreground">The total includes additional models.</Text></If>
+          </>}
+        </If>
+      </Scroll>
+      <Button label="Done" onPress={props.onClose} />
+    </Dialog>
   );
 }

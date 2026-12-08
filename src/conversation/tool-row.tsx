@@ -1,6 +1,6 @@
-import { agents } from "../host";
 import { computed, Text, View } from "nsh";
 import type { ToolPart } from "../host/messages";
+import { approvalOf } from "../harness/approval";
 import { Approve, ApprovalBar } from "./approval";
 import { material } from "../ui/material";
 import { disclosure } from "./disclosure";
@@ -20,11 +20,17 @@ const stateText: Record<ToolPart["state"], string | null> = {
   "output-error": "Failed",
   "output-denied": "Denied",
 };
-// A refused approval reads as denied before the agent's own word arrives.
-const stateOf = (part: ToolPart) => (part.state === "approval-responded" && !part.approval.approved ? "Denied" : stateText[part.state]);
+function stateOf(part: ToolPart) {
+  if (part.state === "output-denied" || (part.state === "approval-responded" && !part.approval.approved)) {
+    return approvalOf(part.approval.descriptor).cancel ? "Canceled" : "Denied";
+  }
+  return stateText[part.state];
+}
 
 /** The turn holding a call, by its prompt's id (else the reply's), which the changes panel shows. */
 function turnOf(scope: ReturnType<typeof ToolScope>, toolCallId: string) {
+  const row = scope?.rowMessages?.()[0];
+  if (row) return row.id;
   const messages = scope?.host.chat(scope.session).messages ?? [];
   const at = messages.findLastIndex((message) => message.parts.some((part) => "toolCallId" in part && part.toolCallId === toolCallId));
   return at < 0 ? undefined : (messages.slice(0, at).findLast((message) => message.role === "user") ?? messages[at]).id;
@@ -35,13 +41,9 @@ const tidy = (text: string | undefined) => text?.replace(/^MCP error -?\d+:\s*/,
 
 export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
-  const allowSession = () => {
-    const agent = scope?.host.sessions().find(({ id }) => id === scope.session)?.agent;
-    return agent ? agents[agent].harness.supportsSessionApprovals : undefined;
-  };
   const error = () => (props.part.state === "output-error" ? tidy(props.part.errorText) : undefined);
   const denial = () => (props.part.state === "output-denied" ? props.part.approval.reason : undefined);
-  const approval = () => (props.part.state === "approval-requested" ? props.part.approval.id : undefined);
+  const approval = () => (props.part.state === "approval-requested" ? props.part.approval : undefined);
   // Kept by call id, so it survives the list reusing this row for another turn.
   const choices = disclosure(scope);
   const open = () => approval() !== undefined || (choices.opened(props.part.toolCallId) ?? (error() !== undefined || shown().open === true));
@@ -75,7 +77,12 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
       />
       <If when={error()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-destructive">{text()}</Text>}</If>
       <If when={denial()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-muted-foreground">{text()}</Text>}</If>
-      <If when={approval()}>{(id) => <ApprovalBar id={id()} onApprove={props.onApprove} allowSession={allowSession()} />}</If>
+      <If when={approval()}>{(request) => (
+        <>
+          <If when={request().requestReason}>{(reason) => <Text class="pl-6 text-xs text-muted-foreground">{reason()}</Text>}</If>
+          <ApprovalBar id={request().id} onApprove={props.onApprove} approval={approvalOf(request().descriptor)} />
+        </>
+      )}</If>
     </View>
   );
 }

@@ -1,11 +1,12 @@
-import { efforts, type Effort, type NativeOption, type OptionValue } from "../harness/settings";
-import { ActionsMenu, KeepsFocus } from "../ui/actions";
+import { type Effort, type NativeChoice, type NativeOption, type OptionValue } from "../harness/settings";
+import { ChoiceRow, ChoiceSection, Picker, PickerPanel } from "../ui/picker";
+import { ToggleSwitch } from "../ui/switch";
 import { MenuTrigger } from "../ui/menu";
-import { ValueSelect } from "../ui/select";
+import { SlidersHorizontal } from "nsh-icon-lucide";
 // The prompt box. In a compact room it rests as a pill (attach, the placeholder, mic, send) and grows into a card while
 // it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
 // Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no files wait.
-import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, reduceMotion, signal, token, untracked, View, type ViewRef } from "nsh";
+import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { feedback } from "../ui/feedback";
 import { composerFocused, registerComposer } from "../lib/focus";
 import { followUp } from "../theme/preferences";
@@ -24,7 +25,7 @@ import { createField } from "./editor";
 import { acceptFiles, type Attachment } from "./files";
 import { ModelPicker, type ModelPickerProps } from "./model-picker";
 import { PermissionPicker } from "./permission-picker";
-import { promptRecall } from "./recall";
+import { promptRecall, type RecallPrompt } from "./recall";
 import { Face, holdStop, otherIntent, RoundSlot, SendControls, type SendIntent } from "./send-controls";
 import type { ComposerSuggestions } from "./completions";
 import type { JSX } from "nsh/jsx-runtime";
@@ -61,7 +62,8 @@ export function Composer(props: {
   busy: boolean;
   disabled?: boolean;
   /** Prompts sent before, oldest first. */
-  history?: readonly string[];
+  history?: readonly RecallPrompt[];
+  loadEarlierPrompts?: () => Promise<void>;
   model: Omit<ModelPickerProps, "placement" | "compact">;
   nativeOptions?: readonly NativeOption[];
   onNativeOption?: (id: string, value: OptionValue) => void;
@@ -83,6 +85,19 @@ export function Composer(props: {
   // A popover at the caret for a pointer with room; for a finger, a band of the card with rows to tap.
   const floatingList = () => !coarse() && !compact();
   const placement = () => (props.docked ? "top" : "bottom");
+  const nativeChoice = (category: string) => props.nativeOptions?.find((option): option is NativeChoice =>
+    option.category === category && option.kind === "choice" && option.choices.length > 1 && option.choices.some((choice) => choice.id === option.value));
+  const nativeMode = () => nativeChoice("mode");
+  const nativeEffort = () => {
+    const option = nativeChoice("thought_level");
+    if (option && !props.effort && option.choices.every(({ group }) => group === option.choices[0].group)) {
+      return { option, onChange: (value: string) => props.onNativeOption?.(option.id, value) };
+    }
+  };
+  const reasoning = computed(nativeEffort);
+  const moreControls = computed(() => props.nativeOptions?.filter((option) =>
+    option.id !== nativeMode()?.id && option.id !== reasoning()?.option.id && (option.kind === "switch" || option.choices.length > 1)) ?? []);
+  const restoreFocus = () => { if (hardwareKeyboard()) focusAtEnd(); };
 
   const files = () => props.attachments?.files ?? [];
   // Attachments coming and going glide the card's height.
@@ -175,9 +190,12 @@ export function Composer(props: {
 
   const history = promptRecall({
     history: () => props.history,
+    older: () => props.loadEarlierPrompts?.() ?? Promise.resolve(),
     draft: () => props.draft,
     show: (text, caret) => (field.setText(text), props.onDraft(text), field.placeCaret(caret)),
   });
+  cleanup(history.cancel);
+  effect(() => { if (!focused()) history.cancel(); });
   // App chords work over the rich editor while it has focus; a terminal's field lets them by.
   effect(() => {
     if (focused() && !cells) return overComposer();
@@ -185,7 +203,7 @@ export function Composer(props: {
   // Bound while the text area has focus. While a tool call awaits approval its keys (Mod+Return allows, Escape denies)
   // win and these stand aside; while a list shows, Escape and Up/Down are the list's. History is read as a boolean so
   // a new array does not rebind the keys.
-  const recallable = computed(() => !!props.history?.length);
+  const recallable = computed(() => !!props.history?.length || !!props.loadEarlierPrompts);
   effect(() => {
     if (!focused()) return;
     const unbind: (() => void)[] = [];
@@ -317,28 +335,18 @@ export function Composer(props: {
                 loadModels={props.model.loadModels}
                 placement={placement()}
                 compact={compact()}
+                effort={props.effort}
+                nativeEffort={reasoning()}
+                onClose={focusAtEnd}
               />
               <If when={props.permission}>
                 {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
               </If>
-              <If when={!!props.effort}>
-                <KeepsFocus>
-                  <ValueSelect
-                    items={effortChoices}
-                    value={props.effort?.value}
-                    onChange={({ value }) => {
-                      const effort = efforts.find(({ id }) => id === value);
-                      if (effort) props.effort?.onChange(effort.id);
-                    }}
-                    onClose={() => hardwareKeyboard() && focusAtEnd()}
-                    accessibilityLabel="Reasoning effort"
-                    placement={placement()}
-                    trigger={<MenuTrigger label={effortLabel(props.effort?.value)} accessibilityLabel="Reasoning effort" chevron />}
-                  />
-                </KeepsFocus>
+              <If when={moreControls().length}>
+                <NativeOptions options={moreControls()} compact={compact()} onChange={props.onNativeOption} placement={placement()} onClose={restoreFocus} />
               </If>
-              <If when={props.nativeOptions?.length}>
-                <NativeOptions options={props.nativeOptions ?? []} onChange={props.onNativeOption} placement={placement()} />
+              <If when={nativeMode()}>
+                {(mode) => <NativeChoicePicker option={mode()} onChange={(value) => props.onNativeOption?.(mode().id, value)} placement={placement()} onClose={restoreFocus} />}
               </If>
               <View class="flex-1" />
               {ending()}
@@ -349,9 +357,6 @@ export function Composer(props: {
     </Surface>
   );
 }
-
-const effortChoices = efforts.map(({ id, label }) => ({ value: id, title: label }));
-const effortLabel = (value?: Effort) => value === "provider-default" ? "Effort" : efforts.find(({ id }) => id === value)?.label;
 
 /** Controls that come in as the composer changes shape fade in a beat after the height starts moving. */
 function Appearing(props: { class: string; children: JSX.Element }) {
@@ -364,30 +369,68 @@ function Appearing(props: { class: string; children: JSX.Element }) {
 }
 
 
-function NativeOptions(props: { options: readonly NativeOption[]; onChange?: (id: string, value: OptionValue) => void; placement: "top" | "bottom" }) {
-  const entries = () => props.options.map((option) => {
-    const choices = option.kind === "choice"
-      ? option.choices.map((choice) => ({ value: choice.id, label: choice.group ? `${choice.group} · ${choice.label}` : choice.label, detail: choice.detail }))
-      : [{ value: true, label: "On", detail: undefined }, { value: false, label: "Off", detail: undefined }];
-    return {
-      label: option.label,
-      actions: choices.map(({ value, label, detail }) => ({
-        id: JSON.stringify([option.id, value]),
-        label, detail, checked: option.value === value,
-        option: option.id, value,
-      })),
-    };
-  });
+function NativeChoicePicker(props: { option: NativeChoice; onChange: (id: string) => void; placement: "top" | "bottom"; onClose: () => void }) {
+  const selected = () => props.option.choices.find(({ id }) => id === props.option.value)?.label ?? props.option.value;
   return (
-    <ActionsMenu
-      groups={entries()}
-      onSelect={(id) => {
-        const action = entries().flatMap(({ actions }) => actions).find((action) => action.id === id);
-        if (action) props.onChange?.(action.option, action.value);
-      }}
-      trigger={<MenuTrigger label="Options" accessibilityLabel="Harness options" chevron />}
-      accessibilityLabel="Harness options"
+    <Picker
+      title={props.option.label}
+      accessibilityLabel={props.option.label}
+      trigger={(show) => <MenuTrigger onPress={show} class="max-w-32" label={selected()} accessibilityLabel={`${props.option.label}: ${selected()}`} chevron />}
+      choices={props.option.choices}
+      value={props.option.value}
+      onChange={props.onChange}
       placement={props.placement}
+      onClose={props.onClose}
     />
+  );
+}
+
+function NativeOptions(props: { options: readonly NativeOption[]; compact: boolean; onChange?: (id: string, value: OptionValue) => void; placement: "top" | "bottom"; onClose: () => void }) {
+  const open = signal(false);
+  const title = () => props.options.length === 1 ? props.options[0].label : "Harness controls";
+  return (
+    <PickerPanel
+      open={open()}
+      onOpenChange={open.set}
+      onClose={props.onClose}
+      trigger={(show) => <MenuTrigger onPress={show} label={props.compact ? undefined : props.options.length === 1 ? title() : "Controls"} icon={props.compact ? SlidersHorizontal : undefined} accessibilityLabel={title()} chevron={!props.compact} />}
+      accessibilityLabel={title()}
+      title={title()}
+      placement={props.placement}
+    >
+      {() => <Each of={props.options} key={(option) => option.id}>{(option) => {
+        const toggle = () => {
+          const field = option();
+          return field.kind === "switch" ? field : undefined;
+        };
+        const choices = () => {
+          const field = option();
+          return field.kind === "choice" ? field.choices : [];
+        };
+        return (
+          <If when={toggle()} else={
+            <ChoiceSection label={option().label}>
+              <Each of={choices()} key={(choice) => choice.id}>{(choice) => (
+                <ChoiceRow
+                  choice={{ ...choice(), label: choice().group ? `${choice().group} · ${choice().label}` : choice().label }}
+                  checked={choice().id === option().value}
+                  onPress={() => props.onChange?.(option().id, choice().id)}
+                />
+              )}</Each>
+            </ChoiceSection>
+          }>
+            {(field) => (
+              <View class="min-h-11 flex-row items-center gap-3 px-3 py-2">
+                <View class="min-w-0 flex-1 gap-0.5">
+                  <Text class="text-sm text-foreground">{field().label}</Text>
+                  <If when={field().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
+                </View>
+                <ToggleSwitch label={field().label} checked={field().value} onChange={(value) => props.onChange?.(field().id, value)} />
+              </View>
+            )}
+          </If>
+        );
+      }}</Each>}
+    </PickerPanel>
   );
 }

@@ -2,6 +2,7 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { Button as Pressable, TextView } from "nsh/base";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
+import { useChatLease } from "../conversation/scope";
 import type { Host } from "../host";
 import { subagentRun, subagentsIn } from "../host/messages";
 import { StatusMark } from "../conversation/subagents";
@@ -60,6 +61,7 @@ export function SubagentPanel(props: Where & { panel: SubagentData }) {
 }
 
 function Run(props: { host: Host; workspace: string; session: string; panel: SubagentData }) {
+  useChatLease(() => props.host, () => props.session);
   const scope = { host: props.host, session: props.session };
   const run = () => subagentRun(props.host.chat(props.session).messages, props.panel.toolCallId);
   const live = () => {

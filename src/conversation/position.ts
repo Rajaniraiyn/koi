@@ -11,21 +11,25 @@ export const follow = 48;
 const nearScreens = 2;
 const nearTurns = 3;
 
-type Place = { index: number; offset: number } | "end";
+type Place = { row: string; offset: number } | "end";
 const places = new Map<string, Place>();
 /** A stacked window opens a session at its end; a roomy one where it was left. */
 const keepsPlace = () => !stacked();
 /** The turn rail's ticks are too small for a finger: where a pointer hovers only. */
 export const railed = hover;
 
-export function conversationPosition(options: { key: string; turns: () => number }) {
+export function conversationPosition(options: { key: string; turns: () => readonly string[] }) {
   let list: ListRef | undefined;
   const away = signal(false);
   // Within `follow` of the end: the list follows a growing reply.
   const following = signal(true);
   const left = keepsPlace() ? places.get(options.key) : undefined;
-  const resume = () => (typeof left === "object" && left.index < options.turns() ? left : undefined);
-  const reading = signal(untracked(() => resume()?.index ?? options.turns() - 1));
+  const resume = () => {
+    if (typeof left !== "object") return;
+    const index = options.turns().indexOf(left.row);
+    if (index >= 0) return { index, offset: left.offset };
+  };
+  const reading = signal(untracked(() => resume()?.index ?? options.turns().length - 1));
   const animated = () => !reduceMotion();
   // Where the last scroll left the list: how far its end is, in screens.
   let screensFromEnd = 0;
@@ -37,7 +41,7 @@ export function conversationPosition(options: { key: string; turns: () => number
    */
   let awaited: number | undefined;
   effect(() => {
-    const count = options.turns();
+    const count = options.turns().length;
     if (awaited === undefined || count <= awaited) return;
     awaited = undefined;
     untracked(toEnd);
@@ -50,8 +54,10 @@ export function conversationPosition(options: { key: string; turns: () => number
     if (atEnd && keeps) places.set(options.key, "end");
     void list?.measureScrollPosition().then((position) => {
       if (!position || asked !== measuring) return;
-      reading.set(atEnd ? untracked(options.turns) - 1 : position.index);
-      if (keeps && !atEnd) places.set(options.key, position);
+      const turns = untracked(options.turns);
+      const row = turns[position.index];
+      reading.set(atEnd ? turns.length - 1 : position.index);
+      if (keeps && !atEnd && row !== undefined) places.set(options.key, { row, offset: position.offset });
     });
   };
   return {
@@ -74,7 +80,7 @@ export function conversationPosition(options: { key: string; turns: () => number
     toEnd,
     /** Goes to the end, and to the new turn once it is in; `sent` is whether the prompt went, else none is awaited. */
     async toNewTurn(sent: Promise<boolean>) {
-      const before = (awaited = untracked(options.turns));
+      const before = (awaited = untracked(options.turns).length);
       toEnd();
       const went = await sent;
       if (!went && awaited === before) awaited = undefined;

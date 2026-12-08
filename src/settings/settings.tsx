@@ -6,7 +6,7 @@ import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef }
 import { NavPage } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "../ui/glyph";
-import { ArrowLeft, Bot, Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
+import { ArrowLeft, Bot, ChartNoAxesColumn, Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { closeSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
 import { agentIcons, agentIds, agents } from "../host";
@@ -21,15 +21,16 @@ import { iconSize } from "../ui/scale";
 import { type } from "../ui/type";
 import { ownWidths, Region, short, stacked } from "../ui/space";
 import { inactive, TitleBar } from "../ui/title-bar";
-import { Appearance, AppearancePreview } from "./appearance";
+import { Appearance } from "./appearance";
 import { General, HarnessSettings } from "./general";
 import { LinkRow, pageClass, pageEdge, pageContent, pageLead, Section } from "./parts";
 import { About, Devices, Shortcuts } from "./system";
+import { Usage } from "./usage";
 
-type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element; pinned?: () => JSX.Element };
+type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element };
 
 const general: Page = { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General };
-const appearance: Page = { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance, pinned: AppearancePreview };
+const appearance: Page = { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance };
 const keyboard: Page = { id: "keyboard", label: "Keyboard", icon: Keyboard, about: "Koi's shortcuts, as this keyboard writes them.", body: Shortcuts };
 const harnesses: Page = { id: "harnesses", label: "Harnesses", icon: Bot, about: "", body: () => null };
 const harnessPages: Page[] = agentIds.map((agent) => ({
@@ -40,6 +41,7 @@ const harnessPages: Page[] = agentIds.map((agent) => ({
   body: () => <HarnessSettings agent={agent} />,
 }));
 const system: Page[] = [
+  { id: "usage", label: "Usage", icon: ChartNoAxesColumn, about: "", body: Usage },
   { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
   { id: "about", label: "About", icon: Info, about: "", body: About },
 ];
@@ -52,11 +54,6 @@ const groups = computed(() => [
 ]);
 const everyPage = new Map([general, appearance, keyboard, harnesses, ...harnessPages, ...system].map((page) => [page.id, page]));
 const pageOf = (id: SettingsSection) => everyPage.get(id) ?? general;
-/** What a page pins above its scrolling options. */
-const pinned = (id: SettingsSection) => {
-  const part = pageOf(id).pinned;
-  return part ? <View class="z-10 border-b-(length:--hairline) border-line bg-background shadow-sm">{untracked(part)}</View> : null;
-};
 /** Untracked, so the page is built again only when the page changes. */
 const body = (id: SettingsSection, onOpen = settingsSection.set) =>
   id === "harnesses" ? <HarnessDirectory onOpen={onOpen} /> : untracked(pageOf(id).body);
@@ -121,7 +118,6 @@ export function SettingsPage(props: { section?: SettingsSection }) {
       <If when={props.section} else={<If when={stacked()} else={<Beside title={title()} />}>{<PageList onOpen={open} />}</If>}>
         {(id) => (
           <>
-            {pinned(id())}
             <Scroll class={`flex-1 ${pageClass} ${pageEdge}`} contentClass={pageContent}>
               <PageAbout id={id()} inset={pageLead} />
               {body(id(), open)}
@@ -221,7 +217,6 @@ function Panes(props: { window?: boolean }) {
             <Text role="header" class={`line-clamp-1 flex-1 pl-2 ${type.label} font-semibold text-foreground ${dim()}`}>{settingsTitle()}</Text>
           </TitleBar>
         </If>
-        {pinned(settingsSection())}
         <Scroll class="flex-1" contentClass="items-center px-(--space-section) pb-(--space-section)">
           <View class="w-full max-w-155 gap-(--space-section) pt-(--space-section)">
             <View class="gap-1">

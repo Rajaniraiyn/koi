@@ -14,7 +14,15 @@ import { ToolRow } from "./tool-row";
 
 export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
-  const run = () => (scope ? subagentRun(scope.host.chat(scope.session).messages, props.part.toolCallId) : undefined);
+  const run = () => {
+    if (!scope) return undefined;
+    const row = scope.rowMessages?.();
+    const messages = scope.host.chat(scope.session).messages;
+    if (!row) return subagentRun(messages, props.part.toolCallId);
+    const latest = messages.at(-1);
+    return (latest && latest.id !== row.at(-1)?.id ? subagentRun([latest], props.part.toolCallId) : undefined)
+      ?? subagentRun(row, props.part.toolCallId);
+  };
   const live = computed(() => {
     const shown = run();
     return !!scope && !!shown && runLive(scope, shown);

@@ -4,8 +4,7 @@
 // Windows, Linux and the web). Rows stack their control under the label where the page is compact, so a phone's 390
 // points never squeeze a label beside a segmented control.
 import { type Accessor, Text, View } from "nsh";
-import { Button, Radio, RadioGroup, Switch } from "nsh/base";
-import { Switch as SystemSwitch } from "nsh-system-controls";
+import { Button, Radio, RadioGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
@@ -16,7 +15,7 @@ import { kindOf, kinds } from "../sidebar/machine";
 import { MenuTrigger } from "../ui/menu";
 import { ValueSelect } from "../ui/select";
 import { controlHeight, corners, iconSize, rowLarge, tiny } from "../ui/scale";
-import { paced } from "../ui/motion";
+import { ToggleSwitch } from "../ui/switch";
 import { Spinner } from "../ui/spinner";
 import { feedback, showsWait, waitPhase } from "../ui/feedback";
 import { type } from "../ui/type";
@@ -152,24 +151,16 @@ export function Loaded<T extends {}>(props: { value: T | undefined | false; labe
 
 /** The system's own switch where the OS has one (OS axis, `conventions.systemControls`: it reports its own size and
  * takes the theme's primary for its tint), else Koi's drawn one. */
-export const SwitchRow = (props: { label: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void }) => (
+export const SwitchRow = (props: { label: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void; reset?: () => void }) => (
   <Row label={props.label} detail={props.detail}>
-    <If
-      when={conventions.systemControls.switch}
-      else={
-        <Switch
-          checked={props.checked}
-          onChange={({ checked }) => props.onChange(checked)}
-          accessibilityLabel={props.label}
-          class={`rounded-full ${focusRing}`}
-          // The track's color and the thumb's slide on one pace, the state role's, so the switch reads as one part moving.
-          trackClass={`w-11 rounded-full bg-input p-0.5 transition-colors ${paced.state} ease-out motion-reduce:transition-none checked:bg-primary`}
-          thumbClass={`size-5 rounded-full bg-white shadow-sm transition-transform ${paced.state} ease-out motion-reduce:transition-none checked:translate-x-5`}
-        />
-      }
-    >
-      <SystemSwitch checked={props.checked} onChange={({ checked }) => props.onChange(checked)} accessibilityLabel={props.label} />
-    </If>
+    <View class="flex-row items-center gap-2">
+      <If when={props.reset}>
+        <Button onPress={() => props.reset?.()} accessibilityLabel={`Reset ${props.label}`} class="min-h-8 justify-center px-1">
+          <Text class="text-xs text-muted-foreground">Reset</Text>
+        </Button>
+      </If>
+      <ToggleSwitch label={props.label} checked={props.checked} onChange={props.onChange} />
+    </View>
   </Row>
 );
 
@@ -184,7 +175,7 @@ export function SegmentedRow<Id extends string>(props: { label: string; detail?:
   );
 }
 
-/** NSH anchors desktop selects and presents them as sheets on touch platforms. */
+/** Anchored on desktop, with the shared picker sheet on handhelds. */
 export function MenuRow<Id extends string>(props: {
   label: string;
   accessibilityLabel?: string;
@@ -207,10 +198,8 @@ export function MenuRow<Id extends string>(props: {
           if (item) props.onChange(item.id);
         }}
         accessibilityLabel={label}
-        searchable={!!props.searchLabel}
-        searchPlaceholder={props.searchLabel}
-        searchAccessibilityLabel={props.searchLabel}
-        trigger={<MenuTrigger label={chosen()?.label} icon={chosen()?.icon} accessibilityLabel={label} chevron />}
+        searchLabel={props.searchLabel}
+        trigger={(open) => <MenuTrigger onPress={open} label={chosen()?.label} icon={chosen()?.icon} accessibilityLabel={label} chevron />}
       />
     </Row>
   );

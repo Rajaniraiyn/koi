@@ -59,6 +59,7 @@ export function PanelDock(props: {
   session?: string;
   title: string;
   header: () => JSX.Element;
+  sessionPreview?: (trigger: JSX.Element) => JSX.Element;
   actions?: () => JSX.Element;
   leading?: () => JSX.Element;
   conversation: () => JSX.Element;
@@ -368,7 +369,8 @@ export function PanelDock(props: {
           <If when={!alone(tab.panel)}>
             {/* The tab's slot is the tab's, margins too: a press that slips off a tab never moves the window. */}
             <View desktop={{ windowDrag: false }} class="flex-1 justify-center" style={{ paddingHorizontal: tabMargin }}>
-              <Tab title={title(tab.panel)} detail={panelDetail(props.host, props.workspace, tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))} />
+              <Tab title={title(tab.panel)} detail={panelDetail(props.host, props.workspace, tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))}
+                preview={tab.panel === conversationKey ? props.sessionPreview : undefined} />
             </View>
           </If>
         </View>

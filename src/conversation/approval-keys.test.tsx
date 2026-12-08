@@ -23,8 +23,7 @@ test("Escape denies a pending approval", async () => {
   await app.keyboard.press("escape");
   await app.waitFor("role:button[Allow]", { state: "gone" });
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  // The denied call folds into the turn's summary (which names denials only where there's room); opened, it says so.
-  await app.press("role:button[/^Worked/]");
+  // The denied call stays visible after the turn settles.
   await app.waitFor("text:/Denied|Failed/");
 });
 

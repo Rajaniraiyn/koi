@@ -8,6 +8,7 @@
 import { Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { X } from "nsh-icon-lucide";
+import type { JSX } from "nsh/jsx-runtime";
 import { cells } from "../lib/traits";
 import { Tip } from "./button";
 import { Icon } from "./glyph";
@@ -46,14 +47,14 @@ export const TabLabel = (props: { title: string; icon: string; active?: boolean;
   </>
 );
 
-export function Tab(props: { title: string; icon: string; closable: boolean; onClose: () => void; detail?: string }) {
+export function Tab(props: { title: string; icon: string; closable: boolean; onClose: () => void; detail?: string; preview?: (trigger: JSX.Element) => JSX.Element }) {
   // A rail is the window's chrome: where the OS dims an inactive window's bars, its names dim with them, not its tabs.
   const dim = inactive("bar");
-  return (
+  const trigger = () => (
     <View
       testID="tab"
       onMouseUp={(event) => event.button === "middle" && props.closable && props.onClose()}
-      tooltip={<Tip label={props.title} detail={props.detail} />}
+      tooltip={props.preview ? undefined : <Tip label={props.title} detail={props.detail} />}
       // The mark's side reads heavier than the name's end, so the name's end keeps a little more room (2.5 to 2).
       class={`${small} min-w-24 flex-row items-center gap-1.5 border-(length:--hairline) border-transparent pl-2 ${props.closable ? "" : "pr-2.5"} ${hovering(
         "group-hover:bg-hover",
@@ -78,4 +79,5 @@ export function Tab(props: { title: string; icon: string; closable: boolean; onC
       </If>
     </View>
   );
+  return props.preview ? props.preview(trigger()) : trigger();
 }

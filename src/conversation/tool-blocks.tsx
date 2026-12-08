@@ -19,11 +19,9 @@ function Output(props: { text: string }) {
     </View>
   );
   return (
-    <View class={`max-h-60 ${frame}`}>
-      <Scroll contentClass="px-2.5 py-2">
-        <If when={display().wrapLines} else={<Scroll horizontal>{code()}</Scroll>}>{code()}</If>
-      </Scroll>
-    </View>
+    <Scroll class={`min-h-0 max-h-60 shrink ${frame}`} contentClass="px-2.5 py-2" testID="command-output-scroll" bounces={false} scrollsToTop={false}>
+      <If when={display().wrapLines} else={<Scroll horizontal class="shrink-0">{code()}</Scroll>}>{code()}</If>
+    </Scroll>
   );
 }
 export const shell = (text: string) => <Output text={text} />;

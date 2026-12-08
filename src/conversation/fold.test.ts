@@ -42,26 +42,26 @@ test("calls fold under one summary, then the reply; the summary says how long an
   expect(summaryLine(section.facts, { first: true }).sentence).toBe("Worked · 6 steps");
 });
 
-test("interim words fold and the last words stay; calls after the reply join the one log, above the reply", () => {
+test("interim and final words both stay visible around their original work", () => {
   const [section] = fold([text("Let me look."), bash("1"), text("Found it."), text("It was the cache."), bash("2")]).sections;
-  expect(shape(section)).toEqual([["r:text:0", "1", "2"], "r:text:2", "r:text:3"]);
-  expect(section.facts).toEqual({ steps: 2, failed: 0, denied: 0, thoughts: 0, said: 1 });
+  expect(shape(section)).toEqual(["r:text:0", ["1"], "r:text:2", "r:text:3", ["2"]]);
+  expect(section.facts).toEqual({ steps: 2, failed: 0, denied: 0, thoughts: 0 });
   // Thoughts and words alone: the agent thought.
   const [mused] = fold([thinking("Hmm"), text("A."), thinking("Yes"), text("B.")]).sections;
   expect(summaryLine(mused.facts, { first: true, durationMs: 12_000 }).sentence).toBe("Thought for 12s");
 });
 
-test("a log always comes first, whatever order its steps and the reply came in", () => {
+test("steps following an answer stay below it", () => {
   const [section] = fold([bash("1"), text("Done."), bash("2"), bash("3")]).sections;
-  expect(shape(section)).toEqual([["1", "2", "3"], "r:text:1"]);
+  expect(shape(section)).toEqual([["1"], "r:text:1", ["2", "3"]]);
   expect(section.logged).toBe(3);
 });
 
-test("a call waiting for approval shows, with the words before it; answered, it folds", () => {
+test("a call waiting for approval shows, with the words before it; answered, only the call joins the activity group", () => {
   const [waiting] = fold([bash("1"), text("I need to run this."), bash("2", "approval-requested")], true).sections;
   expect(shape(waiting)).toEqual([["1"], "r:text:1", "2"]);
   const [answered] = fold([bash("1"), text("I need to run this."), bash("2"), text("Done.")]).sections;
-  expect(shape(answered)).toEqual([["1", "r:text:1", "2"], "r:text:3"]);
+  expect(shape(answered)).toEqual([["1"], "r:text:1", ["2"], "r:text:3"]);
 });
 
 test("plan writes are one log item, where the first was, with the latest plan; they are not steps", () => {
@@ -81,16 +81,12 @@ test("a steer starts a section of its own, with its own summary and reply", () =
   expect(summaryLine(sections[1].facts, { first: sections[1].first }).sentence).toBe("Continued · 2 steps");
 });
 
-test("live, the tail is every running call, else the newest step after the newest words, else nothing", () => {
-  const tail = (parts: AgentPart[]) => fold(parts, true).sections.at(-1)?.tail.map((item) => item.key);
-  expect(tail([bash("1", "input-available"), bash("2"), bash("3", "input-available")])).toEqual(["1", "3"]);
-  expect(tail([text("Looking."), bash("1"), bash("2")])).toEqual(["2"]);
-  expect(tail([bash("1"), text("Looking.")])).toEqual([]);
-  // Finished, no tail.
-  expect(fold([bash("1", "input-available")]).sections[0].tail).toEqual([]);
-  // Live with nothing yet: one section, for the working line.
-  expect(foldTurn("t", [], { live: true, showReasoning: true }, undefined).sections.map((section) => section.key)).toEqual(["t"]);
-  expect(foldTurn("t", [], { live: false, showReasoning: true }, undefined).sections).toEqual([]);
+test("unfinished work remains in the same order as it settles", () => {
+  const live = shape(fold([bash("1", "input-available"), text("Checking."), bash("2", "input-available")], true).sections[0]);
+  expect(live).toEqual([["1"], "r:text:1", ["2"]]);
+  expect(shape(fold([bash("1"), text("Checking."), bash("2")]).sections[0])).toEqual(live);
+  expect(foldTurn("t", [], { live: true, showReasoning: true }).sections.map((section) => section.key)).toEqual(["t"]);
+  expect(foldTurn("t", [], { live: false, showReasoning: true }).sections).toEqual([]);
 });
 
 test("given the fold made before, unchanged items, blocks and sections are the same objects", () => {
@@ -118,17 +114,4 @@ test("the turn's files count distinct paths of finished edits and sum their line
   const { files } = fold([edit("1", "a.ts"), edit("2", "a.ts"), edit("3", "b.ts"), edit("4", "c.ts", true), text("Done.")]);
   // Each edit turns one line into two: one removed, two added.
   expect(files).toEqual({ count: 2, added: 6, removed: 3 });
-});
-
-test("while the reader is up in the live turn its words stay where they are; back at the end, or done, they fold", () => {
-  const first = foldTurn("t", [reply(text("Let me look."), bash("1", "input-available"))], { live: true, showReasoning: true });
-  expect(shape(first.sections[0])).toEqual([["1"], "r:text:0"]);
-  const parts = [text("Let me look."), bash("1"), text("Found it.", "streaming")];
-  const held = foldTurn("t", [reply(...parts)], { live: true, hold: true, showReasoning: true }, first);
-  expect(shape(held.sections[0])).toEqual([["1"], "r:text:0", "r:text:2"]);
-  // Still held as more words come.
-  const still = foldTurn("t", [reply(...parts.slice(0, 2), text("Found it. More."))], { live: true, hold: true, showReasoning: true }, held);
-  expect(shape(still.sections[0])).toEqual([["1"], "r:text:0", "r:text:2"]);
-  expect(shape(foldTurn("t", [reply(...parts)], { live: true, hold: false, showReasoning: true }, held).sections[0])).toEqual([["r:text:0", "1"], "r:text:2"]);
-  expect(shape(foldTurn("t", [reply(...parts)], { live: false, hold: true, showReasoning: true }, held).sections[0])).toEqual([["r:text:0", "1"], "r:text:2"]);
 });

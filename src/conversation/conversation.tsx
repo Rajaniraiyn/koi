@@ -3,7 +3,7 @@ import { selectRun } from "../composer/selection";
 // One session. The composer floats over the scrolling conversation (below it in a terminal). Chat state shares
 // unchanged parts and publishes at most every 50 ms (`src/host/chat-state.ts`); derived values use `computed` with
 // equality and lists are keyed, so a streamed word reaches only its own text view.
-import { computed, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, View } from "nsh";
+import { cleanup, computed, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { streaming } from "../ui/motion";
@@ -16,6 +16,8 @@ import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
 import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { isAgent } from "../host/agents";
+import type { AgentMessage } from "../host/messages";
+import { queries } from "../host/queries";
 import { followLink } from "../app/links";
 import { display, followUp } from "../theme/preferences";
 import { floats, material } from "../ui/material";
@@ -29,13 +31,14 @@ import { foldTurn } from "./fold";
 import { PendingSteers, Prompt } from "./message";
 import { conversationPosition, follow, railed } from "./position";
 import { QueueBar } from "./queue";
-import { ToolScope } from "./scope";
+import { ToolScope, useChatLease } from "./scope";
 import { SubagentBar } from "./subagents";
 import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { type SendIntent } from "../composer/send-controls";
+import type { RecallPrompt } from "../composer/recall";
 import { type ModelCatalog, modelCatalog } from "../composer/models";
 import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
@@ -56,10 +59,66 @@ const bottom = 16;
 const between = 32;
 
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((text, index) => text === b[index]);
+const sameMessages = (a: readonly AgentMessage[], b: readonly AgentMessage[]) => a.length === b.length && a.every((message, index) => message === b[index]);
 
 export function Conversation(props: { host: Host; id: string }) {
+  useChatLease(() => props.host, () => props.id);
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
+  const earlier = signal<{ messages: AgentMessage[]; before?: number }>();
+  const indexed = signal<{ prompts: { id: string; recall: RecallPrompt }[]; before?: number }>();
+  const loadingEarlier = signal(false);
+  const earlierError = signal<string>();
+  const recentBefore = () => props.host.historyBefore?.(props.id);
+  const beforeEarlier = () => {
+    const loaded = earlier();
+    return loaded ? loaded.before : recentBefore();
+  };
+  // A paired host's recent window can move forward when a turn starts. Keep any already-viewed
+  // older pages continuous across overlapping windows and reset them if reconnect skips a gap.
+  let previous: { messages: AgentMessage[]; before?: number } | undefined;
+  effect(() => {
+    const next = { messages: messages(), before: recentBefore() };
+    const was = previous;
+    previous = next;
+    if (was && was.before !== next.before) indexed.set(undefined);
+    const loaded = untracked(earlier);
+    if (!loaded || !was || was.before === next.before) return;
+    const overlap = was.messages.findIndex((message) => message.id === next.messages[0]?.id);
+    if (overlap < 0 || next.before === undefined) earlier.set(undefined);
+    else if (overlap > 0) earlier.set({ ...loaded, messages: [...loaded.messages, ...was.messages.slice(0, overlap)] });
+  });
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  async function loadEarlier() {
+    const before = beforeEarlier();
+    const host = props.host;
+    const id = props.id;
+    if (before === undefined || !host.history || loadingEarlier()) return;
+    loadingEarlier.set(true);
+    earlierError.set(undefined);
+    try {
+      const page = await host.history(id, before);
+      if (disposed || props.host !== host || props.id !== id || beforeEarlier() !== before) return;
+      earlier.set({ messages: [...page.messages, ...(earlier()?.messages ?? [])], before: page.before });
+    } catch (error) {
+      if (!disposed) earlierError.set(messageOf(error));
+    } finally {
+      if (!disposed) loadingEarlier.set(false);
+    }
+  }
+  // Keep fetched pages in the viewport only. The live SDK chat sees its own recent messages.
+  const recentIds = computed(() => messages().map(({ id }) => id), { equals: sameStrings });
+  const olderRows = computed(() => {
+    const old = earlier()?.messages;
+    if (!old?.length) return old;
+    const liveIds = new Set(recentIds());
+    return old.filter(({ id }) => !liveIds.has(id));
+  }, { equals: (a, b) => a === b || (!!a && !!b && sameMessages(a, b)) });
+  const transcript = computed(() => {
+    const older = olderRows();
+    return older?.length ? [...older, ...messages()] : messages();
+  });
   const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
   const busy = computed(() => turnBusy(chat().status));
   // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
@@ -67,16 +126,46 @@ export function Conversation(props: { host: Host; id: string }) {
   // Whether the room around the conversation is compact (its Region's, else the window's): summaries say less.
   const inCompact = compact();
   const started = computed(() => messages().length > 0);
-  const turns = computed<Turn[]>((before) => turnsOf(messages(), before), { equals: sameTurns });
-  const prompts = computed(() => turns().map((turn) => textOf(turn.messages[0])), { equals: sameStrings });
-  const history = computed(() => messages().flatMap((message) => (message.role === "user" ? [textOf(message)] : [])), { equals: sameStrings });
+  const turns = computed<Turn[]>((before) => turnsOf(transcript(), before), { equals: sameTurns });
+  const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
+  const heads = computed(() => turns().map(({ messages }) => messages[0]), { equals: sameMessages });
+  const prompts = computed(() => heads().map(textOf), { equals: sameStrings });
+  let readingPrompts: Promise<void> | undefined;
+  const promptBefore = () => {
+    const window = beforeEarlier();
+    const page = indexed();
+    if (window === undefined || (page && page.before === undefined)) return;
+    return page?.before === undefined ? window : Math.min(window, page.before);
+  };
+  function loadEarlierPrompts() {
+    const host = props.host;
+    const id = props.id;
+    const before = promptBefore();
+    if (!host.prompts || !host.prompt || before === undefined) return Promise.resolve();
+    return readingPrompts ??= host.prompts(id, before).then((page) => {
+      if (disposed || props.host !== host || props.id !== id || promptBefore() !== before) return;
+      const prompts = [...page.rows].reverse().map(({ id: message }) => ({ id: message, recall: { text: () => host.prompt!(id, message) } }));
+      indexed.set({ prompts: [...prompts, ...(indexed()?.prompts ?? [])], before: page.before });
+    }).finally(() => { readingPrompts = undefined; });
+  }
+  const history = computed<RecallPrompt[]>(() => {
+    const users = heads().filter((message) => message.role === "user");
+    const ids = new Set(users.map(({ id }) => id));
+    return [...(indexed()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users.map(textOf)];
+  }, { equals: (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]) });
   // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
   const lastKey = computed(() => turns().at(-1)?.key);
-  const railTurns = computed(() => turns().map((turn, index) => ({ key: turn.key, text: prompts()[index] })), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick.key === b[index].key && tick.text === b[index].text) });
+  const railTurns = computed(() => turnKeys().map((key, index) => ({ key, text: prompts()[index] })), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick.key === b[index].key && tick.text === b[index].text) });
 
   const agent = (): Agent => info()?.agent ?? defaultAgent;
   const catalog = modelCatalog(() => props.host, agent);
   const workspace = () => info()?.workspace ?? props.host.home;
+  const discoveredOptions = queries.composerOptions(() => {
+    const session = info();
+    return props.host.scopedHarnessOptions && session && !session.nativeOptions && agents[session.agent].harness.discoverOptions && !catalog.issues()[session.agent]
+      ? [props.host, session.agent, session.workspace, session.model ?? "", session.id]
+      : undefined;
+  });
   let selecting = false;
   const choose = (next: Agent, model: string) => {
     if (selecting) return;
@@ -86,7 +175,7 @@ export function Conversation(props: { host: Host; id: string }) {
     void selectRun(props.host, props.id, next, model).catch((error) => sender.fail(messageOf(error))).finally(() => { selecting = false; });
   };
 
-  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: () => turns().length });
+  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys });
   const seconds = turnClock(messages, busy);
   const floating = () => started() && floats;
   const dock = signal(0);
@@ -156,6 +245,19 @@ export function Conversation(props: { host: Host; id: string }) {
             maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() }}
             estimatedItemSize={240}
             onScroll={position.onScroll}
+            header={() => <If when={beforeEarlier() !== undefined}>
+              <View class="items-center gap-1">
+                <Button
+                  accessibilityLabel="Load earlier messages"
+                  disabled={loadingEarlier()}
+                  onPress={() => void loadEarlier()}
+                  class={`${small} items-center justify-center rounded-full px-3 ${hover("hover:bg-accent")} ${focusRing}`}
+                >
+                  <Text class="text-sm text-muted-foreground">{loadingEarlier() ? "Loading earlier messages…" : earlierError() ? "Retry loading earlier messages" : "Load earlier messages"}</Text>
+                </Button>
+                <If when={earlierError()}>{(error) => <Text class="text-xs text-muted-foreground">{error()}</Text>}</If>
+              </View>
+            </If>}
             scrollEventThrottle={50}
             keyboardDismissMode={conventions.keyboardDismiss}
             contentStyle={{ paddingTop: top, paddingBottom: under(), gap: between }}
@@ -165,26 +267,28 @@ export function Conversation(props: { host: Host; id: string }) {
           >
             {(turn, index) => {
               const last = () => turn().key === lastKey();
+              const rowScope = { ...scope, rowMessages: () => turn().messages };
               return (
-                <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
-                  <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
-                  <TurnReply
-                    turn={turn()}
-                    live={busy() && last()}
-                    waiting={!!info()?.waiting}
-                    seconds={last() ? seconds() : 0}
-                    hold={busy() && last() && !position.following()}
-                    modelName={modelName()}
-                    compact={inCompact()}
-                    onHide={() => position.reveal(index())}
-                    onApprove={approve}
-                    onLink={followIn}
-                  />
-                  <If when={!busy() && last() ? chat().error : undefined}>
-                    {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
-                  </If>
-                  <PendingSteers messages={turn().messages} live={busy() && last()} />
-                </View>
+                <ToolScope.Provider value={rowScope}>
+                  <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
+                    <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
+                    <TurnReply
+                      turn={turn()}
+                      live={busy() && last()}
+                      waiting={!!info()?.waiting}
+                      seconds={last() ? seconds() : 0}
+                      modelName={modelName()}
+                      compact={inCompact()}
+                      onHide={() => position.reveal(index())}
+                      onApprove={approve}
+                      onLink={followIn}
+                    />
+                    <If when={!busy() && last() ? chat().error : undefined}>
+                      {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
+                    </If>
+                    <PendingSteers messages={turn().messages} live={busy() && last()} />
+                  </View>
+                </ToolScope.Provider>
               );
             }}
           </List>
@@ -239,12 +343,13 @@ export function Conversation(props: { host: Host; id: string }) {
             busy={busy()}
             disabled={sender.blocked()}
             history={history()}
+            loadEarlierPrompts={props.host.prompts && props.host.prompt && promptBefore() !== undefined ? loadEarlierPrompts : undefined}
             model={{ catalog: catalog(), agent: agent(), model: info()?.model, lockedAgent: busy() ? agent() : undefined, onChange: choose, agentIssues: catalog.picker(), loadModels: catalog.load }}
             effort={agents[agent()].harness.supportsEffort ? {
               value: info()?.effort ?? "provider-default",
               onChange: (effort) => void props.host.setEffort(props.id, effort).catch((error) => sender.fail(messageOf(error))),
             } : undefined}
-            nativeOptions={info()?.nativeOptions}
+            nativeOptions={info()?.nativeOptions ?? discoveredOptions()}
             onNativeOption={(id, value) => void props.host.setHarnessOption(props.id, id, value).catch((error) => sender.fail(messageOf(error)))}
             permission={permissionOf(props.host, props.id, info())}
             docked={started()}

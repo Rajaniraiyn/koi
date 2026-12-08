@@ -15,9 +15,8 @@ test("a reply streams in, its tool asks for approval, and its result replaces th
   await app.waitFor("role:button[Stop]", { state: "gone" });
   expect(app.shows("role:button[Dictate]")).toBe(true);
   expect(app.shows("role:button[Allow]")).toBe(false);
-  // Done, the call folds into the turn's summary; opened, its row opens to the command's output.
-  expect(app.shows("role:button[ls]")).toBe(false);
-  await app.press("role:button[/^Worked/]");
+  // The settled call stays where it ran, and its row opens to the command's output.
+  await app.waitFor("role:button[ls]");
   await app.press("role:button[ls]");
   await app.waitFor("label:Command output");
   // An idle session can browse other harnesses after its first turn.

@@ -50,6 +50,13 @@ const scripted = defineHarness("scripted", (start) => ({
       finish();
       return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
     }
+    if (promptContent(options.prompt) === "/output") {
+      call(emit, "long-output", "bash", { command: "print long output" }, { result: {
+        stdout: Array.from({ length: 100 }, (_, index) => `Output line ${index + 1}`).join("\n"), stderr: "", interrupted: false,
+      }, isError: false });
+      finish();
+      return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+    }
     words(emit, "t0", "I'll look at the config loader first.");
     plan(emit, "p1", 0);
     read(emit, "r1", "src/config.ts");

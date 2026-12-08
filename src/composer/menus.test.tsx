@@ -1,27 +1,84 @@
 import { type App, expect, open, test } from "nsh/test";
 
-test("reasoning effort uses a select and keeps typing in the compose field after a choice", async () => {
+test("reasoning effort lives in the model picker and keeps typing in the compose field after closing", async () => {
   const app = await open("./composer.preview.tsx", { platform: "linux", width: 1000, height: 1000 });
-  const effort = "label:Mentions >> label:Reasoning effort";
   await app.press("label:Mentions >> label:Prompt");
-  await app.press(effort);
-  await app.waitFor("role:option[High]");
-  await app.press("role:option[High]");
-  await app.waitFor(`${effort} >> text:High`);
+  await app.press("label:Mentions >> role:button[Model]");
+  await app.waitFor("id:model-effort");
+  const rail = app.layout("role:button[Codex]")!;
+  const model = app.layout("role:option[Opus 4.7]")!;
+  const slider = app.layout("id:model-effort")!;
+  expect(slider.x).toBeGreaterThan(rail.x + rail.width);
+  expect(slider.width).toBeLessThanOrEqual(256);
+  expect(Math.abs(slider.x + slider.width / 2 - (model.x + model.width / 2))).toBeLessThan(2);
+  await app.press("role:button[Codex]");
+  await app.waitFor("id:model-effort", { state: "gone" });
+  await app.press("role:button[Claude Code]");
+  await chooseHighestEffort(app);
+  await app.waitFor("label:Models >> text:High");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Models", { state: "gone" });
   await app.keyboard.press("x");
   await app.waitFor("text:Draft: x");
 });
 
-test("an empty phone composer stays open while choosing reasoning effort", async () => {
+async function chooseHighestEffort(app: App) {
+  const thumb = "label:Models >> label:Reasoning effort: Harness default";
+  const track = "label:Models >> id:model-effort";
+  await app.waitFor(thumb);
+  await app.drag(thumb, { x: app.layout(track)!.width - 32, y: 0 });
+}
+
+test("the phone model sheet snaps to and saves each model's advertised effort choices", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "android" });
-  const effort = "label:Reasoning effort";
   await app.press("label:Prompt >> nth=0");
-  await app.press(effort);
-  await app.waitFor("role:option[High]");
-  await app.press("role:option[High]");
-  await app.waitFor("role:option[High]", { state: "gone" });
-  if (!app.shows(effort)) await app.press("label:Prompt >> nth=0");
-  await app.waitFor(`${effort} >> text:High`);
+  await app.press("role:button[Model]");
+  const slider = "label:Models >> id:model-effort >> role:adjustable";
+  await chooseHighestEffort(app);
+  await app.waitFor("label:Models >> text:High");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Models", { state: "gone" });
+  await inUse(app);
+  await app.press("role:button[Model]");
+  await app.waitFor("label:Models >> text:High");
+  await app.press("label:Models >> role:menuitemradio[Sonnet 5.5]");
+  await app.waitFor("role:button[Model] >> text:Sonnet 5.5");
+  await inUse(app);
+  await app.press("role:button[Model]");
+  await chooseHighestEffort(app);
+  await app.waitFor("label:Models >> text:Low");
+  await app.press("label:Models >> role:button[Older Claude Code models]");
+  await app.press("label:Models >> role:menuitemradio[Opus 4.7]");
+  await app.waitFor("role:button[Model] >> text:Opus 4.7");
+  await inUse(app);
+  await app.press("role:button[Model]");
+  await app.waitFor("label:Models >> text:Select model");
+  expect(app.shows(slider)).toBe(false);
+});
+
+test("a runtime boolean option stays a switch inside the composer picker", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "linux", width: 1000, height: 1000 });
+  const toggle = "label:Include logs >> role:switch[Include logs]";
+  await app.press("label:Mentions >> role:button[Include logs]");
+  await app.waitFor(toggle);
+  await app.press(toggle);
+  await app.waitUntil(() => app.accessibility(toggle)?.checked === "true");
+  expect(app.shows("role:menuitemradio[On]")).toBe(false);
+});
+
+test("advertised runtime mode and model effort use dedicated composer controls with native values", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "linux", width: 840, height: 680, host: { params: { advertisedControls: true } } });
+  await app.press("label:Mode: Build");
+  await app.press("role:menuitemradio[Plan]");
+  await app.waitFor("label:Mode: Plan");
+  expect(app.shows("label:Harness controls")).toBe(false);
+  await app.press("role:button[Model]");
+  await app.waitFor("role:option[Example One]");
+  await app.waitFor("label:Models >> text:Runtime Models");
+  const thumb = "label:Models >> label:Thinking: Default";
+  await app.waitFor(thumb);
+  await app.drag(thumb, { x: app.layout("id:model-effort")!.width - 32, y: 0 });
+  await app.waitFor("label:Models >> label:Thinking: Extended");
 });
 
 /** In a compact room the composer rests as a pill without its chips: focusing its text grows it into the card. */

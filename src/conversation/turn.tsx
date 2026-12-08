@@ -1,12 +1,6 @@
-// A turn's reply, folded (`fold.ts`): per section a summary row that opens its log, the words and calls shown either
-// way, and the live tail; then a footer with the files the turn changed and what it used. Open states live in the
-// disclosure store, by section key, so they survive the list reusing this cell and the session going off screen.
-//
-// Motion: the log opens and closes with `Collapsible`'s reveal (a spring, at once with reduced motion, and at once when a
-// keyboard command flips it: `reveals`) and the chevron swaps with it; the summary's words change in place (each second
-// while live: no motion, and no live region).
+// Render the turn in time order. Its activity disclosure is keyed by section, so recycled rows keep the user's choice.
 import { computed, Text, View } from "nsh";
-import { Button as Pressable, Collapsible, TextView } from "nsh/base";
+import { Button as Pressable, Collapsible } from "nsh/base";
 import { ChevronDown, ChevronRight, FileDiff, ListChecks, ListTodo } from "nsh-icon-lucide";
 import type { AgentMessage } from "../host/messages";
 import { openPanel } from "../panels";
@@ -27,7 +21,7 @@ import { ToolScope } from "./scope";
 import { type Plan, summaryOf, TodoList } from "./todos";
 import type { Turn } from "./turns";
 import { type ModelName, TurnUsage, usageOf } from "./usage";
-import { StepRow, thought } from "./work";
+import { StepRow } from "./work";
 
 /** Log items from which its end gets a "Hide steps" button too. */
 const longLog = 12;
@@ -55,8 +49,8 @@ function PlanRow(props: { plan: Plan; id: string }) {
   );
 }
 
-/** An item: a step's row, or the plan's; words are the reply's when `shown`, else interim words, quieter. */
-function ItemView(props: { item: Item; shown?: boolean } & Handlers) {
+/** An item: a step's row, or the plan's; narration keeps the same presentation throughout the turn. */
+function ItemView(props: { item: Item } & Handlers) {
   const step = () => (props.item.kind === "step" ? props.item : undefined);
   const plan = () => (props.item.kind === "plan" ? props.item : undefined);
   const words = () => (props.item.kind === "text" ? props.item : undefined);
@@ -67,20 +61,7 @@ function ItemView(props: { item: Item; shown?: boolean } & Handlers) {
         <If
           when={plan()}
           else={
-            <If when={words()}>
-              {(said) => (
-                <If
-                  when={props.shown}
-                  else={
-                    <View class="py-1">
-                      <TextView selectable onLinkPress={({ url }) => props.onLink?.(url)} markdown={said().text} options={{ streaming: said().streaming }} classes={thought} />
-                    </View>
-                  }
-                >
-                  <Words words={said()} onLink={props.onLink} />
-                </If>
-              )}
-            </If>
+            <If when={words()}>{(said) => <Words words={said()} onLink={props.onLink} />}</If>
           }
         >
           {(each) => <PlanRow plan={each().plan} id={each().key} />}
@@ -100,14 +81,14 @@ function BlockView(props: { block: Block; open: boolean; built: boolean; after: 
   const log = () => (props.block.kind === "log" ? props.block.items : undefined);
   const item = () => (props.block.kind === "shown" ? props.block.item : undefined);
   return (
-    <If when={log()} else={<If when={item()}>{(shown) => <View class={props.after ? "pt-3" : ""}><ItemView item={shown()} shown onApprove={props.onApprove} onLink={props.onLink} /></View>}</If>}>
+    <If when={log()} else={<If when={item()}>{(shown) => <View class={props.after ? "pt-2" : ""}><ItemView item={shown()} onApprove={props.onApprove} onLink={props.onLink} /></View>}</If>}>
       {(items) => (
         <Collapsible
           reveal={reveals()}
           open={props.open}
           content={
             <If when={props.built}>
-              <View class={props.after ? "pt-3" : ""}>
+              <View class={props.after ? "pt-2" : ""}>
                 <Each of={items()} key={(each) => each.key}>
                   {(each) => <ItemView item={each()} onApprove={props.onApprove} onLink={props.onLink} />}
                 </Each>
@@ -141,7 +122,7 @@ function SummaryFace(props: { summary: Summary; live: boolean; open: boolean; op
 
 /**
  * One section: its steer, its summary row (with a log to open, or while live as the working line), its blocks, then
- * while live and closed the tail, and while open with a long log a "Hide steps" at its end. Keyed by section, so the
+ * while open with a long log a "Hide steps" at its end. Keyed by section, so the
  * list reusing the cell for another turn makes a new one. `compact` keeps the summary to what matters most.
  */
 function SectionView(props: { section: Section; live: boolean; waiting: boolean; seconds: number; durationMs?: number; compact: boolean; onHide: () => void } & Handlers) {
@@ -155,8 +136,6 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
   const summary = () =>
     summaryLine(props.section.facts, { first: props.section.first, live: props.live, waiting: props.waiting, seconds: props.seconds, durationMs: props.durationMs, compact: props.compact });
   const head = () => opens() || props.live;
-  const firstShown = () => props.section.blocks.findIndex((block) => block.kind === "shown");
-  const tail = () => (props.live && !open() ? props.section.tail : []);
   return (
     <View>
       <If when={props.section.steer}>{(steer) => <View class="pt-3 pb-3"><Bubble text={steer().text} /></View>}</If>
@@ -182,17 +161,9 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
       </If>
       <Each of={props.section.blocks} key={(block) => block.key}>
         {(block, index) => (
-          <BlockView block={block()} open={open()} built={built()} after={block().kind === "log" ? false : head() || index() > firstShown()} onApprove={props.onApprove} onLink={props.onLink} />
+          <BlockView block={block()} open={open()} built={built()} after={head() || index() > 0} onApprove={props.onApprove} onLink={props.onLink} />
         )}
       </Each>
-      <If when={tail().length}>
-        {/* Says the step under way, not the seconds. */}
-        <View accessibilityLiveRegion="polite" class={firstShown() < 0 ? "" : "pt-2"}>
-          <Each of={tail()} key="index">
-            {(each) => <ItemView item={each()} onApprove={props.onApprove} onLink={props.onLink} />}
-          </Each>
-        </View>
-      </If>
       <If when={open() && props.section.logged > longLog}>
         <View class="pt-2">
           <Button label="Hide steps" variant="ghost" onPress={() => {
@@ -233,17 +204,15 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
 }
 
 /**
- * The agent's half of a turn. `live` while it runs (`waiting` on the user), `seconds` into it; `hold` while the reader is
- * up in it, off the end, so its words do not fold away under them (`foldTurn`). `onHide` puts the
+ * The agent's half of a turn. `onHide` puts the
  * turn's top in view as a long log closes from its end. `compact` is for little room: plug the conversation's
  * `compact()` from `src/ui/space.tsx` in here once it lands (regular until then).
  */
-export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; hold?: boolean; modelName?: ModelName; onHide: () => void; compact?: boolean } & Handlers) {
+export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; modelName?: ModelName; onHide: () => void; compact?: boolean } & Handlers) {
   const replies = computed(() => props.turn.messages.filter((message) => message.role !== "user"), {
     equals: (a, b) => a.length === b.length && a.every((message, index) => message === b[index]),
   });
-  // `hold` is read only while live, so the reader's scrolling reaches no finished turn's fold.
-  const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, hold: props.live && props.hold, showReasoning: display().showReasoning }, before));
+  const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, showReasoning: display().showReasoning }, before));
   const metadata = () => replies().findLast((message) => message.metadata)?.metadata;
   const usage = () => !!usageOf(metadata(), props.modelName);
   const footer = () => !props.live && (fold().files.count > 0 || usage());

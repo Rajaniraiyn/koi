@@ -37,6 +37,7 @@ export function Row(props: {
       onPress={() => props.onToggle?.()}
       disabled={!props.detail}
       accessibilityLabel={props.title}
+      accessibilityState={props.detail ? { expanded: !!props.open } : undefined}
       class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
     >
       <If when={!props.running} else={<Spinner size={iconSize.inline} />}>

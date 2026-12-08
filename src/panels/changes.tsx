@@ -4,6 +4,7 @@ import { ownWidths } from "../ui/space";
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ChevronDown, ChevronRight, FileDiff, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
+import { useChatLease } from "../conversation/scope";
 import { busy as turnBusy, type ChangedFile, type Changes, type Host } from "../host";
 import { patchFiles } from "../host/files";
 import { queries } from "../host/queries";
@@ -111,6 +112,7 @@ export function turnPatch(parts: AgentPart[], workspace: string) {
 }
 
 export function ChangesPanel(props: PanelProps<ChangesData>) {
+  useChatLease(() => props.host, () => props.panel.turn ? props.session : undefined);
   const info = () => props.host.sessions().find((session) => session.id === props.session);
   // Own values: the session list changes far more often than these.
   const workspace = computed(() => props.workspace);

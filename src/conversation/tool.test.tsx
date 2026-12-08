@@ -9,8 +9,6 @@ const run = async (prompt: string) => {
   await app.type("label:Prompt", prompt);
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  // The calls fold into the turn's summary: open it.
-  await app.press("role:button[/^Worked/]");
   return app;
 };
 /** No text shows a result's data: no serialized JSON, no `[object Object]`. */
@@ -80,7 +78,6 @@ test("on a narrow phone a turn's summary and its rows' titles stay one line, cut
   await app.press("role:button[Send]");
   const summary = "role:button[/^Worked/]";
   await app.waitFor(summary);
-  await app.press(summary);
   await app.waitFor("text:Search the web: nsh terminal");
   // The thread's padding is 16 on each side.
   for (const title of ["text:/^Worked/", "text:Search the web: nsh terminal", "text:Fetch https://example.com", "text:Search “TODO”"]) {

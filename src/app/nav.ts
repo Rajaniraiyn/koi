@@ -17,7 +17,7 @@ import { closeDrawer } from "../ui/sidebar-layout";
 import { stacked } from "../ui/space";
 
 /** Settings pages, including the harness directory and individual harness details. */
-export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "devices" | "keyboard" | "about";
+export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "devices" | "keyboard" | "usage" | "about";
 /** The page Settings shows beside its list of pages (its window, or its page where there is room for both). */
 export const settingsSection = signal<SettingsSection>("general");
 

@@ -21,22 +21,28 @@ const finished = async (options?: { width?: number; platform?: "macos" | "androi
   return app;
 };
 
-test("while it works the steps fold under a working line; the approval and the words before it stay out", async () => {
+test("work and narration stay in order as the turn settles; collapse hides the steps only", async () => {
   const app = await start();
-  // Collapsed: the summary, the approval's call with its reason, no reads or plan.
   await app.waitFor("role:button[/^Waiting for you · 4 steps · 1 failed$/]");
-  expect(app.accessibility(summary)?.expanded).toBe(false);
+  expect(app.accessibility(summary)?.expanded).toBe(true);
   expect(app.accessibility(summary)?.busy).toBe(true);
-  expect(app.shows("text:Now the tests, which need to run a command.")).toBe(true);
-  expect(app.shows("text:bun test config")).toBe(true);
-  expect(app.shows("role:button[Read src/config.ts]")).toBe(false);
-  expect(app.shows("text:I'll look at the config loader first.")).toBe(false);
-  // Allowed, the call folds too, and the answer shows under the summary.
+  const intro = app.layout("text:I'll look at the config loader first.");
+  const read = app.layout("role:button[Read src/config.ts]");
+  const explanation = app.layout("text:Now the tests, which need to run a command.");
+  if (!intro || !read || !explanation) throw new Error("no timeline layout");
+  expect(intro.y).toBeLessThan(read.y);
+  expect(read.y).toBeLessThan(explanation.y);
+
+  await app.press(summary);
+  await app.waitFor("role:button[Read src/config.ts]", { state: "gone" });
+  expect(app.shows("role:button[Allow]")).toBe(true);
   await app.keyboard.press("mod+enter");
   await app.waitFor(answer);
-  await app.waitFor("role:button[/^Worked(?: for \\d+s)? · 5 steps · 1 failed$/]");
+  await app.waitFor("role:button[/^Worked(?: for \d+s)? · 5 steps · 1 failed$/]");
+  expect(app.accessibility(summary)?.expanded).toBe(false);
   expect(app.shows("role:button[bun test config]")).toBe(false);
-  expect(app.shows("text:Now the tests, which need to run a command.")).toBe(false);
+  expect(app.shows("text:Now the tests, which need to run a command.")).toBe(true);
+  expect(app.shows("text:I'll look at the config loader first.")).toBe(true);
 });
 
 test("a call's row keeps its place sideways from its approval card to the log it folds into", async () => {
@@ -45,7 +51,6 @@ test("a call's row keeps its place sideways from its approval card to the log it
   const asked = app.layout(call);
   await app.press("role:button[Allow]");
   await app.waitFor("role:button[Stop]", { state: "gone" });
-  await app.press(summary);
   await app.waitFor("role:button[Read src/config.ts]");
   const logged = app.layout(call);
   const read = app.layout("role:button[Read src/config.ts]");
@@ -60,7 +65,6 @@ test("a finished turn opens into its steps, one plan among them, and closes agai
   // The footer: the file it changed, and what it used.
   await app.waitFor("text:1 file changed");
   expect(app.shows("text:/^12\\.4k tokens · \\$0\\.08/")).toBe(true);
-  await app.press(summary);
   await app.waitFor("role:button[Read src/config.ts]");
   expect(app.accessibility(summary)?.expanded).toBe(true);
   // Interim words, the failed edit's message, the plan once (closed: the live plan is over the composer).
@@ -77,7 +81,6 @@ test("a finished turn opens into its steps, one plan among them, and closes agai
 
 test("an opened turn stays open across a session switch, and a row's detail with it", async () => {
   const app = await finished();
-  await app.press(summary);
   await app.press("role:button[bun test config]");
   await app.waitFor("label:Command output");
   await app.press("role:button[Second]");
@@ -94,17 +97,17 @@ test("a turn of words alone has no summary; Mod+Alt+E opens and closes the turn 
   await app.waitFor("text:/^Yes: the loader reads/");
   await app.waitFor("role:button[Stop]", { state: "gone" });
   expect(app.count(summary)).toBe(1);
-  // The turn being read has no steps: the shortcut opens the nearest one above that has.
-  await app.keyboard.press("mod+alt+e");
-  await app.waitFor("role:button[Read src/config.ts]");
+  // The turn being read has no steps: the shortcut toggles the nearest one above that has.
   await app.keyboard.press("mod+alt+e");
   await app.waitFor("role:button[Read src/config.ts]", { state: "gone" });
+  await app.keyboard.press("mod+alt+e");
+  await app.waitFor("role:button[Read src/config.ts]");
 });
 
 test("narrow or wide, the turn folds the same way", async () => {
   for (const width of [390, 1400]) {
     const app = await finished({ width });
-    expect([width, app.count(summary), app.shows(answer), app.shows("role:button[Read src/config.ts]")]).toEqual([width, 1, true, false]);
+    expect([width, app.count(summary), app.shows(answer), app.shows("role:button[Read src/config.ts]")]).toEqual([width, 1, true, true]);
     const box = app.layout(summary);
     if (!box) throw new Error("no summary");
     expect([width, box.x + box.width <= width - 16]).toEqual([width, true]);
@@ -117,10 +120,40 @@ test("a long log ends in Hide steps, which closes it", async () => {
   await app.type("label:Prompt", "/long");
   await app.press("role:button[Send]");
   await app.waitFor("text:Read them all.");
-  await app.press("role:button[/^Worked(?: for \\d+s)? · 14 steps$/]");
+
   await app.waitFor("role:button[Hide steps]");
   await app.press("role:button[Hide steps]");
   await app.waitFor("role:button[Read src/file0.ts]", { state: "gone" });
   expect(app.accessibility(summary)?.expanded).toBe(false);
   expect(app.shows("role:button[Hide steps]")).toBe(false);
+});
+
+test("expanded command output scrolls inside its capped card", async () => {
+  const cases = [
+    { platform: "macos", wrapLines: false },
+    { platform: "android", wrapLines: false },
+    { platform: "android", wrapLines: true },
+  ] as const;
+  for (const { platform, wrapLines } of cases) {
+    const app = await open("./fold.preview.tsx", { platform, height: 1200, storage: { preferences: JSON.stringify({ wrapLines }) } });
+    await app.waitFor("label:Prompt");
+    await app.type("label:Prompt", "/output");
+    await app.press("role:button[Send]");
+    await app.waitFor("role:button[print long output]");
+    await app.press("role:button[print long output]");
+    const box = "id:command-output-scroll";
+    const output = "label:Command output";
+    await app.waitFor(output);
+    const viewport = app.layout(box);
+    const before = app.layout(output);
+    if (!viewport || !before) throw new Error("no output layout");
+    expect(viewport.height).toBeLessThanOrEqual(240);
+    expect(before.height).toBeGreaterThan(viewport.height);
+    await app.scroll(box, 250);
+    const after = app.layout(output);
+    const stayed = app.layout(box);
+    if (!after || !stayed) throw new Error("no scrolled output layout");
+    expect(after.y).toBeLessThan(before.y);
+    expect(stayed.y).toBe(viewport.y);
+  }
 });

@@ -5,6 +5,7 @@
 import { effect, keymap } from "nsh";
 import { Toolbar } from "nsh/base";
 import type { ApprovalDecision } from "../host";
+import type { Approval } from "../harness/approval";
 import { approvalKeys, holdApproval } from "../lib/approval";
 import { Button, inDialogOrder } from "../ui/button";
 import { feedback } from "../ui/feedback";
@@ -18,24 +19,25 @@ const answers: { decision: ApprovalDecision; label: string; variant: "secondary"
   { decision: "allow", label: "Allow", variant: "primary", shortcut: approvalKeys.allow },
 ] as const);
 
-export function ApprovalBar(props: { id: string; onApprove: Approve; allowSession?: boolean }) {
+export function ApprovalBar(props: { id: string; onApprove: Approve; approval: Approval }) {
   effect(() => {
     const id = props.id;
     const deny = () => props.onApprove(id, "deny");
-    const unbind = [
-      keymap.bind(approvalKeys.allow, () => props.onApprove(id, "allow"), { when: "always", overFocused: true }),
-      keymap.bind(approvalKeys.deny, deny, { when: "always" }),
-    ];
-    const release = holdApproval(deny);
+    const allow = props.approval.decisions.includes("allow") ? () => props.onApprove(id, "allow") : () => {};
+    const refuse = props.approval.decisions.includes("deny") ? deny : () => {};
+    const unbindAllow = keymap.bind(approvalKeys.allow, allow, { when: "always", overFocused: true });
+    const unbindRefuse = keymap.bind(approvalKeys.deny, refuse, { when: "always" });
+    const release = holdApproval(refuse);
     return () => {
-      unbind.forEach((off) => off());
+      unbindAllow();
+      unbindRefuse();
       release();
     };
   });
   return (
     <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">
-      <Each of={props.allowSession === false ? answers.filter(({ decision }) => decision !== "allow-session") : answers} key={(answer) => answer.decision}>
-        {(answer) => <Button label={answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => (props.onApprove(props.id, answer().decision), feedback.approvalAnswered(answer().decision !== "deny"))} />}
+      <Each of={answers.filter(({ decision }) => props.approval.decisions.includes(decision))} key={(answer) => answer.decision}>
+        {(answer) => <Button label={answer().decision === "deny" && props.approval.cancel ? "Cancel" : answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => (props.onApprove(props.id, answer().decision), feedback.approvalAnswered(answer().decision !== "deny"))} />}
       </Each>
     </Toolbar>
   );

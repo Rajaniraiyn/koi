@@ -101,7 +101,7 @@ export function QueueBar(props: { host: Host; session: string; busy: boolean; on
       <Surface kind="bar" accessibilityLabel="Queue" accessibilityLiveRegion="polite" class="mx-1 rounded-(--radius) py-1">
         <View class="flex-row items-center gap-2 px-3 py-0.5">
           <Text class="text-xs font-medium text-muted-foreground">{queue().length === 1 ? "1 queued" : `${queue().length} queued`}</Text>
-          <Text class="shrink text-xs text-faint">{props.busy ? "· sends when the agent finishes" : "· waiting: the last turn did not finish"}</Text>
+          <Text class="shrink text-xs text-faint">{props.busy ? "· sends when the agent finishes" : "· waiting to send"}</Text>
         </View>
         <Each of={rows()} key={(prompt) => prompt.id}>
           {(prompt, index) => (

@@ -5,7 +5,7 @@
 // scrim, Back and Escape close it. Android's sheets are opaque, Material's surface container (a sheet's popup draws no
 // backdrop blur there, so the translucent material would show the page through it); elsewhere it is the sheet
 // material. In a wide room it is no wider than Material's sheets (640), centered, rather than a strip across the window.
-import { context, effect, keymap } from "nsh";
+import { cleanup, context, effect, keymap, safeArea, signal, type Signal, windowSize } from "nsh";
 import { Sheet, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { opaqueSheets } from "../lib/traits";
@@ -23,6 +23,14 @@ const surface = () => (opaqueSheets ? { class: "bg-popover", style: undefined } 
  */
 export const SheetHost = context<((open: boolean) => void) | undefined>(undefined);
 
+// A composer's native modals hand off after the first one's exit. Each sheet keeps its own content and measurement.
+const owners = new WeakMap<(open: boolean) => void, Signal<symbol | undefined>>();
+function ownerOf(host: (open: boolean) => void) {
+  let owner = owners.get(host);
+  if (!owner) owners.set(host, owner = signal<symbol>());
+  return owner;
+}
+
 export function BottomSheet(props: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,21 +44,43 @@ export function BottomSheet(props: {
   children: JSX.Element;
 }) {
   const host = SheetHost();
+  const owner = host && ownerOf(host);
+  const id = Symbol();
+  const mine = () => owner?.() === id;
+  const shown = () => props.open && (!owner || mine());
+  const release = () => {
+    if (mine()) owner?.set(undefined);
+  };
+  cleanup(release);
   effect(() => {
-    if (!props.open || !host) return;
+    if (props.open && owner?.() === undefined) owner?.set(id);
+  });
+  effect(() => {
+    if (props.open || !mine()) return;
+    // A sheet cancelled before its first layout can go away without a native close event.
+    // NSH caps a native exit at two seconds.
+    const timeout = setTimeout(release, 2100);
+    return () => clearTimeout(timeout);
+  });
+  effect(() => {
+    if (!host || !(props.open || mine())) return;
     host(true);
     return () => host(false);
   });
   // The newest binding of a key runs first, so Escape closes the sheet ahead of the composer's (which would deny an
   // approval waiting under it).
   effect(() => {
-    if (props.open) return keymap.bind("escape", () => props.onOpenChange(false), { when: "always", overFocused: true });
+    if (shown()) return keymap.bind("escape", () => props.onOpenChange(false), { when: "always", overFocused: true });
   });
   return (
     <Sheet
-      open={props.open}
+      open={shown()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
-      onClose={() => props.onClose?.()}
+      onClose={() => {
+        if (props.open) return;
+        release();
+        props.onClose?.();
+      }}
       side="bottom"
       detents={props.detents}
       footer={props.footer}
@@ -59,7 +89,7 @@ export function BottomSheet(props: {
       grabberClass="mx-auto mt-2 mb-1 h-1 w-9 rounded-full bg-faint"
       grabberAccessibilityLabel={`${props.accessibilityLabel} sheet height`}
       popupClass={`mx-auto w-full max-w-160 overflow-hidden pb-[env(safe-area-inset-bottom)] ${surface().class}`}
-      popupStyle={{ ...surface().style, ...sheetCorners(), maxHeight: props.maxHeight }}
+      popupStyle={{ ...surface().style, ...sheetCorners(), maxHeight: Math.min(props.maxHeight ?? Infinity, Math.max(0, windowSize().height - safeArea().top)) }}
       backdropClass="bg-scrim"
       accessibilityLabel={props.accessibilityLabel}
     >

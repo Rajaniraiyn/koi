@@ -1,6 +1,6 @@
 // Test-only app: the composer over no host in a wide and a narrow card (Stop is counted, "End turn" ends the turn), an idle card with made-up commands and files, and a draft whose agent lists nothing.
 import "../app/theme";
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../lib/keys";
 import { agentIds, permissionModesOf } from "../host";
@@ -31,8 +31,9 @@ const suggestions: ComposerSuggestions = {
 
 const catalog: ModelCatalog = {
   ...eachAgent(() => []),
-  "claude-code": catalogOf([{ id: "opus", label: "Opus 4.7", isDefault: true }, { id: "sonnet", label: "Sonnet 5.5" }]),
+  "claude-code": catalogOf([{ id: "opus", label: "Opus 4.7", isDefault: true, effortLevels: ["low", "medium", "high"] }, { id: "sonnet", label: "Sonnet 5.5" }]),
   codex: catalogOf([{ id: "gpt", label: "GPT-6.1" }]),
+  opencode: catalogOf([{ id: "runtime/one", label: "Example One", group: "Runtime Models", isDefault: true }]),
 };
 
 function Card(props: { name: string; width: number }) {
@@ -91,6 +92,7 @@ function Mentions() {
   const draft = signal("");
   const sent = signal("");
   const effort = signal<Effort>("provider-default");
+  const includeLogs = signal(false);
   const send = (intent: SendIntent) => {
     sent.set(`${intent} | claude: ${draft()} | codex: ${codexMentions(draft())}`);
     draft.set("");
@@ -105,6 +107,8 @@ function Mentions() {
         history={["first prompt", "second prompt"]}
         model={{ catalog, agent: "claude-code", model: undefined, onChange: () => {} }}
         effort={{ value: effort(), onChange: effort.set }}
+        nativeOptions={[{ id: "logs", label: "Include logs", kind: "switch", value: includeLogs() }]}
+        onNativeOption={(id, value) => { if (id === "logs" && typeof value === "boolean") includeLogs.set(value); }}
         docked
         suggestions={suggestions}
       />
@@ -114,11 +118,34 @@ function Mentions() {
   );
 }
 
+function AdvertisedControls() {
+  const mode = signal("build");
+  const depth = signal("runtime-default");
+  return (
+    <Composer
+      draft="A prompt"
+      onDraft={() => {}}
+      onSend={() => {}}
+      busy={false}
+      docked
+      model={{ catalog, agent: "opencode", model: "runtime/one", onChange: () => {} }}
+      nativeOptions={[
+        { id: "work-mode", label: "Mode", category: "mode", kind: "choice", value: mode(), choices: [{ id: "build", label: "Build" }, { id: "plan", label: "Plan" }] },
+        { id: "depth", label: "Thinking", category: "thought_level", kind: "choice", value: depth(), choices: [{ id: "runtime-default", label: "Default" }, { id: "runtime-extra", label: "Extended" }] },
+      ]}
+      onNativeOption={(id, value) => {
+        if (typeof value === "string") (id === "work-mode" ? mode : depth).set(value);
+      }}
+    />
+  );
+}
+
 const chords = signal(0);
 appKey("mod+k", () => chords.update((count) => count + 1));
 const notes = createRichEditor({});
 
 mount(() => (
+  host.params.advertisedControls ? <View class="flex-1 justify-end bg-background p-4"><AdvertisedControls /></View> :
   <View class="flex-1 gap-6 bg-background p-4">
     <Mentions />
     <Text class="text-sm text-muted-foreground">{`Mod+K pressed ${chords()}`}</Text>
