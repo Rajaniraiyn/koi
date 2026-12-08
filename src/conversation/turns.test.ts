@@ -21,6 +21,47 @@ test("given the turns made before, a turn whose messages are the same is the sam
   expect(sameTurns(turnsOf([prompt, reply], before), [before[0]])).toBe(true);
 });
 
+test("a late reply extends the live turn and the next prompt reuses the completed turn", () => {
+  const messages = [message("a", "user"), message("b", "assistant"), message("c", "user"), message("d", "assistant")];
+  const before = turnsOf(messages);
+  const lateReply = message("e", "assistant");
+  const extended = turnsOf([...messages, lateReply], before);
+  expect(extended[0]).toBe(before[0]);
+  expect(extended[1]).not.toBe(before[1]);
+  expect(extended[1].messages).toEqual([...messages.slice(2), lateReply]);
+  expect(before[1].messages).toEqual(messages.slice(2));
+
+  const next = turnsOf([...messages, lateReply, message("f", "user")], extended);
+  expect(next[0]).toBe(extended[0]);
+  expect(next[1]).toBe(extended[1]);
+});
+
+test("prepending a page merges a split turn and preserves unchanged later turns", () => {
+  const reply = message("b", "assistant");
+  const prompt = message("c", "user");
+  const final = message("d", "assistant");
+  const before = turnsOf([reply, prompt, final]);
+  const older = message("a", "user");
+  const after = turnsOf([older, reply, prompt, final], before);
+  expect(after[0].messages).toEqual([older, reply]);
+  expect(after[1]).toBe(before[1]);
+  expect(turnsOf([prompt, final], after)[0]).toBe(after[1]);
+});
+
+test("a replayed message wrapper rebuilds its turn and preserves later turns", () => {
+  const prompt = message("a", "user");
+  const reply = message("b", "assistant", { type: "text", text: "Hello" });
+  const next = message("c", "user");
+  const final = message("d", "assistant");
+  const before = turnsOf([prompt, reply, next, final]);
+  const replay = { ...reply };
+  const after = turnsOf([prompt, replay, next, final], before);
+  expect(after[0]).not.toBe(before[0]);
+  expect(after[0].messages[1]).toBe(replay);
+  expect(after[0].messages[1].parts).toBe(reply.parts);
+  expect(after[1]).toBe(before[1]);
+});
+
 test("a steer the agent has not taken in is untaken, until a steering message answers it", () => {
   const steer = { type: "data-steer", id: "s1", data: { text: "Use bun" } };
   expect(untaken(message("m", "assistant", steer))).toEqual([{ key: "s1", text: "Use bun" }]);
