@@ -2,7 +2,8 @@ import { SessionStore, type PromptSummary, type ReportedUsage, type StoredSessio
 import { z } from "zod";
 import type { HarnessV1StartOptions } from "@ai-sdk/harness";
 import { isAgent } from "./agents";
-import { effortSchema, type HarnessOptions } from "../harness/settings";
+import { effortSchema, optionsSchema, type HarnessOptions } from "../harness/settings";
+import { parseJson } from "../lib/json";
 import { parentOf, type AgentMessage } from "./messages";
 import { checkAttachments, type Attachment } from "./attachments";
 import type { QueuedPrompt, SessionInfo } from "./sessions";
@@ -85,12 +86,14 @@ const descriptor = z.object({
   effort: effortSchema.optional(),
   permissionMode: z.string(),
   resume: z.object({ type: z.literal("resume-session"), specificationVersion: z.literal("harness-v1"), harnessId: z.string(), data: z.json() }).optional(),
-  overrides: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])).optional(),
+  overrides: optionsSchema.optional(),
   error: z.string().optional(),
 });
 
 function readSession({ id, workspace, updated, payload }: StoredSession) {
-  const data = descriptor.parse(JSON.parse(payload));
+  const decoded = descriptor.safeParse(parseJson(payload));
+  if (!decoded.success) return;
+  const { data } = decoded;
   const interrupted = data.status === "submitted" || data.status === "streaming";
   const status = interrupted ? "error" : data.status;
   return {
@@ -123,11 +126,15 @@ export function availableSessionStore(scope: string) {
 export function sessionStore(scope: string, store = database ??= new SessionStore()) {
   return {
     async list() {
-      const sessions: ReturnType<typeof readSession>[] = [];
+      const sessions: NonNullable<ReturnType<typeof readSession>>[] = [];
       let cursor: { updated: number; id: string } | undefined;
       do {
         const { rows, hasMore } = await store.list(scope, cursor, 128);
-        for (const row of rows) sessions.push(readSession(row));
+        for (const row of rows) {
+          const session = readSession(row);
+          if (session) sessions.push(session);
+          else console.warn("Could not read stored session:", row.id);
+        }
         cursor = hasMore ? rows.at(-1) : undefined;
       } while (cursor);
       return sessions;
