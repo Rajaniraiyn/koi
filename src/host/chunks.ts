@@ -5,6 +5,8 @@ import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { ProviderMetadata } from "ai";
 import { asLanguageModelUsage } from "ai/internal";
 import type { SubagentEvent } from "../harness/define";
+import type { QuestionState } from "../harness/question";
+import { runMs, runName } from "../harness/subagent";
 import { parseJson } from "../lib/json";
 import { type AgentChunk, type AgentMetadata, jsonObject, providerMetadataSchema, type Subagent } from "./messages";
 
@@ -135,32 +137,59 @@ export function errorText(result: unknown) {
 export type Writer = (chunks: AgentChunk[]) => void;
 
 /** A background run that ended while no turn held it, and what it reported: what wakes the agent (`Wake`). */
-export type EndedRun = { toolCallId: string; name: string; status: "done" | "failed" | "stopped"; report?: string };
-
-/** What a run is called: its description, else its task's first line, else its type. */
-export const runName = ({ description, prompt, agentType }: Subagent) => description ?? prompt?.split("\n", 1)[0] ?? agentType ?? "Subagent";
+/** `machine`: the machine a delegated run ran on; absent for the agent's own subagents. */
+export type EndedRun = { toolCallId: string; name: string; status: "done" | "failed" | "stopped"; durationMs?: number; report?: string; machine?: string };
 
 /**
- * The subagent runs of a session, whichever turn started them: each change merged and written whole as a `data-subagent`
- * part to where the run's reply is (its `Writer`): its turn's while that runs, after it `outside` (a patch). A turn's
- * `settle` stops the runs it still holds, except background ones (Claude's, Codex's agents running on) when it finished
- * normally, which go on out of turn. `ended` hears of a background run its agent ended (not one the host stopped).
+ * The subagent runs of a session, whichever turn started them: a tree, each run's `parentRunId` the run whose agent
+ * started it (none: the main agent). Each change is merged and written whole as a `data-subagent` part to where the run's
+ * reply is (its `Writer`): its turn's while that runs, after it `outside` (a patch); a run started by another takes its
+ * parent's. The rules of the tree are here and only here:
+ *  - a run's status is its own record's; a run that ends (any way) stops the runs under it that still run, never an
+ *    ancestor or a sibling (a background run under one that finished goes on: it is its own background work);
+ *  - a turn's `settle` stops the runs it still holds, except a delegated one and, when the turn finished normally, a
+ *    background one and what runs under it, which go on out of turn;
+ *  - `ended` hears of a background run its agent ended (not one the host stopped, and not one that ended inside a run
+ *    that still runs: its parent hears of that, the agent only of the parent).
  */
 export function subagentRuns(outside: (run: string, chunks: AgentChunk[]) => void, changed: () => void = () => {}, ended: (run: EndedRun) => void = () => {}) {
   const runs = new Map<string, { run: Subagent; write: Writer }>();
+  /** The runs started by `id`'s agent, as far as known. */
+  const under = (id: string) => [...runs.entries()].filter(([, { run }]) => run.parentRunId === id).map(([child]) => child);
+  /** `id`'s ancestors, nearest first (a parent loop is cut where it closes). */
+  function above(id: string) {
+    const chain: string[] = [];
+    for (let parent = runs.get(id)?.run.parentRunId; parent && parent !== id && !chain.includes(parent); parent = runs.get(parent)?.run.parentRunId) chain.push(parent);
+    return chain;
+  }
+  const running = (id: string) => runs.get(id)?.run.status === "running";
   const change = ({ type: _, toolCallId, ...patch }: SubagentEvent, home?: Writer, byHost = false) => {
     const before = runs.get(toolCallId);
-    const write = before?.write ?? home;
+    // A run is its parent's: set when it starts, never moved, never its own (or a descendant's) child.
+    const parentRunId = before ? before.run.parentRunId : patch.parentRunId && patch.parentRunId !== toolCallId && !above(patch.parentRunId).includes(toolCallId) ? patch.parentRunId : undefined;
+    // A delegated run no reply holds in memory (after a restart) is patched onto the reply that holds it.
+    const write = before?.write ?? home ?? (parentRunId ? runs.get(parentRunId)?.write : undefined) ?? (patch.origin === "delegated" ? (chunks: AgentChunk[]) => outside(toolCallId, chunks) : undefined);
     if (!write) return;
-    const run: Subagent = { status: "running", startedAt: Date.now(), ...before?.run, ...known(patch) };
+    // A delegated run's event is its whole record, written by the follower that drives it: fields it omits are cleared.
+    const delegated = patch.origin === "delegated";
+    const next = known({ ...patch, parentRunId });
+    const run: Subagent = delegated ? { status: "running", ...next, startedAt: patch.startedAt ?? before?.run.startedAt ?? Date.now() } : { status: "running", startedAt: Date.now(), ...before?.run, ...next };
     const over = run.status !== "running" && before?.run.status === "running";
-    if (over) run.endedAt = Date.now();
+    if (over && !run.endedAt) run.endedAt = Date.now();
     runs.set(toolCallId, { run, write });
     write([{ type: "data-subagent", id: toolCallId, data: run }]);
-    if (over && run.background && !byHost && run.status !== "running") ended({ toolCallId, name: runName(run), status: run.status, report: run.result ?? run.error });
+    if (over) {
+      // What was started under it does not outlast it (a background run does, unless it was stopped or failed).
+      for (const child of under(toolCallId)) {
+        const kept = runs.get(child)?.run;
+        if (kept?.status === "running" && kept.origin !== "delegated" && !(kept.background && run.status === "done")) change({ type: "koi-subagent", toolCallId: child, status: "stopped" }, undefined, true);
+      }
+      // A delegated run's end is the delegation's to report (it wakes the agent whatever the runtime does).
+      if (run.background && !byHost && !delegated && run.status !== "running" && !above(toolCallId).some(running)) ended({ toolCallId, name: runName(run).title, status: run.status, durationMs: runMs(run), report: run.result ?? run.error });
+    }
     changed();
   };
-  const live = () => [...runs.values()].some(({ run }) => run.status === "running" && run.background);
+  const live = () => [...runs.values()].some(({ run }) => run.status === "running" && run.background && run.origin !== "delegated");
   return {
     /** A turn's runs, written to `write`. */
     turn(write: Writer) {
@@ -168,18 +197,24 @@ export function subagentRuns(outside: (run: string, chunks: AgentChunk[]) => voi
         change: (event: SubagentEvent) => change(event, write),
         /** The turn ended: its runs that do not go on stop, and the rest are written out of turn from now on. */
         settle(finished: boolean) {
+          /** Whether the run goes on out of turn: delegated, or background (or under one that does) after a normal finish. */
+          const goes = (id: string): boolean => {
+            const run = runs.get(id)?.run;
+            return !!run && run.status === "running" && (run.origin === "delegated" || (finished && (run.background === true || (!!run.parentRunId && goes(run.parentRunId)))));
+          };
           for (const [id, entry] of [...runs]) {
             if (entry.write !== write) continue;
-            const goes = entry.run.status === "running" && finished && entry.run.background;
-            if (entry.run.status === "running" && !goes) change({ type: "koi-subagent", toolCallId: id, status: "stopped" }, undefined, true);
+            if (running(id) && !goes(id)) change({ type: "koi-subagent", toolCallId: id, status: "stopped" }, undefined, true);
             const kept = runs.get(id);
             if (kept) runs.set(id, { ...kept, write: (chunks) => outside(id, chunks) });
           }
         },
       };
     },
-    /** A change to a run of an earlier turn; none to a run not known. */
+    /** A change to a run of an earlier turn; none to a run not known (one under a known run is that run's). */
     news: (event: SubagentEvent) => change(event),
+    /** `event` written to the open turn's reply, or (no turn holds the run) onto the reply that holds it. */
+    report: (event: SubagentEvent, home?: Writer) => change(event, home),
     /** Where `run`'s steps go, unless that is `except` (the reply being written): none then, or when the run is not known. */
     home(run: string, except?: Writer) {
       const { write } = runs.get(run) ?? {};
@@ -187,9 +222,15 @@ export function subagentRuns(outside: (run: string, chunks: AgentChunk[]) => voi
     },
     /** Whether a run goes on in the background. */
     live,
+    /** What `run` is called, once known. */
+    name: (run: string) => { const known = runs.get(run); return known && runName(known.run).title; },
+    /** Whether `run` is running. */
+    running,
+    /** Whether `run` is running in the background: it outlives the turn that holds it. */
+    background: (run: string) => running(run) && runs.get(run)?.run.background === true,
     /** Every run still going stops, with `error`. */
     stopAll(error: string) {
-      for (const [toolCallId, { run }] of [...runs]) if (run.status === "running") change({ type: "koi-subagent", toolCallId, status: "stopped", error }, undefined, true);
+      for (const [toolCallId, { run }] of [...runs]) if (run.status === "running" && run.origin !== "delegated") change({ type: "koi-subagent", toolCallId, status: "stopped", error }, undefined, true);
     },
   };
 }
@@ -225,6 +266,9 @@ export function outsideSteps(isDynamic: (toolName: string) => boolean) {
       }
     });
 }
+
+/** A request's state as its `data-question` part: the same id replaces it in place. */
+export const questionChunk = (id: string, data: QuestionState): AgentChunk => ({ type: "data-question", id, data });
 
 /** A turn's `finish` with usage, cost and the harness's metadata as message metadata; `turn` adds what the transport knows. */
 export function finishOf(part: Part<"finish">, turn: Pick<AgentMetadata, "model" | "reportedModel" | "durationMs" | "completedAt">): AgentChunk {

@@ -8,6 +8,8 @@ import { createFinder, type FileEntry, type FileMatch } from "../native/find";
 import { type Pty, spawnShell } from "../native/pty";
 
 export type System = {
+  /** The machine's operating system, as nsh names it, where it is known (a machine reached over SSH does not say). */
+  os?: string;
   /** The machine's home folder: where the agents start, and the scratch folder's parent. */
   home: string;
   /** Files and processes; one for the system's whole life (Codex's app-server serves every workspace). */
@@ -31,6 +33,7 @@ export function localSystem(): System {
   const finder = createFinder();
   const sandbox = createNshSandbox({ workDir: home });
   return {
+    os: platform.os,
     home,
     sandbox,
     spawnShell,

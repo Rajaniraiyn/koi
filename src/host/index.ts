@@ -2,6 +2,7 @@
 import type { Accessor } from "nsh";
 import { withNativeValue, type Effort, type NativeOption, type OptionValue } from "../harness/settings";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
+import type { QuestionReply } from "../harness/question";
 import type { FileEntry, FileMatch } from "../native/find";
 import type { Pairing } from "./pairing";
 import { type Agent, agents, eachAgent, isAgent, type Harnesses } from "./agents";
@@ -18,9 +19,20 @@ import { hostStorage } from "./storage";
 import { localSystem, type System } from "./system";
 import { type TerminalEvent, terminals } from "./terminals";
 import { createWorkspaces, folders, scratchPath } from "./workspaces";
+import { accessOfMode, permissionModesIn } from "../harness/access";
+import { createLedger } from "./delegate/ledger";
+import { createPolicy } from "./delegate/policy";
+import type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
+import { workspaceIdentity } from "./delegate/identity";
+import { createDelegation } from "./delegate/service";
+import { createTarget } from "./delegate/target";
+import { delegationInstructions, delegationTools } from "./delegate/tools";
+import { sessionTools } from "./tools";
+import { createWorktrees } from "./worktree";
 
-export { agentIcons, agentIds, agents, defaultAgent, permissionModesOf } from "./agents";
+export { agentIds, agents, defaultAgent, interruptsOf, permissionModesOf } from "./agents";
 export type { Agent, Harnesses } from "./agents";
+export type { QuestionReply };
 export type { ApprovalDecision, FileEntry, FileMatch, Health, HarnessModel, PermissionMode, SlashCommand };
 export type { ChangedFile, Changes, FileContent } from "./files";
 export type { TerminalEvent } from "./terminals";
@@ -30,6 +42,8 @@ export { type Attachment, attachmentLimits } from "./attachments";
 export { busy, type QueuedPrompt, type SessionInfo } from "./sessions";
 export type { HistoryPage, PromptPage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
 export { plainLine, titleLength, titleOf } from "./title";
+export type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
+export type { Access } from "../harness/access";
 export { scratchPath } from "./workspaces";
 
 /** What a client calls; the same over the network as here. */
@@ -38,6 +52,7 @@ export type Actions = {
   folders(path: string, hidden?: boolean): Promise<string[]>;
   addWorkspace(path: string): Promise<void>;
   removeSession(session: string): Promise<void>;
+  removeWorktree(path: string, opts?: { discard?: boolean }): Promise<{ removed: boolean; reason?: string }>;
   removeWorkspace(path: string): Promise<void>;
   /** A session in `workspace`, with its `workspaceDefaults`. */
   createSession(workspace: string): Promise<string>;
@@ -63,9 +78,23 @@ export type Actions = {
   moveQueued(session: string, id: string, index: number): Promise<void>;
   /** Takes a prompt out of the queue: dropped, or with `send`, sent now (`send`: steering the running turn, else a turn of its own). */
   unqueue(session: string, id: string, send?: boolean): Promise<void>;
+  /**
+   * Sends at once what is waiting for the agent, `id` being a steer it has not read (a `data-steer` part) or a queued prompt
+   * (with its files), interrupting its step: Claude Code reads it now with its turn going on, Codex and ACP agents have
+   * their turn stopped and get it as a turn of its own. Only once per `id`; where the harness cannot interrupt
+   * (`Harness.interrupts`) a queued prompt is steered as `unqueue(.., true)` does, and a steer is left as it is.
+   */
+  interrupt(session: string, id: string): Promise<void>;
   /** Answers a tool approval: `allow` this call, `allow-session` like calls for the rest of the session, or `deny` (`true`/`false`: allow/deny). */
   approve(session: string, approvalId: string, decision: ApprovalDecision | boolean): Promise<void>;
+  /**
+   * Answers an agent's question (`data-question`): `answers` by question id, or `cancelled: true` to skip it. The first reply
+   * that fits wins; one that does not (a missing required answer, a choice the question lacks) fails, and a question already over is ignored.
+   */
+  answerQuestion(session: string, requestId: string, reply: QuestionReply): Promise<void>;
   stop(session: string): Promise<void>;
+  /** Has the agent compact its conversation (a harness with `context.compact`) while it is idle: the compaction is a turn of the agent's own that the chat follows. */
+  compact(session: string): Promise<void>;
   /**
    * The models `agent` offers on this machine, asked once per launch: until the agent answers, the list it gave the
    * last launch (kept on the machine), if any; with `fresh`, this launch's, waiting for it.
@@ -108,6 +137,14 @@ export type Actions = {
   listFiles(workspace: string, dir: string): Promise<FileEntry[]>;
   /** What `agent` offers after `/` in `workspace` (`SlashCommand`), asked once per agent and workspace: a draft's composer has no session yet. */
   slashCommands(agent: Agent, workspace: string): Promise<SlashCommand[]>;
+  /**
+   * Starts a task an agent on another machine delegates: an ordinary session in `request.workspace` (one of this machine's),
+   * in the widest permission mode within `request.access`, with `request.prompt` sent as its first message. The same
+   * `clientRequestId` returns the session the first call started. The child runs on this machine; the caller only follows it.
+   */
+  startTask(request: TaskRequest): Promise<TaskStart>;
+  /** What a delegating machine needs to choose: this machine's OS, workspaces (with their repository identity) and agents with models. */
+  taskProfile(): Promise<TaskProfile>;
 };
 
 export type Host = Omit<Actions, "changes"> & {
@@ -155,8 +192,14 @@ export type Host = Omit<Actions, "changes"> & {
 /** Where a remote host's connection is: `reconnecting` while its retries last, `offline` once they ran out. */
 export type Connection = "connected" | "reconnecting" | "offline";
 
+/**
+ * What a host knows of the other machines (the app's registry, outside `host/`): `hosts` lists them, and its agents may
+ * delegate to the ones the user enabled. A host given none offers its agents no delegation tools. `poll` and `backoff` pace its followers.
+ */
+export type HostLinks = { hosts(): Host[]; poll?: number; quiet?: number; backoff?(attempt: number): number; startWait?: number };
+
 /** The host of the machine `system` is (this one's by default): `id` keys its stored state, `name` is shown. */
-export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem(), sessionStorage?: SessionStorage) {
+export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem(), sessionStorage?: SessionStorage, links?: HostLinks) {
   const { home, sandbox } = system;
   const harnesses = eachAgent((agent) => overrides[agent] ?? agents[agent]);
   const storage = hostStorage(id);
@@ -167,10 +210,69 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     return defaults.of().agents[agent].options;
   });
   const workspaces = createWorkspaces(storage, events);
-  const sessions = createSessions(harnesses, system, events, defaults, sessionStorage, catalog);
-  const ready = Promise.all([sessions.ready, workspaces.loaded]).then(() => {});
+  const ledger = createLedger(storage);
+  const policy = createPolicy(storage);
+  const sessions = createSessions(harnesses, system, events, defaults, sessionStorage, catalog, {
+    tools: (session, workspace) => sessionTools(workspace, links && !target.isDelegated(session) ? delegationTools(delegation, session) : {}),
+    instructions: (session) => (links && !target.isDelegated(session) ? delegationInstructions(sessions.info(session)?.agent) : undefined),
+    delivered: (session, runs) => delegation.delivered(session, runs),
+  });
+  const worktrees = createWorktrees({ system, clone: policy.cloneCheckouts });
+  const target = createTarget({
+    storage, system, harnesses, workspaces: workspaces.list, defaults, catalog, sessions, cloneCheckouts: policy.cloneCheckouts, worktrees,
+    ready: Promise.all([sessions.ready, workspaces.loaded]).then(() => {}),
+    actions: {
+      createSession: (workspace) => actions.createSession(workspace),
+      setAgent: (session, agent) => actions.setAgent(session, agent),
+      selectModel: (session, selection) => actions.selectModel(session, selection),
+      setPermissionMode: (session, mode) => actions.setPermissionMode(session, mode),
+      send: (session, text, files) => actions.send(session, text, files),
+      removeSession: (session) => actions.removeSession(session),
+    },
+  });
+  const delegation = createDelegation({
+    self: { id, name }, hosts: () => links?.hosts() ?? [], local: () => host, ledger, policy, isDelegated: target.isDelegated, poll: links?.poll, quiet: links?.quiet, backoff: links?.backoff, startWait: links?.startWait,
+    onTaskFinished: async (task) => {
+      const path = task.remote?.checkout?.path;
+      if (!path) return;
+      const info = await worktrees.info(path);
+      if (!info) return;
+      const dirty = info.state === "dirty" || info.state === "kept" || (info.commits ?? 0) > 0 || (info.uncommitted ?? 0) > 0;
+      if (dirty) {
+        await worktrees.keep(path, "task finished with changes", info.summary ?? "has changes");
+        return;
+      }
+      if (policy.autoRemoveClean() && info.state === "clean") {
+        await worktrees.remove(path).catch(() => {});
+      }
+    },
+    bridge: {
+      workspaceOf: (session) => sessions.info(session)?.workspace,
+      access(session) {
+        const info = sessions.info(session);
+        return info ? accessOfMode(permissionModesIn(harnesses[info.agent].harness, info.nativeOptions), info.permissionMode) : "read-only";
+      },
+      callerOf(session) {
+        const info = sessions.info(session);
+        return info && { agent: info.agent, model: info.model };
+      },
+      workspaceIdentity: (workspace) => workspaceIdentity(system, workspace),
+      report: sessions.reportRun,
+      ended: sessions.delegatedEnded,
+      acknowledge: sessions.acknowledge,
+    },
+  });
+  // Tasks the last launch left running are followed again, and agents are told of outcomes they have not had.
+  const ready = Promise.all([sessions.ready, workspaces.loaded, ledger.loaded, policy.loaded]).then(async () => {
+    // Startup orphan sweep (only Koi-root markers). Grace period avoids racing a just-created checkout.
+    await worktrees.sweep({ ownerGone: (session) => !sessions.info(session), autoRemoveClean: policy.autoRemoveClean() }).catch(() => {});
+    if (links) delegation.resume();
+  });
   void ready.catch(() => {});
-  const prompts = createPrompts(sessions, sessionStorage?.queue);
+  const prompts = createPrompts(sessions, sessionStorage?.queue, (id) => {
+    const session = sessions.info(id);
+    return !!session && harnesses[session.agent].harness.interrupts === true;
+  });
   const update = <T>(id: string, change: () => T | Promise<T>) => sessions.withSession(id, async () => {
     const value = await change();
     await sessions.flush(id);
@@ -218,8 +320,17 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       await update(id, () => sessions.select(id, agent));
     },
     async removeSession(id) {
+      delegation.forget(id);
       await sessions.remove(id);
       prompts.forget(id);
+      // Auto cleanup any owned isolated checkout (safe/no-op if missing).
+      void worktrees.sweep({ graceMs: 0, ownerGone: (session) => session === id, autoRemoveClean: policy.autoRemoveClean() }).catch(() => {});
+    },
+    async removeWorktree(path, opts) {
+      // Never remove a checkout a live session uses.
+      const live = sessions.list().some((s) => s.workspace === path);
+      if (live) return { removed: false, reason: "A live session is using this checkout" };
+      return await worktrees.remove(path, opts);
     },
     send: (id, text, files) => update(id, () => prompts.send(id, text, files)),
     regenerate: (id) => update(id, () => prompts.regenerate(id)),
@@ -231,8 +342,11 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       await prompts.move(id, prompt, index);
     },
     unqueue: (id, prompt, now) => now ? sessions.withSession(id, () => prompts.take(id, prompt, now)) : prompts.take(id, prompt),
+    interrupt: (id, message) => update(id, () => prompts.interrupt(id, message)),
     approve: (id, approvalId, answer) => sessions.approve(id, approvalId, typeof answer === "boolean" ? (answer ? "allow" : "deny") : answer),
+    answerQuestion: sessions.answerQuestion,
     stop: prompts.stop,
+    compact: (id) => sessions.withSession(id, () => sessions.compact(id)),
     models: catalog.models,
     async setModel(id, model) {
       await update(id, () => sessions.select(id, undefined, model));
@@ -298,9 +412,11 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     findFiles: system.findFiles,
     listFiles: system.listFiles,
     slashCommands: catalog.slashCommands,
+    startTask: target.startTask,
+    taskProfile: target.taskProfile,
   };
 
-  return {
+  const host = {
     ...actions,
     scopedHarnessOptions: true as const,
     id,
@@ -327,12 +443,22 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       return sessionStorage.usage(id);
     }),
     usageOverview: sessionStorage && ((filter) => sessionStorage.usageOverview(filter)),
+    /** Which machines this host's agents may delegate to (`policy`), and how much a task may do there; changed here, never over the network. */
+    delegation: { policy: policy.policy, access: policy.access, setAccess: policy.setAccess, cloneCheckouts: policy.cloneCheckouts, setCloneCheckouts: policy.setCloneCheckouts, autoRemoveClean: policy.autoRemoveClean, setAutoRemoveClean: policy.setAutoRemoveClean, isDelegated: target.isDelegated, delegatedBy: target.delegatedBy, /** Stops following tasks (their children go on): the host is going away. */ close: delegation.close },
+    /** Isolated worktree checkouts made for delegated tasks. */
+    worktrees: {
+      list: () => worktrees.list(),
+      info: (path: string) => worktrees.info(path),
+      remove: (path: string, opts?: { discard?: boolean }) => worktrees.remove(path, opts),
+      sweep: () => worktrees.sweep({ ownerGone: (session) => !sessions.info(session), autoRemoveClean: policy.autoRemoveClean() }),
+    },
     terminalOutput: shells.subscribe,
     /** As `terminalOutput` from offset `from`; `end` is where the output ends now. */
     followTerminal: (id: string, listener: (event: TerminalEvent) => void, from?: number) => ({ stop: shells.subscribe(id, listener, from), end: shells.end(id) }),
     resume: sessions.resume,
     observe: events.observe,
   } satisfies Host & Record<string, unknown>;
+  return host;
 }
 
 export type LocalHost = ReturnType<typeof createHost>;

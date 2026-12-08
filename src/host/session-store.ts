@@ -8,6 +8,7 @@ import { parseJson } from "../lib/json";
 import { dataSchemas, metadataSchema, parentOf, type AgentMessage, type AgentPart } from "./messages";
 import { checkAttachments, type Attachment } from "./attachments";
 import type { QueuedPrompt, SessionInfo } from "./sessions";
+import { promptCacheSchema } from "./context";
 
 export type NativeResume = NonNullable<HarnessV1StartOptions["resumeFrom"]>;
 export type HistoryPage = { messages: AgentMessage[]; before?: number };
@@ -83,6 +84,7 @@ const descriptor = z.object({
   title: z.string(),
   status: z.enum(["ready", "submitted", "streaming", "error"]),
   hasMessages: z.boolean().optional(),
+  cache: promptCacheSchema.optional(),
   model: z.string().optional(),
   effort: effortSchema.optional(),
   permissionMode: z.string(),
@@ -98,7 +100,7 @@ function readSession({ id, workspace, updated, payload }: StoredSession) {
   const interrupted = data.status === "submitted" || data.status === "streaming";
   const status = interrupted ? "error" : data.status;
   return {
-    info: { id, workspace, updated, agent: data.agent, title: data.title, status, hasMessages: data.hasMessages, model: data.model, effort: data.effort,
+    info: { id, workspace, updated, agent: data.agent, title: data.title, status, hasMessages: data.hasMessages, cache: data.cache, model: data.model, effort: data.effort,
       permissionMode: data.permissionMode, waiting: false, queue: [] } satisfies SessionInfo,
     resume: data.resume,
     overrides: data.overrides,
@@ -107,8 +109,8 @@ function readSession({ id, workspace, updated, payload }: StoredSession) {
 }
 
 function sessionRow(info: SessionInfo, resume?: NativeResume, overrides?: HarnessOptions, error?: string): StoredSession {
-  const { id, workspace, updated, agent, title, status, hasMessages, model, effort, permissionMode } = info;
-  const payload = JSON.stringify({ version: 1, agent, title, status, hasMessages, model, effort, permissionMode, resume, overrides, error });
+  const { id, workspace, updated, agent, title, status, hasMessages, cache, model, effort, permissionMode } = info;
+  const payload = JSON.stringify({ version: 1, agent, title, status, hasMessages, cache, model, effort, permissionMode, resume, overrides, error });
   return { id, workspace, updated, payload };
 }
 

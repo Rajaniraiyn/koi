@@ -7,7 +7,8 @@ import type { QueuedPrompt, Sessions } from "./sessions";
 
 const uncertain = "Delivery unconfirmed. Review before sending again.";
 
-export function createPrompts(sessions: Sessions, storage?: SessionStorage["queue"]) {
+/** `interrupts` says whether a session's harness lets the user interrupt its turn to send at once (`Harness.interrupts`). */
+export function createPrompts(sessions: Sessions, storage?: SessionStorage["queue"], interrupts: (session: string) => boolean = () => false) {
   // The durable backend reads attachment bodies on demand. Headless/ephemeral hosts still need their local copy.
   const attachments = new Map<string, Map<string, Attachment[]>>();
   const held = new Set<string>();
@@ -84,6 +85,40 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
     });
   });
 
+  /** Sends the queued prompt `taken` now: a turn of its own when the session is idle, else a steer at the agent's next step. */
+  async function sendNow(id: string, taken: QueuedPrompt) {
+    const prompt = taken.id;
+    if (deliveries.has(prompt)) throw new Error("The harness has not confirmed delivery yet");
+    if (!sessions.busy(id)) return startQueued(id, taken);
+    if (taken.images) throw new Error("Attachments go with a new prompt: this one waits for the agent to finish");
+    // If the host dies between steering and receiving the result, the user can review the uncertain delivery.
+    if (storage) {
+      await mark(id, prompt, uncertain);
+      const delivery = { session: id, delivered: false };
+      deliveries.set(prompt, delivery);
+      const submitted = await sessions.steer(id, taken.text, (delivered) => {
+        if (deliveries.get(prompt) !== delivery) return;
+        if (!delivered) {
+          deliveries.delete(prompt);
+          return;
+        }
+        delivery.delivered = true;
+        void serial(id, async () => {
+          try {
+            if (queueOf(id).some((row) => row.id === prompt)) await remove(id, prompt);
+          } finally {
+            deliveries.delete(prompt);
+          }
+        }).catch((error) => console.error("Could not confirm delivery of the queued prompt:", error));
+      });
+      if (submitted) return;
+      deliveries.delete(prompt);
+      await mark(id, prompt, taken.note);
+    } else if (await sessions.steer(id, taken.text)) return remove(id, prompt);
+    if (!sessions.busy(id)) return startQueued(id, taken);
+    held.delete(id);
+  }
+
   return {
     send(id: string, text: string, files: Attachment[] = []) {
       return serial(id, async () => {
@@ -136,35 +171,43 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
         await sessions.ready;
         const taken = queued(id, prompt);
         if (!now) return remove(id, prompt);
-        if (deliveries.has(prompt)) throw new Error("The harness has not confirmed delivery yet");
-        if (!sessions.busy(id)) return startQueued(id, taken);
-        if (taken.images) throw new Error("Attachments go with a new prompt: this one waits for the agent to finish");
-        // If the host dies between steering and receiving the result, the user can review the uncertain delivery.
-        if (storage) {
-          await mark(id, prompt, uncertain);
-          const delivery = { session: id, delivered: false };
-          deliveries.set(prompt, delivery);
-          const submitted = await sessions.steer(id, taken.text, (delivered) => {
-            if (deliveries.get(prompt) !== delivery) return;
-            if (!delivered) {
-              deliveries.delete(prompt);
-              return;
-            }
-            delivery.delivered = true;
-            void serial(id, async () => {
-              try {
-                if (queueOf(id).some((row) => row.id === prompt)) await remove(id, prompt);
-              } finally {
-                deliveries.delete(prompt);
-              }
-            }).catch((error) => console.error("Could not confirm delivery of the queued prompt:", error));
-          });
-          if (submitted) return;
-          deliveries.delete(prompt);
-          await mark(id, prompt, taken.note);
-        } else if (await sessions.steer(id, taken.text)) return remove(id, prompt);
-        if (!sessions.busy(id)) return startQueued(id, taken);
-        held.delete(id);
+        return sendNow(id, taken);
+      });
+    },
+    /**
+     * Sends a pending steer or a queued prompt at once, whichever `message` is, and interrupting the agent's step where
+     * needed. Once: a steer or row that is gone (read, sent, removed) is left alone, so a repeated call does nothing.
+     * One path per runtime: where the agent has its own way to read what it holds now (`deliverNow`: Claude Code), the
+     * message is steered if it was queued, and the agent reads it with its turn going on; otherwise (Codex, ACP) the
+     * turn is stopped, which interrupts the agent natively, and the message starts a turn of its own, whatever holds the
+     * queue after a stop: the user asked for it. Background runs are stopped with the turn (`subagentRuns.settle`).
+     * TODO: leave background runs going when the turn is interrupted to send: the ledger can tell (`settle(finished)`), but Claude
+     * Code's CLI ends them with an interrupt unless Koi shows a per-task stop (`perTaskStopAffordance`), and Codex's and ACP's are unchecked.
+     * A harness that cannot interrupt gets the queue's plain "Send now" (a steer at its next step) and nothing for a steer.
+     */
+    interrupt(id: string, message: string) {
+      return serial(id, async () => {
+        await sessions.ready;
+        const row = queueOf(id).find((each) => each.id === message);
+        if (!interrupts(id)) return row ? sendNow(id, row) : undefined;
+        if (!sessions.busy(id)) return row ? startQueued(id, row) : undefined;
+        if (row && deliveries.has(message)) throw new Error("The harness has not confirmed delivery yet");
+        if (!row && !sessions.holdsSteer(id, message)) return;
+        if (await sessions.canDeliverNow(id) && !row?.images) {
+          if (row) await sendNow(id, row);
+          await sessions.deliverNow(id);
+          return;
+        }
+        const steer = row ? undefined : sessions.claimSteer(id, message);
+        if (!row && steer === undefined) return;
+        await sessions.stop(id);
+        if (sessions.busy(id)) throw new Error("The agent is still at work");
+        if (row) await startQueued(id, row);
+        else {
+          held.delete(id);
+          sessions.markSteerSent(id, message);
+          sessions.begin(id, steer!, [], message);
+        }
       });
     },
     stop(id: string) {

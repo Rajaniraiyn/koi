@@ -77,7 +77,7 @@ test("a run that failed is marked as failed", async () => {
   const chat = host.chat(id);
   await host.send(id, "/background fail");
   await until(() => chat.messages.length === 3 && settled(host, id));
-  expect(wakeOf(chat.messages[2])?.runs).toEqual([{ toolCallId: "bg1", name: "Audit the migrations", status: "failed" }]);
+  expect(wakeOf(chat.messages[2])?.runs).toMatchObject([{ toolCallId: "bg1", name: "Audit the migrations", status: "failed" }]);
 });
 
 test("a turn the agent starts for a reason the host cannot tell has cause agent and no runs", async () => {

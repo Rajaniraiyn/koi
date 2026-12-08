@@ -8,11 +8,16 @@ import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
 import { type Attachment, attachmentParts, inlineImage, sessionAttachments } from "./attachments";
-import { type AgentChunk, type AgentMessage, subagentRun } from "./messages";
+import { type AgentChunk, type AgentMessage, holderOf } from "./messages";
+import { cacheOf, type PromptCache } from "./context";
+import type { EndedRun } from "./chunks";
+import { permissionModesIn } from "../harness/access";
+import type { Subagent } from "../harness/subagent";
+import type { ToolSet } from "ai";
 import { plainLine, titleOf } from "./title";
 import { harnessTransport } from "./transport";
-import { sessionTools } from "./tools";
 import type { ApprovalDecision } from "../harness";
+import type { QuestionReply } from "../harness/question";
 import type { createCatalog } from "./catalog";
 import type { HistoryPage, NativeResume, SessionStorage } from "./session-store";
 
@@ -28,6 +33,8 @@ export type SessionInfo = {
   background?: boolean;
   /** Allows session actions to check for a transcript without loading it. */
   hasMessages?: boolean;
+  /** When its provider stops caching the prompt, set by the last turn that said (`HarnessContext.promptCache`): none where unknown. */
+  cache?: PromptCache;
   /** The model its turns use; none: the agent's default. */
   model?: string;
   effort?: Effort;
@@ -51,7 +58,7 @@ export type QueuedPrompt = {
 };
 
 const waitingIn = (messages: AgentMessage[]) =>
-  messages.at(-1)?.parts.some((part) => "state" in part && part.state === "approval-requested") ?? false;
+  messages.at(-1)?.parts.some((part) => ("state" in part && part.state === "approval-requested") || (part.type === "data-question" && part.data.status === "pending")) ?? false;
 
 /** Whether a turn is in flight: sent and not yet over. */
 export const busy = (status: ChatStatus) => status === "submitted" || status === "streaming";
@@ -79,15 +86,19 @@ const checkpointDelay = 350;
 const recentMessages = 48;
 
 /**
- * What a process that stopped left running can no longer finish: native tools cannot accept another approval, and
- * subagent runs lost their agent (nothing resumes them yet), so both end as the host's stopping.
+ * What a process that stopped left running can no longer finish: native tools cannot accept another approval, an agent's
+ * question has no agent waiting for it, and subagent runs lost their agent (nothing resumes them yet), so all end as the host's stopping.
  */
 function settleInterrupted(message: AgentMessage): AgentMessage {
   const approving = (part: AgentMessage["parts"][number]) => "state" in part && (part.state === "approval-requested" || part.state === "approval-responded");
-  const stale = message.parts.some((part) => (part.type === "data-subagent" ? part.data.status === "running" : approving(part)));
+  const asking = (part: AgentMessage["parts"][number]) => part.type === "data-question" && part.data.status === "pending";
+  // A delegated run goes on elsewhere, followed by the host: a restart does not end it.
+  const lost = (part: AgentMessage["parts"][number]) => part.type === "data-subagent" && part.data.status === "running" && part.data.origin !== "delegated";
+  const stale = message.parts.some((part) => (part.type === "data-subagent" ? lost(part) : approving(part) || asking(part)));
   if (!stale) return message;
   return { ...message, parts: message.parts.map((part) => {
-    if (part.type === "data-subagent") return part.data.status === "running" ? { ...part, data: { ...part.data, status: "stopped" as const, error: "Host restarted" } } : part;
+    if (part.type === "data-question") return part.data.status === "pending" ? { ...part, data: { ...part.data, status: "cancelled" as const } } : part;
+    if (part.type === "data-subagent") return lost(part) ? { ...part, data: { ...part.data, status: "stopped" as const, error: "Host restarted" } } : part;
     if (!("state" in part) || (part.state !== "approval-requested" && part.state !== "approval-responded")) return part;
     const { approval: _approval, ...tool } = part;
     return { ...tool, state: "output-error", errorText: "The host stopped before this tool finished." };
@@ -97,7 +108,10 @@ function settleInterrupted(message: AgentMessage): AgentMessage {
 /** Ms a reply's patch waits at most before mirrors are told; patches that come meanwhile are one. */
 const patchDelay = 150;
 
-export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">) {
+/** The host tools a session's agent gets, and what happens when a wake prompt carries delegated outcomes to it. */
+export type HostTools = { tools(session: string, workspace: string): ToolSet; instructions(session: string): string | undefined; delivered(session: string, runs: string[]): void };
+
+export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">, hostTools: HostTools) {
   const { sandbox } = system;
   const list = signal<SessionInfo[]>([]);
   const chats = new Map<string, Entry>();
@@ -256,7 +270,10 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     const existing = runtimes.get(id);
     if (existing) return existing;
     const transport = harnessTransport(harnesses[agent].harness, { sandboxSession: sandbox, sessionWorkDir: workspace, resumeFrom: resumes.get(id) }, {
-      tools: sessionTools(workspace),
+      id,
+      tools: () => hostTools.tools(id, workspace),
+      instructions: () => hostTools.instructions(id),
+      onDelivered: (runs) => hostTools.delivered(id, runs),
       attachments: sessionAttachments(system),
       settings: () => {
         const session = info(id);
@@ -281,7 +298,11 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         const nativeOptions = chosen ? observed.map((option) =>
           requestedRevision === undefined || (edits?.get(option.id) ?? 0) > requestedRevision
             ? withNativeValue(option, chosen[option.id]) : option) : observed;
-        if (JSON.stringify(session.nativeOptions) !== JSON.stringify(nativeOptions)) set(id, { nativeOptions });
+        if (JSON.stringify(session.nativeOptions) !== JSON.stringify(nativeOptions)) {
+          // A mode id of the harness's fixed list that the agent's own modes lack (a new session's) reads as the mode the agent is in.
+          const modes = permissionModesIn(harnesses[session.agent].harness, nativeOptions);
+          set(id, { nativeOptions, ...(modes.some((mode) => mode.id === session.permissionMode) ? {} : { permissionMode: modes.find((mode) => mode.isDefault)?.id ?? session.permissionMode }) });
+        } 
       },
       onTitle: (title) => set(id, { title: plainLine(title) || title }),
       onTurn: () => events.tell({ type: "turn", session: id }),
@@ -329,7 +350,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         if (removing.has(id) || !info(id)) return void patches.delete(id);
         await prepare(id);
         const { chat } = open(id);
-        const holder = subagentRun(chat.messages, next.run)?.message;
+        const holder = holderOf(chat.messages, next.run);
         if (holder && busy(chat.status) && holder.id === chat.messages.at(-1)?.id) return;
         patches.get(id)?.shift();
         const reply = holder && await chat.patch(next.run, next.chunks);
@@ -360,8 +381,9 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (!session || !entry.hydrated || removing.has(id)) return;
       if (session.hasMessages === false && chat.messages.length) set(id, { hasMessages: true });
       if (chat.status !== session.status) {
-        set(id, { status: chat.status, updated: Date.now() });
-        if (busy(session.status) && !busy(chat.status)) {
+        const finished = busy(session.status) && !busy(chat.status);
+        set(id, { status: chat.status, updated: Date.now(), ...(finished && { cache: cacheOf(harnesses[session.agent].harness, chat.messages.at(-1)) }) });
+        if (finished) {
           transport.releaseTurn();
           ends.forEach((listener) => listener(id, chat.status));
           if (unprompted.delete(id)) events.tell({ type: "turn", session: id });
@@ -409,7 +431,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         overrides.set(id, retained);
       }
     }
-    set(id, { agent, model: next, nativeOptions: undefined, permissionMode: switching ? target.permissionMode : session.permissionMode });
+    // Another model or harness reads the prompt anew: the cache is not its.
+    set(id, { agent, model: next, cache: undefined, nativeOptions: undefined, permissionMode: switching ? target.permissionMode : session.permissionMode });
     remember(id);
   }
 
@@ -483,6 +506,12 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         removing.delete(id);
       }
     },
+    /** Writes a delegated run's record into the reply that holds it (or the turn's, while it runs). */
+    reportRun: (id: string, run: string, record: Subagent) => withSession(id, async () => open(id).transport.reportRun({ type: "koi-subagent", toolCallId: run, ...record })),
+    /** A delegated task ended: wakes the session's agent to it. */
+    delegatedEnded: (id: string, run: EndedRun) => withSession(id, async () => open(id).transport.delegatedEnded(run)),
+    /** The agent has a delegated task's outcome. */
+    acknowledge: (id: string, run: string) => void runtimes.get(id)?.acknowledge(run),
     select,
     sessionOptions,
     async setHarnessOption(id: string, key: string, value: OptionValue) {
@@ -512,14 +541,17 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     async setPermissionMode(id: string, mode: string) {
       const session = info(id);
       if (!session) throw new Error(`No session ${id}`);
-      if (!harnesses[session.agent].harness.permissionModes.some((known) => known.id === mode)) throw new Error(`${agents[session.agent].label} has no ${mode} mode`);
+      const harness = harnesses[session.agent].harness;
+      // An agent's own modes are known once its options are (`permissionModesIn`).
+      const modes = permissionModesIn(harness, harness.nativeModes ? await sessionOptions(session) : undefined);
+      if (!modes.some((known) => known.id === mode)) throw new Error(`${agents[session.agent].label} has no ${mode} mode`);
       set(id, { permissionMode: mode });
       remember(id);
       await open(id).transport.setPermissionMode(mode);
     },
     /** Starts a turn, stamped by the host's clock so every view counts from the same time. */
-    begin(id: string, text: string, files: Attachment[]) {
-      launch(id, outgoing(id, text, files));
+    begin(id: string, text: string, files: Attachment[], message?: string) {
+      launch(id, outgoing(id, text, files, message));
     },
     /** Commit the outgoing prompt and remove the queue row before asking its harness to run. */
     async claimFollowUp(id: string, prompt: QueuedPrompt, files: Attachment[]) {
@@ -578,7 +610,32 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       return steered;
     },
     stop: (id: string) => open(id).chat.stop(),
+    /** The agent compacts its conversation (a harness that declares `context.compact`), now: while it is idle, with nothing queued. */
+    async compact(id: string) {
+      const session = info(id);
+      if (!session) throw new Error(`No session ${id}`);
+      const { chat, transport } = open(id);
+      if (!harnesses[session.agent].harness.context?.compact) throw new Error(`${agents[session.agent].label} cannot compact on request.`);
+      if (busy(chat.status) || transport.running() || session.queue.length) throw new Error("Wait for the agent to finish before compacting.");
+      await transport.compact();
+    },
+    /** Whether the running turn's agent can read the steers it holds at once, the turn going on. */
+    canDeliverNow: (id: string) => open(id).transport.canDeliverNow(),
+    /** The running turn's agent reads the steers it holds now; false when it cannot. */
+    deliverNow: (id: string) => open(id).transport.deliverNow(),
+    /** Takes a steer the agent has not read back as the user's own prompt: its text, none when it is read, refused or gone. */
+    claimSteer: (id: string, steer: string) => open(id).transport.claimSteer(steer),
+    /** The steer `steer` went as a prompt of its own: the reply that showed it waiting no longer does (mirrors are told). */
+    markSteerSent(id: string, steer: string) {
+      const { chat } = open(id);
+      const holder = chat.messages.findLast((message) => message.parts.some((part) => part.type === "data-steer" && part.id === steer));
+      const reply = holder && chat.replace({ ...holder, parts: holder.parts.map((part) => (part.type === "data-steer" && part.id === steer ? { ...part, data: { ...part.data, sent: true } } : part)) });
+      if (reply) announce(id, reply);
+    },
+    /** Whether the running turn's agent has not read the steer `steer` yet. */
+    holdsSteer: (id: string, steer: string) => open(id).transport.holdsSteer(steer),
     approve: (id: string, approvalId: string, decision: ApprovalDecision) => open(id).transport.approve(approvalId, decision),
+    answerQuestion: (id: string, requestId: string, reply: QuestionReply) => open(id).transport.answerQuestion(requestId, reply),
     chat(id: string): ChatView {
       const entry = open(id);
       if (!entry.hydrated && !entry.loading && !entry.chat.error) void load(id, entry).catch((error) => entry.chat.restore([], new Error(String(error))));

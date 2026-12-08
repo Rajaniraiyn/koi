@@ -8,7 +8,7 @@
 import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport, readUIMessageStream } from "ai";
 import { signal } from "nsh";
 import { provideStructuredClone } from "../lib/structured-clone";
-import { type AgentChunk, type AgentMessage, dataSchemas, metadataSchema, subagentRun } from "./messages";
+import { type AgentChunk, type AgentMessage, dataSchemas, holderOf, metadataSchema } from "./messages";
 
 /** Ms a streaming reply's changes wait at most before its views see them (the AI SDK React binding's `experimental_throttle`). */
 const streamThrottle = 50;
@@ -117,13 +117,14 @@ export class Chat extends AbstractChat<AgentMessage> {
   }
 
   /**
-   * Applies `chunks` to the reply that holds the subagent run `run`, which outlived the turn that wrote that reply: its
-   * steps and records go on it as if the stream had gone on. Resolves with the reply as patched; none when no reply holds the run.
+   * Applies `chunks` to the reply that holds `target`, a subagent run or an agent's question that outlived the turn that wrote
+   * that reply (or whose last chunks that turn's reader never took): they go on it as if the stream had gone on. Resolves with
+   * the reply as patched; none when no reply holds `target`.
    */
-  patch(run: string, chunks: AgentChunk[]) {
+  patch(target: string, chunks: AgentChunk[]) {
     const patched = this.patching.then(async () => {
       provideStructuredClone();
-      const found = subagentRun(this.state.messages, run)?.message;
+      const found = holderOf(this.state.messages, target);
       if (!found) return undefined;
       const stream = new ReadableStream<AgentChunk>({ start: (controller) => (chunks.forEach((chunk) => controller.enqueue(chunk)), controller.close()) });
       let message: AgentMessage | undefined;

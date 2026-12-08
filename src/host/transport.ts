@@ -6,22 +6,28 @@ import { type ChatTransport, generateId, type Tool, type ToolSet } from "ai";
 import { createToolModelOutput } from "ai/internal";
 import { executeTool, isExecutableTool, type ToolResultOutput } from "@ai-sdk/provider-utils";
 import { approvalOf, type Approval } from "../harness/approval";
-import { type ApprovalDecision, type Harness, HarnessSignInError, isSubagentEvent, nestedParent, type PromptControl, type PromptTurnOptions, type Session, type Unprompted } from "../harness/define";
+import { type ApprovalDecision, type Harness, HarnessSignInError, isQuestionEvent, isSubagentEvent, nestedParent, type PromptControl, type PromptTurnOptions, type Session, type SubagentEvent, type Unprompted } from "../harness/define";
 import type { NativeOption } from "../harness/settings";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 import { handoffPrompt, promptFile } from "./history";
 import type { sessionAttachments } from "./attachments";
 import { type EndedRun, finishOf, harnessChunks, known, outsideSteps, repairOrder, subagentRuns, type Writer } from "./chunks";
-import { toolDisplayValue, toolSpecs, toolValue } from "./tools";
+import type { QuestionReply } from "../harness/question";
+import { type QuestionBook, questionBook } from "./questions";
+import { toolDisplayValue, toolInput, toolSpecs, toolValue } from "./tools";
 import type { AgentChunk, AgentMessage, AgentMetadata, Wake } from "./messages";
-import { wakeFor, wakePrompt, wakeWith } from "./wake";
+import { compactionWake, wakeFor, wakePrompt, wakeWith } from "./wake";
 
 type TurnSettings = Pick<AgentMetadata, "model" | "permissionMode"> & Pick<PromptTurnOptions, "effort" | "options"> & { harnessId?: string; optionRevision?: number };
 type OptionContext = { requestedModel?: string; nativeModel?: string; optionRevision?: number };
 
 type SessionHooks = {
-  tools?: ToolSet;
+  /** The session's id, for what the host starts by itself (a wake) before any prompt named it. */
+  id?: string;
+  /** The host tools a turn offers (read each turn: a session's tools can change), and the words that go with them. */
+  tools?(): ToolSet;
+  instructions?(): string | undefined;
   attachments?: ReturnType<typeof sessionAttachments>;
   settings(): TurnSettings;
   /** Whether the session has nothing running and nothing queued: no turn, and no prompt about to start one. */
@@ -31,10 +37,12 @@ type SessionHooks = {
   onTurn(): void;
   /** The agent started a turn nobody prompted: the chat follows it (`reconnectToStream`). */
   onUnprompted?(): void;
-  /** Chunks for the reply that holds the subagent run `run`, which outlived its turn: patch them in. */
+  /** Chunks for the reply that holds `run`, a subagent run that outlived its turn (or an agent's question, by its id): patch them in. */
   onRun?(run: string, chunks: AgentChunk[]): void;
   /** Whether a subagent run is going on in the background (told when it changes). */
   onBackground?(live: boolean): void;
+  /** A wake prompt carried these delegated runs' outcomes to the agent. */
+  onDelivered?(runs: string[]): void;
   beforeSend?(): Promise<void>;
   olderHistory?(signal: AbortSignal): AsyncIterable<readonly AgentMessage[]>;
   onResumeState?(state: NonNullable<HarnessV1StartOptions["resumeFrom"]>): void;
@@ -55,13 +63,19 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   /** The turn the agent started by itself, for the chat to follow (`reconnectToStream`). */
   let followed: ReadableStream<AgentChunk> | undefined;
   let idleRelease: ReturnType<typeof setTimeout> | undefined;
-  let sessionId: string | undefined;
+  let sessionId = hooks.id;
   /** Background runs that ended with no turn to tell the agent: the next autonomous turn is theirs (`Wake`). */
   const ended = new Map<string, EndedRun>();
+  /** Delegated runs that ended with no turn to tell the agent. Nothing else wakes the agent for them, so the host always does. */
+  const delegatedEnded = new Map<string, EndedRun>();
   let waking: ReturnType<typeof setTimeout> | undefined;
+  /** What agents asked and nobody has answered, whichever turn it was. */
+  const questions = questionBook((id, chunks) => void (chunks.length && hooks.onRun?.(id, chunks)));
   // The session's subagent runs, whichever turn started them: a run that outlives its turn goes on in the background.
   let live = false;
   const runs = subagentRuns((run, chunks) => void (chunks.length && hooks.onRun?.(run, chunks)), () => {
+    // A run that is over asks nothing more.
+    questions.cancel(({ parent }) => !!parent && !runs.running(parent));
     const now = runs.live();
     if (now === live) return;
     live = now;
@@ -87,12 +101,14 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   const wakes = () => !!harness.wakeOption && hooks.settings().options?.[harness.wakeOption] === true;
   function wakeSoon() {
     clearTimeout(waking);
-    waking = ended.size && wakes() ? setTimeout(wake, wakeDelay) : undefined;
+    waking = delegatedEnded.size || (ended.size && wakes()) ? setTimeout(wake, wakeDelay) : undefined;
   }
-  /** The runs that ended since the last wake or prompt, taken. */
+  /** The runs that ended since the last wake or prompt, taken: the agent's own and the delegated ones. */
   function takeEnded() {
-    const taken = [...ended.values()];
+    const taken = [...delegatedEnded.values(), ...ended.values()];
+    delegatedEnded.clear();
     ended.clear();
+    hooks.onDelivered?.(taken.filter((run) => run.machine !== undefined).map((run) => run.toolCallId));
     return taken;
   }
   function closeSession() {
@@ -108,8 +124,9 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     clearTimeout(waking);
     waking = undefined;
     ended.clear();
-    // What it ran in the background ends with it.
+    // What it ran in the background ends with it; delegated tasks run elsewhere and go on.
     runs.stopAll("The session closed");
+    questions.cancel(() => true);
     requestedOptions = {};
     void closing?.then((opened) => opened.doDestroy(), () => {}).catch(() => {});
   }
@@ -123,10 +140,14 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
           stopUnprompted = opened.observeUnprompted({
             part(part) {
               if (part.type === "raw" && isSubagentEvent(part.rawValue)) return runs.news(part.rawValue);
+              if (part.type === "raw" && isQuestionEvent(part.rawValue)) {
+                const { parent } = part.rawValue;
+                return questions.ask(part.rawValue, () => parent ? runs.home(parent) : undefined, { agent: parent ? runs.name(parent) : undefined });
+              }
               const parent = nestedParent(part);
               if (parent) runs.home(parent)?.(steps(part));
             },
-            turn: () => unprompted(opened),
+            turn: (reason) => unprompted(opened, reason),
           });
           if (hooks.onOptions) stopOptions = opened.observeOptions?.((options, nativeModel) => {
             hooks.onOptions?.(options, { ...requestedOptions, nativeModel });
@@ -151,7 +172,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   }
   /** What every turn takes, whoever starts it. */
   const shared = () => ({
-    harness, runs, steps,
+    harness, runs, steps, questions,
     onFinish(opened: Session | undefined) {
       if (handoff) stopTitle = opened?.observeTitle(hooks.onTitle);
       handoff = false;
@@ -165,12 +186,13 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     onAuthenticationFailure: (message: string) => hooks.onAuthentication?.(message),
   });
   /** The turn `opened`'s agent starts by itself (Claude's reply to a finished background task): none while another runs. */
-  function unprompted(opened: Session): ReturnType<Unprompted["turn"]> | undefined {
+  function unprompted(opened: Session, reason?: "compaction"): ReturnType<Unprompted["turn"]> | undefined {
     if (turn?.running) return undefined;
     keepWarm();
     const { optionRevision: _, ...settings } = hooks.settings();
     clearTimeout(waking);
-    const current = (turn = createTurn({ ...shared(), ...settings, source: { session: opened }, wake: wakeFor(takeEnded()), onPrompt: () => {}, startedAt: Date.now() }));
+    // A compaction the host asked for says nothing to the agent of runs that ended: its marker is its own.
+    const current = (turn = createTurn({ ...shared(), ...settings, source: { session: opened }, wake: reason === "compaction" ? compactionWake() : wakeFor(takeEnded()), onPrompt: () => {}, startedAt: Date.now() }));
     follow(current);
     return { emit: current.emit, abortSignal: current.signal, drive: current.drive };
   }
@@ -187,14 +209,15 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
    */
   function wake() {
     waking = undefined;
-    if (turn?.running || !sessionId || !ended.size || !wakes() || hooks.idle?.() === false) return;
+    if (turn?.running || !sessionId || !(delegatedEnded.size || (ended.size && wakes())) || hooks.idle?.() === false) return;
     keepWarm();
     const id = sessionId;
     const woken = takeEnded();
     const { optionRevision, ...settings } = hooks.settings();
     const current = (turn = createTurn({
       ...shared(),
-      tools: harness.supportsHostTools ? hooks.tools : undefined,
+      tools: harness.supportsHostTools ? hooks.tools?.() : undefined,
+      instructions: harness.supportsHostTools ? hooks.instructions?.() : undefined,
       source: { open: () => open(id), prompt: async () => wakePrompt(woken) },
       onPrompt: (requestedModel) => { requestedOptions = { requestedModel, optionRevision }; },
       ...settings,
@@ -210,6 +233,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       // The user's prompt wins: what ended meanwhile is no wake of its own now.
       clearTimeout(waking);
       ended.clear();
+      // A delegated outcome is not lost to a prompt: the agent still has not had it, and is woken for it after this turn.
       const prompt = messages.at(-1);
       turn?.stop();
       const previous = handoff ? messages.slice(0, -1) : undefined;
@@ -218,7 +242,8 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       const { optionRevision, ...settings } = hooks.settings();
       const current = (turn = createTurn({
         ...shared(),
-        tools: harness.supportsHostTools ? hooks.tools : undefined,
+        tools: harness.supportsHostTools ? hooks.tools?.() : undefined,
+        instructions: harness.supportsHostTools ? hooks.instructions?.() : undefined,
         source: {
           open: () => open(chatId),
           prompt: async (signal) => {
@@ -249,6 +274,15 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     running,
     /** Whether a subagent run goes on in the background: the session's runtime must stay. */
     background: () => live,
+    /** Writes a delegated run's record: to the open turn's reply, else onto the reply that holds it. */
+    reportRun: (event: SubagentEvent) => (turn?.running ? turn.change(event) : runs.news(event)),
+    /** A delegated task ended: the agent is woken to it once the turn it may be in is over, unless it has read it by then. */
+    delegatedEnded(run: EndedRun) {
+      delegatedEnded.set(run.toolCallId, run);
+      if (!turn?.running) wakeSoon();
+    },
+    /** The agent has this delegated task's outcome. */
+    acknowledge: (run: string) => void delegatedEnded.delete(run),
     releaseTurn() {
       if (turn?.running) return;
       turn = undefined;
@@ -257,11 +291,31 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       releaseWhenIdle();
     },
     approve: async (approvalId: string, decision: ApprovalDecision) => turn?.approve(approvalId, decision),
+    /** The user's reply to an agent's question: the first that fits wins; none to a request that is over. */
+    answerQuestion: async (requestId: string, reply: QuestionReply) => questions.answer(requestId, reply),
     /**
      * Adds `text` to the running turn; false when none runs or its agent takes no message mid-turn. It waits as a
      * `data-steer` part until the agent takes it in, then joins the reply as a `steering-message` with the same id.
      */
     steer: async (text: string, settled?: (delivered: boolean) => void) => (await turn?.steer(text, settled)) ?? false,
+    /** The agent reads the steers it holds at once, with its turn going on (`PromptControl.deliverNow`): false when it cannot. */
+    canDeliverNow: async () => (await turn?.canDeliverNow()) ?? false,
+    deliverNow: async () => (await turn?.deliverNow()) ?? false,
+    /** The text of the steer `id`, taken back to be sent as a turn of its own (`Turn.claim`). */
+    claimSteer: (id: string) => turn?.claim(id),
+    holdsSteer: (id: string) => turn?.holds(id) ?? false,
+    /**
+     * The runtime compacts the conversation, with the settings the next turn would use. The turn it makes is the agent's
+     * own (`unprompted`): the chat follows it, and the session reads busy until it ends. A conversation with no native
+     * history yet (restored without its resume state) has nothing to compact.
+     */
+    async compact(instructions?: string) {
+      const id = sessionId;
+      if (!id) throw new Error("The session has not started");
+      if (handoff) throw new Error("There is no conversation to compact until the agent has run a turn.");
+      const { optionRevision: _, ...settings } = hooks.settings();
+      await (await open(id)).doCompact(instructions, { model: settings.model, effort: settings.effort, options: settings.options });
+    },
     setPermissionMode: async (mode: string) => session?.then((opened) => opened.setPermissionMode(mode), () => {}),
     changeHarness(next: Harness, started: boolean) {
       closeSession();
@@ -283,9 +337,11 @@ type Turn = ReturnType<typeof createTurn>;
 type TurnOptions = TurnSettings & {
   harness: Harness;
   tools?: ToolSet;
+  instructions?: string;
   /** Prompted: the host opens the session and sends the prompt. Unprompted: the agent started the turn in this `session`. */
   source: { open(): Promise<Session>; prompt(signal: AbortSignal): Promise<HarnessV1Prompt> } | { session: Session };
   runs: ReturnType<typeof subagentRuns>;
+  questions: QuestionBook;
   steps: ReturnType<typeof outsideSteps>;
   onFinish(session: Session | undefined): void;
   onAuthenticationFailure(message: string): void;
@@ -300,7 +356,7 @@ type TurnOptions = TurnSettings & {
  * or the harness returning without a finish): the harness is told to stop if it still runs, subagent runs are settled,
  * readers' streams close, and later parts are dropped.
  */
-function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source, runs: allRuns, steps, model, permissionMode, effort, options, onFinish, onAuthenticationFailure, onPrompt, startedAt, wake }: TurnOptions) {
+function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instructions, source, runs: allRuns, questions, steps, model, permissionMode, effort, options, onFinish, onAuthenticationFailure, onPrompt, startedAt, wake }: TurnOptions) {
   const log = replayLog();
   const stopping = new AbortController();
   const write: Writer = (chunks) => chunks.forEach(log.push);
@@ -308,9 +364,13 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
   const repair = repairOrder();
   const chunks = harnessChunks((toolName) => !Object.hasOwn(harness.builtinTools, toolName));
   // A denied call's error result becomes the SDK's `tool-output-denied`.
+  /** Stands for this turn among the questions its agent asked. */
+  const owner = {};
   const asked = new Map<string, { toolCallId: string; approval: Approval; resolve?: (allowed: boolean) => void }>();
   const denied = new Set<string>();
   const doing = new Set<string>();
+  /** Steers the agent has not read yet, by id: `queued` ones came from the queue, whose row decides their fate. */
+  const unread = new Map<string, { text: string; queued: boolean }>();
   /** The harness is through with the turn, so it needs no telling to stop. */
   let done = false;
   let reported: string | undefined;
@@ -323,6 +383,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
 
   function end(last?: AgentChunk, finished = false) {
     if (log.ended) return;
+    questions.cancel((request) => request.owner === owner);
     runs.settle(finished);
     if (last) log.push(last);
     log.close();
@@ -339,6 +400,10 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
         break;
       case "raw":
         if (isSubagentEvent(part.rawValue)) return runs.change(part.rawValue);
+        if (isQuestionEvent(part.rawValue)) {
+          const { parent } = part.rawValue;
+          return questions.ask(part.rawValue, () => (parent && allRuns.home(parent)) || (log.ended ? undefined : write), { owner: parent ? undefined : owner, agent: parent ? allRuns.name(parent) : undefined });
+        }
         break;
       case "tool-approval-request":
         return requestApproval(part);
@@ -380,7 +445,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
     let isError = false;
     try {
       if (!isExecutableTool(definition) || definition.contextSchema) throw new Error("This tool is unavailable.");
-      const input = await toolValue(part.input, definition.inputSchema);
+      const input = await toolInput(toolName, part.input, definition.inputSchema);
       const requiresApproval = typeof definition.needsApproval === "function" ? await definition.needsApproval(input, execution) : definition.needsApproval;
       if (log.ended) return;
       const approved = !requiresApproval || await askToRun(toolCallId);
@@ -440,7 +505,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
     if (permissionMode) await session.setPermissionMode(permissionMode);
     if (stopping.signal.aborted) return undefined;
     onPrompt(model);
-    return session.doPromptTurn({ prompt: input, model, effort, options, tools: specs, skills: [], abortSignal: stopping.signal, emit });
+    return session.doPromptTurn({ prompt: input, instructions: specs.length ? instructions : undefined, model, effort, options, tools: specs, skills: [], abortSignal: stopping.signal, emit });
   })();
   control
     .then((started) => started?.done)
@@ -456,6 +521,8 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
       return !log.ended;
     },
     read: log.read,
+    /** A delegated run's record, written to this turn's reply. */
+    change: (event: SubagentEvent) => runs.change(event),
     /** Where an unprompted turn's agent reports, and its abort signal. */
     emit,
     /** Who woke the agent: itself (its own turn), or the host (a turn it started); none: a prompted turn. */
@@ -485,14 +552,41 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source
       const started = await controlled;
       if (!started?.submitUserMessage || log.ended) return false;
       const id = generateId();
+      unread.set(id, { text, queued: !!settled });
       log.push({ type: "data-steer", id, data: { text } });
       const join = () => {
+        // One the user sent on its own meanwhile (`claim`) is not delivered here.
+        if (!unread.delete(id)) return;
         log.push({ type: "steering-message", id, parts: [{ type: "text", text }] });
         settled?.(true);
       };
       // A refused steer stays a data part. The queue waits for confirmation without blocking Stop.
-      void Promise.resolve(started.submitUserMessage(text)).then(join, () => settled?.(false));
+      void Promise.resolve(started.submitUserMessage(text)).then(join, () => (unread.delete(id), settled?.(false)));
       return true;
+    },
+    /** Whether the agent has not read the steer `id` yet. */
+    holds: (id: string) => !log.ended && unread.has(id),
+    /** Whether the agent has a way to read its held steers at once (`PromptControl.deliverNow`). */
+    async canDeliverNow() {
+      return !log.ended && !!(await controlled)?.deliverNow;
+    },
+    /** Has the agent read the steers it holds now, the turn going on; false when it cannot. */
+    async deliverNow() {
+      const started = await controlled;
+      if (!started?.deliverNow || log.ended) return false;
+      await started.deliverNow();
+      return true;
+    },
+    /**
+     * Takes the steer `id` back, to be sent as a turn of its own: its text while the agent has not read it (the host marks
+     * the part that showed it waiting `sent`, once the turn is stopped). None for one read, refused or not a steer
+     * of the user's alone: a queued prompt's steer has its row, which decides.
+     */
+    claim(id: string) {
+      const held = unread.get(id);
+      if (!held || held.queued || log.ended) return undefined;
+      unread.delete(id);
+      return held.text;
     },
   };
 }
