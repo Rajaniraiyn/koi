@@ -200,6 +200,54 @@ test("live option snapshots carry both the turn's requested model and the adapte
   ]);
 });
 
+test("an older native option snapshot preserves a newer session edit and still reports other changes", async () => {
+  const first = Promise.withResolvers<{ report(): void; finish(): void }>();
+  const requests: unknown[] = [];
+  const depth = (value: string) => ({ id: "depth", label: "Depth", kind: "choice" as const, value,
+    choices: [{ id: "brief", label: "Brief" }, { id: "thorough", label: "Thorough" }] });
+  const tools = (value: boolean) => ({ id: "tools", label: "Tools", kind: "switch" as const, value });
+  const harness = defineHarness("configurable", (_start, _resumed, events) => ({
+    async promptTurn(options) {
+      requests.push(options.options?.depth);
+      startTurn(options, "native");
+      const done = Promise.withResolvers<void>();
+      const finish = () => {
+        finishTurn(options.emit, { unified: "stop", raw: "stop" });
+        done.resolve();
+      };
+      if (requests.length === 1) {
+        events.options([depth("brief"), tools(false)], options.model);
+        first.resolve({ report: () => events.options([depth("brief"), tools(true)], options.model), finish });
+      } else {
+        events.options([depth("brief"), tools(false)], options.model);
+        finish();
+      }
+      return { done: done.promise, submitToolApproval: noHostTools, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }), { discoverOptions: async () => [depth("brief"), tools(false)] });
+  const host = createHost("options-desk", "desk", { ...echoHarnesses, opencode: { harness } });
+  await host.setDefaults({ agent: "opencode", agents: { opencode: { model: "native", options: { depth: "brief" } } } });
+  const id = await host.createSession("/work");
+  const shown = () => host.sessions().find((session) => session.id === id)?.nativeOptions;
+  await host.send(id, "first");
+  const { report, finish } = await first.promise;
+  try {
+    await host.setHarnessOption(id, "depth", "thorough");
+    report();
+    expect(shown()).toEqual([depth("thorough"), tools(true)]);
+  } finally {
+    finish();
+  }
+
+  await until(() => host.chat(id).status === "ready");
+  await host.send(id, "next");
+  await until(() => requests.length === 2 && host.chat(id).status === "ready");
+  expect(requests).toEqual(["brief", "thorough"]);
+  expect(shown()).toEqual([depth("brief"), tools(false)]);
+});
+
 test("a turn that errs part-way ends there: no longer running, its harness stopped, its readers closed", async () => {
   const { harness, turns } = failing((emit) => emit({ type: "error", error: new Error("The agent crashed") }));
   const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, hooks);

@@ -95,6 +95,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   const readers = new Map<string, number>();
   const managed = new Set<string>();
   const overrides = new Map<string, HarnessOptions>();
+  const optionEdits = new Map<string, Map<string, number>>();
+  let optionRevision = 0;
   const restored = new Map<string, string | undefined>();
   const resumes = new Map<string, NativeResume>();
   const removing = new Set<string>();
@@ -246,11 +248,18 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
           harnessId: session.agent, model: session.model, permissionMode: session.permissionMode,
           effort: compatibleEffort(session.effort, catalog.knownModel(session.agent, session.model)?.effortLevels),
           options: { ...defaults.of().agents[session.agent].options, ...overrides.get(id) },
+          optionRevision,
         };
       },
-      onOptions: (nativeOptions, { requestedModel, nativeModel }) => {
+      onOptions: (observed, { requestedModel, nativeModel, optionRevision: requestedRevision }) => {
         const session = info(id);
         if (!session || session.model !== requestedModel || (session.model && nativeModel && session.model !== nativeModel)) return;
+        const chosen = overrides.get(id);
+        const edits = optionEdits.get(id);
+        // A startup snapshot has not seen the session's choices. Once a prompt is sent, protect only edits made since it took its settings.
+        const nativeOptions = chosen ? observed.map((option) =>
+          requestedRevision === undefined || (edits?.get(option.id) ?? 0) > requestedRevision
+            ? withNativeValue(option, chosen[option.id]) : option) : observed;
         if (JSON.stringify(session.nativeOptions) !== JSON.stringify(nativeOptions)) set(id, { nativeOptions });
       },
       onTitle: (title) => set(id, { title: plainLine(title) || title }),
@@ -307,6 +316,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     if (switching) {
       transport.changeHarness(harnesses[agent].harness, started);
       overrides.delete(id);
+      optionEdits.delete(id);
       resumes.delete(id);
     } else if (next !== session.model) {
       const kept = overrides.get(id);
@@ -383,6 +393,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         restored.delete(id);
         resumes.delete(id);
         overrides.delete(id);
+        optionEdits.delete(id);
         list.update((all) => all.filter((session) => session.id !== id));
         events.tell({ type: "lists" });
       } finally {
@@ -402,7 +413,9 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (!field) throw new Error("The harness no longer offers this option.");
       const next = optionSchema(field).parse(value);
       overrides.set(id, { ...overrides.get(id), [key]: next });
-      // Runtime snapshots replace these values once the next turn starts.
+      let edits = optionEdits.get(id);
+      if (!edits) optionEdits.set(id, edits = new Map());
+      edits.set(key, ++optionRevision);
       const nativeOptions = available.map((option) => option.id === key ? withNativeValue(option, next) : option);
       set(id, { nativeOptions });
     },

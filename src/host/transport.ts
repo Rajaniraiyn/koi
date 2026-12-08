@@ -16,14 +16,15 @@ import { finishOf, harnessChunks, known, repairOrder, subagentRuns } from "./chu
 import { toolDisplayValue, toolSpecs, toolValue } from "./tools";
 import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
 
-type TurnSettings = Pick<AgentMetadata, "model" | "permissionMode"> & Pick<PromptTurnOptions, "effort" | "options"> & { harnessId?: string };
+type TurnSettings = Pick<AgentMetadata, "model" | "permissionMode"> & Pick<PromptTurnOptions, "effort" | "options"> & { harnessId?: string; optionRevision?: number };
+type OptionContext = { requestedModel?: string; nativeModel?: string; optionRevision?: number };
 
 type SessionHooks = {
   tools?: ToolSet;
   attachments?: ReturnType<typeof sessionAttachments>;
   settings(): TurnSettings;
   onTitle(title: string): void;
-  onOptions?(options: NativeOption[], context: { requestedModel?: string; nativeModel?: string }): void;
+  onOptions?(options: NativeOption[], context: OptionContext): void;
   onTurn(): void;
   beforeSend?(): Promise<void>;
   onResumeState?(state: NonNullable<HarnessV1StartOptions["resumeFrom"]>): void;
@@ -38,7 +39,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   let handoff = restored && !resumeFrom;
   let attempted = false;
   let stopOptions: (() => void) | undefined;
-  let requestedOptionsModel: string | undefined;
+  let requestedOptions: Omit<OptionContext, "nativeModel"> = {};
   let stopTitle: (() => void) | undefined;
   let idleRelease: ReturnType<typeof setTimeout> | undefined;
   const keepWarm = () => {
@@ -53,7 +54,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     stopTitle = undefined;
     stopOptions?.();
     stopOptions = undefined;
-    requestedOptionsModel = undefined;
+    requestedOptions = {};
     void closing?.then((opened) => opened.doDestroy(), () => {}).catch(() => {});
   }
   const open = (sessionId: string) => {
@@ -63,7 +64,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
         if (session === opening) {
           if (!handoff) stopTitle = opened.observeTitle(hooks.onTitle);
           if (hooks.onOptions) stopOptions = opened.observeOptions?.((options, nativeModel) => {
-            hooks.onOptions?.(options, { requestedModel: requestedOptionsModel, nativeModel });
+            hooks.onOptions?.(options, { ...requestedOptions, nativeModel });
           });
         }
         return opened;
@@ -86,6 +87,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       const input = handoff ? handoffPrompt(messages.slice(0, -1), promptOf(prompt)) : undefined;
       if (handoff && attempted) closeSession();
       attempted = handoff;
+      const { optionRevision, ...settings } = hooks.settings();
       const current = (turn = createTurn({
         harness,
         tools: harness.supportsHostTools ? hooks.tools : undefined,
@@ -105,8 +107,8 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
           }
         },
         onAuthenticationFailure: (message) => hooks.onAuthentication?.(message),
-        onPrompt: (model) => (requestedOptionsModel = model),
-        ...hooks.settings(),
+        onPrompt: (requestedModel) => { requestedOptions = { requestedModel, optionRevision }; },
+        ...settings,
         startedAt: prompt?.metadata?.createdAt ?? Date.now(),
       }));
       abortSignal?.addEventListener("abort", current.stop, { once: true });
