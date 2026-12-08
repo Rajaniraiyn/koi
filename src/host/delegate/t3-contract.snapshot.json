@@ -1,0 +1,917 @@
+{
+  "orchestrator_capabilities": {
+    "description": "List providers, models, and runtime modes for `delegate_task`. Short list. `search` finds others. Any catalog model works.",
+    "annotations": {
+      "title": "Get orchestration capabilities",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "description": "Linked environment to act in. Omit for this one. Ids are then that environment's.",
+          "type": "string",
+          "minLength": 1
+        },
+        "search": {
+          "description": "Match model ids and labels. Replaces the short list.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "parentThreadId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inheritedProviderInstanceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inheritedModel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtimeMode": {
+          "type": "string",
+          "enum": [
+            "approval-required",
+            "auto-accept-edits",
+            "full-access"
+          ]
+        },
+        "interactionMode": {
+          "type": "string",
+          "const": "default"
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "providerInstanceId": {
+                "type": "string"
+              },
+              "driverKind": {
+                "type": "string",
+                "enum": [
+                  "claudeAgent",
+                  "codex",
+                  "opencode"
+                ]
+              },
+              "displayName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "omittedModels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "runtimeModes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "approval-required",
+                    "auto-accept-edits",
+                    "full-access"
+                  ]
+                }
+              },
+              "canRunChildTask": {
+                "type": "boolean"
+              },
+              "canRunCrossProviderChildTask": {
+                "type": "boolean"
+              },
+              "constraints": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "providerInstanceId",
+              "driverKind",
+              "displayName",
+              "models",
+              "canRunChildTask",
+              "canRunCrossProviderChildTask",
+              "constraints"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "features": {
+          "type": "object",
+          "properties": {
+            "appOwnedSubagents": {
+              "type": "boolean"
+            },
+            "asyncPolling": {
+              "type": "boolean"
+            },
+            "cancellation": {
+              "type": "boolean"
+            },
+            "batchThreadCreation": {
+              "type": "boolean"
+            },
+            "threadManagement": {
+              "type": "boolean"
+            },
+            "incrementalThreadRead": {
+              "type": "boolean"
+            },
+            "scheduledTasks": {
+              "type": "boolean"
+            },
+            "maxBatchThreads": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "appOwnedSubagents",
+            "asyncPolling",
+            "cancellation",
+            "batchThreadCreation",
+            "threadManagement",
+            "incrementalThreadRead",
+            "scheduledTasks",
+            "maxBatchThreads"
+          ],
+          "additionalProperties": false
+        },
+        "environmentId": {
+          "type": "string"
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "environmentId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "this": {
+                "type": "boolean",
+                "const": true
+              },
+              "os": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "reachable",
+                  "unreachable"
+                ]
+              },
+              "delegation": {
+                "type": "string",
+                "enum": [
+                  "always",
+                  "enabled",
+                  "disabled"
+                ]
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "approval-required",
+                  "auto-accept-edits",
+                  "full-access"
+                ]
+              }
+            },
+            "required": [
+              "environmentId",
+              "label",
+              "status",
+              "delegation"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "current": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "path",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unavailable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "parentThreadId",
+        "inheritedProviderInstanceId",
+        "inheritedModel",
+        "runtimeMode",
+        "interactionMode",
+        "providers",
+        "features",
+        "environmentId",
+        "environments",
+        "workspaces",
+        "unavailable",
+        "next"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "delegate_task": {
+    "description": "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "annotations": {
+      "title": "Delegate a child task",
+      "destructiveHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120000
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "providerInstanceId": {
+              "description": "Provider instance id from `orchestrator_capabilities`.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+            },
+            "driverKind": {
+              "description": "Prefer `providerInstanceId`.",
+              "type": "string",
+              "enum": [
+                "claudeAgent",
+                "codex",
+                "opencode"
+              ]
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "environmentId": {
+              "description": "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
+              "type": "string",
+              "minLength": 1
+            },
+            "projectId": {
+              "description": "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "isolation": {
+          "description": "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+          "type": "string",
+          "enum": [
+            "shared",
+            "worktree"
+          ]
+        },
+        "mode": {
+          "description": "Default 'async'. 'wait' only if this turn needs the result. A question or approval ends the wait.",
+          "type": "string",
+          "enum": [
+            "async",
+            "wait"
+          ]
+        },
+        "timeoutMs": {
+          "description": "Mode 'wait' only. At most 45 s. A timeout does not cancel the child.",
+          "type": "number"
+        },
+        "clientRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Reuse it to retry the same call. A new call gets a new key."
+        },
+        "runtimeMode": {
+          "description": "Omit unless the user asks for a supervised child. Narrow modes pause for human approval, not read-only. Above yours is rejected.",
+          "type": "string",
+          "enum": [
+            "inherit",
+            "approval-required",
+            "auto-accept-edits",
+            "full-access"
+          ]
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "childThreadId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remoteChild": {
+          "type": "object",
+          "properties": {
+            "environmentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "threadId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "environmentId",
+            "threadId",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        "link": {
+          "type": "string"
+        },
+        "childRunId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "childNodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "running",
+            "waiting",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted"
+          ],
+          "description": "starting means the child's provider has not started its turn yet, so no work has begun."
+        },
+        "workState": {
+          "type": "string",
+          "enum": [
+            "working",
+            "result_available"
+          ]
+        },
+        "hasPendingChildRuns": {
+          "type": "boolean"
+        },
+        "latestTerminalRunId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latestTerminalStatus": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "cancelled",
+                "interrupted"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latestTerminalSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latestTerminalResultContextTransferId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "providerInstanceId": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resultContextTransferId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hasPendingQuestion": {
+          "type": "boolean",
+          "description": "A question blocks the child and ends a wait. The user answers it on the child's session."
+        },
+        "pendingApproval": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "command",
+                    "file-read",
+                    "file-change",
+                    "mcp-elicitation",
+                    "permission"
+                  ]
+                },
+                "runId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "requestId",
+                "kind",
+                "runId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Oldest pending approval, or null. Ends a wait. Grants no approval rights."
+        },
+        "waitTimedOut": {
+          "type": "boolean",
+          "description": "True only on the timed-out wait call. The child keeps running."
+        },
+        "next": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "taskId",
+        "childThreadId",
+        "childRunId",
+        "childNodeId",
+        "status",
+        "workState",
+        "hasPendingChildRuns",
+        "latestTerminalRunId",
+        "latestTerminalStatus",
+        "latestTerminalSummary",
+        "latestTerminalResultContextTransferId",
+        "providerInstanceId",
+        "model",
+        "summary",
+        "resultContextTransferId",
+        "hasPendingQuestion",
+        "pendingApproval",
+        "waitTimedOut"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "task_status": {
+    "description": "Read one delegated task you started. Do not call it on a running task before its completion wakes you. `workState`: working, result_available. `summary`: final result. Reading it marks it delivered.",
+    "annotations": {
+      "title": "Get delegated task status",
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "childThreadId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remoteChild": {
+          "type": "object",
+          "properties": {
+            "environmentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "threadId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "environmentId",
+            "threadId",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        "link": {
+          "type": "string"
+        },
+        "childRunId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "childNodeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "running",
+            "waiting",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted"
+          ],
+          "description": "starting means the child's provider has not started its turn yet, so no work has begun."
+        },
+        "workState": {
+          "type": "string",
+          "enum": [
+            "working",
+            "result_available"
+          ]
+        },
+        "hasPendingChildRuns": {
+          "type": "boolean"
+        },
+        "latestTerminalRunId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latestTerminalStatus": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "cancelled",
+                "interrupted"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latestTerminalSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latestTerminalResultContextTransferId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "providerInstanceId": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resultContextTransferId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hasPendingQuestion": {
+          "type": "boolean",
+          "description": "A question blocks the child and ends a wait. The user answers it on the child's session."
+        },
+        "pendingApproval": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "command",
+                    "file-read",
+                    "file-change",
+                    "mcp-elicitation",
+                    "permission"
+                  ]
+                },
+                "runId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "requestId",
+                "kind",
+                "runId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Oldest pending approval, or null. Ends a wait. Grants no approval rights."
+        },
+        "waitTimedOut": {
+          "type": "boolean",
+          "description": "True only on the timed-out wait call. The child keeps running."
+        },
+        "next": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "taskId",
+        "childThreadId",
+        "childRunId",
+        "childNodeId",
+        "status",
+        "workState",
+        "hasPendingChildRuns",
+        "latestTerminalRunId",
+        "latestTerminalStatus",
+        "latestTerminalSummary",
+        "latestTerminalResultContextTransferId",
+        "providerInstanceId",
+        "model",
+        "summary",
+        "resultContextTransferId",
+        "hasPendingQuestion",
+        "pendingApproval",
+        "waitTimedOut"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "task_cancel": {
+    "description": "Stop one delegated task by `taskId`. Stops its running turn, retried while its machine is out of reach. A finished task keeps its result.",
+    "annotations": {
+      "title": "Cancel delegated task",
+      "destructiveHint": true
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "clientRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Reuse it to retry the same call. A new call gets a new key."
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "cancel_requested",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted"
+          ]
+        }
+      },
+      "required": [
+        "taskId",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
