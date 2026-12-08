@@ -29,7 +29,7 @@ import { Spinner } from "../ui/spinner";
 import { reveal } from "../ui/states";
 import { type } from "../ui/type";
 import { askForget, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
-import { addWorkspaceOn, sameSessions, severalMachines, type SessionState, sessionsIn, startIn, stateOf, urgency } from "./model";
+import { addWorkspaceOn, matchingSessionsByWorkspace, sameSessions, severalMachines, type SessionState, startIn, stateOf, urgency } from "./model";
 import { nameOf } from "../lib/path";
 import { act, actionFor, connected, kinds } from "./machine";
 import { StateMark } from "./state-mark";
@@ -144,14 +144,15 @@ function Workspaces(props: { host: Host }) {
   const host = props.host;
   const scratch = scratchPath(host.home);
   const hasScratch = computed(() => host.sessions().some((session) => session.workspace === scratch));
+  const matching = computed(() => matchingSessionsByWorkspace(host));
   const offline = () => host.connected?.() === false;
   listed.update((all) => [...all, host]);
   cleanup(() => listed.update((all) => all.filter((each) => each !== host)));
   return (
     <>
-      <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} />}</Each>
+      <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} sessions={matching().get(path()) ?? []} />}</Each>
       <If when={hasScratch()}>
-        <WorkspaceGroup host={host} path={scratch} scratch />
+        <WorkspaceGroup host={host} path={scratch} sessions={matching().get(scratch) ?? []} scratch />
       </If>
       <If when={!offline() && !host.workspaces().length && !hasScratch() && !search().trim()}>
         <SideEmpty
@@ -166,14 +167,14 @@ function Workspaces(props: { host: Host }) {
   );
 }
 
-function WorkspaceGroup(props: { host: Host; path: string; scratch?: boolean }) {
+function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo[]; scratch?: boolean }) {
   const host = props.host;
   const name = props.scratch ? "No workspace" : nameOf(props.path);
   const key = placeKey(host, props.path);
   const searching = () => !!search().trim();
   const open = () => searching() || !isCollapsed(key);
   const all = signal(false);
-  const sessions = computed(() => sessionsIn(host, props.path), { equals: sameSessions });
+  const sessions = computed(() => props.sessions, { equals: sameSessions });
   const visible = () => (all() || searching() ? sessions() : sessions().slice(0, shownAtFirst));
   const start = () => startIn({ host, path: props.path, scratch: props.scratch });
   return (

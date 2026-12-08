@@ -88,10 +88,16 @@ export const severalMachines = () => machineList().length > 1;
 
 const needle = computed(() => search().trim().toLowerCase());
 export const matches = (session: SessionInfo) => !needle() || session.title.toLowerCase().includes(needle());
-export const sessionsIn = (host: Host, path: string) =>
-  host
-    .sessions()
-    .filter((session) => session.workspace === path && matches(session))
-    .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+export function matchingSessionsByWorkspace(host: Host) {
+  const groups = new Map<string, SessionInfo[]>();
+  for (const session of host.sessions()) {
+    if (!matches(session)) continue;
+    const group = groups.get(session.workspace);
+    if (group) group.push(session);
+    else groups.set(session.workspace, [session]);
+  }
+  for (const group of groups.values()) group.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+  return groups;
+}
 
 export const sameSessions = (a: readonly SessionInfo[], b: readonly SessionInfo[]) => a.length === b.length && a.every((session, index) => session === b[index]);
