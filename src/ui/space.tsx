@@ -42,6 +42,8 @@ export const ownWidths = {
   launcherThree: 640,
   /** The changes panel: from it the file list and the diff sit side by side. */
   changesSplit: 760,
+  /** A reply's agents (`agents-row.tsx`): at or under it, a card's status, machine and usage stack under its title. */
+  agentCard: 360,
 } as const;
 
 const along = (length: number, threshold: number, was?: SizeClass): SizeClass => (length < threshold + (was === "compact" ? settle : 0) ? "compact" : "regular");

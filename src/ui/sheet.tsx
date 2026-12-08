@@ -12,7 +12,7 @@ import { opaqueSheets } from "../lib/traits";
 import { material, sheetCorners } from "./material";
 
 // OS: Android's sheets are opaque (`traits.opaqueSheets`).
-const surface = () => (opaqueSheets ? { class: "bg-popover", style: undefined } : material("sheet"));
+const surface = () => (opaqueSheets ? { class: "bg-popover text-popover-foreground", style: undefined } : material("sheet"));
 
 /**
  * What a sheet opened from inside it tells as it opens and as it closes (or goes away): a surface whose shape depends on

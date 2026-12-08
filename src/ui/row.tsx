@@ -54,6 +54,8 @@ type RowProps = {
   selected?: boolean;
   /** A heading that folds what it heads: a chevron follows its label. */
   expanded?: boolean;
+  /** A faint word before the label that says what kind of line it is (a draft's "Draft"). */
+  lead?: string;
   /** At the row's end, inside its press: the quiet meta (an age, a state, a count). */
   trailing?: JSX.Element;
   /** A control at the row's end, outside its press; `states.reveal()` hides it at rest under a pointer. */
@@ -83,6 +85,7 @@ export function Row(props: RowProps) {
         <View class={list.mark}>{props.mark}</View>
       </If>
       <View class="min-w-0 flex-1 flex-row items-center gap-1">
+        <If when={props.lead}>{(lead) => <Text class={`shrink-0 select-none ${type.meta} text-faint`}>{lead()}</Text>}</If>
         <Text class={`line-clamp-1 shrink select-none ${labelClass(props)}`}>{props.label}</Text>
         <If when={props.expanded !== undefined}>
           <Glyph icon={props.expanded ? ChevronDown : ChevronRight} role="mark" class="text-faint" />

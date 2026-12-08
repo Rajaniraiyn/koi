@@ -21,6 +21,11 @@ const notifySchema = z.object({
   finished: z.boolean().catch(true),
   approval: z.boolean().catch(true),
 });
+/** Suggesting a compaction to a conversation whose provider cache expired (`conversation/stale-cache.tsx`): above `tokens`. */
+const staleSchema = z.object({
+  suggest: z.boolean().catch(true),
+  tokens: z.number().int().positive().catch(200_000),
+});
 const preferencesSchema = displaySchema.extend({
   /** Mod+Return always sends; `sendKey` picks whether plain Return does. */
   sendKey: z.enum(["enter", "mod+enter"]).catch("enter"),
@@ -29,6 +34,7 @@ const preferencesSchema = displaySchema.extend({
   notifyOn: notifySchema.catch(notifySchema.parse({})),
   /** Two quiet clips when a session finishes or needs you out of sight (`src/ui/feedback.ts`); opt-in. */
   sounds: z.boolean().catch(false),
+  staleCache: staleSchema.catch(staleSchema.parse({})),
 });
 
 type Preferences = z.infer<typeof preferencesSchema>;
@@ -44,6 +50,7 @@ export const sendKey = computed(() => preferences().sendKey);
 export const followUp = computed(() => preferences().followUp);
 export const notifyOn = computed(() => preferences().notifyOn);
 export const sounds = computed(() => preferences().sounds);
+export const staleCache = computed(() => preferences().staleCache);
 /** A new value only when a display field changed, so readers do not rerun for other preferences. */
 export const display = computed(() => displaySchema.parse(preferences()), { equals: (was, now) => displaySchema.keyof().options.every((name) => was[name] === now[name]) });
 
@@ -51,6 +58,9 @@ const setPreferences = (change: Partial<Preferences>) => preferences.update((was
 export const setSendKey = (sendKey: SendKey) => setPreferences({ sendKey });
 export const setFollowUp = (followUp: FollowUp) => setPreferences({ followUp });
 export const setSounds = (sounds: boolean) => setPreferences({ sounds });
+export const setStaleCache = (change: Partial<z.infer<typeof staleSchema>>) => setPreferences({ staleCache: { ...staleCache(), ...change } });
+/** The token thresholds Settings offers (T3 Code's default is 200k). */
+export const staleTokenChoices = [100_000, 200_000, 400_000, 1_000_000];
 export const setNotifyOn = (change: Partial<NotifyOn>) => setPreferences({ notifyOn: { ...notifyOn(), ...change } });
 export const setDisplay = (change: Partial<Display>) => setPreferences(change);
 

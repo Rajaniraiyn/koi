@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { palettes } from "../theme/palettes";
 import { themeOf } from "../app/theme";
 import { look } from "../theme/preferences";
-import { fills } from "./material";
+import { fills, material } from "./material";
 
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 const luminance = (rgb: number[]) => {
@@ -16,6 +16,12 @@ const contrast = (one: number[], other: number[]) => {
 
 test("each kind's fill class is its color at its alpha", () => {
   for (const fill of Object.values(fills)) expect(fill.translucent).toBe(fill.alpha === 1 ? `bg-${fill.color}` : `bg-${fill.color}/${Math.round(fill.alpha * 100)}`);
+});
+
+// A floating surface is outside the page's tree, so a text with no color of its own in it was the engine's black.
+test("each kind sets the ink of its fill, so a text with no color of its own reads on it", () => {
+  for (const kind of Object.keys(fills) as (keyof typeof fills)[])
+    expect([kind, material(kind).class.includes(`text-${fills[kind].color}-foreground`)]).toEqual([kind, true]);
 });
 
 // The blur averages what passes behind; the worst is a field of black or white as large as the surface (an image), where

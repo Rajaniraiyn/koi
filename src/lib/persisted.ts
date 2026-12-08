@@ -53,8 +53,15 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
     return made;
   };
   const touched = new Set<string>();
+  /** The names ever set or loaded: what `keys()` lists. Only writes grow it, so a read never writes a signal. */
+  const known = signal<readonly string[]>([]);
+  const know = (names: readonly string[]) => {
+    const fresh = names.filter((name) => !untracked(known).includes(name));
+    if (fresh.length) known.update((all) => [...all, ...fresh]);
+  };
   const loaded = read(key, z.record(z.string(), value)).then((kept) => {
     for (const [name, each] of Object.entries(kept ?? {})) if (!touched.has(name)) entry(name).set(each);
+    know(Object.keys(kept ?? {}));
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> | undefined;
@@ -84,8 +91,11 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
     set(name: string, next: V | undefined) {
       touched.add(name);
       entry(name).set(next);
+      know([name]);
       timer ??= setTimeout(save, delay);
     },
+    /** The names that hold a value now; reading it tracks every entry. */
+    keys: () => known().filter((name) => entry(name)() !== undefined),
     flush,
     loaded,
   };

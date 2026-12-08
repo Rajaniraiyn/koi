@@ -29,7 +29,7 @@ export function ValueSelect(props: Props) {
       searchPlaceholder={props.searchLabel}
       searchAccessibilityLabel={props.searchLabel}
       searchClass="min-h-(--control) px-3 text-sm text-foreground"
-      popupClass="rounded-(--radius) border-(length:--hairline) border-border bg-popover shadow-md"
+      popupClass="rounded-(--radius) border-(length:--hairline) border-border bg-popover text-popover-foreground shadow-md"
       listClass="p-1"
       itemClass={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 selected:bg-selected ${hover("hover:bg-accent")} focus:bg-accent`}
       renderItem={(item) => <Text class={`min-w-0 flex-1 ${type.label} text-popover-foreground group-selected:font-medium`}>{item.title}</Text>}

@@ -65,6 +65,20 @@ export const fills = {
   sheet: { color: "popover", alpha: 0.9, translucent: "bg-popover/90", solid: "bg-popover" },
 } as const satisfies Record<MaterialKind, { color: string; alpha: number; translucent: string; solid: string }>;
 
+/**
+ * The ink of each kind, the foreground token of its fill. Text takes its color from the views around it, and a surface
+ * that floats (a popover, a tooltip, a sheet, a dialog) is a window's layer of its own, outside the page's tree: a
+ * `<Text>` with no color of its own in one is the engine's black, unreadable on a dark fill. Every surface sets its ink
+ * (here, one place), so its text reads in each scheme and palette and a text class overrides only where it means to.
+ */
+const inks: Record<MaterialKind, string> = {
+  card: "text-card-foreground",
+  bar: "text-card-foreground",
+  popover: "text-popover-foreground",
+  tip: "text-popover-foreground",
+  sheet: "text-popover-foreground",
+};
+
 const shadows: Record<MaterialKind, string> = { card: "shadow-sm", bar: "shadow-sm", popover: "shadow-lg", tip: "shadow-sm", sheet: "shadow-2xl" };
 /** Material 3's levels, in points: an elevated card, a bottom bar or menu, a dialog. */
 const elevations: Record<MaterialKind, number> = { card: 1, bar: 3, popover: 3, tip: 2, sheet: 6 };
@@ -93,7 +107,7 @@ function look(kind: MaterialKind, host: boolean, edge?: string) {
   // Android's surfaces are bounded by their elevation, Material's way, not a hairline.
   const border = glassy(kind) || elevation ? "" : `border-(length:--hairline) ${edge ?? "border-border"}`;
   const shadow = glassy(kind) || (host && elevation) ? "" : shadows[kind];
-  return `${fill(kind, host)} ${border} ${shadow} ${corners}`;
+  return `${fill(kind, host)} ${inks[kind]} ${border} ${shadow} ${corners}`;
 }
 
 /** A backdrop blur of `radius` points, none for a radius that is not a positive number (a token read before the theme
