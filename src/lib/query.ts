@@ -113,7 +113,12 @@ export function query<const A extends readonly Param[], T>(
     const known = entries.get(hash);
     if (known) {
       // The latest objects fetch: a host met again may be a new one.
+      const replaced = known.args.some((arg, index) => typeof arg === "object" && arg !== args[index]);
       known.args = args;
+      if (replaced) {
+        known.freshAt = 0;
+        abort(known);
+      }
       return known;
     }
     const entry: Entry<A, T> = {

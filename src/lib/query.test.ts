@@ -69,6 +69,28 @@ test("two readers share one entry: one fetch, one value, a mutation seen by both
   two.unmount();
 });
 
+test("a replacement host keeps the last value while starting its own fetch", async () => {
+  const source = asked<string>();
+  const health = query((info, machine: ReturnType<typeof host>) => source.fetch(info, machine), { stale: Infinity });
+  const old = host("desk");
+  const replacement = host("desk");
+  health.set([old], "saved");
+  const stale = health.reload(old);
+  const current = health.load(replacement);
+  expect(source.calls.map((call) => call.args[0])).toEqual([old, replacement]);
+  expect(source.calls[0].info.signal.aborted).toBe(true);
+
+  const reader = mounted(() => health(replacement));
+  expect(reader.cached()).toBe("saved");
+  source.calls[0].answer("old runtime");
+  await stale;
+  expect(reader.cached()).toBe("saved");
+  source.calls[1].answer("new runtime");
+  expect(await current).toBe("new runtime");
+  expect(reader.cached()).toBe("new runtime");
+  reader.unmount();
+});
+
 test("a stale entry shows its value at once and refreshes in the background", async () => {
   const source = asked<string>();
   const file = query((info, path: string) => source.fetch(info, path), { stale: 20 });
@@ -264,12 +286,16 @@ test("a query follows a replacement host's connection even when its cache key st
 
   selected.set(replacement);
   expect(reader.cached()).toBe("ok");
+  expect(source.calls.length).toBe(2);
+  expect(source.last()?.args[0]).toBe(replacement);
+  source.last()?.answer("replacement");
+  await settled();
   original.connected.set(false);
   original.connected.set(true);
-  expect(source.calls.length).toBe(1);
+  expect(source.calls.length).toBe(2);
   replacement.connected.set(false);
   replacement.connected.set(true);
-  expect(source.calls.length).toBe(2);
+  expect(source.calls.length).toBe(3);
   expect(source.last()?.args[0]).toBe(replacement);
   reader.unmount();
 });
