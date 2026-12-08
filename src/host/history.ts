@@ -11,10 +11,32 @@ export function promptFile(part: Extract<AgentPart, { type: "file" }>): Exclude<
 }
 
 /** Add prior UI messages to the first prompt to a new runtime, with tool results kept as text. */
-export function handoffPrompt(messages: readonly AgentMessage[], prompt: HarnessV1Prompt): HarnessV1Prompt {
+export async function handoffPrompt(
+  messages: readonly AgentMessage[],
+  prompt: HarnessV1Prompt,
+  older?: AsyncIterable<readonly AgentMessage[]>,
+): Promise<HarnessV1Prompt> {
+  const pages = [historyContent(messages)];
+  if (older) {
+    // Each page is chronological, but pages arrive newest first. Retain the projected parts only.
+    for await (const page of older) pages.push(historyContent(page));
+  }
+  if (pages.every((page) => !page.length)) return prompt;
   const content: Exclude<UserContent, string> = [
     { type: "text", text: "The following transcript is prior conversation context. Continue with the new user message after it." },
   ];
+  for (let index = pages.length - 1; index >= 0; index--) {
+    for (const part of pages[index]) content.push(part);
+  }
+  content.push({ type: "text", text: "New user message" });
+  const fresh = typeof prompt === "string" ? prompt : prompt.content;
+  if (typeof fresh === "string") content.push({ type: "text", text: fresh });
+  else for (const part of fresh) content.push(part);
+  return { role: "user", content };
+}
+
+function historyContent(messages: readonly AgentMessage[]): Exclude<UserContent, string> {
+  const content: Exclude<UserContent, string> = [];
   const text: string[] = [];
   const flushAssistant = () => {
     if (!text.length) return;
@@ -50,10 +72,5 @@ export function handoffPrompt(messages: readonly AgentMessage[], prompt: Harness
     }
     flushAssistant();
   }
-  if (content.length === 1) return prompt;
-  content.push({ type: "text", text: "New user message" });
-  const fresh = typeof prompt === "string" ? prompt : prompt.content;
-  if (typeof fresh === "string") content.push({ type: "text", text: fresh });
-  else for (const part of fresh) content.push(part);
-  return { role: "user", content };
+  return content;
 }

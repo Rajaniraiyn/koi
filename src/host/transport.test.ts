@@ -1,11 +1,13 @@
 import { expect, test } from "nsh/test";
+import { SessionStore } from "koi-store";
 import { defineHarness, type Emit, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
 import { createNshSandbox } from "../harness/sandbox";
 import { echoHarnesses, until } from "../sync/testing";
 import { createHost } from ".";
 import { Chat } from "./chat-state";
-import { type AgentChunk, parentOf, subagentsIn } from "./messages";
+import { type AgentChunk, type AgentMessage, parentOf, subagentsIn } from "./messages";
 import { errorText } from "./chunks";
+import { sessionStore } from "./session-store";
 import { harnessTransport } from "./transport";
 
 test("a failed tool's error is a short message, never its data", () => {
@@ -27,6 +29,63 @@ test("a call the user denied ends as the SDK's denied call, not as a failed one"
   await host.approve(id, "a", "deny");
   await until(() => chat.status === "ready");
   expect(bash()?.state).toBe("output-denied");
+});
+
+test("a cold handoff reads older durable pages in order without widening the chat", async () => {
+  const id = "long-session";
+  const scope = "cold-handoff";
+  const store = sessionStore(scope, SessionStore.inMemory());
+  const messages: AgentMessage[] = Array.from({ length: 98 }, (_, index) => ({
+    id: `message-${index}`,
+    role: index % 2 ? "assistant" : "user",
+    parts: [{ type: "text", text: `prior-${index}` }],
+  }));
+  await store.save({ id, agent: "claude-code", workspace: "/work", updated: 1, title: "Earlier work",
+    permissionMode: "default", status: "ready", waiting: false, queue: [] }, undefined, undefined, undefined, messages);
+
+  const calls: string[] = [];
+  const harness = defineHarness("handoff-capture", () => ({
+    async promptTurn(options) {
+      calls.push(String(promptContent(options.prompt)));
+      startTurn(options, "native");
+      finishTurn(options.emit, { unified: "stop", raw: "stop" });
+      return { done: Promise.resolve(), submitToolApproval: noHostTools, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }));
+  const reads: (number | undefined)[] = [];
+  const host = createHost(scope, "desk", { ...echoHarnesses, codex: { harness } }, undefined, {
+    ...store,
+    page(session, before) {
+      reads.push(before);
+      return store.page(session, before);
+    },
+  });
+  const release = host.retainChat(id);
+  try {
+    await host.selectModel(id, { agent: "codex", confirmed: { agent: "claude-code", model: null } });
+    const chat = host.chat(id);
+    expect(chat.messages.map(({ id }) => id)).toEqual(messages.slice(50).map(({ id }) => id));
+    expect(reads).toEqual([undefined]);
+
+    await host.send(id, "new-handoff-prompt");
+    await until(() => calls.length === 1 && chat.status === "ready");
+    const delivered = calls[0].split("\n\n");
+    expect(delivered.filter((part) => part.startsWith("prior-") || part === "new-handoff-prompt"))
+      .toEqual([...messages.map((_, index) => `prior-${index}`), "new-handoff-prompt"]);
+    expect(reads).toEqual([undefined, 50, 2]);
+    expect(host.historyBefore?.(id)).toBe(50);
+    expect(chat.messages[0]?.id).toBe(messages[50].id);
+
+    await host.send(id, "next");
+    await until(() => calls.length === 2 && chat.status === "ready");
+    expect(calls[1]).toBe("next");
+    expect(reads).toEqual([undefined, 50, 2]);
+  } finally {
+    release();
+    await host.removeSession(id);
+  }
 });
 
 test("a subagent's steps are the reply's parts under its call, and its run a data part kept whole", async () => {

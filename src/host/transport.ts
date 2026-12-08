@@ -27,6 +27,7 @@ type SessionHooks = {
   onOptions?(options: NativeOption[], context: OptionContext): void;
   onTurn(): void;
   beforeSend?(): Promise<void>;
+  olderHistory?(signal: AbortSignal): AsyncIterable<readonly AgentMessage[]>;
   onResumeState?(state: NonNullable<HarnessV1StartOptions["resumeFrom"]>): void;
   onAuthentication?(failure?: string): void;
 };
@@ -84,7 +85,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       keepWarm();
       const prompt = messages.at(-1);
       turn?.stop();
-      const input = handoff ? handoffPrompt(messages.slice(0, -1), promptOf(prompt)) : undefined;
+      const previous = handoff ? messages.slice(0, -1) : undefined;
       if (handoff && attempted) closeSession();
       attempted = handoff;
       const { optionRevision, ...settings } = hooks.settings();
@@ -92,9 +93,13 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
         harness,
         tools: harness.supportsHostTools ? hooks.tools : undefined,
         open: () => open(chatId),
-        prompt: async () => {
+        prompt: async (signal) => {
           if (hooks.beforeSend) await hooks.beforeSend();
-          return preparePrompt((handoff ? input : undefined) ?? promptOf(prompt), hooks.attachments);
+          signal.throwIfAborted();
+          const next = promptOf(prompt);
+          const input = previous ? await handoffPrompt(previous, next, hooks.olderHistory?.(signal)) : next;
+          signal.throwIfAborted();
+          return preparePrompt(input, hooks.attachments);
         },
         onFinish: (opened) => {
           if (handoff) stopTitle = opened?.observeTitle(hooks.onTitle);
@@ -153,7 +158,7 @@ type TurnOptions = TurnSettings & {
   harness: Harness;
   tools?: ToolSet;
   open(): Promise<Session>;
-  prompt(): Promise<HarnessV1Prompt>;
+  prompt(signal: AbortSignal): Promise<HarnessV1Prompt>;
   onFinish(session: Session | undefined): void;
   onAuthenticationFailure(message: string): void;
   onPrompt(model?: string): void;
@@ -287,7 +292,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, 
   // One message id for every reader, replaying or live.
   log.push({ type: "start", messageId: generateId(), messageMetadata: known({ harness: harnessId, model, requestedModel: model, effort, permissionMode }) });
   const control: Promise<PromptControl | undefined> = (async () => {
-    const input = await prompt();
+    const input = await prompt(stopping.signal);
     const specs = await toolSpecs(tools);
     if (stopping.signal.aborted) return undefined;
     const session = opened = await open();

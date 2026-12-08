@@ -3,7 +3,7 @@ import { expect, test } from "nsh/test";
 import { handoffPrompt } from "./history";
 import type { AgentMessage } from "./messages";
 
-test("a harness handoff keeps attachments and steering in order while recording tools as text", () => {
+test("a harness handoff keeps attachments and steering in order while recording tools as text", async () => {
   const image = "data:image/png;base64,AA==";
   const file = "data:text/plain;base64,YQ==";
   const history: AgentMessage[] = [
@@ -30,7 +30,7 @@ test("a harness handoff keeps attachments and steering in order while recording 
     role: "user",
     content: [{ type: "text", text: "New text" }, { type: "file", mediaType: "text/plain", data: file, filename: "final.txt" }],
   };
-  expect(handoffPrompt(history, next)).toEqual({
+  expect(await handoffPrompt(history, next)).toEqual({
     role: "user",
     content: [
       text("The following transcript is prior conversation context. Continue with the new user message after it."),
@@ -43,11 +43,11 @@ test("a harness handoff keeps attachments and steering in order while recording 
   });
 });
 
-test("empty and system-only transcript parts leave the next prompt in its original shape", () => {
+test("empty and system-only transcript parts leave the next prompt in its original shape", async () => {
   const history: AgentMessage[] = [
     { id: "system", role: "system", parts: [{ type: "text", text: "Internal instructions" }] },
     { id: "user", role: "user", parts: [{ type: "text", text: "" }] },
     { id: "assistant", role: "assistant", parts: [{ type: "steering-message", id: "empty", parts: [] }] },
   ];
-  expect(handoffPrompt(history, "hello")).toBe("hello");
+  expect(await handoffPrompt(history, "hello")).toBe("hello");
 });

@@ -269,6 +269,17 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         if (session) catalog.authentication(session.agent, failure);
       },
       beforeSend: storage && (() => flush(id)),
+      olderHistory: storage && (async function* (signal) {
+        // Start strictly before the resident transcript, independently of any pages loaded by a view.
+        let before = chats.get(id)?.before();
+        while (before !== undefined) {
+          signal.throwIfAborted();
+          const page = await storage.page(id, before);
+          signal.throwIfAborted();
+          yield page.messages.map(settleApprovals);
+          before = page.before;
+        }
+      }),
       onResumeState: storage && ((state) => { resumes.set(id, state); checkpoint(id); }),
     }, restored.has(id));
     runtimes.set(id, transport);
