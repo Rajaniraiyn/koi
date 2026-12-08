@@ -3,6 +3,7 @@ import { effect, type PickedImage, Picker, signal, untracked } from "nsh";
 import { Camera } from "nsh-extra";
 import { type Host, type Attachment, attachmentLimits } from "../host";
 import { attachmentType, inlineImage } from "../host/attachments";
+import { base64 } from "../lib/bytes";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { cells, handheld } from "../lib/traits";
@@ -112,12 +113,6 @@ export async function acceptFiles(count: number, files: readonly File[], tooLarg
   }
   if (refused.length) notify(refused.join(". "), { tone: "error" });
   return accepted;
-}
-
-function base64(bytes: Uint8Array) {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(binary);
 }
 
 export const imageUrl = (image: Attachment) => `data:${image.mediaType};base64,${image.data}`;

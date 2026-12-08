@@ -1,4 +1,7 @@
 {
   "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "ESNext.Disposable", "ES2024.Promise", "ESNext.TypedArrays"]
+  },
   "include": ["*.ts", "*.tsx", "src"]
 }

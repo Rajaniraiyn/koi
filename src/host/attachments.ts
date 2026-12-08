@@ -1,4 +1,5 @@
 import { type FileUIPart, generateId } from "ai";
+import { createHash } from "crypto";
 import type { System } from "./system";
 
 export type Attachment = { mediaType: string; data: string; name?: string };
@@ -38,7 +39,7 @@ export function sessionAttachments(system: System) {
   return {
     stage(data: string, filename?: string): Promise<URL> {
       if (closed) return Promise.reject(new Error("The session is closed"));
-      const key = JSON.stringify([filename, data]);
+      const key = JSON.stringify([filename, createHash("sha256").update(data).digest("hex")]);
       const kept = files.get(key);
       if (kept) return kept.written;
       const name = (filename ?? "attachment").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+|\.+$/g, "").slice(-96) || "attachment";
@@ -47,7 +48,7 @@ export function sessionAttachments(system: System) {
         await (ready ??= system.makeFolder(folder, 0o700).catch((error) => { ready = undefined; throw error; }));
         const [, base64] = /^data:[^;,]+;base64,(.*)$/s.exec(data) ?? [];
         if (base64 === undefined) throw new Error("The attachment data is missing");
-        await system.sandbox.writeBinaryFile({ path, content: Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0)) });
+        await system.sandbox.writeBinaryFile({ path, content: Uint8Array.fromBase64(base64) });
         const portable = path.replaceAll("\\", "/");
         const encoded = portable.split("/").map((part) => /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part)).join("/");
         return new URL(encoded.startsWith("//") ? `file:${encoded}` : `file://${encoded.startsWith("/") ? encoded : `/${encoded}`}`);

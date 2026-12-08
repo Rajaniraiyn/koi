@@ -1,6 +1,6 @@
-/** `bytes` as base64 (nsh has no `Buffer`-free encoder for it; `btoa` takes a binary string, built in chunks the spread allows). */
+import { convertUint8ArrayToBase64 } from "@ai-sdk/provider-utils";
+
+/** Current NSH runtimes encode the bytes directly. Older browsers use the SDK encoder. */
 export function base64(bytes: Uint8Array) {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return btoa(binary);
+  return typeof bytes.toBase64 === "function" ? bytes.toBase64() : convertUint8ArrayToBase64(bytes);
 }
