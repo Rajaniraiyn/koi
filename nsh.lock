@@ -26,6 +26,12 @@
       "module": "koi-pty"
     },
     {
+      "name": "koi-store",
+      "version": "0.1.0",
+      "path": "ext/koi-store",
+      "module": "koi-store"
+    },
+    {
       "name": "nsh-extra",
       "version": "0.8.1",
       "source": "crates.io",

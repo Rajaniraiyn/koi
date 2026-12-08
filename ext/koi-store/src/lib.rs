@@ -1,0 +1,351 @@
+//! Session history in the owning NSH app's data directory. Rust owns the
+//! connection and runs every database operation on NSH's blocking pool.
+
+use nsh_core::element::Ret;
+use nsh_core::prelude::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod database;
+
+/// A session's position in descending activity order.
+#[derive(JsObject)]
+pub struct SessionCursor {
+    pub updated: i64,
+    pub id: String,
+}
+
+/// Indexed session metadata and its versioned JSON payload.
+#[derive(JsObject)]
+pub struct StoredSession {
+    pub id: String,
+    pub workspace: String,
+    pub updated: i64,
+    pub payload: String,
+}
+
+/// One transcript message at a stable zero-based position.
+#[derive(JsObject)]
+pub struct StoredMessage {
+    pub ordinal: u32,
+    pub id: String,
+    pub payload: String,
+}
+
+/// A transcript update and the small fields that future reads can query independently.
+#[derive(JsObject)]
+pub struct MessageUpdate {
+    pub ordinal: u32,
+    pub id: String,
+    pub payload: String,
+    pub prompt_preview: Option<String>,
+    pub usage: Option<ReportedUsage>,
+}
+
+/// A completion's normalized usage as reported by its harness.
+#[derive(JsObject)]
+pub struct ReportedUsage {
+    pub completed_at: Option<f64>,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub input_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub total_tokens: Option<f64>,
+    pub cache_read_tokens: Option<f64>,
+    pub cache_write_tokens: Option<f64>,
+    pub reasoning_tokens: Option<f64>,
+    pub cost_usd: Option<f64>,
+}
+
+/// A prompt's stable position and a short preview.
+#[derive(JsObject)]
+pub struct PromptSummary {
+    pub ordinal: u32,
+    pub id: String,
+    pub preview: String,
+}
+
+/// A bounded page of prompts, independent of transcript and attachment bodies.
+#[derive(JsObject)]
+pub struct PromptPage {
+    pub rows: Vec<PromptSummary>,
+    pub has_more: bool,
+}
+
+/// Totals over completions that report usage. An absent value was not reported by any.
+#[derive(JsObject)]
+pub struct UsageTotals {
+    pub messages: u32,
+    pub input_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub total_tokens: Option<f64>,
+    pub cache_read_tokens: Option<f64>,
+    pub cache_write_tokens: Option<f64>,
+    pub reasoning_tokens: Option<f64>,
+    pub cost_usd: Option<f64>,
+}
+
+/// Usage reported by one harness and model pair.
+#[derive(JsObject)]
+pub struct UsageModel {
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub total: UsageTotals,
+}
+
+/// One session's usage totals and largest groups by number of completions.
+#[derive(JsObject)]
+pub struct UsageReport {
+    pub total: UsageTotals,
+    pub models: Vec<UsageModel>,
+    pub models_truncated: bool,
+}
+
+#[derive(JsObject)]
+pub struct UsageFilter {
+    pub from_day: u32,
+    pub to_day: u32,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+}
+
+#[derive(JsObject)]
+pub struct UsageDay {
+    pub day: u32,
+    pub total: UsageTotals,
+}
+
+/// Dated usage for one host, independent of transcript reads.
+#[derive(JsObject)]
+pub struct UsageOverview {
+    pub report: UsageReport,
+    pub days: Vec<UsageDay>,
+}
+
+/// A bounded page of session summaries.
+#[derive(JsObject)]
+pub struct SessionPage {
+    pub rows: Vec<StoredSession>,
+    pub has_more: bool,
+}
+
+/// A bounded page of one session’s transcript.
+#[derive(JsObject)]
+pub struct MessagePage {
+    pub rows: Vec<StoredMessage>,
+    pub has_more: bool,
+}
+
+/// The ordered queue's metadata, kept separate from its attachment bodies.
+#[derive(JsObject)]
+pub struct FollowUp {
+    pub id: String,
+    pub text: String,
+    pub images: u32,
+    pub note: Option<String>,
+}
+
+/// A follow-up summary with the session it belongs to.
+#[derive(JsObject)]
+pub struct SessionFollowUp {
+    pub session: String,
+    pub follow_up: FollowUp,
+}
+
+#[native_module("koi-store")]
+fn native(registry: &mut Registry) {
+    registry.class::<SessionStore>();
+}
+
+/// The owning native app’s durable session database.
+#[class]
+pub struct SessionStore {
+    #[cfg(not(target_arch = "wasm32"))]
+    database: database::Database,
+}
+
+#[class]
+impl SessionStore {
+    /// Creates a handle. The database opens only once an operation runs.
+    pub fn new(sys: System) -> Result<Self, JsError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let root = sys.data_dir.ok_or_else(unavailable)?;
+            Ok(Self { database: database::Database::new(root.join("sessions.sqlite3")) })
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = sys;
+            Err(unavailable())
+        }
+    }
+
+    /// True when the platform has an owning native app data directory.
+    pub fn available(sys: System) -> bool {
+        cfg!(not(target_arch = "wasm32")) && sys.data_dir.is_some()
+    }
+
+    /// An isolated native SQLite database for previews and tests. It has no file access.
+    pub fn in_memory() -> Result<Self, JsError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Ok(Self { database: database::Database::in_memory() })
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Err(unavailable())
+        }
+    }
+
+    /// Session summaries newest first, optionally filtered by workspace.
+    pub fn list(&self, scope: String, before: Option<SessionCursor>, limit: Option<u32>, workspace: Option<String>) -> Later<SessionPage> {
+        self.run(move |db| db.list(scope, before, limit, workspace))
+    }
+
+    /// Saves the session and changed messages together. Retrying a turn can
+    /// replace a suffix by truncating from its first ordinal in the same transaction.
+    pub fn save(&self, scope: String, row: StoredSession, messages: Vec<MessageUpdate>, truncate_from: Option<u32>) -> Later<()> {
+        self.run(move |db| db.save(scope, row, messages, truncate_from))
+    }
+
+    /// Queued prompt summaries in session and position order. Attachment bodies stay in SQLite.
+    pub fn follow_ups(&self, scope: String) -> Later<Vec<SessionFollowUp>> {
+        self.run(move |db| db.follow_ups(scope))
+    }
+
+    /// Stores one follow-up and its attachments at the end of the queue.
+    pub fn enqueue(&self, scope: String, session: String, item: FollowUp, files: String) -> Later<()> {
+        self.run(move |db| db.enqueue(scope, session, item, files))
+    }
+
+    /// Fetches only the selected follow-up's attachment bodies.
+    pub fn follow_up_files(&self, scope: String, session: String, id: String) -> Later<String> {
+        self.run(move |db| db.follow_up_files(scope, session, id))
+    }
+
+    /// Edits one queued prompt without reading its attachment bodies.
+    pub fn edit_follow_up(&self, scope: String, session: String, id: String, text: String) -> Later<()> {
+        self.run(move |db| db.edit_follow_up(scope, session, id, text))
+    }
+
+    /// Marks the delivery state of a queued steer.
+    pub fn note_follow_up(&self, scope: String, session: String, id: String, note: Option<String>) -> Later<()> {
+        self.run(move |db| db.note_follow_up(scope, session, id, note))
+    }
+
+    /// Reorders existing follow-ups in one transaction.
+    pub fn order_follow_ups(&self, scope: String, session: String, ids: Vec<String>) -> Later<()> {
+        self.run(move |db| db.order_follow_ups(scope, session, ids))
+    }
+
+    /// Removes one queued prompt.
+    pub fn remove_follow_up(&self, scope: String, session: String, id: String) -> Later<()> {
+        self.run(move |db| db.remove_follow_up(scope, session, id))
+    }
+
+    /// Claims one queued prompt and stores its outgoing user message atomically.
+    pub fn claim_follow_up(&self, scope: String, row: StoredSession, message: MessageUpdate) -> Later<()> {
+        self.run(move |db| db.claim_follow_up(scope, row, message))
+    }
+
+    /// Removes a session and its transcript in one transaction.
+    pub fn remove(&self, scope: String, id: String) -> Later<()> {
+        self.run(move |db| db.remove(scope, id))
+    }
+
+    /// Transcript messages newest first, before the given exclusive ordinal.
+    pub fn messages(&self, scope: String, id: String, before: Option<u32>, limit: Option<u32>) -> Later<MessagePage> {
+        self.run(move |db| db.messages(scope, id, before, limit))
+    }
+
+    /// User prompts newest first, before the given exclusive ordinal.
+    pub fn prompts(&self, scope: String, id: String, before: Option<u32>, limit: Option<u32>) -> Later<PromptPage> {
+        self.run(move |db| db.prompts(scope, id, before, limit))
+    }
+
+    /// Reads one prompt's text, without its attachments.
+    pub fn prompt(&self, scope: String, id: String, message: String) -> Later<Option<String>> {
+        self.run(move |db| db.prompt(scope, id, message))
+    }
+
+    /// Aggregates small usage records without loading the transcript.
+    pub fn usage(&self, scope: String, id: String) -> Later<UsageReport> {
+        self.run(move |db| db.usage(scope, id))
+    }
+
+    /// Aggregates a bounded range of UTC days across the host's sessions.
+    pub fn usage_overview(&self, scope: String, filter: UsageFilter) -> Later<UsageOverview> {
+        self.run(move |db| db.usage_overview(scope, filter))
+    }
+}
+
+impl SessionStore {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run<T: Ret + Send + 'static>(&self, operation: impl FnOnce(&mut database::StoreConnection) -> Result<T, JsError> + Send + 'static) -> Later<T> {
+        let database = self.database.clone();
+        Later::new(async move { blocking(move || database.run(operation)).await.map_err(|_| JsError::Error("session database worker stopped".into()))? })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn run<T: Ret + 'static>(&self, _operation: impl FnOnce(&mut WebConnection) -> Result<T, JsError> + 'static) -> Later<T> {
+        Later::new(async { Err(unavailable()) })
+    }
+}
+
+fn unavailable() -> JsError {
+    JsError::Error("session storage is unavailable on this platform".into()).with_code(nsh_core::element::codes::UNAVAILABLE)
+}
+
+#[cfg(target_arch = "wasm32")]
+enum WebConnection {}
+
+#[cfg(target_arch = "wasm32")]
+impl WebConnection {
+    fn follow_ups(&self, _: String) -> Result<Vec<SessionFollowUp>, JsError> {
+        match *self {}
+    }
+    fn enqueue(&self, _: String, _: String, _: FollowUp, _: String) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn follow_up_files(&self, _: String, _: String, _: String) -> Result<String, JsError> {
+        match *self {}
+    }
+    fn edit_follow_up(&self, _: String, _: String, _: String, _: String) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn note_follow_up(&self, _: String, _: String, _: String, _: Option<String>) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn order_follow_ups(&self, _: String, _: String, _: Vec<String>) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn remove_follow_up(&self, _: String, _: String, _: String) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn claim_follow_up(&self, _: String, _: StoredSession, _: MessageUpdate) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn list(&self, _: String, _: Option<SessionCursor>, _: Option<u32>, _: Option<String>) -> Result<SessionPage, JsError> {
+        match *self {}
+    }
+    fn save(&self, _: String, _: StoredSession, _: Vec<MessageUpdate>, _: Option<u32>) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn remove(&self, _: String, _: String) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn messages(&self, _: String, _: String, _: Option<u32>, _: Option<u32>) -> Result<MessagePage, JsError> {
+        match *self {}
+    }
+    fn prompts(&self, _: String, _: String, _: Option<u32>, _: Option<u32>) -> Result<PromptPage, JsError> {
+        match *self {}
+    }
+    fn prompt(&self, _: String, _: String, _: String) -> Result<Option<String>, JsError> {
+        match *self {}
+    }
+    fn usage(&self, _: String, _: String) -> Result<UsageReport, JsError> {
+        match *self {}
+    }
+    fn usage_overview(&self, _: String, _: UsageFilter) -> Result<UsageOverview, JsError> {
+        match *self {}
+    }
+}

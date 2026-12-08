@@ -132,6 +132,9 @@
     "koi-find": {
       "path": "ext/koi-find"
     },
+    "koi-store": {
+      "path": "ext/koi-store"
+    },
     "nsh-icon": "^0.2.4",
     "nsh-icon-lucide": "^0.2.4",
     "nsh-extra": {
