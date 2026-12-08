@@ -5,7 +5,7 @@ import { type } from "../ui/type";
 import { display } from "../theme/preferences";
 import type { ToolPart } from "../host/messages";
 import { changesOf, Counts, type FileChange } from "./file-changes";
-import { replyImage } from "./message";
+import { replyImage } from "./reply-image";
 
 const frame = "overflow-hidden rounded-(--radius) border-(length:--hairline) border-border bg-card";
 const diffFit = (lines: number) => Math.min(320, Math.max(1, lines) * 20 + 2);

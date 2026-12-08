@@ -12,7 +12,7 @@ const session = signal<string>();
 host.createSession("/work").then(session.set);
 const plan = () => {
   const shown = requested();
-  return shown && panelsIn(shown.host, shown.workspace).panels[shown.key]?.kind === "plan" ? shown.workspace : undefined;
+  return shown && panelsIn(shown).panels[shown.key]?.kind === "plan" ? shown.workspace : undefined;
 };
 mount(() => (
   <View class="flex-1 flex-row bg-background">

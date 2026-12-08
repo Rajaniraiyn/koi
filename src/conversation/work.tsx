@@ -12,11 +12,12 @@ import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
 import { disclosure, reveals, stepsOpen } from "./disclosure";
 import { running } from "./fold";
-import { replyImage } from "./message";
+import { replyImage } from "./reply-image";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
-import { Tool } from "./tool";
+import { elapsed, ticking } from "./runs";
+import { ToolRow } from "./tool-row";
 import { focusRing, hover, press } from "../ui/states";
 import { Button } from "../ui/button";
 
@@ -49,15 +50,32 @@ export function summary(steps: Step[]) {
 /** Classes of a thought's words, and of the interim words in a turn's log: quieter than the reply. */
 export const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)", image: replyImage };
 
-/** `id` keeps its open state: unique in the session. */
+/** When each thought was seen going and ended, by session and step id: a thought read back from history has no time to tell. */
+const thoughts = new Map<string, { from: number; to?: number }>();
+
+/** `id` keeps its open state: unique in the session. While it streams it is the running row, with the seconds it has taken; done, the time it took. */
 function Thought(props: { step: ReasoningUIPart; id: string }) {
-  const shown = disclosure(ToolScope());
+  const scope = ToolScope();
+  const shown = disclosure(scope);
   const open = () => shown.opened(props.id) ?? false;
+  const streaming = () => props.step.state === "streaming";
+  const now = ticking(streaming);
+  const key = `${scope?.session ?? ""}:${props.id}`;
+  const took = () => {
+    const at = now();
+    const span = thoughts.get(key) ?? (streaming() ? thoughts.set(key, { from: at }).get(key) : undefined);
+    if (!span) return undefined;
+    if (!streaming()) span.to ??= at;
+    const seconds = Math.floor(((span.to ?? at) - span.from) / 1000);
+    return seconds >= 1 ? elapsed(seconds) : undefined;
+  };
   return (
     <Row
       icon={Brain}
-      title={props.step.state === "streaming" ? "Thinking" : "Thought"}
-      detail={<TextView selectable markdown={props.step.text} options={{ streaming: props.step.state === "streaming" }} classes={thought} />}
+      title={streaming() ? "Thinking" : "Thought"}
+      running={streaming()}
+      status={took()}
+      detail={<TextView selectable markdown={props.step.text} options={{ streaming: streaming() }} classes={thought} />}
       open={open()}
       onToggle={() => shown.choose(props.id, !open())}
     />
@@ -70,7 +88,7 @@ export function StepRow(props: { step: Step; id: string; onApprove: Approve }) {
   const thinking = () => (isTool(props.step) ? undefined : props.step);
   return (
     <If when={tool()} else={<If when={thinking()}>{(step) => <Thought step={step()} id={props.id} />}</If>}>
-      {(part) => <Tool part={part()} onApprove={props.onApprove} />}
+      {(part) => <ToolRow part={part()} onApprove={props.onApprove} />}
     </If>
   );
 }

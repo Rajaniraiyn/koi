@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { type AgentMessage, type Subagent, statusOf, subagentRun } from "../host/messages";
 import { foldTurn } from "./fold";
-import { subagentStates } from "./runs";
+import { agentStatus } from "./agents";
 
 const agent = (info: Partial<Subagent>): AgentMessage => ({
   id: "r",
@@ -23,13 +23,13 @@ test("a running run is live while the host drives it, and otherwise stopped or, 
   expect(statusOf(run({ background: true }), true)).toBe("running");
   expect(statusOf(run({ background: true }), false)).toBe("lost");
   expect(statusOf(run({ background: true, status: "done" }), false)).toBe("done");
-  expect(subagentStates.lost).toBe("Connection lost");
+  // A run whose channel is gone reads as any agent out of reach.
+  expect(agentStatus(run({ background: true }), false)).toBe("unreachable");
 });
 
-test("a background run that still runs stays out of a tool group; a lost or stopped one does not", () => {
-  const pinned = (info: Partial<Subagent>) =>
-    foldTurn("t", [agent(info)], { live: false, showReasoning: true }).sections[0]?.blocks.some((block) => block.kind === "shown") ?? false;
-  expect(pinned({ background: true })).toBe(true);
-  expect(pinned({ background: true, status: "done" })).toBe(false);
-  expect(pinned({})).toBe(false);
+test("a reply's agents are one group outside the tool groups, however they ended", () => {
+  const shown = (info: Partial<Subagent>) => foldTurn("t", [agent(info)], { live: false, showReasoning: true }).sections[0]?.blocks.flatMap((block) => (block.kind === "shown" ? [block.item.kind] : []));
+  expect(shown({ background: true })).toEqual(["agents"]);
+  expect(shown({ background: true, status: "done" })).toEqual(["agents"]);
+  expect(shown({})).toEqual(["agents"]);
 });

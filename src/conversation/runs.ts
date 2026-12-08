@@ -1,7 +1,12 @@
 import { isTextUIPart, isToolUIPart } from "ai";
+import { computed } from "nsh";
 import { busy, type Host } from "../host";
-import { type AgentPart, type SubagentRun, type SubagentStatus, statusOf, stepCalls } from "../host/messages";
+import { isAgent } from "../host/agents";
+import { type AgentMessage, type AgentPart, type RunIndex, runIndex, type SubagentRun } from "../host/messages";
 import { second } from "../ui/ticker";
+import { type AgentContext, type AgentNode, agentTree, flatten, nodeOf, tookMs } from "./agents";
+import { machineOf } from "./remotes";
+import type { ToolScope } from "./scope";
 import { look } from "./tool-views";
 
 /** "8s", "1m 05s", "1h 15m". */
@@ -22,42 +27,78 @@ export function stepTitle(part: AgentPart, workspace?: string) {
   return "";
 }
 
-export const subagentStates: Record<SubagentStatus, string> = { running: "Running…", done: "Done", failed: "Failed", stopped: "Stopped", lost: "Connection lost" };
+export const stepsSaid = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
 
-export function runFacts(run: SubagentRun, live: boolean, now: () => number, workspace?: string) {
-  const info = run.info;
-  const status = statusOf(run, live);
-  const calls = stepCalls(run).length;
-  const steps = Math.max(calls, info?.usage?.toolUses ?? 0);
-  const input = run.call?.input;
-  const given = (key: string) => {
-    const value: unknown = typeof input === "object" && input !== null ? Reflect.get(input, key) : undefined;
-    return typeof value === "string" && value.trim() ? value.trim() : undefined;
-  };
-  const description = info?.description ?? given("description") ?? given("agentPath") ?? info?.prompt?.split("\n", 1)[0] ?? given("prompt")?.split("\n", 1)[0];
-  const type = info?.agentType ?? given("subagent_type");
+/** How long an agent took (or has been going, read at `now`), in words; none when nothing says. */
+export const tookOf = (node: Parameters<typeof tookMs>[0], now: number) => said(tookMs(node, now));
+
+/** A time in ms, in words. */
+export const said = (ms?: number) => (ms === undefined ? undefined : elapsed(Math.max(0, Math.floor(ms / 1000))));
+
+/**
+ * How the session stands for `agentTree`: the host drives a run while its reply is the one being written, or (a background
+ * run) while the host says the session still has background work; the harness's mark is the reply's agent's.
+ */
+export function agentContext(scope: { host: Host; session: string }, workspace?: string): AgentContext {
   return {
-    status,
-    name: description ?? type ?? "Subagent",
-    type,
-    steps,
-    get last() {
-      for (let index = run.steps.length - 1; index >= 0; index--) {
-        const title = stepTitle(run.steps[index], workspace);
-        if (title) return title;
-      }
-      return info?.summary;
+    workspace,
+    live(run: SubagentRun) {
+      const chat = scope.host.chat(scope.session);
+      if (busy(chat.status) && chat.messages.at(-1)?.id === run.message.id) return true;
+      // A background run goes on after its turn: the host says whether it still drives it.
+      return run.info?.background === true && run.info.status === "running" && scope.host.sessions().some((session) => session.id === scope.session && session.background === true);
     },
-    get took() {
-      const ms = info?.endedAt !== undefined ? info.endedAt - info.startedAt : status === "running" && info ? now() - info.startedAt : info?.usage?.durationMs;
-      return ms === undefined ? undefined : elapsed(Math.max(0, Math.floor(ms / 1000)));
+    // A delegated run on a machine that is offline cannot be asked, whatever its record last said.
+    reachable(run: SubagentRun) {
+      const hostId = run.info?.origin === "delegated" ? run.info.remote?.hostId : undefined;
+      return !hostId || machineOf(scope.host, hostId).reach !== "offline";
+    },
+    harness(run: SubagentRun) {
+      const harness = run.message.metadata?.harness ?? scope.host.sessions().find((session) => session.id === scope.session)?.agent;
+      return harness && isAgent(harness) ? harness : undefined;
     },
   };
 }
-export const stepsSaid = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
-export const runLive = (scope: { host: Host; session: string }, run: SubagentRun) => {
-  const chat = scope.host.chat(scope.session);
-  if (busy(chat.status) && chat.messages.at(-1)?.id === run.message.id) return true;
-  // A background run goes on after its turn: the host says whether it still drives it.
-  return run.info?.background === true && run.info.status === "running" && scope.host.sessions().some((session) => session.id === scope.session && session.background === true);
-};
+
+const sameNodes = (a: readonly AgentNode[], b: readonly AgentNode[]) => a.length === b.length && a.every((node, index) => node === b[index]);
+
+/**
+ * The runs of the scope's session, as one index for every reader of its messages (`runIndex`): a run is found by its id
+ * whichever turn the reader draws, and a reply the scope's turn shows but the session does not hold (paged in by a view) is
+ * read as an older one, under the session's own.
+ */
+export function sessionRuns(scope: NonNullable<ReturnType<typeof ToolScope>>) {
+  const messages = scope.host.chat(scope.session).messages;
+  const turn = scope.rowMessages?.();
+  if (!turn || turn.every((message) => messages.lastIndexOf(message) >= 0)) return runIndex(messages);
+  const known = withTurns.get(messages) ?? withTurns.set(messages, new WeakMap()).get(messages);
+  const held = known?.get(turn) ?? runIndex([...turn.filter((message) => messages.lastIndexOf(message) < 0), ...messages]);
+  known?.set(turn, held);
+  return held;
+}
+const withTurns = new WeakMap<readonly AgentMessage[], WeakMap<readonly AgentMessage[], RunIndex>>();
+
+/**
+ * The agents `roots` started and everything under them (`agentTree`), read from the session's runs. Nodes that did not
+ * change are the same objects, so a streaming reply redraws only the agents that moved.
+ */
+export function agentsOf(scope: ReturnType<typeof ToolScope>, roots: () => readonly string[], workspace?: () => string | undefined) {
+  return computed<AgentNode[]>((before) => {
+    if (!scope) return [];
+    return agentTree(sessionRuns(scope), agentContext(scope, workspace?.() ?? scope.host.sessions().find((session) => session.id === scope.session)?.workspace), before ?? [], roots());
+  }, { equals: sameNodes });
+}
+
+/** The agent `id` in its session's tree, with the agents above it and under it: what its panel reads. */
+export function agentOf(scope: () => ReturnType<typeof ToolScope>, id: () => string, workspace?: () => string | undefined) {
+  const forest = computed<AgentNode[]>((before) => {
+    const at = scope();
+    if (!at) return [];
+    const runs = sessionRuns(at);
+    return agentTree(runs, agentContext(at, workspace?.()), before ?? [], [runs.root(id())]);
+  }, { equals: sameNodes });
+  return { forest, node: computed(() => nodeOf(forest(), id())) };
+}
+
+/** Every agent of a session in reading order, as the launcher lists them: the same nodes the rows and panels read. */
+export const sessionAgents = (scope: NonNullable<ReturnType<typeof ToolScope>>, workspace?: string) => flatten(agentTree(sessionRuns(scope), agentContext(scope, workspace)));

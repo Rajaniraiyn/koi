@@ -1,27 +1,68 @@
-import { Text, View } from "nsh";
-import { TextView } from "nsh/base";
+import { signal, Text, View } from "nsh";
+import { Button as Pressable, TextView } from "nsh/base";
+import type { JSX } from "nsh/jsx-runtime";
 import { MessageAttachments } from "../composer/attachments";
 import type { AgentMessage } from "../host/messages";
 import { type } from "../ui/type";
+import { small, slopFor } from "../ui/scale";
+import { focusRing, hover, press } from "../ui/states";
+import { messageOf } from "../lib/errors";
+import { interruptLabel } from "./interrupt";
 import { proseText } from "../theme/preferences";
 import { untaken, type Words as SegmentWords } from "./segments";
 import { textOf } from "./turns";
+import { replyImage } from "./reply-image";
+import { bareLinkPattern, cardLanguage, cardsOf } from "../lib/session-link";
+import { SessionCard, SessionChip } from "./session-link";
 
-/** The user's words in a bubble; `note` shows under it while the agent has not taken it in. */
-export const Bubble = (props: { text: string; note?: string }) => (
+/** The user's words in a bubble; `note` shows under it while the agent has not taken it in, with its `action` after it. */
+export const Bubble = (props: { text: string; note?: string; action?: JSX.Element }) => (
   <View class="items-end gap-1">
     <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
       <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>
     </View>
-    <If when={props.note}>{(note) => <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>}</If>
+    <If when={props.note}>
+      {(note) => (
+        <View class="flex-row flex-wrap items-center justify-end gap-x-2">
+          <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>
+          {props.action}
+        </View>
+      )}
+    </If>
   </View>
 );
 
-/** Steers the agent has not taken in; when not `live` they were never delivered. */
-export function PendingSteers(props: { messages: AgentMessage[]; live: boolean }) {
+/**
+ * Steers the agent has not taken in; when not `live` they were never delivered. While live, and where the harness can be
+ * interrupted (`onInterrupt`), each offers to interrupt the agent and send it now instead of at its next step; the
+ * button holds from its press until the host answers (or the steer is gone), so a second press cannot land.
+ */
+export function PendingSteers(props: { messages: AgentMessage[]; live: boolean; onInterrupt?: (steer: string) => Promise<void>; onError?: (message: string) => void }) {
+  const sending = signal<string[]>([]);
+  const interrupt = (steer: string) => {
+    if (!props.onInterrupt || sending().includes(steer)) return;
+    sending.update((all) => [...all, steer]);
+    props.onInterrupt(steer).catch((error: unknown) => props.onError?.(messageOf(error))).finally(() => sending.update((all) => all.filter((each) => each !== steer)));
+  };
   return (
     <Each of={props.messages.flatMap(untaken)} key={(steer) => steer.key}>
-      {(steer) => <Bubble text={steer().text} note={props.live ? "Waiting for the agent's next step" : "Not delivered"} />}
+      {(steer) => (
+        <Bubble
+          text={steer().text}
+          note={props.live ? "Waiting for the agent's next step" : "Not delivered"}
+          action={props.live && props.onInterrupt ? (
+            <Pressable
+              onPress={() => interrupt(steer().key)}
+              disabled={sending().includes(steer().key)}
+              accessibilityLabel="Interrupt the agent and send this now"
+              hitSlop={slopFor("control-sm") || undefined}
+              class={`${small} flex-row items-center rounded-(--radius-control) px-2 ${press.give} ${hover("hover:bg-hover")} ${press.fill()} ${focusRing} disabled:opacity-40`}
+            >
+              <Text class="text-xs font-medium text-foreground">{interruptLabel}</Text>
+            </Pressable>
+          ) : undefined}
+        />
+      )}
     </Each>
   );
 }
@@ -35,10 +76,6 @@ export function Prompt(props: { message: AgentMessage }) {
     </View>
   );
 }
-
-/** An image in a reply: at most the text's width (the TextView's own cap) and a fixed height, fitted whole, so a huge
- * one cannot take over the thread or move it far as it loads. */
-export const replyImage = "max-h-96 object-contain";
 
 const prose = () => ({
   root: `gap-2.5 ${proseText()} text-foreground`,
@@ -69,12 +106,19 @@ const prose = () => ({
   footnotes: "mt-2 border-t-(length:--hairline) border-line pt-3 text-xs text-muted-foreground",
 });
 
+const koiLinks = [{ name: "koiChip", pattern: bareLinkPattern }, { name: "koiCard", language: cardLanguage }];
+
+/** A reply's words. A `koi://session` link alone on its line is a card, one in the text a chip; a Markdown link to one stays a link, opened the same way (`onLink`). */
 export const Words = (props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) => (
   <TextView
     selectable
     onLinkPress={({ url }) => props.onLink?.(url)}
-    markdown={props.words.text}
+    markdown={cardsOf(props.words.text, props.words.streaming)}
     options={{ streaming: props.words.streaming }}
+    extensions={koiLinks}
+    renderCustom={(node) =>
+      node.name === "koiChip" ? <SessionChip url={node.text ?? ""} onLink={props.onLink} /> : node.name === "koiCard" ? <SessionCard url={(node.text ?? "").trim()} onLink={props.onLink} /> : <Text>{node.text ?? ""}</Text>
+    }
     classes={prose()}
     codeBlockActions={[{ id: "copy" }]}
   />

@@ -1,5 +1,5 @@
-// A conversation whose agent woke itself: a prompt and a reply with two background subagent runs, then three autonomous
-// replies (one run, one that failed, three at once). Static messages over the preview host; "Fail the audit" turns the
+// A conversation whose agent woke itself: a prompt and a reply with two background subagent runs, then autonomous
+// replies (one run, one that failed, three at once, one with a very long name, ten of mixed endings). Static messages over the preview host; "Fail the audit" turns the
 // first run's record failed, to see a divider follow its live run.
 import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
@@ -26,6 +26,13 @@ const wake = (id: string, runs: { toolCallId: string; name: string; status: "don
   id, role: "assistant", parts: [{ type: "data-wake", data: { cause: "subagent", runs, at } }, { type: "text", text: words }],
 });
 
+const long = "Reconcile the generated API client against the OpenAPI schema in packages/contracts and report every drifted endpoint";
+const swarm = Array.from({ length: 10 }, (_, n) => ({
+  toolCallId: `swarm-${n}`,
+  name: n === 3 ? long : `Shard ${n + 1} of the integration suite`,
+  status: n % 4 === 1 ? ("failed" as const) : n % 4 === 3 ? ("stopped" as const) : ("done" as const),
+}));
+
 const audit = signal<"done" | "failed">("done");
 const messages = () => {
   const first = run("audit", "Audit the migrations", audit(), "The migrations are consistent.", minutes(1));
@@ -45,6 +52,9 @@ const messages = () => {
       { toolCallId: "bench", name: "Benchmark the parser", status: "done" },
       { toolCallId: "lint", name: "Lint the docs", status: "done" },
     ], minutes(14), "Types are clean, the parser is 12% faster, and the docs are tidy."),
+    wake("w4", [{ toolCallId: "long", name: long, status: "done" }], minutes(16), "The client matches the schema."),
+    { id: "swarm", role: "assistant", parts: swarm.flatMap(({ toolCallId, name, status }) => (status === "stopped" ? [] : run(toolCallId, name, status, "Finished.", minutes(17)))) },
+    wake("w5", swarm, minutes(19), "Seven shards ended cleanly; three need a look."),
   ];
   return list;
 };
@@ -53,7 +63,7 @@ const session = signal<string>();
 void host.createSession("/work").then(session.set);
 const opened = () => {
   const shown = requested();
-  const panel = shown && panelsIn(shown.host, shown.workspace).panels[shown.key];
+  const panel = shown && panelsIn(shown).panels[shown.key];
   return shown && panel?.kind === "subagent" ? { workspace: shown.workspace, panel } : undefined;
 };
 

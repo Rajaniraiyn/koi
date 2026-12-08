@@ -1,20 +1,30 @@
 import { expect, open, test } from "nsh/test";
 
-test("earlier conversation pages prepend on demand", async () => {
-  const app = await open("./history.preview.tsx", { platform: "macos", height: 800 });
-  await app.waitFor("text:Recent prompt");
-  expect(app.shows("text:Earlier prompt")).toBe(false);
-  await app.press("role:button[Load earlier messages]");
+const options = (history = "") => ({ platform: "macos" as const, height: 800, storage: { history } });
+
+test("a window shorter than a page reads the page before it by itself, with no button", async () => {
+  const app = await open("./history.preview.tsx", options());
   await app.waitFor("text:Earlier prompt");
   expect(app.shows("text:Recent prompt")).toBe(true);
-  expect(app.shows("role:button[Load earlier messages]")).toBe(false);
+  expect(app.shows("role:button[Retry loading earlier messages]")).toBe(false);
   await app.press("role:button[Advance recent window]");
   await app.waitFor("text:Newest prompt");
   expect(app.shows("text:Recent prompt")).toBe(true);
 });
 
-test("prompt recall can cross the history boundary without adding older conversation rows", async () => {
-  const app = await open("./history.preview.tsx", { platform: "macos", height: 800 });
+test("a read that fails shows its reason and a Retry, and Retry reads again", async () => {
+  const app = await open("./history.preview.tsx", options("fail"));
+  await app.waitFor("role:button[Retry loading earlier messages]");
+  expect(app.shows("text:The host did not answer")).toBe(true);
+  expect(app.shows("text:Earlier prompt")).toBe(false);
+  await app.press("role:button[Allow history reads]");
+  await app.press("role:button[Retry loading earlier messages]");
+  await app.waitFor("text:Earlier prompt");
+  expect(app.shows("role:button[Retry loading earlier messages]")).toBe(false);
+});
+
+test("prompt recall can cross the window's boundary into the index without adding older conversation rows", async () => {
+  const app = await open("./history.preview.tsx", options("never"));
   await app.waitFor("text:Recent prompt");
   await app.type("label:Prompt", "draft");
   await app.clear("label:Prompt");
@@ -25,52 +35,10 @@ test("prompt recall can cross the history boundary without adding older conversa
   await app.keyboard.press("up");
   await app.waitUntil(() => app.value("label:Prompt") === "Recovered from the prompt index");
   expect(app.shows("text:Earlier prompt")).toBe(false);
-  expect(app.shows("role:button[Load earlier messages]")).toBe(true);
-});
-
-test("a rejected old page cannot block or replace a read after the recent window moves", async () => {
-  const app = await open("./history.preview.tsx", { platform: "macos", height: 800 });
-  await app.waitFor("text:Recent prompt");
-  await app.press("role:button[Hold history reads]");
-  await app.press("role:button[Load earlier messages]");
-  await app.waitFor("text:History reads 1, prompt reads 0");
-  await app.press("role:button[Replace recent window]");
-  await app.waitFor("text:Newest prompt");
-  await app.press("role:button[Load earlier messages]");
-  await app.waitFor("text:History reads 2, prompt reads 0");
-  await app.press("role:button[Reject stale reads]");
-  expect(app.shows("text:Loading earlier messages…")).toBe(true);
-  expect(app.shows("text:Obsolete history failed")).toBe(false);
-  await app.press("role:button[Resolve current reads]");
-  await app.waitFor("text:Earlier prompt");
-});
-
-test("prompt recall after a window replacement reads the current index while an old read settles", async () => {
-  const app = await open("./history.preview.tsx", { platform: "macos", height: 800 });
-  async function recallBeyondWindow(prompts: number) {
-    await app.type("label:Prompt", "draft");
-    await app.clear("label:Prompt");
-    for (let step = 0; step <= prompts; step++) await app.keyboard.press("up");
-  }
-  await app.waitFor("text:Recent prompt");
-  await app.press("role:button[Hold history reads]");
-  await recallBeyondWindow(2);
-  await app.waitFor("text:History reads 0, prompt reads 1");
-  await app.press("role:button[Replace recent window]");
-  await app.waitFor("text:Newest prompt");
-  await recallBeyondWindow(1);
-  await app.waitFor("text:History reads 0, prompt reads 2");
-  await app.press("role:button[Reject stale reads]");
-  await recallBeyondWindow(1);
-  expect(app.shows("text:History reads 0, prompt reads 2")).toBe(true);
-  await app.press("role:button[Resolve current reads]");
-  // Fixture buttons blur the composer, so return to the same prompt after the read settles.
-  await recallBeyondWindow(1);
-  await app.waitUntil(() => app.value("label:Prompt") === "Recovered from the prompt index");
 });
 
 test("usage is read when details open and shows the model breakdown", async () => {
-  const app = await open("./history.preview.tsx", { platform: "macos", height: 800 });
+  const app = await open("./history.preview.tsx", options());
   await app.waitFor("text:Recent prompt");
   expect(app.shows("text:Usage requests 0")).toBe(true);
   await app.press("role:button[Open usage]");

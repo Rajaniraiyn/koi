@@ -109,3 +109,24 @@ test("the turn's files count distinct paths of finished edits and sum their line
   // Each edit turns one line into two: one removed, two added.
   expect(files).toEqual({ count: 2, added: 6, removed: 3 });
 });
+
+const ask = (state: "pending" | "answered" | "cancelled"): AgentPart => ({
+  type: "data-question", id: "q1",
+  data: { status: state, questions: [{ id: "a", header: "A", question: "Which?", options: [{ label: "x" }], multiSelect: false, allowCustom: false, required: true }] },
+});
+const askCall = (): AgentPart => ({ type: "tool-AskUserQuestion", toolCallId: "tu1", state: "input-available", input: { questions: [{ question: "Which?", header: "A", options: [{ label: "x", description: "x" }, { label: "y", description: "y" }], multiSelect: false }] } });
+
+test("an agent's question stays where it was asked, in every state, outside the log of calls around it", () => {
+  for (const state of ["pending", "answered", "cancelled"] as const) {
+    const [section] = fold([bash("1"), ask(state), bash("2"), bash("3")]).sections;
+    expect(shape(section)).toEqual([["1"], "r:question:q1", ["2", "3"]]);
+  }
+  // Even when the turn shows only what failed, or only its words.
+  const quiet = foldTurn("t", [reply(bash("1"), ask("pending"), text("Waiting."))], { live: false, showReasoning: false, activity: "zen" });
+  expect(shape(quiet.sections[0])).toEqual(["r:question:q1", "r:text:2"]);
+});
+
+test("Claude's AskUserQuestion call is the question's card once the reply has one, and a call with no card stays a row", () => {
+  expect(shape(fold([askCall(), ask("pending")]).sections[0])).toEqual(["r:question:q1"]);
+  expect(shape(fold([askCall()]).sections[0])).toEqual([["tu1"]]);
+});

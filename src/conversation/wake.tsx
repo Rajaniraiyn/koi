@@ -1,117 +1,158 @@
 // The divider that leads an autonomous reply: a hairline, what woke the agent, and when. Each background run it names
 // is a press away from its panel, and reads its status from the live run (the marker's own is the fallback when the
 // run is not among the loaded messages).
+//
+// Space decides the shape: one run is one line that truncates its name; several runs are one line too (a count and
+// what became of them, truncating) that discloses a list with a row per run, so ten agents on a 320 pt pane cost one
+// line closed and ten tidy rows open, never a wrapped sentence. Input sets the rows' height (`row` is 44 pt under a finger).
 import { computed, Text, View } from "nsh";
-import { Button as Pressable } from "nsh/base";
-import { Bot, Check, Square, X } from "nsh-icon-lucide";
+import { Button as Pressable, Collapsible } from "nsh/base";
+import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { openPanel } from "../panels";
-import { type AgentMessage, statusOf, subagentRun, type Wake, wakeOf } from "../host/messages";
+import { type AgentMessage, type Wake, wakeOf, runIndex } from "../host/messages";
+import type { Host } from "../host";
 import { timeAt } from "../ui/age";
-import { Icon } from "../ui/glyph";
-import { iconSize, smallHeight } from "../ui/scale";
+import { Glyph, Icon } from "../ui/glyph";
+import { iconSize, row, smallHeight } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
-import { runFacts, runLive } from "./runs";
-import { ToolScope, workspaceIn } from "./scope";
+import { active, agentStatus, nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun, wakeRunMs } from "./agents";
+import { AgentMark, panelOf } from "./agents-row";
+import { disclosure } from "./disclosure";
+import { agentsOf, said, ticking } from "./runs";
+import { ToolScope } from "./scope";
 import { textOf } from "./turns";
+import { wakeHeading, wakeRailLabel, wakeSpoken, wakeTitle, clipName, runNameText, type WakeInfo, type WakeRunLike } from "./wake-copy";
+import { runName } from "../harness/subagent";
 
-type Mark = Wake["runs"][number];
-type Ended = Pick<Mark, "name" | "status">;
+export { wakeHeading, wakeSpoken, wakeTitle, wakeRailLabel };
+export type { WakeInfo, WakeRunLike };
 
-const verbs: Record<Mark["status"], string> = { done: "finished", failed: "failed", stopped: "stopped" };
-
-const gerunds: Record<Mark["status"], string> = { done: "finishing", failed: "failing", stopped: "stopping" };
-const plural = (runs: readonly Ended[], said: Record<Mark["status"], string>, ended: string) =>
-  `${runs.length} agents ${runs.every((run) => run.status === runs[0].status) ? said[runs[0].status] : ended}`;
-
-/** The several runs' count and what became of them: "3 agents finished" ("ended" when they did not end alike). */
-export const wakeHeading = (runs: readonly Ended[]) => plural(runs, verbs, "ended");
-
-/** What woke the agent, in a line: "Audit finished", "3 agents finished: a, b, c", "The agent continued on its own". */
-export function wakeTitle(runs: readonly Ended[]) {
-  if (runs.length === 0) return "The agent continued on its own";
-  if (runs.length === 1) return `${runs[0].name} ${verbs[runs[0].status]}`;
-  return `${wakeHeading(runs)}: ${runs.map((run) => run.name).join(", ")}`;
+function statusFromMark(status: Wake["runs"][number]["status"]): AgentStatus {
+  // marker snapshot statuses are done/failed/stopped only
+  return status;
 }
 
-/** The row's spoken label: "Woken by Audit finishing", "Woken by 3 agents finishing: a, b, c". */
-export function wakeSpoken(runs: readonly Ended[]) {
-  if (runs.length === 0) return wakeTitle(runs);
-  if (runs.length === 1) return `Woken by ${runs[0].name} ${gerunds[runs[0].status]}`;
-  return `Woken by ${plural(runs, gerunds, "ending")}: ${runs.map((run) => run.name).join(", ")}`;
+type WakeCtx = { host: Host; session: string };
+
+function liveWakeRuns(wake: Wake, ctx: WakeCtx): WakeRunLike[] {
+  const index = runIndex(ctx.host.chat(ctx.session).messages);
+  return uniqueMarks(wake.runs).map((mark) => {
+    const run = index.get(mark.toolCallId);
+    if (run) {
+      // live=true: keep native-running status as recorded; for unreachable delegated
+      // runs we still get unreachable via agentStatus when link is offline.
+      const status = agentStatus(run, true, true);
+      const title = runName(run.info, run.call?.input).title;
+      const machine = run.info?.remote?.machineName;
+      return { name: title, status, machine };
+    }
+    return { name: clipName(mark.name) ?? runNameText(undefined), status: statusFromMark(mark.status) };
+  });
 }
 
-/** The marker as a line of the turn's rail and the row's label. */
-export const wakeLabel = (message: AgentMessage) => {
+/** The marker as a line of the turn's rail and the row's label. Reads live runs through run index. */
+export function wakeLabel(message: AgentMessage, ctx?: WakeCtx) {
   const wake = wakeOf(message);
-  return wake ? wakeTitle(wake.runs) : textOf(message);
-};
-
-const marks = { done: Check, failed: X, stopped: Square };
-
-/** A run's status and elapsed time read live: from the run when the chat holds it, else as the marker said. */
-function liveRun(scope: ReturnType<typeof ToolScope>, mark: Mark) {
-  const run = computed(() => scope && subagentRun(scope.host.chat(scope.session).messages, mark.toolCallId));
-  const status = computed(() => {
-    const found = run();
-    if (!scope || !found) return mark.status;
-    const now = statusOf(found, runLive(scope, found));
-    return now === "done" || now === "failed" || now === "stopped" ? now : mark.status;
-  });
-  const took = computed(() => {
-    const found = run();
-    return found ? runFacts(found, false, Date.now, workspaceIn(scope)).took : undefined;
-  });
-  return { status, took };
+  if (!wake) return textOf(message);
+  if (wake.cause === "compaction") return "Conversation compacted";
+  if (wake.cause === "agent" || wake.runs.length === 0) return wakeRailLabel({ cause: wake.cause, runs: [] });
+  const runs = ctx
+    ? liveWakeRuns(wake, ctx)
+    : wake.runs.map((run) => ({ name: clipName(run.name) ?? run.name, status: statusFromMark(run.status) }));
+  return wakeRailLabel({ cause: wake.cause, runs });
 }
 
 export function WakeDivider(props: { wake: Wake }) {
   const scope = ToolScope();
-  const runs = props.wake.runs.map((mark) => ({ mark, ...liveRun(scope, mark) }));
-  const ended = () => runs.map(({ mark, status }) => ({ name: mark.name, status: status() }));
-  const title = () => wakeTitle(ended());
-  const open = (toolCallId: string) => scope && openPanel(scope.host, scope.session, { kind: "subagent", toolCallId, turn: scope.rowMessages?.() });
-  const failed = () => ended().some((run) => run.status === "failed");
-  const tone = (status: Mark["status"]) => (status === "failed" ? "text-destructive" : "text-muted-foreground");
-  const pressable = `${smallHeight} flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`;
+  const marks = uniqueMarks(props.wake.runs);
+  // Each run is read from the session's one tree, as its card is: its own node, else (not among the loaded replies) the marker's snapshot.
+  const nodes = agentsOf(scope, () => marks.map((mark) => mark.toolCallId));
+  const runs = marks.map((mark) => {
+    const run = computed(() => wakeRun(mark, nodeOf(nodes(), mark.toolCallId)), { equals: (a, b) => a.node === b.node && a.status === b.status && a.title === b.title && a.snapshot === b.snapshot });
+    const now = ticking(() => active(run().status));
+    return { run, took: () => said(wakeRunMs(run(), now())) };
+  });
+  const ended = () => runs.map(({ run }) => ({ name: run().title, status: run().status, machine: run().node?.machine?.name }));
+  const info = (): WakeInfo => ({ cause: props.wake.cause, runs: ended() });
+  const title = () => wakeTitle(info());
+  // A delegated run opens its session on its machine, as its card does.
+  const open = (found: WakeRun) => {
+    if (!scope) return;
+    openPanel(scope.host, scope.session, found.node ? panelOf(found.node, scope.rowMessages) : { kind: "subagent", toolCallId: found.id, turn: scope.rowMessages?.() });
+  };
+  const failed = () => ended().some((run) => run.status === "failed" || run.status === "unreachable");
+  const tone = (status: AgentStatus) => (status === "failed" ? "text-destructive" : status === "blocked" || status === "unreachable" || status === "waiting" ? "text-warn" : "text-muted-foreground");
+  const pressable = `min-w-0 shrink flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`;
   const when = () => timeAt(props.wake.at, Date.now());
+  const several = runs.length > 1;
+  const choices = disclosure(scope);
+  const id = `wake:${marks.map((mark) => mark.toolCallId).join(",")}`;
+  const expanded = () => choices.opened(id) ?? false;
   const single = runs.length === 1 ? runs[0] : undefined;
+  const stamp = (took?: string) => [when(), took].filter(Boolean).join(" · ");
+  /** A run not among the loaded replies is the marker's word of how it ended: said so. */
+  const snapshot = (each: (typeof runs)[number]) => (each.run().snapshot ? [each.took(), "as it ended"].filter(Boolean).join(" · ") : each.took());
+  const rule = <View class="h-(--hairline) w-4 shrink-0 bg-border" />;
+  const tail = <View class="h-(--hairline) min-w-4 flex-1 bg-border" />;
+  const runLine = (each: (typeof runs)[number]) => (
+    <Pressable
+      accessibilityLabel={`Open ${each.run().title}`}
+      accessibilityDescription={each.run().snapshot ? "As it ended; it is not among the loaded replies" : statusTable[each.run().status].spoken}
+      onPress={() => open(each.run())}
+      class={`${row} -mx-1.5 gap-2 ${pressable} w-full`}
+    >
+      <AgentMark status={each.run().status} />
+      <Text class={`line-clamp-1 min-w-0 flex-1 text-sm ${tone(each.run().status)}`}>{each.run().title}</Text>
+      <Text class={`shrink-0 text-xs ${tone(each.run().status)}`}>{statusTable[each.run().status].label}</Text>
+      <If when={snapshot(each)}>{(took) => <Text class="shrink-0 text-xs tabular-nums text-faint">{took()}</Text>}</If>
+    </Pressable>
+  );
   return (
-    <View accessibilityLabel={wakeSpoken(ended())} class="flex-row items-center gap-3">
-      <View class="h-(--hairline) w-4 shrink-0 bg-border" />
-      <View class="shrink flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
-        <If when={single} else={
-          <>
-            <View class="flex-row items-center gap-1.5">
-              <Icon icon={Bot} size={iconSize.inline} class={failed() ? "text-destructive" : "text-muted-foreground"} />
-              <If when={runs.length} else={<Text class="text-sm text-muted-foreground">{title()}</Text>}>
-                <Text class="text-sm text-muted-foreground">{`${wakeHeading(ended())}:`}</Text>
-              </If>
-            </View>
-            <Each of={runs} key="index">
-              {(run, index) => (
-                <View class="flex-row items-center">
-                  <Pressable accessibilityLabel={`Open ${run().mark.name}`} onPress={() => open(run().mark.toolCallId)} class={`${pressable} -mx-1.5`}>
-                    <Icon icon={marks[run().status()]} size={iconSize.inline} class={tone(run().status())} />
-                    <Text class={`text-sm ${tone(run().status())}`}>{run().mark.name}</Text>
-                  </Pressable>
-                  <If when={index() < runs.length - 1}>
-                    <Text class="text-sm text-muted-foreground">,</Text>
-                  </If>
-                </View>
+    <If
+      when={several}
+      else={
+        <View accessibilityLabel={wakeSpoken(info())} class="flex-row items-center gap-3">
+          {rule}
+          <View class="min-w-0 shrink flex-row items-center gap-2">
+            <If when={single} else={<Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>}>
+              {(only) => (
+                <Pressable accessibilityLabel={`Open ${only().run().title}`} onPress={() => open(only().run())} class={`${smallHeight} -mx-1.5 ${pressable}`}>
+                  <AgentMark status={only().run().status} />
+                  <Text class={`line-clamp-1 shrink text-sm ${tone(only().run().status)}`}>{title()}</Text>
+                </Pressable>
               )}
-            </Each>
-          </>
-        }>
-          {(run) => (
-            <Pressable accessibilityLabel={`Open ${run().mark.name}`} onPress={() => open(run().mark.toolCallId)} class={`${pressable} -mx-1.5`}>
-              <Icon icon={marks[run().status()]} size={iconSize.inline} class={tone(run().status())} />
-              <Text class={`text-sm ${tone(run().status())}`}>{title()}</Text>
-            </Pressable>
-          )}
-        </If>
-        <Text class="text-xs tabular-nums text-faint">{[when(), single?.took()].filter(Boolean).join(" · ")}</Text>
-      </View>
-      <View class="h-(--hairline) min-w-4 flex-1 bg-border" />
-    </View>
+            </If>
+            <Text class="shrink-0 text-xs tabular-nums text-faint">{stamp(single && snapshot(single))}</Text>
+          </View>
+          {tail}
+        </View>
+      }
+    >
+      <Collapsible
+        reveal
+        open={expanded()}
+        content={
+          <View accessibilityLabel="Agents that woke the turn" class="ps-7 pt-1">
+            <Each of={runs} key="index">{(each) => runLine(each())}</Each>
+          </View>
+        }
+      >
+        <View class="flex-row items-center gap-3">
+          {rule}
+          <Pressable
+            accessibilityLabel={wakeSpoken(info())}
+            accessibilityState={{ expanded: expanded() }}
+            onPress={() => choices.choose(id, !expanded())}
+            class={`${row} -mx-1.5 ${pressable}`}
+          >
+            <Icon icon={Bot} size={iconSize.inline} class={failed() ? "text-destructive" : "text-muted-foreground"} />
+            <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>
+            <Glyph icon={expanded() ? ChevronDown : ChevronRight} role="mark" class="shrink-0 text-muted-foreground" />
+          </Pressable>
+          <Text class="shrink-0 text-xs tabular-nums text-faint">{stamp()}</Text>
+          {tail}
+        </View>
+      </Collapsible>
+    </If>
   );
 }

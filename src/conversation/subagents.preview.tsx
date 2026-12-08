@@ -31,7 +31,7 @@ const session = signal<string>();
 host.createSession("/work").then(session.set);
 const subagent = () => {
   const shown = requested();
-  const panel = shown && panelsIn(shown.host, shown.workspace).panels[shown.key];
+  const panel = shown && panelsIn(shown).panels[shown.key];
   return shown && panel?.kind === "subagent" ? { workspace: shown.workspace, panel } : undefined;
 };
 mount(() => (

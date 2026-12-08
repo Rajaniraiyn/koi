@@ -13,7 +13,10 @@ test("inline subagents open their panels and keep Claude's raw command result vi
   // Its steps are not the main agent's: its call is a line with its steps.
   expect(app.shows("text:The form posts to")).toBe(false);
   expect(app.shows("label:Subagents")).toBe(false);
-  // The inline Open shows its task, its steps (paths from the workspace), and its words.
+  // The reply's agents are one closed row; open, a card opens its panel with its task, its steps (paths from the
+  // workspace), and its words.
+  expect(app.shows("role:button[Open Find the login bug]")).toBe(false);
+  await app.press("text:2 agents");
   await app.press("role:button[Open Find the login bug]");
   await app.waitFor("label:Subagent panel");
   await app.waitFor("text:Find where the login form posts, and why it fails.");
@@ -23,7 +26,7 @@ test("inline subagents open their panels and keep Claude's raw command result vi
   await app.waitFor("role:button[Stop]", { state: "gone" });
   // The turn ended: its activity stays in order in the conversation, and its subagent panel keeps the report.
   await app.waitFor("text:The login API answers 401: the token is not sent.");
-  expect(app.texts().some((text) => /^Done · 4 steps/.test(text))).toBe(true);
+  await app.waitFor("label:Agents >> text:Done");
   await app.press("label:Subagent panel >> role:button[curl localhost:3000/api/login]");
   await app.waitFor("label:Subagent panel >> text:/^401$/");
   // Resting on a file's row shows its full path, and Open opens it beside the conversation.
@@ -41,6 +44,7 @@ test("Android expands a Claude tool group and shows command output without empty
   await app.type("label:Prompt", "/agents");
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
+  await app.press("text:2 agents");
   await app.press("role:button[Open Find the login bug]");
   const panel = "label:Panels";
   await app.press(`${panel} >> role:button[Allow]`);
@@ -73,6 +77,7 @@ test("a Codex subagent opens through the Android panel and shows its report once
   await app.type("label:Prompt", "/agents");
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
+  await app.press("text:2 agents");
   await app.press("role:button[Open tester]");
   await app.waitFor("role:toolbar[Panel] >> text:Subagent");
   await app.waitFor("label:Panels >> text:Check the tests");
@@ -88,7 +93,9 @@ test("a subagent from a paged-in reply opens with its task and report", async ()
     platform: "macos", width: 1280, height: 900, storage: { "subagent-history": "true" },
   });
   await app.waitFor("text:Recent message");
-  await app.press("role:button[Load earlier messages]");
+  // The window reads the page before it by itself.
+  // One agent's row is named by it.
+  await app.press("text:Archive reviewer");
   await app.press("role:button[Open Archive reviewer]");
   await app.waitFor("label:Subagent panel >> text:Check the archived file");
   await app.waitFor("label:Subagent panel >> text:The archived file is valid.");

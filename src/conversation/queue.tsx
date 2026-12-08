@@ -2,7 +2,7 @@
 import { signal, Text, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ArrowUp, ChevronDown, Clock, Paperclip, Pencil, X } from "nsh-icon-lucide";
+import { ArrowUp, ChevronDown, Clock, Paperclip, Pencil, X, Zap } from "nsh-icon-lucide";
 import type { Host, QueuedPrompt } from "../host";
 import { Input } from "../ui/input";
 import { Surface } from "../ui/material";
@@ -11,19 +11,23 @@ import { iconSize, small } from "../ui/scale";
 import { messageOf } from "../lib/errors";
 import { Button, IconButton } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
+import { interruptLabel } from "./interrupt";
 
 const shownRows = 3;
 
-type Action = "send" | "edit" | "up" | "down" | "remove";
+type Action = "send" | "interrupt" | "edit" | "up" | "down" | "remove";
 
 const sendLabel = (busy: boolean) => (busy ? "Send now" : "Send");
 
-function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: boolean; onAction: (action: Action) => void; onEdit: (text: string) => void }) {
+function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: boolean; interruptible: boolean; onAction: (action: Action) => void; onEdit: (text: string) => void }) {
   const editing = signal<string>();
   // A prompt with attachments waits for a turn of its own.
   const sendable = () => !(props.busy && props.prompt.images);
+  // Sending at once only means something while the agent works, and a harness that can be interrupted offers it.
+  const interrupts = () => props.busy && props.interruptible;
   const items = (): MenuAction<Action>[] => [
     ...(sendable() ? [{ id: "send" as const, label: sendLabel(props.busy), icon: ArrowUp }] : []),
+    ...(interrupts() ? [{ id: "interrupt" as const, label: interruptLabel, icon: Zap }] : []),
     { id: "edit", label: "Edit", icon: Pencil },
     ...(props.index > 0 ? [{ id: "up" as const, label: "Move up", separated: true }] : []),
     ...(props.index < props.count - 1 ? [{ id: "down" as const, label: "Move down", separated: props.index === 0 }] : []),
@@ -78,6 +82,9 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
               <Text class="text-xs font-medium text-foreground">{sendLabel(props.busy)}</Text>
             </Pressable>
           </If>
+          <If when={interrupts()}>
+            <IconButton kind="chip" icon={Zap} label={`${interruptLabel}: ${props.prompt.text}`} onPress={() => props.onAction("interrupt")} />
+          </If>
           <IconButton kind="chip" icon={Pencil} label="Edit queued prompt" onPress={() => editing.set(props.prompt.text)} />
           <IconButton kind="chip" icon={X} label="Remove queued prompt" onPress={() => props.onAction("remove")} />
         </View>
@@ -86,13 +93,14 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
   );
 }
 
-export function QueueBar(props: { host: Host; session: string; busy: boolean; onError: (message: string) => void }) {
+export function QueueBar(props: { host: Host; session: string; busy: boolean; interruptible: boolean; onError: (message: string) => void }) {
   const queue = () => props.host.sessions().find((session) => session.id === props.session)?.queue ?? [];
   const all = signal(false);
   const rows = () => (all() || queue().length <= shownRows ? queue() : queue().slice(0, shownRows - 1));
   const run = (call: Promise<void>) => void call.catch((error: unknown) => props.onError(messageOf(error)));
   const act = (prompt: QueuedPrompt, index: number) => (action: Action) => {
     if (action === "send") run(props.host.unqueue(props.session, prompt.id, true));
+    else if (action === "interrupt") run(props.host.interrupt(props.session, prompt.id));
     else if (action === "remove") run(props.host.unqueue(props.session, prompt.id));
     else if (action === "up" || action === "down") run(props.host.moveQueued(props.session, prompt.id, index + (action === "up" ? -1 : 1)));
   };
@@ -110,6 +118,7 @@ export function QueueBar(props: { host: Host; session: string; busy: boolean; on
               index={index()}
               count={queue().length}
               busy={props.busy}
+              interruptible={props.interruptible}
               onAction={act(prompt(), index())}
               onEdit={(text) => run(props.host.editQueued(props.session, prompt().id, text))}
             />

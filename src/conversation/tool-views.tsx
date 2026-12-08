@@ -7,6 +7,7 @@ import { countsOf } from "./file-changes";
 import { commandCard, command, diffs, fields, fileCard, files, hits, hitsOf, lines, ran, record, returned, shell, toolTitle, words } from "./tool-blocks";
 import { resolvePath, shortPath } from "../lib/path";
 import { type Todo, TodoList } from "./todos";
+import { acpKindOf } from "../harness/acp-tools";
 
 /** A call's row. `status` is news about a finished call (an exit code); `open` shows it expanded; `file` is its file; `card` its hover preview. */
 export type Look = { icon: string; title: string; status?: string; detail?: JSX.Element; open?: boolean; file?: { path: string; changed?: boolean }; card?: JSX.Element };
@@ -22,6 +23,18 @@ function fileLook(icon: string, verb: string, path: string, workspace: string | 
   const full = resolvePath(path, workspace);
   const changed = edit && succeeded(edit);
   return { icon, title: `${verb} ${shortPath(full, workspace)}`, detail, file: path ? { path: full, changed: !!changed } : undefined, card: path ? fileCard(full, changed && countsOf(changed)) : undefined };
+}
+
+/** A call of an ACP agent's kind with no view of Claude Code's or Codex's (delete, move, think, switch mode, other): the table's icon and verb, over what the call acts on. */
+function acpLook(kind: NonNullable<ReturnType<typeof acpKindOf>>, part: Extract<ToolPart, { type: "dynamic-tool" }>): Look {
+  const input = record(part.input) ? Object.fromEntries(record(part.input) ?? []) : {};
+  const subject = typeof input.subject === "string" ? input.subject : undefined;
+  const title = [kind.verb, subject].filter(Boolean).join(" ") || (typeof input.title === "string" && input.title) || "Tool";
+  const args = record(input.input);
+  const output = part.state === "output-available" ? part.output : undefined;
+  const hasOutput = typeof output === "string" ? !!output.trim() : output != null;
+  const detail = args?.length || hasOutput ? () => <View class="gap-2">{args?.length ? fields(args) : undefined}{returned(output)}</View> : undefined;
+  return { icon: kind.icon, title, detail };
 }
 
 const views: Views = {
@@ -107,9 +120,10 @@ const views: Views = {
   },
   "tool-AskUserQuestion": (part) => ({
     icon: MessageCircleQuestion,
-    title: part.input?.questions?.[0]?.question ?? "Question",
+    // The reply's question card shows it (`atoms`); this row is for a call that was never asked.
     open: true,
     detail: lines((part.input?.questions?.[0]?.options ?? []).map((option) => option?.label ?? "")),
+    title: part.input?.questions?.[0]?.question ?? "Question",
   }),
   "tool-fileChange"(part, workspace) {
     const paths = (part.input?.changes ?? []).map((change) => change?.path ?? "");
@@ -122,6 +136,8 @@ const views: Views = {
     return { icon: Bot, title: said ? `Agent: ${said}` : "Agent", detail: part.input?.prompt ? words(part.input.prompt) : undefined };
   },
   "dynamic-tool"(part) {
+    const acp = acpKindOf(part.toolName);
+    if (acp) return acpLook(acp, part);
     const args = record(part.input);
     const output = part.state === "output-available" ? part.output : undefined;
     const hasOutput = typeof output === "string" ? !!output.trim() : output != null;

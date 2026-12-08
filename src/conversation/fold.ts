@@ -1,14 +1,13 @@
 // A turn's activity stays in time order. Consecutive steps can be hidden together, while narration, approvals and
-// background subagents stay visible. Steers start new sections. Unchanged rows keep their identity while streaming.
+// each reply's agents (one group, `agents-row.tsx`) stay visible. Steers start new sections. Unchanged rows keep their identity while streaming.
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
-import { startsSubagent, statusOf, subagentRun } from "../host/messages";
 import type { Activity } from "../theme/preferences";
 import { changesOf, countsOf } from "./file-changes";
-import { atoms, isTool, type Step, type Steer, type Words } from "./segments";
+import { type Agents, type Asking, atoms, isTool, type Step, type Steer, type Words } from "./segments";
 import { type Plan, planIn } from "./todos";
 
 type StepItem = { key: string; kind: "step"; step: Step };
-export type Item = Words | StepItem | { key: string; kind: "plan"; plan: Plan };
+export type Item = Words | Asking | Agents | StepItem | { key: string; kind: "plan"; plan: Plan };
 export type Block = { key: string; kind: "log"; items: StepItem[] } | { key: string; kind: "shown"; item: Item };
 export type Section = { key: string; steer?: Steer; blocks: Block[] };
 export type Files = { count: number; added: number; removed: number };
@@ -26,16 +25,8 @@ function problem(step: ToolPart) {
   return !!out && typeof out === "object" && (!!out.exitCode || ("output" in out ? out.status === "failed" : out.interrupted));
 }
 
-/** Keep approvals, errors, and active subagents outside a tool group. */
-function pinned(step: Step, message: AgentMessage, live: boolean) {
-  if (!isTool(step)) return false;
-  if (step.state === "approval-requested" || step.state === "output-error") return true;
-  if (step.type === "tool-AskUserQuestion") return !step.state.startsWith("output-");
-  if (!startsSubagent(step)) return false;
-  const run = subagentRun([message], step.toolCallId);
-  // A background run goes on after its turn; the host settles one it no longer drives.
-  return !!run && statusOf(run, live || run.info?.background === true) === "running";
-}
+/** Keep approvals and errors outside a tool group. */
+const pinned = (step: Step) => isTool(step) && (step.state === "approval-requested" || step.state === "output-error");
 
 type Entry = { item: Item; message: AgentMessage };
 
@@ -47,7 +38,9 @@ function sectionsOf(turnKey: string, replies: readonly AgentMessage[], showReaso
       // Calls are keyed by their id; words and thoughts by their place, which repeats from one reply to the next.
       const key = atom.kind === "step" && isTool(atom.step) ? atom.key : `${message.id}:${atom.key}`;
       if (atom.kind === "steer") sections.push({ key: `${turnKey}:${atom.key}`, steer: { ...atom, key }, entries: [] });
-      else if (atom.kind === "text") sections.at(-1)?.entries.push({ item: { ...atom, key }, message });
+      else if (atom.kind === "text" || atom.kind === "question") sections.at(-1)?.entries.push({ item: { ...atom, key }, message });
+      // Keyed by its first agent's call, unique in the session, as calls are.
+      else if (atom.kind === "agents") sections.at(-1)?.entries.push({ item: atom, message });
       else if (showReasoning || isTool(atom.step)) sections.at(-1)?.entries.push({ item: { key, kind: "step", step: atom.step }, message });
     }
   }
@@ -94,8 +87,11 @@ function filesOf(replies: readonly AgentMessage[]): Files {
   return { count: paths.size, added, removed };
 }
 
-const sameItem = (a: Item, b: Item) =>
-  a.kind === "text" ? b.kind === "text" && a.part === b.part : a.kind === "step" ? b.kind === "step" && a.step === b.step : b.kind === "plan" && a.plan === b.plan;
+function sameItem(a: Item, b: Item) {
+  if (a.kind === "text" || a.kind === "question") return b.kind === a.kind && a.part === b.part;
+  if (a.kind === "agents") return b.kind === "agents" && sameList(a.ids, b.ids);
+  return a.kind === "step" ? b.kind === "step" && a.step === b.step : b.kind === "plan" && a.plan === b.plan;
+}
 const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((each, index) => each === b[index]);
 
 /** Reuses what `before` made for the same key while it is the same. */
@@ -140,7 +136,7 @@ export function foldTurn(turnKey: string, replies: readonly AgentMessage[], opti
     for (const [at, entry] of raw.entries.entries()) {
       let item = entry.item;
       if (activity === "zen" && item.kind === "text" && (at <= beforeLastText || at > lastText)) continue;
-      const always = item.kind === "step" && pinned(item.step, entry.message, options.live);
+      const always = item.kind === "step" && pinned(item.step);
       if (!full && item.kind === "step" && !always && !(isTool(item.step) && (problem(item.step) || (activity === "failures" && live && running(item.step))))) continue;
       if (item.kind === "step" && isPlanWrite(item.step) && isTool(item.step)) {
         if (!plan || item.step.toolCallId !== plan.first) continue;

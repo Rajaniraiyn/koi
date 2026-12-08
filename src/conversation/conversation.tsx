@@ -14,8 +14,10 @@ import { suggestionsFor } from "../composer/completions";
 import { ComposerNotice, type Notice } from "../composer/notice";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
-import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host, permissionModesOf, type SessionInfo } from "../host";
-import { isAgent } from "../host/agents";
+import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host, type SessionInfo } from "../host";
+import { permissionModesIn } from "../harness/access";
+import type { NativeOption } from "../harness/settings";
+import { interruptsOf, isAgent } from "../host/agents";
 import { type AgentMessage, wakeOf } from "../host/messages";
 import { queries } from "../host/queries";
 import { followLink } from "../app/links";
@@ -31,10 +33,12 @@ import { foldTurn } from "./fold";
 import { PendingSteers, Prompt } from "./message";
 import { conversationPosition, follow, railed } from "./position";
 import { QueueBar } from "./queue";
+import { StaleCache } from "./stale-cache";
 import { ToolScope, useChatLease } from "./scope";
 import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
+import { pageSize, transcript } from "./transcript";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { WakeDivider, wakeLabel } from "./wake";
 import { type SendIntent } from "../composer/send-controls";
@@ -44,8 +48,11 @@ import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
 import { short } from "../ui/space";
 
-const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
-  session && { modes: permissionModesOf(session.agent), value: session.permissionMode, onChange: (mode: string) => host.setPermissionMode(id, mode) };
+const permissionOf = (host: Host, id: string, session: SessionInfo | undefined, native: readonly NativeOption[] | undefined) =>
+  session && {
+    modes: permissionModesIn(agents[session.agent].harness, native), value: session.permissionMode, native: agents[session.agent].harness.nativeModes,
+    onChange: (mode: string) => host.setPermissionMode(id, mode),
+  };
 
 /** A model's label from the harness that ran the turn. */
 const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string, harness?: string) => {
@@ -63,39 +70,91 @@ const sameMessages = (a: readonly AgentMessage[], b: readonly AgentMessage[]) =>
 
 type HistoryScope = { host: Host; id: string; before: number };
 
-export function Conversation(props: { host: Host; id: string }) {
+/**
+ * Where the window's older (`way` "older", above the first turn) or newer end has more: a quiet line while a read runs, and,
+ * where one failed or the machine is out of reach, the one button that stands in for the reader's own scrolling.
+ * It keeps its height while there is more, so it coming and going never moves the turns.
+ */
+function Reading(props: { way: "older" | "newer"; window: ReturnType<typeof transcript> }) {
+  const more = () => (props.way === "older" ? props.window.earlier() : props.window.newer());
+  const failed = () => {
+    const error = props.window.error();
+    return error?.direction === props.way ? error : undefined;
+  };
+  const running = () => props.window.loading() === props.way;
+  return (
+    <If when={more()}>
+      <View class="h-10 items-center justify-center">
+        <If when={failed()} else={<If when={running()}><Text class="text-xs text-muted-foreground">{`Loading ${props.way} messages…`}</Text></If>}>
+          {(error) => (
+            <View class="items-center">
+              <Button
+                accessibilityLabel={`Retry loading ${props.way === "older" ? "earlier" : "newer"} messages`}
+                onPress={() => void props.window.retry()}
+                class={`${small} items-center justify-center rounded-full px-3 ${hover("hover:bg-accent")} ${focusRing}`}
+              >
+                <Text class="text-sm text-muted-foreground">{error().offline ? "Offline. Retry" : "Retry"}</Text>
+              </Button>
+              <If when={!error().offline}><Text class="text-xs text-muted-foreground">{error().message}</Text></If>
+            </View>
+          )}
+        </If>
+      </View>
+    </If>
+  );
+}
+
+/** `keep`: the most messages the window holds once settled (default six pages). */
+export function Conversation(props: { host: Host; id: string; keep?: number }) {
   useChatLease(() => props.host, () => props.id);
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
-  const earlier = signal<{ messages: AgentMessage[]; before?: number }>();
   const indexed = signal<{ prompts: { id: string; recall: RecallPrompt }[]; before?: number }>();
   const recentBefore = () => props.host.historyBefore?.(props.id);
-  const beforeEarlier = () => {
-    const loaded = earlier();
-    return loaded ? loaded.before : recentBefore();
-  };
-  // A paired host's recent window can move forward when a turn starts. Keep any already-viewed
-  // older pages continuous across overlapping windows and reset them if reconnect skips a gap.
-  let previous: { host: Host; id: string; messages: AgentMessage[]; before?: number } | undefined;
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  // The messages the conversation holds and draws: a window on the chat and the store's pages, never all of a long
+  // session (`transcript.ts`). It reads older pages as the reader nears the top and lets go of those far from them.
+  const window = transcript({
+    live: messages,
+    base: recentBefore,
+    key: () => `${props.host.id}\n${props.id}`,
+    history: () => {
+      const read = props.host.history?.bind(props.host);
+      const id = props.id;
+      return read && ((before) => read(id, before));
+    },
+    online: () => props.host.connection?.() !== "offline",
+  }, { keep: props.keep });
+  // A paired host's recent window can move forward when a turn starts, or the session changes: its prompt index starts over.
   effect(() => {
-    const next = { host: props.host, id: props.id, messages: messages(), before: recentBefore() };
-    const was = previous;
-    previous = next;
-    if (!was) return;
-    if (was.host !== next.host || was.id !== next.id) {
-      earlier.set(undefined);
-      indexed.set(undefined);
-      return;
-    }
-    if (was.before === next.before) return;
-    indexed.set(undefined);
-    const loaded = untracked(earlier);
-    if (!loaded) return;
-    const overlap = was.messages.findIndex((message) => message.id === next.messages[0]?.id);
-    if (overlap < 0 || next.before === undefined) earlier.set(undefined);
-    else if (overlap > 0) earlier.set({ ...loaded, messages: [...loaded.messages, ...was.messages.slice(0, overlap)] });
+    void [props.host, props.id, recentBefore()];
+    untracked(() => indexed.set(undefined));
   });
-  // An overlapping mirror window can advance without changing the cursor of an already loaded page.
+  // A window that is not a page long cannot be scrolled to its top, where older messages are asked for: it is filled.
+  effect(() => {
+    if (window.earlier() && !window.loading() && !window.error() && window.messages().length < pageSize) untracked(() => void window.up());
+  });
+  const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
+  const busy = computed(() => turnBusy(chat().status));
+  /** Whether this session's agent can be interrupted to send a message at once. */
+  const interruptible = () => { const agent = info()?.agent; return !!agent && isAgent(agent) && interruptsOf(agent); };
+  // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
+  streaming(busy);
+  const started = computed(() => messages().length > 0);
+  const turns = computed<Turn[]>((before) => turnsOf(window.messages(), before), { equals: sameTurns });
+  const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
+  const heads = computed(() => turns().map(({ messages }) => messages[0]), { equals: sameMessages });
+  // A wake turn has no prompt: its rail tick says what woke the agent. Read live runs through the session index.
+  const prompts = computed(() => heads().map((message) => wakeLabel(message, { host: props.host, session: props.id })), { equals: sameStrings });
+  // The prompt index covers what lies before the chat's own messages.
+  const promptBefore = () => {
+    const live = recentBefore();
+    const page = indexed();
+    if (live === undefined || (page && page.before === undefined)) return;
+    return page?.before ?? live;
+  };
+  // Reads of the prompt index follow the cursor, so a window that moved cannot take an old answer.
   function scopeBefore(readBefore: () => number | undefined) {
     const cursor = computed(readBefore);
     return computed<HistoryScope | undefined>(() => {
@@ -103,62 +162,6 @@ export function Conversation(props: { host: Host; id: string }) {
       if (before !== undefined) return { host: props.host, id: props.id, before };
     });
   }
-  const pageScope = scopeBefore(beforeEarlier);
-  const pageRead = signal<{ scope: HistoryScope; error?: string }>();
-  const activeRead = () => {
-    const read = pageRead();
-    return read?.scope === pageScope() ? read : undefined;
-  };
-  const loadingEarlier = () => {
-    const read = activeRead();
-    return !!read && read.error === undefined;
-  };
-  const earlierError = () => activeRead()?.error;
-  let disposed = false;
-  cleanup(() => { disposed = true; });
-  async function loadEarlier() {
-    const scope = pageScope();
-    if (!scope || !scope.host.history || loadingEarlier()) return;
-    const read = { scope };
-    const current = () => !disposed && pageRead() === read && pageScope() === scope;
-    pageRead.set(read);
-    try {
-      const page = await scope.host.history(scope.id, scope.before);
-      if (current()) earlier.set({ messages: [...page.messages, ...(earlier()?.messages ?? [])], before: page.before });
-    } catch (error) {
-      if (current()) pageRead.set({ scope, error: messageOf(error) });
-    } finally {
-      if (!disposed && pageRead() === read) pageRead.set(undefined);
-    }
-  }
-  // Keep fetched pages in the viewport only. The live SDK chat sees its own recent messages.
-  const recentIds = computed(() => messages().map(({ id }) => id), { equals: sameStrings });
-  const olderRows = computed(() => {
-    const old = earlier()?.messages;
-    if (!old?.length) return old;
-    const liveIds = new Set(recentIds());
-    return old.filter(({ id }) => !liveIds.has(id));
-  }, { equals: (a, b) => a === b || (!!a && !!b && sameMessages(a, b)) });
-  const transcript = computed(() => {
-    const older = olderRows();
-    return older?.length ? [...older, ...messages()] : messages();
-  });
-  const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
-  const busy = computed(() => turnBusy(chat().status));
-  // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
-  streaming(busy);
-  const started = computed(() => messages().length > 0);
-  const turns = computed<Turn[]>((before) => turnsOf(transcript(), before), { equals: sameTurns });
-  const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
-  const heads = computed(() => turns().map(({ messages }) => messages[0]), { equals: sameMessages });
-  // A wake turn has no prompt: its rail tick says what woke the agent.
-  const prompts = computed(() => heads().map(wakeLabel), { equals: sameStrings });
-  const promptBefore = () => {
-    const window = beforeEarlier();
-    const page = indexed();
-    if (window === undefined || (page && page.before === undefined)) return;
-    return page?.before === undefined ? window : Math.min(window, page.before);
-  };
   const promptScope = scopeBefore(promptBefore);
   let readingPrompts: { scope: HistoryScope; promise: Promise<void> } | undefined;
   function loadEarlierPrompts() {
@@ -179,10 +182,11 @@ export function Conversation(props: { host: Host; id: string }) {
     readingPrompts = read;
     return promise;
   }
+  // The prompts to recall: the index's older ones, then those of the messages held and the chat's (the window's may be fewer).
+  const users = computed(() => [...window.held(), ...messages()].filter((message) => message.role === "user"), { equals: sameMessages });
   const history = computed<RecallPrompt[]>(() => {
-    const users = heads().filter((message) => message.role === "user");
-    const ids = new Set(users.map(({ id }) => id));
-    return [...(indexed()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users.map(textOf)];
+    const ids = new Set(users().map(({ id }) => id));
+    return [...(indexed()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users().map(textOf)];
   }, { equals: (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]) });
   // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
   const lastKey = computed(() => turns().at(-1)?.key);
@@ -206,7 +210,7 @@ export function Conversation(props: { host: Host; id: string }) {
     void selectRun(props.host, props.id, next, model).catch((error) => sender.fail(messageOf(error))).finally(() => { selecting = false; });
   };
 
-  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys });
+  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys, latest: window.latest });
   const seconds = turnClock(messages, busy);
   const floating = () => started() && floats;
   const dock = signal(0);
@@ -280,19 +284,13 @@ export function Conversation(props: { host: Host; id: string }) {
             maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() }}
             estimatedItemSize={240}
             onScroll={position.onScroll}
-            header={() => <If when={beforeEarlier() !== undefined}>
-              <View class="items-center gap-1">
-                <Button
-                  accessibilityLabel="Load earlier messages"
-                  disabled={loadingEarlier()}
-                  onPress={() => void loadEarlier()}
-                  class={`${small} items-center justify-center rounded-full px-3 ${hover("hover:bg-accent")} ${focusRing}`}
-                >
-                  <Text class="text-sm text-muted-foreground">{loadingEarlier() ? "Loading earlier messages…" : earlierError() ? "Retry loading earlier messages" : "Load earlier messages"}</Text>
-                </Button>
-                <If when={earlierError()}>{(error) => <Text class="text-xs text-muted-foreground">{error()}</Text>}</If>
-              </View>
-            </If>}
+            onRefresh={window.earlier() ? () => void window.up() : undefined}
+            onLoadMoreAtStart={() => void window.up()}
+            loadMoreAtStartThreshold={2}
+            onLoadMore={() => void window.down()}
+            loadMoreThreshold={1.5}
+            header={() => <Reading way="older" window={window} />}
+            footer={() => <Reading way="newer" window={window} />}
             scrollEventThrottle={50}
             keyboardDismissMode={conventions.keyboardDismiss}
             contentStyle={{ paddingTop: top, paddingBottom: under(), gap: between }}
@@ -321,7 +319,7 @@ export function Conversation(props: { host: Host; id: string }) {
                     <If when={!busy() && last() ? chat().error : undefined}>
                       {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
                     </If>
-                    <PendingSteers messages={turn().messages} live={busy() && last()} />
+                    <PendingSteers messages={turn().messages} live={busy() && last()} onInterrupt={interruptible() ? (steer) => props.host.interrupt(props.id, steer) : undefined} onError={sender.fail} />
                   </View>
                 </ToolScope.Provider>
               );
@@ -344,7 +342,7 @@ export function Conversation(props: { host: Host; id: string }) {
           {/* Behind the composer: from the page's bottom edge up to the dock's top. */}
           <ProgressiveBlur class="absolute inset-0" />
         </If>
-        <If when={started() && position.away()}>
+        <If when={started() && (position.away() || window.newer())}>
           <View class="absolute inset-x-0 bottom-full items-center pb-2" style={{ pointerEvents: "box-none" }}>
             <Button
               accessibilityLabel="Scroll to end"
@@ -366,9 +364,9 @@ export function Conversation(props: { host: Host; id: string }) {
               </View>
             </If>
             <TodoCard host={props.host} session={props.id} />
-            <QueueBar host={props.host} session={props.id} busy={busy()} onError={sender.fail} />
+            <QueueBar host={props.host} session={props.id} busy={busy()} interruptible={interruptible()} onError={sender.fail} />
           </If>
-          <If when={sender.notice()}>{(shown) => <ComposerNotice notice={shown()} />}</If>
+          <If when={sender.notice()} else={<StaleCache host={props.host} session={props.id} />}>{(shown) => <ComposerNotice notice={shown()} />}</If>
           <Composer
             draft={sender.draft()}
             onDraft={(text) => setDraft(props.host, props.id, text)}
@@ -385,7 +383,7 @@ export function Conversation(props: { host: Host; id: string }) {
             } : undefined}
             nativeOptions={info()?.nativeOptions ?? discoveredOptions()}
             onNativeOption={(id, value) => void props.host.setHarnessOption(props.id, id, value).catch((error) => sender.fail(messageOf(error)))}
-            permission={permissionOf(props.host, props.id, info())}
+            permission={permissionOf(props.host, props.id, info(), info()?.nativeOptions ?? discoveredOptions())}
             docked={started()}
             attachments={{ files: sender.files(), onChange: sender.setFiles }}
             suggestions={suggestionsFor(props.host, agent(), workspace())}

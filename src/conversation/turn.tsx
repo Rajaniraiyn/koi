@@ -11,16 +11,18 @@ import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
+import { AgentsRow } from "./agents-row";
 import type { Approve } from "./approval";
 import { disclosure } from "./disclosure";
 import { Counts } from "./file-changes";
 import { type Block, type Files, type Fold, foldTurn, type Item, type Section } from "./fold";
 import { Bubble, Words } from "./message";
+import { QuestionCard } from "./question";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { type Plan, summaryOf, TodoList } from "./todos";
 import type { Turn } from "./turns";
-import { type ModelName, TurnUsage, usageOf } from "./usage";
+import { type DelegatedUsage, delegatedUsage, type ModelName, TurnUsage, usageOf } from "./usage";
 import { StepRow, Work } from "./work";
 import { elapsed } from "./runs";
 
@@ -47,11 +49,13 @@ function PlanRow(props: { plan: Plan; id: string }) {
   );
 }
 
-/** An item: a step's row, or the plan's; narration keeps the same presentation throughout the turn. */
+/** An item: a step's row, the plan's, an agent's question, a reply's agents; narration keeps the same presentation throughout the turn. */
 function ItemView(props: { item: Item } & Handlers) {
   const step = () => (props.item.kind === "step" ? props.item : undefined);
   const plan = () => (props.item.kind === "plan" ? props.item : undefined);
   const words = () => (props.item.kind === "text" ? props.item : undefined);
+  const asking = () => (props.item.kind === "question" ? props.item : undefined);
+  const agents = () => (props.item.kind === "agents" ? props.item : undefined);
   return (
     <If
       when={step()}
@@ -59,7 +63,16 @@ function ItemView(props: { item: Item } & Handlers) {
         <If
           when={plan()}
           else={
-            <If when={words()}>{(said) => <Words words={said()} onLink={props.onLink} />}</If>
+            <If
+              when={words()}
+              else={
+                <If when={asking()} else={<If when={agents()}>{(each) => <AgentsRow id={each().key} ids={each().ids} />}</If>}>
+                  {(each) => <QuestionCard id={each().id} state={each().state} />}
+                </If>
+              }
+            >
+              {(said) => <Words words={said()} onLink={props.onLink} />}
+            </If>
           }
         >
           {(each) => <PlanRow plan={each().plan} id={each().key} />}
@@ -100,8 +113,12 @@ function BlockView(props: { block: Block; onHide: () => void } & Handlers) {
   );
 }
 
+/** Every footer item is at least a target high (`--target`: a pointer's least, a finger's full), as the usage trigger is
+ * (`ui/reveal`), and centred in the row, so items of different content share one centre line at every size. */
+const footerItem = "min-h-(--target) flex-row items-center";
+
 /** The files the turn changed (opening its changes) and what it used, on one line that wraps. */
-function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; metadata: AgentMessage["metadata"]; modelName?: ModelName }) {
+function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; metadata: AgentMessage["metadata"]; delegated: DelegatedUsage[]; modelName?: ModelName }) {
   const scope = ToolScope();
   const changed = () => (props.files.count && scope ? scope : undefined);
   const said = () => `${props.files.count} file${props.files.count === 1 ? "" : "s"} changed`;
@@ -112,7 +129,7 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
           <Pressable
             onPress={() => openPanel(at().host, at().session, { kind: "changes", turn: props.turnKey })}
             accessibilityLabel={`${said()}, ${props.files.added} lines added, ${props.files.removed} removed`}
-            class={`group ${smallHeight} -mx-1.5 flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
+            class={`group ${footerItem} -mx-1.5 gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
           >
             <Icon icon={FileDiff} size={iconSize.inline} class="text-muted-foreground" />
             <Text class={`text-xs text-foreground/80 ${hover("group-hover:text-foreground")}`}>{said()}</Text>
@@ -121,7 +138,7 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
         )}
       </If>
       <If when={props.usage}>
-        <TurnUsage metadata={props.metadata} modelName={props.modelName} />
+        <TurnUsage metadata={props.metadata} delegated={props.delegated} modelName={props.modelName} />
       </If>
     </View>
   );
@@ -136,7 +153,8 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
   });
   const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, showReasoning: display().showReasoning, activity: display().activity }, before));
   const metadata = () => replies().findLast((message) => message.metadata)?.metadata;
-  const usage = () => !!usageOf(metadata(), props.modelName);
+  const delegated = computed(() => delegatedUsage(replies()));
+  const usage = () => !!usageOf(metadata(), props.modelName, delegated());
   const footer = () => !props.live && (fold().files.count > 0 || usage());
   return (
     <If when={fold().sections.length || footer()}>
@@ -155,7 +173,7 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
           )}
         </Each>
         <If when={footer()}>
-          <TurnFooter turnKey={props.turn.key} files={fold().files} usage={usage()} metadata={metadata()} modelName={props.modelName} />
+          <TurnFooter turnKey={props.turn.key} files={fold().files} usage={usage()} metadata={metadata()} delegated={delegated()} modelName={props.modelName} />
         </If>
       </View>
     </If>

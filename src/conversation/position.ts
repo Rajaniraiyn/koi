@@ -18,7 +18,12 @@ const keepsPlace = () => !stacked();
 /** The turn rail's ticks are too small for a finger: where a pointer hovers only. */
 export const railed = hover;
 
-export function conversationPosition(options: { key: string; turns: () => readonly string[] }) {
+export function conversationPosition(options: {
+  key: string;
+  turns: () => readonly string[];
+  /** Brings the list's data back to the conversation's end, where the stream is, when a window on it stopped short. */
+  latest?: () => void;
+}) {
   let list: ListRef | undefined;
   const away = signal(false);
   // Within `follow` of the end: the list follows a growing reply.
@@ -33,7 +38,10 @@ export function conversationPosition(options: { key: string; turns: () => readon
   const animated = () => !reduceMotion();
   // Where the last scroll left the list: how far its end is, in screens.
   let screensFromEnd = 0;
-  const toEnd = () => list?.scrollToEnd({ animated: animated() && screensFromEnd <= nearScreens });
+  const toEnd = () => {
+    options.latest?.();
+    list?.scrollToEnd({ animated: animated() && screensFromEnd <= nearScreens });
+  };
   /**
    * How many turns there were when a prompt was sent whose turn is not in yet. Its turn comes later than the scroll
    * to the end that sending starts (a mirror's a round trip later), maybe while that scroll still runs, short of the

@@ -23,8 +23,8 @@ const under = (parent: string, part: object) => ({ ...part, callProviderMetadata
 test("a subagent's steps are its own, not the main agent's, save a call of its waiting for approval", () => {
   const agent = { type: "tool-Agent", toolCallId: "a", state: "input-available", input: { description: "Look", prompt: "Look around" } };
   const list = parts(text("Asking."), agent, under("a", bash("1")), under("a", { ...text("Found it."), providerMetadata: { koi: { parentToolCallId: "a" } } }), under("a", bash("2", "approval-requested")), bash("3"));
-  // The main agent's: its words, the subagent's call alone, its call waiting, then its own command.
-  expect(segments(list).map((segment) => (segment.kind === "work" ? segment.steps.map((step) => ("toolCallId" in step ? step.toolCallId : "")) : segment.kind))).toEqual(["text", ["a"], ["2"], ["3"]]);
+  // The main agent's: its words, the reply's agents (the subagent's group), its call waiting, then its own command.
+  expect(segments(list).map((segment) => (segment.kind === "work" ? segment.steps.map((step) => ("toolCallId" in step ? step.toolCallId : "")) : segment.kind))).toEqual(["text", "agents", ["2"], ["3"]]);
   // The subagent's: its steps alone.
   expect(segments(list, "a").map((segment) => (segment.kind === "work" ? segment.steps.length : segment.kind))).toEqual([1, "text", 1]);
 });

@@ -3,7 +3,7 @@ import type { AgentMessage } from "../host/messages";
 import { parentOf, wakeOf } from "../host/messages";
 
 /** A prompt, or an autonomous reply the agent began unprompted: each starts a turn. */
-const startsTurn = (message: AgentMessage) => message.role === "user" || wakeOf(message) !== undefined;
+export const startsTurn = (message: AgentMessage) => message.role === "user" || wakeOf(message) !== undefined;
 
 export type Turn = { key: string; messages: AgentMessage[] };
 
