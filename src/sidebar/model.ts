@@ -3,7 +3,7 @@ import { nameOf } from "../lib/path";
 import { busy, type Host, scratchPath, type SessionInfo } from "../host";
 import { hosts, local, machineList } from "../app/machines";
 import { browseLocal, canBrowseLocal } from "../app/folder-picker";
-import { isUnread, picking, placeKey, search, settingsOpen, shown, shownSession } from "../app/nav";
+import { isUnread, picking, search, settingsOpen, shown, shownSession } from "../app/nav";
 import { closeDrawer } from "../ui/sidebar-layout";
 
 
@@ -28,29 +28,29 @@ export const targetName = (target: Target) => (target.scratch ? "No workspace" :
 export const targets = (): Target[] => hosts().flatMap((host) => [...host.workspaces().map((path) => ({ host, path })), { host, path: scratchPath(host.home), scratch: true }]);
 
 function recentWorkspace(): Target | undefined {
-  const latest = hosts()
-    .flatMap((host) => host.sessions().filter((session) => host.workspaces().includes(session.workspace) || isScratch(host, session.workspace)).map((session) => ({ host, session })))
-    .sort((a, b) => (b.session.updated ?? 0) - (a.session.updated ?? 0))[0];
-  if (latest) return targetOf(latest.host, latest.session);
-  const host = hosts().find((each) => each.workspaces().length);
-  return host && { host, path: host.workspaces()[0] };
+  let latest: { host: Host; session: SessionInfo } | undefined;
+  let fallback: Target | undefined;
+  for (const host of hosts()) {
+    const folders = host.workspaces();
+    if (!fallback && folders.length) fallback = { host, path: folders[0] };
+    const available = new Set(folders).add(scratchPath(host.home));
+    for (const session of host.sessions()) {
+      if (available.has(session.workspace) && (!latest || (session.updated ?? 0) > (latest.session.updated ?? 0))) {
+        latest = { host, session };
+      }
+    }
+  }
+  return latest ? targetOf(latest.host, latest.session) : fallback;
 }
 
 /** Chosen draft target; unset falls back to the workspace worked in last. */
 const chosenTarget = signal<Target>();
-/** One object per machine and path, so the draft is kept while its target stays the same. */
-const targetCache = new Map<string, Target>();
+/** Keep the current draft while its machine and workspace stay selected. */
 export const draftTarget = computed(() => {
   const chosen = chosenTarget();
   const live = chosen && chosen.host.connected?.() !== false && (chosen.scratch || chosen.host.workspaces().includes(chosen.path));
-  const target = live ? chosen : recentWorkspace();
-  if (!target) return undefined;
-  const key = placeKey(target.host, target.path);
-  const cached = targetCache.get(key);
-  if (cached?.host === target.host) return cached;
-  targetCache.set(key, target);
-  return target;
-});
+  return live ? chosen : recentWorkspace();
+}, { equals: (a, b) => a?.host === b?.host && a?.path === b?.path });
 export const chooseTarget = (target: Target) => chosenTarget.set(target);
 
 /** Shows the draft for `target`; the session is made when its first prompt is sent. */
