@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { lineCounts } from "./file-changes";
 import { resolvePath, shortPath } from "../lib/path";
+import { look } from "./tool-views";
 
 // The echo agent's `/exit` and `/tools` run each kind of call once, their results mapped by the real adapters.
 const run = async (prompt: string) => {
@@ -26,6 +27,17 @@ test("a command that exits non-zero shows its output in the terminal, its exit c
   await app.waitFor("label:Command output");
   // One with no output has nothing to open.
   expect(app.enabled("role:button[false]")).toBe(false);
+});
+
+test("a dynamic tool's disclosure and title do not serialize its output", () => {
+  let serialized = false;
+  const summary = look({
+    type: "dynamic-tool", state: "output-available", toolCallId: "one", toolName: "mcp__docs__lookup", input: {},
+    output: { toJSON() { serialized = true; return "result"; } },
+  });
+  expect(summary.title).toBe("docs: lookup");
+  expect(summary.detail !== undefined).toBe(true);
+  expect(serialized).toBe(false);
 });
 
 test("every other kind of call shows its result in its own view, and an error only as a short message", async () => {

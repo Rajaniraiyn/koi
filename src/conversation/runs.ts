@@ -29,7 +29,11 @@ export function runFacts(run: SubagentRun, live: boolean, now: number, workspace
   const status = statusOf(run, live);
   const calls = stepCalls(run).length;
   const steps = Math.max(calls, info?.usage?.toolUses ?? 0);
-  const last = run.steps.findLast((part) => stepTitle(part, workspace));
+  let last = "";
+  for (let index = run.steps.length - 1; index >= 0; index--) {
+    last = stepTitle(run.steps[index], workspace);
+    if (last) break;
+  }
   const input = run.call?.input;
   const given = (key: string) => {
     const value: unknown = typeof input === "object" && input !== null ? Reflect.get(input, key) : undefined;
@@ -43,7 +47,7 @@ export function runFacts(run: SubagentRun, live: boolean, now: number, workspace
     name: description ?? type ?? "Subagent",
     type,
     steps,
-    last: last ? stepTitle(last, workspace) : info?.summary,
+    last: last || info?.summary,
     took: ms === undefined ? undefined : elapsed(Math.max(0, Math.floor(ms / 1000))),
   };
 }

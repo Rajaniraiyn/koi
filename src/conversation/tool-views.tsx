@@ -110,9 +110,11 @@ const views: Views = {
   },
   "dynamic-tool"(part) {
     const args = record(part.input);
-    const given = args?.length ? fields(args) : undefined;
-    const result = part.state === "output-available" ? returned(part.output) : undefined;
-    return { icon: part.toolName.startsWith("mcp__") ? Plug : Wrench, title: toolTitle(part.toolName), detail: given || result ? <View class="gap-2">{given}{result}</View> : undefined };
+    const output = part.state === "output-available" ? part.output : undefined;
+    const detail = args?.length || (output != null && output !== "")
+      ? () => <View class="gap-2">{args?.length ? fields(args) : undefined}{returned(output)}</View>
+      : undefined;
+    return { icon: part.toolName.startsWith("mcp__") ? Plug : Wrench, title: toolTitle(part.toolName), detail };
   },
 };
 
