@@ -6,7 +6,7 @@ const row = "label:Needs approval >> nth=0";
 const inSidebar = (app: { count(selector: string): number }) => app.count("label:Needs approval") > app.count("text:Needs approval");
 
 test("a workspace's New session opens the draft, which its first prompt makes a session; its context menu deletes it", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop.macos);
+  const app = await open("../app/command-palette.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.waitFor("label:Prompt");
   // Nothing to send: the mic holds Send's slot.
@@ -31,7 +31,7 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
 });
 
 test("a workspace folds its sessions away, and the search field narrows them by title", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop.macos);
+  const app = await open("../app/command-palette.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
@@ -52,7 +52,7 @@ test("a workspace folds its sessions away, and the search field narrows them by 
 });
 
 test("the draft adds no line and no fill to the sidebar; with its last workspace removed, the machine says it has none and offers to add one", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop.macos);
+  const app = await open("../app/command-palette.preview.tsx", desktop.macos);
   // No sessions yet: no search field.
   expect(app.shows("label:Search sessions")).toBe(false);
   await app.press("role:button[New session in work]");
@@ -69,7 +69,7 @@ test("the draft adds no line and no fill to the sidebar; with its last workspace
 });
 
 test("the sidebar's lines share one grid: one row height, the titles on their heading's edge, the meta trailing", async () => {
-  const app = await open("./sidebar.preview.tsx", desktop.macos);
+  const app = await open("../app/command-palette.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");
@@ -95,7 +95,7 @@ test("the sidebar's lines share one grid: one row height, the titles on their he
 // A finger in a wide room (an Android tablet, an unfolded foldable): the drawn menu at the finger, as Android's own
 // tablet apps do; a phone's compact room gets the sheet (src/ui/actions.test.tsx).
 test("on an Android tablet a long press on a session row opens its actions in the app's drawn menu, never Android's popup menu", async () => {
-  const app = await open("./sidebar.preview.tsx", { platform: "android", width: 1000, height: 700 });
+  const app = await open("../app/command-palette.preview.tsx", { platform: "android", width: 1000, height: 700 });
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");

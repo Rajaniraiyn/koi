@@ -143,7 +143,7 @@ test("dictation writes what is said after what was typed; while it listens Stop 
 });
 
 test("a session's transcript goes to the share sheet", async () => {
-  const app = await open("../sidebar/sidebar.preview.tsx", { platform: "macos", width: 1000, height: 700 });
+  const app = await open("../app/command-palette.preview.tsx", { platform: "macos", width: 1000, height: 700 });
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
   await app.press("role:button[Send]");

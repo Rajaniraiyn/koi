@@ -1,4 +1,4 @@
-// Test-only app: sidebar, main pane and command palette over the echo harness, with one workspace.
+// Shared sidebar and command palette test app over one Echo workspace.
 import { previewHost } from "../preview";
 import { mount, View } from "nsh";
 import { entryOf } from "../sidebar/machine";
