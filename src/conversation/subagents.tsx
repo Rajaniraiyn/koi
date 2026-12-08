@@ -1,5 +1,5 @@
 // Chips over the composer for the running turn's subagents; pointer devices get a hover card, touch opens the panel.
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { Button as Pressable, HoverCard } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { Bot, Check, Square, X } from "nsh-icon-lucide";
@@ -34,8 +34,16 @@ export function StatusMark(props: { status: SubagentStatus }) {
 const recent = 5;
 
 function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; workspace?: string; onOpen: () => void }) {
-  const facts = () => runFacts(props.run, props.live, props.now, props.workspace);
-  const last = () => props.run.steps.map((part) => stepTitle(part, props.workspace)).filter(Boolean).slice(-recent);
+  const facts = computed(() => runFacts(props.run, props.live, () => props.now, props.workspace));
+  const last = computed(() => {
+    const titles: string[] = [];
+    const { steps } = props.run;
+    for (let index = steps.length - 1; index >= 0 && titles.length < recent; index--) {
+      const title = stepTitle(steps[index], props.workspace);
+      if (title) titles.push(title);
+    }
+    return titles.reverse();
+  });
   return (
     <View class="w-80 gap-2">
       <View class="gap-0.5">
@@ -59,7 +67,7 @@ function SubagentCard(props: { run: SubagentRun; live: boolean; now: number; wor
 }
 
 function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen: () => void }) {
-  const facts = () => runFacts(props.run, true, props.now, props.workspace);
+  const facts = computed(() => runFacts(props.run, true, () => props.now, props.workspace));
   const chip = (
     <Pressable
       onPress={props.onOpen}
@@ -84,10 +92,10 @@ function Chip(props: { run: SubagentRun; now: number; workspace?: string; onOpen
 export function SubagentBar(props: { host: Host; session: string }) {
   const chat = () => props.host.chat(props.session);
   const live = () => busy(chat().status);
-  const runs = () => {
+  const runs = computed(() => {
     const last = chat().messages.at(-1);
     return live() && last?.role === "assistant" ? subagentsIn(last) : [];
-  };
+  });
   const now = ticking(() => runs().some((run) => run.info?.status === "running"));
   const workspace = () => props.host.sessions().find((session) => session.id === props.session)?.workspace;
   return (

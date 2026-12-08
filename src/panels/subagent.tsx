@@ -76,7 +76,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
       else={<Empty icon={Bot} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}
     >
       {(run) => {
-        const facts = () => runFacts(run(), live(), now(), props.workspace);
+        const facts = computed(() => runFacts(run(), live(), now, props.workspace));
         const info = () => run().info;
         const meta = () =>
           [
@@ -142,7 +142,7 @@ export const subagentPanel = definePanel<SubagentData>({
     return {
       title: "Subagents",
       rows: runs.map((run) => {
-        const facts = runFacts(run, runLive({ host: where.host, session }, run), Date.now(), where.workspace);
+        const facts = runFacts(run, runLive({ host: where.host, session }, run), Date.now, where.workspace);
         return { id: run.toolCallId, icon: Bot, title: facts.name, detail: subagentStates[facts.status], panel: { kind: "subagent", toolCallId: run.toolCallId } };
       }),
     };

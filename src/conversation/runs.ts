@@ -24,16 +24,11 @@ export function stepTitle(part: AgentPart, workspace?: string) {
 
 export const subagentStates: Record<SubagentStatus, string> = { running: "Running…", done: "Done", failed: "Failed", stopped: "Stopped", background: "In the background" };
 
-export function runFacts(run: SubagentRun, live: boolean, now: number, workspace?: string) {
+export function runFacts(run: SubagentRun, live: boolean, now: () => number, workspace?: string) {
   const info = run.info;
   const status = statusOf(run, live);
   const calls = stepCalls(run).length;
   const steps = Math.max(calls, info?.usage?.toolUses ?? 0);
-  let last = "";
-  for (let index = run.steps.length - 1; index >= 0; index--) {
-    last = stepTitle(run.steps[index], workspace);
-    if (last) break;
-  }
   const input = run.call?.input;
   const given = (key: string) => {
     const value: unknown = typeof input === "object" && input !== null ? Reflect.get(input, key) : undefined;
@@ -41,14 +36,22 @@ export function runFacts(run: SubagentRun, live: boolean, now: number, workspace
   };
   const description = info?.description ?? given("description") ?? given("agentPath") ?? info?.prompt?.split("\n", 1)[0] ?? given("prompt")?.split("\n", 1)[0];
   const type = info?.agentType ?? given("subagent_type");
-  const ms = info?.endedAt !== undefined ? info.endedAt - info.startedAt : status === "running" && info ? now - info.startedAt : info?.usage?.durationMs;
   return {
     status,
     name: description ?? type ?? "Subagent",
     type,
     steps,
-    last: last || info?.summary,
-    took: ms === undefined ? undefined : elapsed(Math.max(0, Math.floor(ms / 1000))),
+    get last() {
+      for (let index = run.steps.length - 1; index >= 0; index--) {
+        const title = stepTitle(run.steps[index], workspace);
+        if (title) return title;
+      }
+      return info?.summary;
+    },
+    get took() {
+      const ms = info?.endedAt !== undefined ? info.endedAt - info.startedAt : status === "running" && info ? now() - info.startedAt : info?.usage?.durationMs;
+      return ms === undefined ? undefined : elapsed(Math.max(0, Math.floor(ms / 1000)));
+    },
   };
 }
 export const stepsSaid = (n: number) => `${n} step${n === 1 ? "" : "s"}`;

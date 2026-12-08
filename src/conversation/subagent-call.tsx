@@ -14,7 +14,7 @@ import { ToolRow } from "./tool-row";
 
 export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
   const scope = ToolScope();
-  const run = () => {
+  const run = computed(() => {
     if (!scope) return undefined;
     const row = scope.rowMessages?.();
     const messages = scope.host.chat(scope.session).messages;
@@ -22,16 +22,16 @@ export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
     const latest = messages.at(-1);
     return (latest && latest.id !== row.at(-1)?.id ? subagentRun([latest], props.part.toolCallId) : undefined)
       ?? subagentRun(row, props.part.toolCallId);
-  };
+  });
   const live = computed(() => {
     const shown = run();
     return !!scope && !!shown && runLive(scope, shown);
   });
   const now = ticking(() => live() && run()?.info?.status === "running");
-  const facts = () => {
+  const facts = computed(() => {
     const shown = run();
-    return shown ? runFacts(shown, live(), now(), workspaceIn(scope)) : undefined;
-  };
+    return shown ? runFacts(shown, live(), now, workspaceIn(scope)) : undefined;
+  });
   const choices = disclosure(scope);
   const opened = () => choices.opened(props.part.toolCallId) ?? false;
   const report = computed(() => run()?.info?.result ?? run()?.info?.error);
