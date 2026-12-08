@@ -65,32 +65,32 @@ impl Wire for WebSocket<TcpStream> {
 /// Newline-framed UTF-8 text over a socket (line mode).
 struct Lines {
     stream: TcpStream,
-    /// Bytes received and not yet returned; the first `scanned` hold no newline.
+    /// Bytes received. The next line starts at `start`; `start..scanned` has no newline.
     pending: Vec<u8>,
+    start: usize,
     scanned: usize,
 }
 
 impl Lines {
     fn new(stream: TcpStream) -> Self {
-        Self { stream, pending: Vec::new(), scanned: 0 }
+        Self { stream, pending: Vec::new(), start: 0, scanned: 0 }
     }
 
     /// The first complete line in `pending`, without its `\n` (and a trailing `\r`).
     fn take_line(&mut self) -> io::Result<Option<String>> {
         let Some(end) = self.pending[self.scanned..].iter().position(|&byte| byte == b'\n').map(|at| at + self.scanned) else {
             self.scanned = self.pending.len();
-            return if self.pending.len() > MAX_LINE { Err(too_long()) } else { Ok(None) };
+            return if self.scanned - self.start > MAX_LINE { Err(too_long()) } else { Ok(None) };
         };
-        if end > MAX_LINE {
+        if end - self.start > MAX_LINE {
             return Err(too_long());
         }
-        let mut line: Vec<u8> = self.pending.drain(..=end).collect();
-        self.scanned = 0;
-        line.pop();
-        if line.last() == Some(&b'\r') {
-            line.pop();
-        }
-        String::from_utf8(line).map(Some).map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+        let line = &self.pending[self.start..end];
+        let text = String::from_utf8(line.strip_suffix(b"\r").unwrap_or(line).to_vec())
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+        self.start = end + 1;
+        self.scanned = self.start;
+        Ok(Some(text))
     }
 }
 
@@ -107,6 +107,12 @@ impl Wire for Lines {
         match self.stream.read(&mut chunk) {
             Ok(0) => Ok(Incoming::Closed),
             Ok(count) => {
+                // Reclaim the consumed prefix once per read, even if it held many complete lines.
+                if self.start != 0 {
+                    drop(self.pending.drain(..self.start));
+                    self.scanned -= self.start;
+                    self.start = 0;
+                }
                 self.pending.extend_from_slice(&chunk[..count]);
                 Ok(self.take_line()?.map_or(Incoming::Nothing, Incoming::Text))
             }
