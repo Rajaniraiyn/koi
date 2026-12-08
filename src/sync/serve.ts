@@ -53,12 +53,12 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
       paired = true;
       stops.add(
         host.observe((event) => {
-          if (event.type === "lists") tell({ event: "lists", ...lists() });
-          else if (following.has(event.session)) tell({ event: "turn", session: event.session });
+          if (event.type === "lists") publish({ event: "lists", ...lists() });
+          else if (following.has(event.session)) publish({ event: "turn", session: event.session });
         }),
       );
       if (pairing) {
-        const tellPairing = () => tell({ event: "pairing", pairing: pairing.current() });
+        const tellPairing = () => publish({ event: "pairing", pairing: pairing.current() });
         stops.add(pairing.observe(tellPairing));
         tellPairing();
       }
@@ -110,7 +110,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     },
     async followTerminal(id, from) {
       terminals.get(id)?.();
-      const { stop, end } = host.followTerminal(id, (event) => tell({ event: "terminal", id, ...event }), from);
+      const { stop, end } = host.followTerminal(id, (event) => publish({ event: "terminal", id, ...event }), from);
       terminals.set(id, stop);
       return end;
     },
@@ -121,6 +121,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
   };
 
   const tell = answer<Remote, Event>(channel, remote, remoteNames, {
+    close,
     guard: (name) => {
       if (closed) throw new Error("The connection is closed");
       if (!paired && name !== "hello") throw new Error("Not paired");
@@ -128,6 +129,14 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     // A refused device is dropped.
     failed: (name) => name === "hello" && close(),
   });
+
+  function publish(event: Event) {
+    if (closed) return;
+    const writing = tell(event);
+    if (typeof writing === "boolean") {
+      if (!writing) close();
+    } else void writing.then((sent) => { if (!sent) close(); });
+  }
 
   async function forward(entry: FollowedChat, reader: ReadableStreamDefaultReader<AgentChunk>, requestId: string) {
     let sequence = 0;

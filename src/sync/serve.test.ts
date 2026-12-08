@@ -127,3 +127,51 @@ for (const lost of ["chunk", "end"]) {
     if (lost === "chunk") expect(cancelled).toBe(true);
   });
 }
+
+test("a failed session list write closes the connection instead of leaving a stale mirror", async () => {
+  const host = createHost("desk", "desk");
+  const [here, there] = loopback();
+  const disconnected = Promise.withResolvers<void>();
+  there.onClose(disconnected.resolve);
+  serve(host, {
+    ...here,
+    send(text) {
+      if (JSON.parse(text).event === "lists") throw new Error("Outgoing queue is full");
+      return here.send(text);
+    },
+  }, () => "token");
+  const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
+  await remote.hello("secret");
+  await host.createSession("/work");
+  await disconnected.promise;
+});
+
+test("a failed RPC reply prevents later calls while the socket closes", async () => {
+  const host = createHost("desk", "desk");
+  const [here, there] = loopback();
+  const closing = Promise.withResolvers<void>();
+  let dropReply = false;
+  serve(host, {
+    ...here,
+    send(text) {
+      if (dropReply && "id" in JSON.parse(text)) {
+        dropReply = false;
+        throw new Error("Outgoing queue is full");
+      }
+      return here.send(text);
+    },
+    close: closing.resolve, // The native socket may still deliver buffered requests while closing.
+  }, () => "token");
+  const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
+  await remote.hello("secret");
+  dropReply = true;
+  const first = remote.createSession("/work").catch(() => {});
+  try {
+    await closing.promise;
+    await expect(remote.createSession("/other")).rejects.toThrow("The connection is closed");
+    expect(host.sessions().map(({ workspace }) => workspace)).toEqual(["/work"]);
+  } finally {
+    there.close();
+    await first;
+  }
+});

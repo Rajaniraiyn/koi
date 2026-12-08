@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -43,19 +45,69 @@ pub struct Rendezvous {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-enum Outgoing {
-    Text(String),
-    Close,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-type Outboxes = Arc<Mutex<HashMap<u32, std::sync::mpsc::Sender<Outgoing>>>>;
+type Outboxes = Arc<Mutex<HashMap<u32, Outbox>>>;
 #[cfg(target_arch = "wasm32")]
 type Outboxes = Arc<Mutex<HashMap<u32, ()>>>;
 
 /// Events waiting for the engine, before the readers stall.
 #[cfg(not(target_arch = "wasm32"))]
 const BACKLOG: usize = 256;
+// Count metadata-heavy bursts as well as bytes. Leave space for one large durable row plus its RPC envelope.
+#[cfg(not(target_arch = "wasm32"))]
+const OUTGOING_MESSAGES: usize = 1024;
+#[cfg(not(target_arch = "wasm32"))]
+const OUTGOING_BYTES: usize = 64 << 20;
+
+const CLOSED: &str = "The device connection is closed";
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Outbox {
+    sender: async_channel::Sender<Output>,
+    queued: Arc<AtomicUsize>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+enum Output {
+    Write(Outgoing),
+    Drain(async_channel::Sender<()>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Outgoing {
+    text: String,
+    // Include the active socket write in the byte budget.
+    bytes: usize,
+    queued: Arc<AtomicUsize>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Outgoing {
+    fn drop(&mut self) {
+        self.queued.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Outbox {
+    fn new(messages: usize) -> (Self, async_channel::Receiver<Output>) {
+        let (sender, inbox) = async_channel::bounded(messages);
+        (Self { sender, queued: Arc::default() }, inbox)
+    }
+
+    fn send(&self, text: String, max_bytes: usize) -> Result<(), &'static str> {
+        let bytes = text.len();
+        self.queued.try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            used.checked_add(bytes).filter(|&total| total <= max_bytes)
+        }).map_err(|_| "The device's outgoing byte limit was reached")?;
+        self.enqueue(Output::Write(Outgoing { text, bytes, queued: self.queued.clone() }))
+    }
+
+    fn enqueue(&self, output: Output) -> Result<(), &'static str> {
+        self.sender.try_send(output).map_err(|error| {
+            if error.is_closed() { CLOSED } else { "The device's outgoing message limit was reached" }
+        })
+    }
+}
 
 /// The instance lock this process holds, kept open while it runs.
 static INSTANCE: Mutex<Option<File>> = Mutex::new(None);
@@ -171,20 +223,38 @@ impl LanServer {
         this.with(|server| server.events.clone()).recv().await.ok()
     }
 
-    /// Sends `text` to connection `id`.
+    /// Queues `text` in order. Throws if the connection closed or cannot accept more output.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn send(&self, id: u32, text: String) {
-        self.post(id, Outgoing::Text(text));
+    pub fn send(&self, id: u32, text: String) -> Result<(), String> {
+        locked(&self.outboxes).get(&id).ok_or(CLOSED)?.send(text, OUTGOING_BYTES).map_err(str::to_owned)
     }
 
-    /// Sends nothing: there are no connections.
+    /// Fails: there are no connections.
     #[cfg(target_arch = "wasm32")]
-    pub fn send(&self, _id: u32, _text: String) {}
+    pub fn send(&self, _id: u32, _text: String) -> Result<(), String> {
+        Err(CLOSED.into())
+    }
+
+    /// Waits for preceding messages to be written to the socket.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn drain(&self, id: u32) -> Result<Later<()>, String> {
+        let (sent, pending) = async_channel::bounded(1);
+        locked(&self.outboxes).get(&id).ok_or(CLOSED)?.enqueue(Output::Drain(sent))?;
+        Ok(Later::new(async move { pending.recv().await.map_err(|_| CLOSED) }))
+    }
+
+    /// Fails: there are no connections.
+    #[cfg(target_arch = "wasm32")]
+    pub fn drain(&self, _id: u32) -> Result<Later<()>, String> {
+        Err(CLOSED.into())
+    }
 
     /// Closes connection `id`.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn close(&self, id: u32) {
-        self.post(id, Outgoing::Close);
+        if let Some(outbox) = locked(&self.outboxes).get(&id) {
+            outbox.sender.close();
+        }
     }
 
     /// Closes nothing: there are no connections.
@@ -199,12 +269,6 @@ impl LanServer {
         rendezvous::write(&dir, &Rendezvous { port: self.port, secret: secret.clone(), id }).map_err(|error| format!("{}: {error}", dir.display()))?;
         *locked(&self.advertised) = Some((dir, secret));
         Ok(())
-    }
-
-    fn post(&self, id: u32, message: Outgoing) {
-        if let Some(outbox) = locked(&self.outboxes).get(&id) {
-            let _ = outbox.send(message);
-        }
     }
 }
 
@@ -250,6 +314,25 @@ mod tests {
     }
 
     #[test]
+    fn the_outbox_limits_active_and_waiting_bytes_and_keeps_order() {
+        let (outbox, inbox) = Outbox::new(2);
+        assert_eq!(outbox.send("abc".into(), 5), Ok(()));
+        let first = inbox.try_recv().unwrap();
+        assert_eq!(outbox.send("def".into(), 5), Err("The device's outgoing byte limit was reached"));
+        assert_eq!(outbox.send("de".into(), 5), Ok(()));
+        drop(first);
+        assert_eq!(outbox.send("f".into(), 5), Ok(()));
+        assert_eq!(outbox.send("g".into(), 5), Err("The device's outgoing message limit was reached"));
+        assert_eq!(outbox.queued.load(Ordering::Relaxed), 3);
+        outbox.sender.close();
+        assert!(matches!(inbox.try_recv(), Ok(Output::Write(message)) if message.text == "de"));
+        assert!(matches!(inbox.try_recv(), Ok(Output::Write(message)) if message.text == "f"));
+        assert!(matches!(inbox.try_recv(), Err(async_channel::TryRecvError::Closed)));
+        assert_eq!(outbox.send("x".into(), 5), Err(CLOSED));
+        assert_eq!(outbox.queued.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn a_dropped_server_frees_its_port() {
         let server = LanServer::new(0).unwrap();
         let port = server.port;
@@ -266,7 +349,7 @@ mod tests {
         client.send(tungstenite::Message::text("hello")).unwrap();
         let event = server.events.recv_blocking().unwrap();
         assert_eq!((event.text.as_deref(), event.local), (Some("hello"), true));
-        server.send(event.id, "hi".into());
+        server.send(event.id, "hi".into()).unwrap();
         assert_eq!(client.read().unwrap().into_text().unwrap().as_str(), "hi");
         drop(server);
         // Hanging up: the client reads a close, then the end.

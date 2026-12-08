@@ -1,7 +1,10 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
+import type { AgentChunk } from "../host/messages";
 import { connect } from ".";
 import { listen } from "./pairing-server";
+import { type Event, type Remote, remoteNames } from "./protocol";
+import { caller } from "./rpc";
 import { openChannel } from "./transports";
 import { slowHarnesses } from "../harness/echo";
 import { echoHarnesses, until } from "./testing";
@@ -50,6 +53,41 @@ test("an oversized native WebSocket call is rejected before it reaches the host"
     expect(await remote.createSession("/work")).toBeTruthy();
   } finally {
     remote.close();
+  }
+});
+
+test("concurrent native replays deliver more than one outbox of chunks in order", async () => {
+  const count = 1500;
+  const host = createHost("desk", "desk", echoHarnesses);
+  const { loopback, code } = await started({
+    ...host,
+    async resume() {
+      let index = 0;
+      return { messages: [], before: undefined, error: undefined, stream: new ReadableStream<AgentChunk>({
+        pull(stream) {
+          if (index === count) stream.close();
+          else stream.enqueue({ type: "text-delta", id: "text", delta: String(index++) });
+        },
+      }) };
+    },
+  });
+  const channel = await openChannel(loopback);
+  const finished = Promise.withResolvers<void>();
+  const frames = new Map([["one", [] as string[]], ["two", [] as string[]]]);
+  let remaining = frames.size;
+  channel.onClose(() => finished.reject(new Error("The socket closed before replay finished")));
+  const { remote } = caller<Remote, Event>(channel, remoteNames, (event) => {
+    if (event.event !== "stream") return;
+    if (event.type === "end" && --remaining === 0) finished.resolve();
+    if (event.type === "chunk" && event.chunk.type === "text-delta") frames.get(event.requestId)?.push(event.chunk.delta);
+  }, () => "Lost the socket");
+  try {
+    await remote.hello(code);
+    await Promise.all([finished.promise, ...[...frames.keys()].map((id) => remote.resume(id, id))]);
+    const expected = Array.from({ length: count }, (_, index) => String(index));
+    for (const received of frames.values()) expect(received).toEqual(expected);
+  } finally {
+    channel.close();
   }
 });
 

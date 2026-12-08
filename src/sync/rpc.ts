@@ -42,7 +42,7 @@ export function answer<C extends Calls, E>(
   channel: Channel,
   handlers: C,
   names: Record<keyof C, true>,
-  { guard, failed }: { guard?(name: string): void; failed?(name: string): void } = {},
+  { guard, failed, close = () => channel.close() }: { guard?(name: string): void; failed?(name: string): void; close?(): void } = {},
 ) {
   const writeFailed = (error: unknown) => {
     console.error("Could not send to a device:", messageOf(error));
@@ -70,7 +70,7 @@ export function answer<C extends Calls, E>(
     }
     const writing = send(response);
     const sent = typeof writing === "boolean" ? writing : await writing;
-    if (!sent) channel.close(); // The peer is waiting for this reply.
+    if (!sent) close(); // The peer is waiting for this reply.
     else if (response.error !== undefined) failed?.(name);
   });
   return (event: E) => send(event);

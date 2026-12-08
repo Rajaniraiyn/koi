@@ -85,8 +85,21 @@ export function listen(host: LocalHost, port = defaultPort) {
       if (!listeners) {
         const created = { message: new Set<(text: string) => void>(), close: new Set<() => void>() };
         open.set(id, (listeners = created));
+        let messagesSinceDrain = 0;
+        let unitsSinceDrain = 0;
+        let draining: Promise<void> | undefined;
         const channel: Channel = {
-          send: (text) => server.send(id, text),
+          send(text) {
+            server.send(id, text);
+            messagesSinceDrain++;
+            unitsSinceDrain += text.length;
+            if (draining) return draining;
+            // Let replay batch small frames without filling the native queue in one JS turn.
+            if (messagesSinceDrain < 64 && unitsSinceDrain < 1024 * 1024) return;
+            messagesSinceDrain = 0;
+            unitsSinceDrain = 0;
+            return draining = server.drain(id).finally(() => { draining = undefined; });
+          },
           onMessage: (listener) => void created.message.add(listener),
           onClose: (listener) => void created.close.add(listener),
           close: () => server.close(id),

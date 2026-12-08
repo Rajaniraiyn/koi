@@ -2,17 +2,19 @@
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use async_channel::{Receiver, TryRecvError};
 use tungstenite::{Error, Message, WebSocket};
 
-use crate::{Arc, AtomicBool, LanEvent, Ordering, Outboxes, Outgoing, locked};
+use crate::{Arc, AtomicBool, LanEvent, OUTGOING_MESSAGES, Ordering, Outbox, Outboxes, Output, locked};
 
 /// Time allowed to say which protocol is spoken and finish a WebSocket handshake.
 const HANDSHAKE: Duration = Duration::from_secs(5);
 /// How long a connection's thread waits for input before it checks its outbox.
 const TICK: Duration = Duration::from_millis(20);
+/// Maximum time without progress in a socket write.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 /// A line-mode connection's first bytes; anything else starts a WebSocket handshake.
 const GREETING: &[u8] = b"KOI/1\n";
 /// The longest line a line-mode peer may send; a longer one closes the connection.
@@ -144,13 +146,14 @@ pub(crate) fn accept(listener: &TcpListener, stop: &AtomicBool, outboxes: &Outbo
                 continue;
             }
         };
-        let (outbox, inbox) = mpsc::channel();
+        let (outbox, inbox) = Outbox::new(OUTGOING_MESSAGES);
         locked(outboxes).insert(id, outbox);
         let (outboxes, events) = (Arc::clone(outboxes), events.clone());
         std::thread::spawn(move || {
             let local = stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback());
             let _ = open(stream).and_then(|wire| run(id, local, wire, &inbox, &events));
             locked(&outboxes).remove(&id);
+            drop(inbox);
             let _ = events.send_blocking(LanEvent { id, text: None, local });
         });
     }
@@ -159,6 +162,7 @@ pub(crate) fn accept(listener: &TcpListener, stop: &AtomicBool, outboxes: &Outbo
 /// Picks the protocol from the first bytes. Only line mode's greeting is consumed; a WebSocket handshake is left unread.
 fn open(stream: TcpStream) -> io::Result<Box<dyn Wire>> {
     stream.set_read_timeout(Some(HANDSHAKE))?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let deadline = Instant::now() + HANDSHAKE;
     let mut seen = [0u8; GREETING.len()];
     loop {
@@ -189,12 +193,13 @@ fn open(stream: TcpStream) -> io::Result<Box<dyn Wire>> {
 }
 
 /// Serves one connection until either end closes: the outbox is written between reads, each `TICK`.
-fn run(id: u32, local: bool, mut wire: Box<dyn Wire>, inbox: &Receiver<Outgoing>, events: &async_channel::Sender<LanEvent>) -> io::Result<()> {
+fn run(id: u32, local: bool, mut wire: Box<dyn Wire>, inbox: &Receiver<Output>, events: &async_channel::Sender<LanEvent>) -> io::Result<()> {
     loop {
         loop {
             match inbox.try_recv() {
-                Ok(Outgoing::Text(text)) => wire.write(text)?,
-                Ok(Outgoing::Close) | Err(TryRecvError::Disconnected) => return wire.hang_up(),
+                Ok(Output::Write(mut message)) => wire.write(std::mem::take(&mut message.text))?,
+                Ok(Output::Drain(sent)) => { let _ = sent.try_send(()); }
+                Err(TryRecvError::Closed) => return wire.hang_up(),
                 Err(TryRecvError::Empty) => break,
             }
         }
@@ -246,8 +251,8 @@ mod tests {
         // The empty line is an event too, and `\r` is dropped.
         assert_eq!(texts, ["hello", "", "split line"]);
         assert_eq!(server.events.recv_blocking().unwrap().text.as_deref(), Some("last"));
-        server.send(id, "{\"hi\":1}".into());
-        server.send(id, "again".into());
+        server.send(id, "{\"hi\":1}".into()).unwrap();
+        server.send(id, "again".into()).unwrap();
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         assert_eq!(line, "{\"hi\":1}\n");
