@@ -7,6 +7,43 @@ import { sessionStore } from "./session-store";
 
 const guardedScope = () => `persistence-test-${generateId()}`;
 
+test("a malformed transcript row rejects its page without shifting ordinals or exposing content", async () => {
+  const scope = guardedScope();
+  const database = SessionStore.inMemory();
+  const store = sessionStore(scope, database);
+  const session = { id: "tainted", workspace: "/work", updated: 1, payload: '{"version":1}' };
+  const rows = Array.from({ length: 50 }, (_, ordinal) => {
+    const id = `message-${ordinal}`;
+    const parts = ordinal === 1 ? [{ type: "text", text: { secret: "private transcript text" } }] : [{ type: "text", text: id }];
+    return { ordinal, id, payload: JSON.stringify({ id, role: "assistant", parts }) };
+  });
+  await database.save(scope, session, rows);
+
+  const recent = await store.page(session.id);
+  expect(recent.start).toBe(2);
+  expect(recent.before).toBe(2);
+  expect(recent.messages.map(({ id }) => id)).toEqual(rows.slice(2).map(({ id }) => id));
+  await expect(store.page(session.id, recent.before)).rejects.toThrow(/^Stored transcript page at message 0 is malformed\.$/);
+  expect((await database.messages(scope, session.id, recent.before)).rows).toEqual(rows.slice(0, 2).reverse());
+});
+
+test("stored transcript pages preserve custom parts, tool payloads, and provider metadata", async () => {
+  const scope = guardedScope();
+  const database = SessionStore.inMemory();
+  const store = sessionStore(scope, database);
+  const session = { id: "custom", workspace: "/work", updated: 1, payload: '{"version":1}' };
+  const message = {
+    id: "reply", role: "assistant",
+    metadata: { providerMetadata: { codex: { threadId: "thread", future: { trace: ["kept"] } }, another: { trace: ["kept"] } } },
+    parts: [
+      { type: "data-future", data: { opaque: ["kept"] }, providerExtension: "kept" },
+      { type: "tool-provider_tool", toolCallId: "call", state: "output-available", input: { arg: null }, output: { arbitrary: true } },
+    ],
+  };
+  await database.save(scope, session, [{ ordinal: 0, id: message.id, payload: JSON.stringify(message) }]);
+  expect(await store.page(session.id)).toEqual({ start: 0, messages: [message], before: undefined });
+});
+
 test("an unreadable page of session descriptors does not hide older sessions or change stored data", async () => {
   const scope = guardedScope();
   const database = SessionStore.inMemory();

@@ -1,10 +1,11 @@
 import { SessionStore, type PromptSummary, type ReportedUsage, type StoredSession, type UsageTotals as NativeUsageTotals } from "koi-store";
+import { isDataUIPart, safeValidateUIMessages } from "ai";
 import { z } from "zod";
 import type { HarnessV1StartOptions } from "@ai-sdk/harness";
 import { isAgent } from "./agents";
 import { effortSchema, optionsSchema, type HarnessOptions } from "../harness/settings";
 import { parseJson } from "../lib/json";
-import { parentOf, type AgentMessage } from "./messages";
+import { dataSchemas, metadataSchema, parentOf, type AgentMessage, type AgentPart } from "./messages";
 import { checkAttachments, type Attachment } from "./attachments";
 import type { QueuedPrompt, SessionInfo } from "./sessions";
 
@@ -115,6 +116,14 @@ function messageUpdate(message: AgentMessage, ordinal: number) {
   return { ordinal, id: message.id, payload: JSON.stringify(message), promptPreview: promptPreview(message), usage: reportedUsage(message) };
 }
 
+const storedMetadata = metadataSchema.optional();
+
+function validStoredData(part: AgentPart) {
+  if (!isDataUIPart(part)) return true;
+  const name = part.type.slice(5) as keyof typeof dataSchemas;
+  return !Object.hasOwn(dataSchemas, name) || dataSchemas[name].safeParse(part.data).success;
+}
+
 const attachmentArray = z.array(z.object({ mediaType: z.string(), data: z.string(), name: z.string().optional() }));
 
 let database: SessionStore | undefined;
@@ -142,8 +151,17 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
     async page(id: string, before?: number) {
       const { rows, hasMore } = await store.messages(scope, id, before, 48);
       const start = rows.at(-1)?.ordinal ?? 0;
-      const messages: AgentMessage[] = rows.reverse().map((row) => JSON.parse(row.payload));
-      return { start, messages, before: hasMore ? start : undefined };
+      if (!rows.length) return { start, messages: [], before: undefined };
+      const messages = rows.reverse().map(({ payload }) => parseJson(payload));
+      // Validate the SDK shape while keeping the original provider fields and tool payloads.
+      const checked = await safeValidateUIMessages<AgentMessage>({ messages, metadataSchema: storedMetadata });
+      const malformed = () => new Error(`Stored transcript page at message ${start} is malformed.`);
+      if (!checked.success) throw malformed();
+      for (const [index, { id, parts }] of checked.data.entries()) {
+        const row = rows[index];
+        if (row.id !== id || row.ordinal !== start + index || !parts.every(validStoredData)) throw malformed();
+      }
+      return { start, messages: messages as AgentMessage[], before: hasMore ? start : undefined };
     },
     async prompts(id: string, before?: number): Promise<PromptPage> {
       const { rows, hasMore } = await store.prompts(scope, id, before, 48);
