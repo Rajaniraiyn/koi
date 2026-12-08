@@ -1,6 +1,7 @@
-import { type Accessor, computed, signal, untracked } from "nsh";
+import { type Accessor, computed, type Signal, signal, untracked } from "nsh";
 import { z } from "zod";
 import { type Agent, agentIds, agents, type HarnessModel, type Health, type Host } from "../host";
+import { eachAgent } from "../host/agents";
 import { queries } from "../host/queries";
 import { persisted } from "../lib/persisted";
 
@@ -46,73 +47,70 @@ export type LoadModels = (agents: readonly Agent[], checkHealth?: boolean) => vo
 
 /** Read the active harness first. The picker loads other harnesses on demand. */
 export function modelCatalog(host: Accessor<Host>, active: Accessor<Agent>) {
-  const activeModels = queries.models(() => [host(), active()]);
-  const activeHealth = queries.harnessHealth(() => [host(), active()]);
-  type Extra = { models: ModelCatalog; health: Partial<Record<Agent, Health>> };
-  const createExtra = () => ({ value: signal<Extra>({ models: {}, health: {} }), models: new Set<Agent>(), health: new Map<Agent, object>() });
-  const extras = new WeakMap<Host, ReturnType<typeof createExtra>>();
-  const extra = (machine: Host) => {
-    const existing = extras.get(machine);
-    if (existing) return existing;
-    const kept = createExtra();
-    extras.set(machine, kept);
-    return kept;
+  // Each composer remembers which harnesses it asked to display. The queries own their results and in-flight work.
+  type Demand = Partial<Record<Agent, boolean>>;
+  const requested = new WeakMap<Host, Signal<Demand>>();
+  const watching = (machine: Host) => {
+    const known = requested.get(machine);
+    if (known) return known;
+    const wanted = signal<Demand>({});
+    requested.set(machine, wanted);
+    return wanted;
   };
+  const reads = eachAgent((agent) => {
+    const args = (health = false) => () => {
+      const machine = host();
+      const wanted = watching(machine)()[agent];
+      return agent === active() || (health ? wanted === true : wanted !== undefined) ? [machine, agent] as const : undefined;
+    };
+    const models = queries.models(args());
+    return {
+      models,
+      catalog: computed(() => {
+        const listed = models();
+        return listed ? catalogOf(listed) : models.error() ? [] : undefined;
+      }),
+      health: queries.harnessHealth(args(true)),
+    };
+  });
   const catalog = computed<ModelCatalog>(() => {
-    const models = activeModels();
-    const own = models ? catalogOf(models) : activeModels.error() ? [] : undefined;
-    const cached = extra(host()).value().models;
-    return { ...cached, [active()]: own ?? cached[active()] };
+    const result: ModelCatalog = {};
+    for (const agent of agentIds) {
+      const listed = reads[agent].catalog();
+      if (listed) result[agent] = listed;
+    }
+    return result;
   });
   const issues = computed<AgentIssues["issues"]>(() => {
     const machine = host();
-    const cached = extra(machine).value().health;
-    const states = { ...cached, [active()]: activeHealth() ?? cached[active()] };
     return Object.fromEntries(agentIds.flatMap((agent) => {
-      const issue = healthIssue(agent, states[agent], machine.name);
+      const issue = healthIssue(agent, reads[agent].health(), machine.name);
       return issue ? [[agent, issue]] : [];
     }));
   }, { equals: (before, after) => agentIds.every((agent) => before[agent] === after[agent]) });
-  const askHealth = (machine: Host, agent: Agent, refresh: boolean) => {
-    const kept = extra(machine);
-    if (!refresh && kept.health.has(agent)) return;
-    const request = {};
-    kept.health.set(agent, request);
-    void machine.health(refresh, true, agent).then((states) => {
-      if (kept.health.get(agent) !== request) return;
-      const health = states[agent];
-      queries.harnessHealth.set([machine, agent], health);
-      kept.value.update((value) => ({ ...value, health: { ...value.health, [agent]: health } }));
-    }, () => {}).finally(() => { if (kept.health.get(agent) === request) kept.health.delete(agent); });
-  };
-  const load: LoadModels = (requested, checkHealth = false) => {
+  const load: LoadModels = (kinds, checkHealth = false) => {
     const machine = untracked(host);
-    const selected = untracked(active);
-    const kept = extra(machine);
-    for (const agent of requested) {
-      if (checkHealth) askHealth(machine, agent, false);
-      if (agent === selected) continue;
-      if (!untracked(kept.value).models[agent] && !kept.models.has(agent)) {
-        kept.models.add(agent);
-        void queries.models.load(machine, agent).then(catalogOf, () => []).then((models) => {
-          kept.models.delete(agent);
-          kept.value.update((value) => ({ ...value, models: { ...value.models, [agent]: models } }));
-        });
+    if (untracked(() => machine.connected?.()) !== false) {
+      for (const agent of kinds) {
+        void queries.models.load(machine, agent).catch(() => {});
+        // The host can report a sign-in failure since the last picker open without doing a new native probe.
+        if (checkHealth) void queries.harnessHealth.reload(machine, agent).catch(() => {});
       }
     }
+    watching(machine).update((previous) => {
+      let next = previous;
+      for (const agent of kinds) {
+        if (next[agent] === undefined || (checkHealth && !next[agent])) {
+          if (next === previous) next = { ...previous };
+          next[agent] = checkHealth;
+        }
+      }
+      return next;
+    });
   };
   const check = (agent = untracked(active)) => {
-    const machine = untracked(host);
-    askHealth(machine, agent, true);
-    if (agent === untracked(active)) {
-      activeModels.refetch();
-    } else {
-      const kept = extra(machine);
-      void machine.models(agent, true, true).then((models) => {
-        queries.models.set([machine, agent], models);
-        kept.value.update((value) => ({ ...value, models: { ...value.models, [agent]: catalogOf(models) } }));
-      }, () => {});
-    }
+    reads[agent].models.refetch();
+    reads[agent].health.refetch();
   };
   const picker = computed<AgentIssues>(() => ({ issues: issues(), onCheckAgain: check }));
   return Object.assign(catalog, { load, issues, check, picker });

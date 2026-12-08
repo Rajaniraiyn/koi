@@ -98,28 +98,32 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
  */
 export function remembered<T>(key: string, schema: z.ZodType<T>, ask: () => Promise<T>) {
   let asked: { answer: Promise<T>; answered: boolean } | undefined;
-  const refresh = () => {
+  let latest: T | undefined;
+  const start = () => {
     const current = { answer: ask(), answered: false };
     asked = current;
     current.answer.then(
       (answer) => {
         if (asked !== current) return;
         current.answered = true;
+        latest = answer;
         return write(key, answer);
       },
       () => asked === current && (asked = undefined),
     );
-    return current.answer;
+    return current;
   };
   return {
     get(fresh = false): Promise<T> {
-      const current = asked;
-      if (!current) {
-        const answer = refresh();
-        return fresh ? answer : read(key, schema).then((kept) => kept ?? answer);
-      }
-      return fresh || current.answered ? current.answer : read(key, schema).then((kept) => kept ?? current.answer);
+      const current = asked ?? start();
+      if (fresh || current.answered) return current.answer;
+      return read(key, schema).then((kept) => {
+        if (latest === undefined) latest = kept;
+        return kept ?? current.answer;
+      });
     },
-    refresh,
+    refresh: () => start().answer,
+    /** The last accepted answer, or a persisted fallback while discovery is pending or unavailable. */
+    latest: () => latest,
   };
 }

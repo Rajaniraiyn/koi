@@ -5,7 +5,7 @@ import { messageOf } from "../lib/errors";
 import type { SandboxSession } from "../harness/sandbox";
 import { effortSchema, type HarnessOptions } from "../harness/settings";
 import { modelInputModalities } from "../harness/define";
-import type { HarnessModel, Health, SlashCommand } from "../harness";
+import type { Health, SlashCommand } from "../harness";
 import { type Agent, eachAgent, gatherAgents, type RegisteredHarnesses } from "./agents";
 import type { HostStorage } from "./storage";
 
@@ -36,12 +36,8 @@ export function createCatalog(storage: HostStorage, harnesses: RegisteredHarness
       else pending.push(run);
     });
   }
-  const knownModels = new Map<Agent, HarnessModel[]>();
-  const models = eachAgent((agent) => storage.remembered(`models:${agent}`, modelsSchema, async () => {
-    const listed = await probe(async () => harnesses[agent].harness.models(sandbox, home, await options(agent)));
-    knownModels.set(agent, listed);
-    return listed;
-  }));
+  const models = eachAgent((agent) => storage.remembered(`models:${agent}`, modelsSchema, () =>
+    probe(async () => harnesses[agent].harness.models(sandbox, home, await options(agent)))));
   const checks = eachAgent((agent) => storage.remembered(`health:${agent}`, healthSchema, () =>
     probe(async () => harnesses[agent].harness.health(sandbox, home, await options(agent))).catch((error): Health => ({ installed: false, message: messageOf(error) }))));
   const health = storage.remembered("health", healthsSchema, (): Promise<Record<Agent, Health>> =>
@@ -49,12 +45,10 @@ export function createCatalog(storage: HostStorage, harnesses: RegisteredHarness
   const signInFailures = new Map<Agent, Health>();
   const commands = new Map<string, { fingerprint: string; list: Promise<SlashCommand[]> }>();
   return {
-    async models(agent: Agent, fresh?: boolean, refresh?: boolean) {
-      const listed = await (refresh ? models[agent].refresh() : models[agent].get(fresh));
-      if (!knownModels.has(agent)) knownModels.set(agent, listed);
-      return listed;
+    models(agent: Agent, fresh?: boolean, refresh?: boolean) {
+      return refresh ? models[agent].refresh() : models[agent].get(fresh);
     },
-    knownModel: (agent: Agent, id?: string) => knownModels.get(agent)?.find((model) => id ? model.id === id : model.isDefault),
+    knownModel: (agent: Agent, id?: string) => models[agent].latest()?.find((model) => id ? model.id === id : model.isDefault),
     authentication(agent: Agent, failure?: string) {
       if (failure) signInFailures.set(agent, { installed: true, signedIn: false, message: failure });
       else if (signInFailures.delete(agent)) void checks[agent].refresh();

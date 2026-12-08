@@ -7,7 +7,7 @@ import { healthSchema, modelsSchema } from "./catalog";
 export const queries = defineQueries({
   /** The models `agent` offers on the host: the last answer this device kept shows until this launch's comes. */
   models: query(({ refetching }, host: Host, agent: Agent) => host.models(agent, true, refetching), { stale: Infinity, keep: modelsSchema }),
-  /** Availability of just the selected harness. */
+  /** Availability of just the selected harness. Reopening a picker re-reads the host's status. */
   harnessHealth: query(async ({ refetching }, host: Host, agent: Agent) => (await host.health(refetching, true, agent))[agent], { stale: Infinity, keep: healthSchema.optional() }),
   /** What new sessions start with on the host (Settings); `setDefaults` invalidates it and `workspaceDefaults`. */
   harnessOptions: query((_, host: Host, agent: Agent) => host.harnessOptions(agent)),

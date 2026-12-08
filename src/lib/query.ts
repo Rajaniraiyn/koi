@@ -51,6 +51,8 @@ export interface Query<A extends readonly Param[], T> {
   (...args: A): Cached<T>;
   /** The entry's value, fresh: the cached one, the running fetch's, or a new fetch's. */
   load(...args: A): Promise<T>;
+  /** Reads again even if a cached value is fresh, sharing any in-flight fetch. */
+  reload(...args: A): Promise<T>;
   /** Writes a value known without fetching (a pushed update): fresh, superseding a running fetch. */
   set(args: A, value: T): void;
   /** Marks the entries starting with `prefix` stale (all with none), fetching again those being read. */
@@ -214,6 +216,10 @@ export function query<const A extends readonly Param[], T>(
       const now = untracked(entry.value);
       if (entry.running) return entry.running.done;
       return now !== undefined && !isStale(entry) ? Promise.resolve(now) : run(entry);
+    },
+    reload(...args: A): Promise<T> {
+      const entry = entryOf(args);
+      return entry.running?.done ?? run(entry);
     },
     set(args: A, value: T) {
       const entry = entryOf(args);
