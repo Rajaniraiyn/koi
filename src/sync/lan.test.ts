@@ -38,6 +38,21 @@ test("a device pairs over the network, once per code, then reconnects with its t
   remote.close();
 });
 
+test("an oversized native WebSocket call is rejected before it reaches the host", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const { loopback, code } = await started(host);
+  const remote = await connect(await openChannel(loopback), code);
+  try {
+    const id = await remote.createSession("/work");
+    const failure = await remote.send(id, "x".repeat(8 * 1024 * 1024)).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ name: "RangeError", code: "ERR_OUT_OF_RANGE" });
+    expect(host.chat(id).messages).toEqual([]);
+    expect(await remote.createSession("/work")).toBeTruthy();
+  } finally {
+    remote.close();
+  }
+});
+
 test("this machine's own browser gets no pass: without a token it is refused like any device", async () => {
   const { address, loopback } = await started();
   expect(await refusal("", loopback)).toBe("Wrong or expired pairing code");

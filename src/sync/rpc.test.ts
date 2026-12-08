@@ -52,6 +52,52 @@ test("a guard refuses calls, and a call sent when the channel closes fails rathe
   expect(await losing.then(() => "", (error: Error) => error.message)).toBe("Lost it");
 });
 
+test("an asynchronous write rejection settles its own call without closing the channel", async () => {
+  const [here, there] = loopback();
+  answer(here, { add: async (value: number) => value + 1 }, { add: true });
+  const error = new RangeError("The socket message is too large");
+  let first = true;
+  const far = caller<Calls, Told>({
+    ...there,
+    send(text) {
+      if (!first) return there.send(text);
+      first = false;
+      return Promise.reject(error);
+    },
+  }, names, () => {}, () => "Lost it");
+  const rejected = far.remote.add(1).catch((error: unknown) => error);
+  expect(await far.remote.add(2)).toBe(3);
+  expect(await rejected).toBe(error);
+});
+
+test("a rejected event write leaves the channel open, and a rejected reply releases the caller", async () => {
+  const [here, there] = loopback();
+  let accept = false;
+  const tell = answer<{ add(a: number): Promise<number> }, Told>({
+    ...here,
+    send: (text) => accept ? here.send(text) : Promise.reject(new Error("Could not write")),
+  }, { add: async (value) => value + 1 }, { add: true });
+  const far = caller<Calls, Told>(there, names, () => {}, () => "Lost it");
+  tell({ event: "told", text: "not delivered" });
+  accept = true;
+  expect(await far.remote.add(1)).toBe(2);
+  accept = false;
+  expect(await far.remote.add(2).catch((error: Error) => error.message)).toBe("Lost it");
+});
+
+test("the failure hook closes an asynchronous channel after writing the error reply", async () => {
+  const [here, there] = loopback();
+  answer({
+    ...here,
+    send: (text) => Promise.resolve().then(() => here.send(text)),
+  }, { secret: async () => "hidden" }, { secret: true }, {
+    guard: () => { throw new Error("Not paired"); },
+    failed: here.close,
+  });
+  const far = caller<Calls, Told>(there, names, () => {}, () => "Lost it");
+  expect(await far.remote.secret().catch((error: Error) => error.message)).toBe("Not paired");
+});
+
 test("methods turn a table of names into calls", async () => {
   const sent: [string, unknown[]][] = [];
   const calls = methods<Calls>(names, async (name, args) => (sent.push([name, args]), 7));

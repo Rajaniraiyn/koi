@@ -4,7 +4,7 @@ import { messageOf } from "../lib/errors";
 import { parseJson } from "../lib/json";
 
 export type Channel = {
-  send(text: string): void;
+  send(text: string): void | Promise<void>;
   onMessage(listener: (text: string) => void): void;
   onClose(listener: () => void): void;
   close(): void;
@@ -44,27 +44,36 @@ export function answer<C extends Calls, E>(
   names: Record<keyof C, true>,
   { guard, failed }: { guard?(name: string): void; failed?(name: string): void } = {},
 ) {
+  const writeFailed = (error: unknown) => {
+    console.error("Could not send to a device:", messageOf(error));
+    return false;
+  };
   const send = (message: Reply | E) => {
     try {
-      channel.send(JSON.stringify(message));
+      const writing = channel.send(JSON.stringify(message));
+      return writing ? writing.then(() => true, writeFailed) : true;
     } catch (error) {
-      console.error("Could not send to a device:", messageOf(error));
+      return writeFailed(error);
     }
   };
   channel.onMessage(async (text) => {
     const message = decode<E>(text);
     if (!message || !("call" in message)) return;
     const { id, call: name, args } = message.call;
+    let response: Reply;
     try {
       guard?.(name);
       if (!Object.hasOwn(names, name)) throw new Error(`Unknown call ${name}`);
-      send({ id, result: await Reflect.apply(handlers[name], handlers, args) });
+      response = { id, result: await Reflect.apply(handlers[name], handlers, args) };
     } catch (error) {
-      send({ id, error: messageOf(error) });
-      failed?.(name);
+      response = { id, error: messageOf(error) };
     }
+    const writing = send(response);
+    const sent = typeof writing === "boolean" ? writing : await writing;
+    if (!sent) channel.close(); // The peer is waiting for this reply.
+    else if (response.error !== undefined) failed?.(name);
   });
-  return send;
+  return (event: E) => void send(event);
 }
 
 /**
@@ -105,12 +114,16 @@ export function caller<C extends Calls, E>(channel: Channel, names: Record<keyof
         if (reply.error === undefined) resolve(reply.result);
         else reject(new Error(reply.error));
       });
-      // An optional argument left out stays out: JSON would send it as `null`, which no default takes.
-      try {
-        channel.send(JSON.stringify({ id, call: name, args: args.slice(0, args.findLastIndex((arg) => arg !== undefined) + 1) }));
-      } catch (error) {
+      const writeFailed = (error: unknown) => {
+        if (!pending.has(id)) return;
         done();
         reject(error);
+      };
+      // An optional argument left out stays out: JSON would send it as `null`, which no default takes.
+      try {
+        void channel.send(JSON.stringify({ id, call: name, args: args.slice(0, args.findLastIndex((arg) => arg !== undefined) + 1) }))?.catch(writeFailed);
+      } catch (error) {
+        writeFailed(error);
       }
     });
   }

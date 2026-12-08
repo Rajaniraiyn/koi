@@ -1,6 +1,7 @@
 // A Koi route is a way to open a `Channel`; the host is mirrored over it (`connect`) and reconnects over whichever route answers next.
 import { UrlScheme } from "nsh";
 import { connect as connectSocket } from "websocket";
+import { messageOf } from "../lib/errors";
 import { inPage } from "../lib/traits";
 import { type Channel, connect } from ".";
 import { type KoiMachine, type Reached, type ReachOptions, type MachineRoute, SignInRequired, type Transport } from "./machine";
@@ -19,12 +20,12 @@ export async function openChannel(url: string): Promise<Channel> {
     } finally {
       closes.forEach((listener) => listener());
     }
-  })();
+  })().catch((error: unknown) => console.error("Could not read from a device:", messageOf(error)));
   return {
-    send: (text) => void socket.write(text),
+    send: (text) => socket.write(text),
     onMessage: (listener) => void messages.add(listener),
     onClose: (listener) => void closes.add(listener),
-    close: () => void socket.close(),
+    close: () => void socket.close().catch(() => {}),
   };
 }
 
