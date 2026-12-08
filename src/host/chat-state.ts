@@ -105,6 +105,12 @@ export class Chat extends AbstractChat<AgentMessage> {
   constructor(id: string, transport: ChatTransport<AgentMessage>, changed: () => void = () => {}, throttle = streamThrottle) {
     super({ id, transport, state: signalState(changed, throttle), messageMetadataSchema: metadataSchema, dataPartSchemas: dataSchemas });
   }
+
+  restore(messages: AgentMessage[], error?: Error) {
+    this.state.messages = messages;
+    this.state.error = error;
+    this.state.status = error ? "error" : "ready";
+  }
 }
 
 export type ChatView = Pick<Chat, "messages" | "status" | "error">;

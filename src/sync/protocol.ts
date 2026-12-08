@@ -1,18 +1,36 @@
 // Calls, events and pairing between a device and its host. The name tables are checked against the types, so an unlisted `Actions` call fails to compile.
 import type { WebSocketChatTransportResponse } from "ai";
-import type { Actions, SessionInfo, TerminalEvent } from "../host";
-import type { AgentMessage } from "../host/messages";
+import type { Actions, HistoryPage, PromptPage, SessionInfo, TerminalEvent, UsageFilter, UsageOverview, UsageReport } from "../host";
+import type { AgentChunk, AgentMessage } from "../host/messages";
 import type { Pairing } from "../host/pairing";
 
 export type Lists = { workspaces: string[]; sessions: SessionInfo[] };
 /** `id`: which Koi, however reached (`Host.id`); `address`: where the device reaches it (`Host.address`). */
-export type Hello = Lists & { id: string; name: string; home: string; token: string; address?: string };
+export type Hello = Lists & {
+  id: string;
+  name: string;
+  home: string;
+  token: string;
+  address?: string;
+  historyPages?: true;
+  chatLeases?: true;
+  promptIndex?: true;
+  usageReport?: true;
+  usageOverview?: true;
+  scopedHarnessOptions?: true;
+};
 
 export type Remote = Actions & {
   /** Pairs with a pairing code, or reconnects with the token an earlier hello gave. */
   hello(secret: string): Promise<Hello>;
-  /** The chat's messages; while a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. `error`: why the last turn failed, once it has. */
-  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string }>;
+  /** The chat's recent messages and cursor for an older page. While a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. */
+  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string; before?: number }>;
+  unfollowChat(session: string): Promise<void>;
+  history(session: string, before?: number): Promise<HistoryPage>;
+  prompts(session: string, before?: number): Promise<PromptPage>;
+  prompt(session: string, message: string): Promise<string | undefined>;
+  usage(session: string): Promise<UsageReport | undefined>;
+  usageOverview(filter: UsageFilter): Promise<UsageOverview | undefined>;
   /** Sends output after `from`, then live, as `terminal` events; resolves to how far it is now. */
   followTerminal(id: string, from: number): Promise<number>;
   unfollowTerminal(id: string): Promise<void>;
@@ -56,10 +74,15 @@ export const actionNames = {
   slashCommands: true,
 } satisfies Record<keyof Actions, true>;
 
-export const remoteNames = { ...actionNames, hello: true, resume: true, followTerminal: true, unfollowTerminal: true } satisfies Record<keyof Remote, true>;
+export const remoteNames = {
+  ...actionNames,
+  hello: true, resume: true, unfollowChat: true, history: true, prompts: true, prompt: true, usage: true, usageOverview: true, followTerminal: true, unfollowTerminal: true,
+} satisfies Record<keyof Remote, true>;
 
 /** The AI SDK's `WebSocketChatTransport` frames. */
-export type StreamFrame = Extract<WebSocketChatTransportResponse, { type: "chunk" | "end" }>;
+export type StreamFrame =
+  | (Omit<Extract<WebSocketChatTransportResponse, { type: "chunk" }>, "chunk"> & { chunk: AgentChunk })
+  | Extract<WebSocketChatTransportResponse, { type: "end" }>;
 export type Event =
   | ({ event: "lists" } & Lists)
   | { event: "pairing"; pairing?: Pairing }

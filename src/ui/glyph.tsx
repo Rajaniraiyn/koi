@@ -1,6 +1,6 @@
 // Every icon Koi draws goes through `Icon` here, so the role's size (`iconSize`) is corrected once for how big each
 // drawing looks (its optical size) and its lines keep one weight at every size.
-import { Text, View } from "nsh";
+import { colorScheme, Text, View } from "nsh";
 import { Icon as Drawn } from "nsh-icon";
 import {
   ArrowDown,
@@ -36,7 +36,7 @@ import {
   X,
 } from "nsh-icon-lucide";
 import { cells } from "../lib/traits";
-import { Claude, OpenAI } from "./icons";
+import { Claude, OpenAI, OpenCode, OpenCodeOnDark } from "./icons";
 import { iconSize, type IconRole } from "./scale";
 
 /**
@@ -95,7 +95,7 @@ const strokeFor = (size: number) => Math.min(2.25, Math.max(1.25, ((0.6 + 0.045 
 /** `nsh-icon`'s icon at its optical size and line weight: use it, not nsh-icon's, so every icon gets both. */
 export const Icon = (props: { icon: string; size?: number; strokeWidth?: number; label?: string; class?: string }) => {
   const size = () => opticalSize(props.icon, props.size ?? iconSize.inline);
-  return <Drawn icon={props.icon} size={size()} strokeWidth={props.strokeWidth ?? strokeFor(size())} label={props.label} class={props.class} />;
+  return <Drawn icon={props.icon === OpenCode && colorScheme() === "dark" ? OpenCodeOnDark : props.icon} size={size()} strokeWidth={props.strokeWidth ?? strokeFor(size())} label={props.label} class={props.class} />;
 };
 
 const glyphs: Record<string, string> = {

@@ -1,0 +1,185 @@
+import { SessionStore, type PromptSummary, type ReportedUsage, type StoredSession, type UsageTotals as NativeUsageTotals } from "koi-store";
+import { z } from "zod";
+import type { HarnessV1StartOptions } from "@ai-sdk/harness";
+import { isAgent } from "./agents";
+import { effortSchema, type HarnessOptions } from "../harness/settings";
+import { parentOf, type AgentMessage } from "./messages";
+import { checkAttachments, type Attachment } from "./attachments";
+import type { QueuedPrompt, SessionInfo } from "./sessions";
+
+export type NativeResume = NonNullable<HarnessV1StartOptions["resumeFrom"]>;
+export type HistoryPage = { messages: AgentMessage[]; before?: number };
+export type { PromptSummary };
+export type PromptPage = { rows: PromptSummary[]; before?: number };
+export type UsageTotals = { [Key in keyof NativeUsageTotals]: Exclude<NativeUsageTotals[Key], null> };
+export type UsageModel = UsageTotals & { harness?: string; model?: string };
+export type UsageReport = { total: UsageTotals; models: UsageModel[]; modelsTruncated: boolean };
+export type UsageFilter = { fromDay: number; toDay: number; harness?: string; model?: string };
+export type UsageOverview = UsageReport & { days: { day: number; total: UsageTotals }[] };
+
+const previewLength = 240;
+
+/** Bounded even for a prompt pasted from a large file. */
+function promptPreview(message: AgentMessage) {
+  if (message.role !== "user") return undefined;
+  let preview = "";
+  let length = 0;
+  const append = (text: string) => {
+    for (const char of text) {
+      if (length === previewLength) return;
+      preview += char;
+      length++;
+    }
+  };
+  for (const part of message.parts) {
+    if (part.type !== "text" || parentOf(part) !== undefined) continue;
+    if (length) append("\n\n");
+    append(length ? part.text : part.text.trimStart());
+    if (length === previewLength) break;
+  }
+  return preview.trimEnd();
+}
+
+function reportedUsage(message: AgentMessage): ReportedUsage | undefined {
+  if (message.role !== "assistant" || !message.metadata) return;
+  const { harness, model, reportedModel, requestedModel, usage, costUsd, completedAt } = message.metadata;
+  const inputTokens = usage?.inputTokens;
+  const outputTokens = usage?.outputTokens;
+  const totalTokens = usage?.totalTokens ?? (inputTokens !== undefined || outputTokens !== undefined ? (inputTokens ?? 0) + (outputTokens ?? 0) : undefined);
+  const cacheReadTokens = usage?.inputTokenDetails?.cacheReadTokens;
+  const cacheWriteTokens = usage?.inputTokenDetails?.cacheWriteTokens;
+  const reasoningTokens = usage?.outputTokenDetails?.reasoningTokens;
+  if ([totalTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, costUsd].every((value) => value === undefined)) return;
+  return { harness, model: reportedModel ?? model ?? requestedModel, completedAt, inputTokens, outputTokens,
+    totalTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, costUsd };
+}
+
+function usageTotals(counts: NativeUsageTotals): UsageTotals {
+  return {
+    messages: counts.messages,
+    inputTokens: counts.inputTokens ?? undefined,
+    outputTokens: counts.outputTokens ?? undefined,
+    totalTokens: counts.totalTokens ?? undefined,
+    cacheReadTokens: counts.cacheReadTokens ?? undefined,
+    cacheWriteTokens: counts.cacheWriteTokens ?? undefined,
+    reasoningTokens: counts.reasoningTokens ?? undefined,
+    costUsd: counts.costUsd ?? undefined,
+  };
+}
+
+function usageReport({ total, models, modelsTruncated }: Awaited<ReturnType<SessionStore["usage"]>>): UsageReport {
+  return {
+    total: usageTotals(total),
+    models: models.map(({ total: counts, harness, model }) => ({ ...usageTotals(counts), harness: harness ?? undefined, model: model ?? undefined })),
+    modelsTruncated,
+  };
+}
+
+const descriptor = z.object({
+  version: z.literal(1),
+  agent: z.custom<SessionInfo["agent"]>((value) => typeof value === "string" && isAgent(value)),
+  title: z.string(),
+  status: z.enum(["ready", "submitted", "streaming", "error"]),
+  hasMessages: z.boolean().optional(),
+  model: z.string().optional(),
+  effort: effortSchema.optional(),
+  permissionMode: z.string(),
+  resume: z.object({ type: z.literal("resume-session"), specificationVersion: z.literal("harness-v1"), harnessId: z.string(), data: z.json() }).optional(),
+  overrides: z.record(z.string(), z.union([z.string(), z.boolean(), z.number()])).optional(),
+  error: z.string().optional(),
+});
+
+function readSession({ id, workspace, updated, payload }: StoredSession) {
+  const data = descriptor.parse(JSON.parse(payload));
+  const interrupted = data.status === "submitted" || data.status === "streaming";
+  const status = interrupted ? "error" : data.status;
+  return {
+    info: { id, workspace, updated, agent: data.agent, title: data.title, status, hasMessages: data.hasMessages, model: data.model, effort: data.effort,
+      permissionMode: data.permissionMode, waiting: false, queue: [] } satisfies SessionInfo,
+    resume: data.resume,
+    overrides: data.overrides,
+    error: interrupted ? "The host stopped while this turn was running." : data.error,
+  };
+}
+
+function sessionRow(info: SessionInfo, resume?: NativeResume, overrides?: HarnessOptions, error?: string): StoredSession {
+  const { id, workspace, updated, agent, title, status, hasMessages, model, effort, permissionMode } = info;
+  const payload = JSON.stringify({ version: 1, agent, title, status, hasMessages, model, effort, permissionMode, resume, overrides, error });
+  return { id, workspace, updated, payload };
+}
+
+function messageUpdate(message: AgentMessage, ordinal: number) {
+  return { ordinal, id: message.id, payload: JSON.stringify(message), promptPreview: promptPreview(message), usage: reportedUsage(message) };
+}
+
+const attachmentArray = z.array(z.object({ mediaType: z.string(), data: z.string(), name: z.string().optional() }));
+
+let database: SessionStore | undefined;
+
+export function availableSessionStore(scope: string) {
+  return SessionStore.available() ? sessionStore(scope) : undefined;
+}
+
+export function sessionStore(scope: string, store = database ??= new SessionStore()) {
+  return {
+    async list() {
+      const sessions: ReturnType<typeof readSession>[] = [];
+      let cursor: { updated: number; id: string } | undefined;
+      do {
+        const { rows, hasMore } = await store.list(scope, cursor, 128);
+        for (const row of rows) sessions.push(readSession(row));
+        cursor = hasMore ? rows.at(-1) : undefined;
+      } while (cursor);
+      return sessions;
+    },
+    async page(id: string, before?: number) {
+      const { rows, hasMore } = await store.messages(scope, id, before, 48);
+      const start = rows.at(-1)?.ordinal ?? 0;
+      const messages: AgentMessage[] = rows.reverse().map((row) => JSON.parse(row.payload));
+      return { start, messages, before: hasMore ? start : undefined };
+    },
+    async prompts(id: string, before?: number): Promise<PromptPage> {
+      const { rows, hasMore } = await store.prompts(scope, id, before, 48);
+      return { rows, before: hasMore ? rows.at(-1)?.ordinal : undefined };
+    },
+    async prompt(id: string, message: string): Promise<string | undefined> {
+      return await store.prompt(scope, id, message) ?? undefined;
+    },
+    async usage(id: string): Promise<UsageReport> {
+      return usageReport(await store.usage(scope, id));
+    },
+    async usageOverview(filter: UsageFilter): Promise<UsageOverview> {
+      const { report, days } = await store.usageOverview(scope, filter);
+      return { ...usageReport(report), days: days.map(({ day, total }) => ({ day, total: usageTotals(total) })) };
+    },
+    save(info: SessionInfo, resume: NativeResume | undefined, overrides: HarnessOptions | undefined, error: string | undefined,
+        messages: readonly AgentMessage[] = [], start = 0, truncateFrom?: number) {
+      return store.save(scope, sessionRow(info, resume, overrides, error), messages.map((message, index) => messageUpdate(message, start + index)), truncateFrom);
+    },
+    queue: {
+      async list() {
+        const grouped = new Map<string, QueuedPrompt[]>();
+        for (const { session, followUp: { id, text, images, note } } of await store.followUps(scope)) {
+          let rows = grouped.get(session);
+          if (!rows) grouped.set(session, rows = []);
+          rows.push({ id, text, images, note: note ?? undefined });
+        }
+        return grouped;
+      },
+      enqueue: (id: string, prompt: QueuedPrompt, files: Attachment[]) => store.enqueue(scope, id, prompt, JSON.stringify(files)),
+      async files(id: string, prompt: string) {
+        const files = attachmentArray.parse(JSON.parse(await store.followUpFiles(scope, id, prompt)));
+        checkAttachments(files);
+        return files;
+      },
+      edit: (id: string, prompt: string, text: string) => store.editFollowUp(scope, id, prompt, text),
+      note: (id: string, prompt: string, note: string | undefined) => store.noteFollowUp(scope, id, prompt, note),
+      order: (id: string, prompts: string[]) => store.orderFollowUps(scope, id, prompts),
+      remove: (id: string, prompt: string) => store.removeFollowUp(scope, id, prompt),
+      claim: (info: SessionInfo, resume: NativeResume | undefined, overrides: HarnessOptions | undefined, message: AgentMessage, ordinal: number) =>
+        store.claimFollowUp(scope, sessionRow(info, resume, overrides), messageUpdate(message, ordinal)),
+    },
+    remove: (id: string) => store.remove(scope, id),
+  };
+}
+export type SessionStorage = ReturnType<typeof sessionStore>;

@@ -6,16 +6,18 @@ import {
   query,
   type Query,
   type SDKMessage,
+  type SDKResultMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk/browser";
 import { Ban, ListChecks, Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
 import { toContent, toolResults } from "./claude-content";
 import { commands, health, models } from "./claude-info";
-import { route } from "./claude-options";
+import { claudeFeatureOptions, claudeLaunchOptions, launchSettings as claudeLaunchSettings, route } from "./claude-options";
+import { apiBaseURLOption } from "./settings";
 import { type SessionTitleChanged, subagentSteps } from "./claude-subagents";
 import { claudeCodeTools, nameTool } from "./claude-tools";
-import { type AdapterTurn, adapterTurn, defineHarness, type Emit, noHostTools, type PermissionMode, type PromptTurnOptions, startTurn } from "./define";
+import { type AdapterTurn, adapterTurn, defineHarness, type Emit, HarnessSignInError, noHostTools, type PermissionMode, type PromptTurnOptions, startTurn } from "./define";
 import { withSandboxSocket } from "./socket";
 import { deferred } from "../lib/deferred";
 
@@ -36,11 +38,22 @@ export function allowForSession(toolName: string, suggestions: PermissionUpdate[
   return updates.length ? updates : [{ type: "addRules", rules: [{ toolName }], behavior: "allow", destination: "session" }];
 }
 
-const lifecycleStateSchema = z.object({ claudeSessionId: z.string().optional() });
+const totalsSchema = z.object({ cost: z.number(), input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() });
+type Totals = z.infer<typeof totalsSchema>;
+const zero: Totals = { cost: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const lifecycleStateSchema = z.object({ claudeSessionId: z.string().optional(), totals: totalsSchema.optional() });
+const delta = (current: number, previous: number | undefined) => previous !== undefined && current >= previous ? current - previous : undefined;
+
+function totalsOf(message: SDKResultMessage): Totals {
+  const usage = message.usage;
+  return { cost: message.total_cost_usd, input: usage.input_tokens, output: usage.output_tokens,
+    cacheRead: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 };
+}
 
 export type ClaudeCodeFinishMetadata = {
   sessionId: string;
-  costUsd: number;
+  costUsd?: number;
+  sessionCostUsd?: number;
   durationMs: number;
   numTurns: number;
   modelId?: string;
@@ -53,6 +66,8 @@ export const createClaudeCode = (settings: Options = {}) =>
     "claude-code",
     (start, resumed, events) => {
       let sessionId = resumed?.claudeSessionId;
+      // Native results include the running total, including spend restored on resume.
+      let totals = resumed?.totals ?? (sessionId || settings.resume ? undefined : zero);
       let model = settings.model;
       let reportedModel: string | undefined;
       let selectedModel: string | undefined;
@@ -74,8 +89,9 @@ export const createClaudeCode = (settings: Options = {}) =>
       const send = (content: SDKUserMessage["message"]["content"], uuid?: SDKUserMessage["uuid"]) =>
         cli?.send({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
 
-      const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID }) =>
-        new Promise((resolve) => {
+      const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID }) => {
+        if (tool === "AskUserQuestion") return Promise.resolve({ behavior: "deny", message: "Ask the user in the conversation and end this turn so they can reply." });
+        return new Promise((resolve) => {
           approvals.set(toolUseID, ({ approved, reason, session }) =>
             resolve(
               !approved ? { behavior: "deny", message: reason ?? "Denied by the user." }
@@ -87,14 +103,17 @@ export const createClaudeCode = (settings: Options = {}) =>
           subagents.asking(tool, input, toolUseID, agentID);
           turn?.emit({ type: "tool-approval-request", approvalId: toolUseID, toolCallId: toolUseID });
         });
+      };
 
-      function open(first: PromptTurnOptions) {
+      async function open(first: PromptTurnOptions, launch: ReturnType<typeof claudeLaunchOptions>) {
         const maxTurns = first.options?.maxTurns;
         const fallbackModel = first.options?.fallbackModel;
+        const flags = await claudeLaunchSettings(start.sandboxSession, settings.settings, settings.cwd ?? start.sessionWorkDir, launch);
         const options: Options = {
           ...settings, cwd: settings.cwd ?? start.sessionWorkDir,
+          settings: { ...flags, ...(settings.sandbox ? { sandbox: settings.sandbox } : {}) }, sandbox: undefined,
           model: first.model ?? settings.model, resume: sessionId ?? settings.resume,
-          effort: first.effort && first.effort !== "provider-default" ? first.effort : settings.effort,
+          effort: first.effort && first.effort !== "provider-default" && first.effort !== "none" && first.effort !== "minimal" ? first.effort : settings.effort,
           maxTurns: typeof maxTurns === "number" ? maxTurns : settings.maxTurns,
           fallbackModel: typeof fallbackModel === "string" ? fallbackModel : settings.fallbackModel,
         };
@@ -141,26 +160,48 @@ export const createClaudeCode = (settings: Options = {}) =>
         }
         if (cli !== current) return;
         cli = undefined;
+        if (turn || owed) totals = undefined;
         turn?.fail(failure);
         turn = undefined;
       }
 
       /** Ends the CLI, and with it every message it holds; the next turn starts another, resuming the session. */
       function quit() {
+        if (owed) totals = undefined;
         cli?.query.close();
         cli = undefined;
+      }
+
+      function failTurn(error: Error) {
+        const failed = turn;
+        if (!failed) return;
+        turn = undefined;
+        totals = undefined;
+        blocks.clear();
+        // A retry should pick up refreshed credentials and ignore this process's late result.
+        quit();
+        failed.fail(error);
       }
 
       function handle(message: SDKMessage | SessionTitleChanged) {
         if (message.type === "system" && message.subtype === "session_title_changed") return events.title(message.title);
         if (message.type === "system" && message.subtype === "init") {
+          if (sessionId && sessionId !== message.session_id) totals = undefined;
           sessionId = message.session_id;
           model = message.model;
           return;
         }
+        if (message.type === "conversation_reset") {
+          sessionId = message.new_conversation_id;
+          totals = zero;
+          return;
+        }
         // What a stopped turn still sends, up to its result, is dropped.
         if (owed) {
-          if (message.type === "result") owed--;
+          if (message.type === "result") {
+            owed--;
+            totals = message.subtype === "success" && !message.is_error ? totalsOf(message) : undefined;
+          }
           return;
         }
         if (subagents.message(message)) return;
@@ -201,6 +242,13 @@ export const createClaudeCode = (settings: Options = {}) =>
         } else if (message.type === "user" && "isReplay" in message) {
           turn?.took(message.uuid);
         } else if (message.type === "assistant") {
+          if (!message.parent_tool_use_id && message.error) {
+            const detail = message.message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n").trim();
+            const reason = detail || `Claude Code reported ${message.error.replaceAll("_", " ")}.`;
+            return failTurn(message.error === "authentication_failed" || message.error === "oauth_org_not_allowed"
+              ? new HarnessSignInError(`${reason}\n\nSign in to Claude Code on this machine, then retry.`)
+              : new Error(reason));
+          }
           for (const block of message.message.content) {
             if (block.type !== "tool_use") continue;
             toolNames.set(block.id, block.name);
@@ -210,20 +258,30 @@ export const createClaudeCode = (settings: Options = {}) =>
         } else if (message.type === "user") {
           for (const part of toolResults(message, toolNames)) (emit(part), subagents.returned(part));
         } else if (message.type === "result") {
+          if (message.is_error && message.subtype === "success") return failTurn(new Error(message.result.trim() || "Claude Code reported an error without details."));
           // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
           if (!turn || turn.unread) return;
           const ending = turn;
           turn = undefined;
           if (message.subtype !== "success") ending.emit({ type: "error", error: new Error(message.errors.join("\n") || message.subtype) });
-          const { input_tokens, output_tokens, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite } = message.usage;
+          const next = totalsOf(message);
+          const previous = totals;
+          totals = message.subtype === "success" ? next : undefined;
+          const costUsd = delta(next.cost, previous?.cost);
+          const input = delta(next.input, previous?.input);
+          const output = delta(next.output, previous?.output);
+          const cacheRead = delta(next.cacheRead, previous?.cacheRead);
+          const cacheWrite = delta(next.cacheWrite, previous?.cacheWrite);
           ending.finish(
             { unified: message.subtype === "success" ? "stop" : message.subtype === "error_max_turns" ? "length" : "error", raw: message.subtype },
             {
-              inputTokens: { total: input_tokens + (cacheRead ?? 0) + (cacheWrite ?? 0), noCache: input_tokens, cacheRead: cacheRead ?? undefined, cacheWrite: cacheWrite ?? undefined },
-              outputTokens: { total: output_tokens, text: undefined, reasoning: undefined },
+              inputTokens: { total: input === undefined || cacheRead === undefined || cacheWrite === undefined ? undefined : input + cacheRead + cacheWrite,
+                noCache: input, cacheRead: message.usage.cache_read_input_tokens == null ? undefined : cacheRead, cacheWrite: message.usage.cache_creation_input_tokens == null ? undefined : cacheWrite },
+              outputTokens: { total: output, text: undefined, reasoning: undefined },
             },
             { "claude-code": {
-              sessionId: message.session_id, costUsd: message.total_cost_usd, durationMs: message.duration_ms, numTurns: message.num_turns,
+              sessionId: message.session_id, sessionCostUsd: next.cost, durationMs: message.duration_ms, numTurns: message.num_turns,
+              ...(costUsd !== undefined ? { costUsd } : {}),
               ...(reportedModel ? { modelId: reportedModel } : {}),
               ...(message.modelUsage ? { sessionModelUsage: message.modelUsage } : {}),
             } satisfies ClaudeCodeFinishMetadata },
@@ -232,9 +290,10 @@ export const createClaudeCode = (settings: Options = {}) =>
       }
 
       async function promptTurn(options: PromptTurnOptions) {
-        const config = JSON.stringify([options.effort ?? "provider-default", options.options?.maxTurns, options.options?.fallbackModel]);
+        const launch = claudeLaunchOptions(options.options);
+        const config = JSON.stringify([options.effort ?? "provider-default", options.options?.maxTurns, options.options?.fallbackModel, launch]);
         if (config !== launchSettings || (!options.model && selectedModel)) quit();
-        if (!cli) open(options);
+        if (!cli) await open(options, launch);
         else if (options.model && options.model !== selectedModel) {
           await cli.query.setModel(options.model);
           model = options.model;
@@ -279,7 +338,7 @@ export const createClaudeCode = (settings: Options = {}) =>
           mode = next;
           await cli?.query.setPermissionMode(next);
         },
-        state: () => ({ claudeSessionId: sessionId }),
+        state: () => ({ claudeSessionId: sessionId, totals }),
         close: () => {
           turn?.fail(new Error("The session closed mid-turn"));
           turn = undefined;
@@ -294,10 +353,13 @@ export const createClaudeCode = (settings: Options = {}) =>
     {
       supportsEffort: true,
       options: [
-        { id: "maxTurns", label: "Maximum turns", detail: "Limit how many turns Claude Code can take per prompt.", kind: "number", min: 1, max: 1000 },
-        { id: "fallbackModel", label: "Fallback model", detail: "Claude Code model ID to use when its primary model is overloaded.", kind: "text", schema: z.string().trim().min(1).max(200) },
+        apiBaseURLOption,
+        ...claudeFeatureOptions,
       ],
-      builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes, models: (sandbox) => models(sandbox, settings), health: (sandbox) => health(sandbox, settings), commands: (sandbox, workDir) => commands(sandbox, workDir, settings),
+      builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes,
+      models: (sandbox, workDir, options) => models(sandbox, settings, workDir, claudeLaunchOptions(options)),
+      health: (sandbox) => health(sandbox, settings),
+      commands: (sandbox, workDir, options) => commands(sandbox, workDir, settings, claudeLaunchOptions(options)),
     },
   );
 

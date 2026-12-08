@@ -2,14 +2,38 @@ import { z } from "zod";
 
 export const efforts = [
   { id: "provider-default", label: "Harness default" },
+  { id: "none", label: "None" },
+  { id: "minimal", label: "Minimal" },
   { id: "low", label: "Low" },
   { id: "medium", label: "Medium" },
   { id: "high", label: "High" },
+  { id: "xhigh", label: "Extra high" },
+  { id: "max", label: "Maximum" },
 ] as const;
 export const effortSchema = z.enum(efforts.map(({ id }) => id));
 export type Effort = (typeof efforts)[number]["id"];
 
-type Field = { id: string; label: string; detail?: string };
+export const defaultEfforts = efforts.filter(({ id }) => id === "provider-default" || id === "low" || id === "medium" || id === "high");
+
+export function effortLevels(values: readonly string[]): Effort[] {
+  return efforts.flatMap(({ id }) => id !== "provider-default" && values.includes(id) ? [id] : []);
+}
+
+export function compatibleEffort(value: Effort | undefined, levels: readonly Effort[] | undefined): Effort | undefined {
+  return value && value !== "provider-default" && levels && !levels.includes(value) ? "provider-default" : value;
+}
+
+type Field = { id: string; label: string; detail?: string; refreshCatalog?: boolean };
+export const apiBaseURLSchema = z.string().trim().url().pipe(z.string().refine((value) => {
+  const url = new URL(value);
+  return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && !url.search && !url.hash;
+}, "Enter an HTTP or HTTPS API base URL without credentials, a query, or a fragment."));
+
+export const apiBaseURLOption = {
+  id: "apiBaseURL", label: "API base URL", kind: "text", schema: apiBaseURLSchema, refreshCatalog: true,
+  detail: "Changes the endpoint this harness sends prompts and authentication to. Leave blank to use its configured endpoint.",
+} as const;
+
 export type HarnessOption = Field & (
   | { kind: "switch"; default?: boolean }
   | { kind: "choice"; choices: readonly { id: string; label: string }[] }
@@ -39,3 +63,16 @@ export type NativeOption = NativeField & (
   | { kind: "switch"; value: boolean }
   | { kind: "choice"; value: string; choices: { id: string; label: string; detail?: string; group?: string }[] }
 );
+
+export type NativeChoice = Extract<NativeOption, { kind: "choice" }>;
+
+/** These ACP categories can change when the selected model changes. */
+export function isModelNativeOption(option: NativeOption): boolean {
+  return option.category === "model_config" || option.category === "thought_level" || option.category === "speed";
+}
+
+export function withNativeValue(option: NativeOption, value: OptionValue | undefined): NativeOption {
+  if (option.kind === "switch" && typeof value === "boolean") return { ...option, value };
+  if (option.kind === "choice" && typeof value === "string" && option.choices.some((choice) => choice.id === value)) return { ...option, value };
+  return option;
+}

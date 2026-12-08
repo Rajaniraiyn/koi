@@ -9,6 +9,23 @@ import { usageOf } from "../conversation/usage";
 
 const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "token" : undefined);
 
+test("a selected model's native effort levels take precedence over a stored preference", async () => {
+  const harness = echoHarnesses["claude-code"].harness;
+  const host = createHost("model-effort", "desk", {
+    ...echoHarnesses,
+    "claude-code": { harness: { ...harness, supportsEffort: true, models: async () => [{ id: "limited", label: "Limited", effortLevels: ["low"] }] } },
+  });
+  const id = await host.createSession("/work");
+  await host.setModel(id, "limited");
+  await host.setEffort(id, "high");
+  await host.models("claude-code", true);
+  await host.send(id, "/exit");
+  const chat = host.chat(id);
+  await until(() => chat.status === "ready" && chat.messages.length === 2);
+  expect(chat.messages.at(-1)?.metadata?.effort).toBe("provider-default");
+  await host.removeSession(id);
+});
+
 test("a finished turn's usage, cost, model and duration are in its reply's metadata, on the host, its mirrors and from history", async () => {
   const host = createHost("desk", "desk", {
     ...echoHarnesses,

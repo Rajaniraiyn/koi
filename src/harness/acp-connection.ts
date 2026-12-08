@@ -40,6 +40,7 @@ type Handlers = {
 
 type LegacyModels = { currentModelId: string; availableModels: { modelId: string; name: string; description?: string | null }[] };
 type LegacySetup = { models?: LegacyModels | null };
+type LegacyModelResult = { configOptions?: v1.SessionConfigOption[] | null };
 
 export type AcpSession = {
   id: string;
@@ -56,7 +57,7 @@ const quote = (argument: string) => "'" + argument.replaceAll("'", "'\\''") + "'
 
 const info = { name: "koi", version: "0.1.0" };
 
-export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: string, handlers: Handlers) {
+export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: string, handlers: Handlers, preferred: AcpVersion = 2) {
   const connect = async (version: AcpVersion) => {
     const child = await sandbox.spawn({ command: profile.command.map(quote).join(" "), workingDirectory: cwd, stdin: true });
     // The protocol lives on stdout. Drain stderr even when the UI has no console open.
@@ -83,8 +84,10 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
           .connect(v2.ndJsonStream(child.stdin, child.stdout));
         const { agent } = connection;
         const initial = await agent.request("initialize", { protocolVersion: 2, info });
+        if (initial.protocolVersion !== 2) throw new Error(`Unsupported ACP version ${initial.protocolVersion} on the v2 connection.`);
         return {
-          version, initial: initial.info, image: Boolean(initial.capabilities?.session?.prompt?.image), closed: connection.closed,
+          version, initial: initial.info, image: Boolean(initial.capabilities?.session?.prompt?.image),
+          audio: Boolean(initial.capabilities?.session?.prompt?.audio), closed: connection.closed,
           close: () => { connection.close(); close(); },
           deleteProbe: initial.capabilities?.session?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
           setup: async (resume?: string) => resume
@@ -110,10 +113,13 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
         .onNotification("*", ({ method, params }) => notification(method, params))
         .connect(v1.ndJsonStream(child.stdin, child.stdout));
       const { agent } = connection;
-      const initial = await agent.request<v1.InitializeResponse>("initialize", { protocolVersion: 1, clientInfo: info });
+      const initial = await agent.request<v1.InitializeResponse>("initialize", {
+        protocolVersion: 1, clientInfo: info, clientCapabilities: { session: { configOptions: { boolean: {} } } },
+      });
       if (initial.protocolVersion !== 1) throw new Error(`Unsupported ACP version ${initial.protocolVersion}.`);
       return {
-        version, initial: initial.agentInfo, image: initial.agentCapabilities?.promptCapabilities?.image === true, closed: connection.closed,
+        version, initial: initial.agentInfo, image: initial.agentCapabilities?.promptCapabilities?.image === true,
+        audio: initial.agentCapabilities?.promptCapabilities?.audio === true, closed: connection.closed,
         close: () => { connection.close(); close(); },
         deleteProbe: initial.agentCapabilities?.sessionCapabilities?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
         setup: async (resume?: string) => resume
@@ -128,7 +134,8 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
         setOption: (sessionId: string, configId: string, value: string | boolean) => typeof value === "boolean"
           ? agent.request("session/set_config_option", { sessionId, configId, type: "boolean", value })
           : agent.request("session/set_config_option", { sessionId, configId, value }),
-        setLegacyModel: async (sessionId: string, modelId: string) => { await agent.request("session/set_model", { sessionId, modelId }); },
+          setLegacyModel: (sessionId: string, modelId: string) =>
+            agent.request<LegacyModelResult | null>("session/set_model", { sessionId, modelId }),
         setMode: async (sessionId: string, modeId: string) => { await agent.request("session/set_mode", { sessionId, modeId }); },
         extension: <Result>(method: `_${string}`, params: unknown) => agent.request<Result>(method, params),
       } as const;
@@ -140,7 +147,8 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
     }
   };
   if (profile.protocol) return connect(profile.protocol);
-  return connect(2).catch(() => connect(1));
+  // A known v1 agent can reconnect directly with the v1 initialization shape.
+  return connect(preferred).catch(() => connect(preferred === 2 ? 1 : 2));
 }
 
 export type AcpConnection = Awaited<ReturnType<typeof connectAcp>>;

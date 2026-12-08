@@ -1,10 +1,13 @@
 import { expect, test } from "nsh/test";
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import type { SandboxSession } from "./sandbox";
+import { createHost } from "../host";
+import { localSystem } from "../host/system";
+import { echoHarnesses, until as waitFor } from "../sync/testing";
 import { allowForSession, createClaudeCode } from "./claude-code";
 import { toolResult } from "./claude-content";
 import { subagentSteps } from "./claude-subagents";
-import { createNshSandbox } from "./sandbox";
+import { createNshSandbox, splitCommand } from "./sandbox";
 
 test("allowing for the session keeps Claude's suggestions to the session, or adds a rule for the tool", () => {
   expect(allowForSession("Bash", [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls:*" }], behavior: "allow", destination: "localSettings" }])).toEqual([
@@ -131,6 +134,161 @@ const until = async (ready: () => boolean) => {
 const start = (sandbox: SandboxSession) => ({ sessionId: "s", sandboxSession: sandbox, sessionWorkDir: "/w" });
 const turnOf = (prompt: string, parts: HarnessV1StreamPart[], abortSignal?: AbortSignal) => ({ prompt, tools: [], skills: [], abortSignal, emit: (part: HarnessV1StreamPart) => void parts.push(part) });
 const words = (parts: HarnessV1StreamPart[]) => parts.flatMap((part) => (part.type === "text-delta" ? [part.delta] : [])).join("");
+
+test("Claude reopens a session with changed feature settings and keeps its configured endpoint", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => {
+    run.send(init);
+    run.send(result("r1"));
+  });
+  const session = await createClaudeCode({ settings: { env: { EXAMPLE: "preserved" } } }).doStart(start(sandbox));
+  const settingsOf = (run: Run) => {
+    const argv = splitCommand(run.command);
+    return JSON.parse(argv[argv.indexOf("--settings") + 1]);
+  };
+  try {
+    const options = { apiBaseURL: "https://gateway.example.test/anthropic" };
+    const env = { EXAMPLE: "preserved", ANTHROPIC_BASE_URL: options.apiBaseURL };
+    await (await session.doPromptTurn({ ...turnOf("Continue", []), options })).done;
+    expect(settingsOf(runs[0])).toMatchObject({ disableClaudeAiConnectors: true, disableArtifact: true, enableArtifact: false, env });
+
+    await (await session.doPromptTurn({ ...turnOf("Enable features", []), options: { ...options, appConnectors: true, artifacts: true } })).done;
+    expect(runs[0].killed).toBe(true);
+    expect(runs[1].command).toContain("--resume c1");
+    expect(settingsOf(runs[1])).toEqual({ env });
+  } finally {
+    await session.doStop();
+  }
+});
+
+test("Claude's synthetic OAuth error fails the turn even when its result says success, and retry reopens the CLI", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => {
+    run.send(init);
+    if (runs.length === 1) {
+      run.send({
+        type: "assistant", uuid: "auth-error", session_id: "c1", parent_tool_use_id: null, error: "authentication_failed",
+        message: { model: "<synthetic>", content: [{ type: "text", text: "Failed to authenticate: OAuth session expired and could not be refreshed" }] },
+      });
+      run.send(result("false-success"));
+      return;
+    }
+    [...saying("m2", "Continued"), result("r2")].forEach(run.send);
+  });
+  const session = await createClaudeCode().doStart(start(sandbox));
+  try {
+    const first: HarnessV1StreamPart[] = [];
+    await (await session.doPromptTurn({ ...turnOf("Prior conversation and next prompt", first), model: "haiku" })).done;
+    expect(first.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "error" } });
+    const error = first.find((part) => part.type === "error");
+    expect(String(error?.type === "error" && error.error)).toContain("Sign in to Claude Code on this machine, then retry.");
+
+    const retry: HarnessV1StreamPart[] = [];
+    await (await session.doPromptTurn({ ...turnOf("Prior conversation and next prompt", retry), model: "haiku" })).done;
+    expect(runs.length).toBe(2);
+    expect(runs[1].command).toContain("--resume c1");
+    expect(words(retry)).toBe("Continued");
+  } finally {
+    await session.doDestroy();
+  }
+});
+
+test("Claude surfaces a result marked as an error even without an assistant error frame", async () => {
+  const { sandbox } = fakeClaude((_frame, run) => run.send({ ...result("rejected"), is_error: true, result: "Model unavailable" }));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  try {
+    const parts: HarnessV1StreamPart[] = [];
+    await (await session.doPromptTurn(turnOf("hello", parts))).done;
+    expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "error" } });
+    const error = parts.find((part) => part.type === "error");
+    expect(String(error?.type === "error" && error.error)).toContain("Model unavailable");
+  } finally {
+    await session.doDestroy();
+  }
+});
+
+test("Claude reports turn deltas from cumulative usage and retains its accounting baseline when resumed", async () => {
+  let turns = 0;
+  const { sandbox } = fakeClaude((_frame, run) => {
+    turns++;
+    run.send(init);
+    run.send({ ...result(`r${turns}`), total_cost_usd: turns * 0.125,
+      usage: { input_tokens: 10 * turns, output_tokens: 2 * turns, cache_read_input_tokens: 100 * turns, cache_creation_input_tokens: 0 } });
+  });
+  const harness = createClaudeCode();
+  const session = await harness.doStart(start(sandbox));
+  async function ask(native: typeof session, expectedTotal: number) {
+    const parts: HarnessV1StreamPart[] = [];
+    await (await native.doPromptTurn(turnOf("request", parts))).done;
+    expect(parts.at(-1)).toMatchObject({
+      type: "finish",
+      totalUsage: { inputTokens: { total: 110, noCache: 10, cacheRead: 100 }, outputTokens: { total: 2 } },
+      harnessMetadata: { "claude-code": { costUsd: 0.125, sessionCostUsd: expectedTotal } },
+    });
+  }
+  try {
+    await ask(session, 0.125);
+    await ask(session, 0.25);
+    const resumed = await harness.doStart({ ...start(sandbox), resumeFrom: session.resumeState?.() });
+    try {
+      await ask(resumed, 0.375);
+    } finally {
+      await resumed.doDestroy();
+    }
+  } finally {
+    await session.doDestroy();
+  }
+});
+
+test("an auth rejection overrides a previously healthy CLI status until it is checked again", async () => {
+  const { sandbox } = fakeClaude((_frame, run) => {
+    run.send(init);
+    run.send({ type: "assistant", session_id: "c1", parent_tool_use_id: null, error: "authentication_failed",
+      message: { content: [{ type: "text", text: "OAuth session expired" }] } });
+  });
+  const harness = { ...createClaudeCode(), health: async () => ({ installed: true, signedIn: true, message: "Ready" }) };
+  const host = createHost("claude-auth-rejection", "desk", { "claude-code": { harness } }, { ...localSystem(), sandbox });
+  const id = await host.createSession("/w");
+  try {
+    expect((await host.health(false, true, "claude-code"))["claude-code"]?.signedIn).toBe(true);
+    await host.send(id, "hello");
+    await waitFor(() => host.chat(id).status === "error");
+    expect((await host.health(false, true, "claude-code"))["claude-code"]).toMatchObject({ installed: true, signedIn: false });
+    expect((await host.health(true, true, "claude-code"))["claude-code"]?.signedIn).toBe(true);
+  } finally {
+    await host.removeSession(id);
+  }
+});
+
+test("switching an existing chat to Claude shows the rejection and retry hands off the same conversation", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => {
+    run.send(init);
+    if (runs.length === 1) run.send({ ...result("rejected"), is_error: true, result: "Claude rejected the request" });
+    else [...saying("m2", "Continued"), result("r2")].forEach(run.send);
+  });
+  const host = createHost("claude-switch-error", "desk", { ...echoHarnesses, "claude-code": { harness: createClaudeCode() } }, { ...localSystem(), sandbox });
+  const id = await host.createSession("/w");
+  try {
+    await host.setAgent(id, "codex");
+    await host.send(id, "/exit");
+    const chat = host.chat(id);
+    await waitFor(() => chat.status === "ready" && chat.messages.length === 2);
+    const selection = host.sessions()[0];
+    await host.selectModel(id, { agent: "claude-code", model: "haiku", confirmed: { agent: selection.agent, model: selection.model ?? null } });
+    await host.send(id, "What was my first message?");
+    await waitFor(() => chat.status === "error");
+    expect(chat.error?.message).toBe("Claude rejected the request");
+
+    await host.regenerate(id);
+    await waitFor(() => chat.status === "ready" && chat.messages.length === 4);
+    expect(runs.length).toBe(2);
+    for (const run of runs) {
+      expect(String(prompted(run)[0])).toContain("Prior user message\n\n/exit");
+      expect(String(prompted(run)[0])).toContain("New user message\n\nWhat was my first message?");
+      expect(run.command).toContain("--model haiku");
+    }
+  } finally {
+    await host.removeSession(id);
+  }
+});
 
 test("a stopped Claude turn is interrupted, and what the CLI still says of it is dropped", async () => {
   const { sandbox, runs } = fakeClaude((frame, run) => {

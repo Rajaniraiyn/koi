@@ -18,6 +18,7 @@ export function createWorkspaces(storage: HostStorage, events: Events) {
   const save = (next: string[]) => (list.set(next), events.tell({ type: "lists" }));
   return {
     list: () => list(),
+    loaded: list.loaded,
     add: (path: string) => list().includes(path) || save([path, ...list()]),
     remove: (path: string) => save(list().filter((workspace) => workspace !== path)),
   };

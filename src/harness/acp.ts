@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { approvalMetadata } from "./approval";
 import { adapterTurn, defineHarness, emptyUsage, noHostTools, promptContent, startTurn, type AdapterTurn, type Emit, type HarnessModel, type SlashCommand } from "./define";
 import { choicesOf, connectAcp, isSelect, optionId, type AcpOption, type AcpPermission, type AcpProfile, type AcpSession, type AcpTool, type AcpUpdate, type AcpVersion } from "./acp-connection";
-import type { HarnessOption, NativeOption } from "./settings";
+import { isModelNativeOption, type HarnessOption, type NativeOption } from "./settings";
 import type { SandboxSession } from "./sandbox";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
@@ -28,6 +29,38 @@ const modelOf = (options: readonly AcpOption[], profile: Profile) =>
   options.find((option): option is Extract<AcpOption, { type: "select" }> =>
     isSelect(option) && (profile.modelOption ? optionId(option) === profile.modelOption : option.category === "model"));
 
+const groupedName = (name: string) => name.toLowerCase().replace(/[\s_-]+/g, "");
+
+/** The runtime's group or provider qualifier can be shown separately from its model name. */
+function modelChoice(id: string, name: string, description: string | null | undefined, isDefault: boolean, group?: string): HarnessModel {
+  const prefix = /^(.+?)\s+\/\s+(.+)$/.exec(name);
+  const namespace = id.includes("/") ? id.split("/", 1)[0] : undefined;
+  if (prefix && [group, namespace].some((part) => part && groupedName(part) === groupedName(prefix[1]))) {
+    name = prefix[2];
+    group ??= prefix[1];
+  }
+  return { id, label: name, description: description ?? undefined, isDefault, group };
+}
+
+type SessionSetup = Awaited<ReturnType<Awaited<ReturnType<typeof connectAcp>>["setup"]>>;
+type ModeOption = Extract<NativeOption, { kind: "choice" }>;
+
+function legacyModeOf(setup: SessionSetup): ModeOption | undefined {
+  if (!("modes" in setup) || !setup.modes) return;
+  return {
+    id: "acp-mode", category: "mode", label: "Mode", kind: "choice", value: setup.modes.currentModeId,
+    choices: setup.modes.availableModes.map(({ id, name, description }) => ({ id, label: name, detail: description ?? undefined })),
+  };
+}
+
+function visibleControls(config: readonly AcpOption[], profile: Profile, legacyMode?: ModeOption) {
+  const model = modelOf(config, profile);
+  return [
+    ...controls(config).filter(({ id }) => !model || id !== optionId(model)),
+    ...(legacyMode && !config.some((option) => option.category === "mode") ? [legacyMode] : []),
+  ];
+}
+
 const finishReason = (raw: string) => ({
   unified: raw === "end_turn" ? "stop" : raw === "cancelled" ? "interrupted" : raw === "refusal" ? "content-filter"
     : raw === "max_tokens" || raw === "max_turn_requests" ? "length" : raw === "error" ? "error" : "other",
@@ -52,42 +85,87 @@ function flatJson(value: unknown) {
 
 /** One ACP client for installed coding agents, with the HarnessV1 lifecycle and stream. */
 export function createAcpHarness(profile: Profile) {
-  const probes = new WeakMap<SandboxSession, Map<string, Promise<Probe>>>();
   type Probe = { models: HarnessModel[]; options: NativeOption[]; commands: SlashCommand[] };
+  type ProbeEntry = { pending: Promise<Probe>; expires: number };
+  const probeLifetime = 60_000;
+  const probes = new WeakMap<SandboxSession, Map<string, ProbeEntry>>();
+  const versions = new WeakMap<SandboxSession, { version: AcpVersion; expires: number }>();
 
-  async function probe(sandbox: SandboxSession, cwd: string): Promise<Probe> {
-    const connection = await connectAcp(profile, sandbox, cwd, { update() {}, permission: async () => cancelled });
+  async function connect(sandbox: SandboxSession, cwd: string, handlers: Parameters<typeof connectAcp>[3]) {
+    const last = versions.get(sandbox);
+    const connection = await connectAcp(profile, sandbox, cwd, handlers, last && last.expires > Date.now() ? last.version : undefined);
+    if (!last || last.version !== connection.version || last.expires <= Date.now()) {
+      versions.set(sandbox, { version: connection.version, expires: Date.now() + probeLifetime });
+    }
+    return connection;
+  }
+
+  async function probe(sandbox: SandboxSession, cwd: string, selectedModel?: string): Promise<Probe> {
+    let sessionId: string | undefined;
+    let updated: readonly AcpOption[] | undefined;
+    const connection = await connect(sandbox, cwd, {
+      update(id, part) {
+        if (id === sessionId && part.sessionUpdate === "config_option_update") updated = part.configOptions;
+      },
+      permission: async () => cancelled,
+    });
     const timer = setTimeout(connection.close, 6_000);
     try {
       const snapshot = await connection.setup();
-      await connection.deleteProbe?.(snapshot.sessionId).catch(() => {});
-      const options = snapshot.configOptions ?? [];
+      sessionId = snapshot.sessionId;
+      let options: readonly AcpOption[] = snapshot.configOptions ?? [];
       const model = modelOf(options, profile);
       const legacy = "models" in snapshot ? snapshot.models : undefined;
-      const modes: NativeOption[] = "modes" in snapshot && snapshot.modes && !options.some((item) => item.category === "mode")
-        ? [{ id: "acp-mode", category: "mode", label: "Mode", kind: "choice", value: snapshot.modes.currentModeId,
-            choices: snapshot.modes.availableModes.map(({ id, name, description }) => ({ id, label: name, detail: description ?? undefined })) }]
-        : [];
+      const models = model ? choicesOf(model).map(({ value, name, description, group }) => modelChoice(value, name, description, value === model.currentValue, group))
+        : legacy?.availableModels.map(({ modelId, name, description }) => modelChoice(modelId, name, description, modelId === legacy.currentModelId)) ?? [];
+      const requested = selectedModel && models.find(({ id }) => id === selectedModel);
+      let modelSettingsKnown = !selectedModel || Boolean(requested && requested.isDefault);
+      if (requested && !requested.isDefault) {
+        const result = model ? await connection.setOption(sessionId, optionId(model), requested.id)
+          : await connection.setLegacyModel(sessionId, requested.id);
+        // Legacy model selectors sometimes return only an acknowledgement. In that case wait for the live session to
+        // advertise its model-dependent options, rather than projecting those of the default model into the composer.
+        const next = updated ?? result?.configOptions;
+        if (next) {
+          options = next;
+          const nextModel = modelOf(options, profile);
+          modelSettingsKnown = !nextModel || nextModel.currentValue === requested.id;
+        }
+      }
+      const inputModalities: NonNullable<HarnessModel["inputModalities"]> = ["text"];
+      if (connection.image) inputModalities.push("image");
+      if (connection.audio) inputModalities.push("audio");
       return {
-        models: model ? choicesOf(model).map(({ value, name, description }) => ({ id: value, label: name, description: description ?? undefined, isDefault: value === model.currentValue }))
-          : legacy?.availableModels.map(({ modelId, name, description }) => ({ id: modelId, label: name, description: description ?? undefined, isDefault: modelId === legacy.currentModelId })) ?? [],
-        options: [...controls(options).filter((option) => !model || option.id !== optionId(model)), ...modes],
+        models: models.map((entry) => ({ ...entry, inputModalities, inputModalityScope: "session" })),
+        options: visibleControls(options, profile, legacyModeOf(snapshot)).filter((item) => modelSettingsKnown || !isModelNativeOption(item)),
         commands: "availableCommands" in snapshot ? (snapshot.availableCommands ?? []).flatMap((cmd) => "name" in cmd && typeof cmd.name === "string" ? [{ name: cmd.name, description: cmd.description ?? undefined, kind: "command" as const }] : []) : [],
       };
     } finally {
+      if (sessionId) await connection.deleteProbe?.(sessionId).catch(() => {});
       clearTimeout(timer);
       connection.close();
     }
   }
 
-  function discover(sandbox: SandboxSession, cwd: string) {
-    const cache = probes.get(sandbox) ?? new Map<string, Promise<Probe>>();
+  function discover(sandbox: SandboxSession, cwd: string, model?: string) {
+    const cache = probes.get(sandbox) ?? new Map<string, ProbeEntry>();
     probes.set(sandbox, cache);
-    const existing = cache.get(cwd);
-    if (existing) return existing;
-    const pending = probe(sandbox, cwd);
-    cache.set(cwd, pending);
-    void pending.catch(() => cache.delete(cwd));
+    const key = JSON.stringify([cwd, model]);
+    const existing = cache.get(key);
+    const now = Date.now();
+    if (existing && existing.expires > now) return existing.pending;
+    for (const [cachedKey, entry] of cache) if (entry.expires <= now) cache.delete(cachedKey);
+    if (cache.size >= 24) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    const baseline = model === undefined ? undefined : cache.get(JSON.stringify([cwd, undefined]));
+    const pending = baseline
+      ? baseline.pending.then((report) => report.models.some((item) => item.isDefault && item.id === model) ? report : probe(sandbox, cwd, model))
+      : probe(sandbox, cwd, model);
+    const entry = { pending, expires: now + probeLifetime };
+    cache.set(key, entry);
+    void pending.catch(() => { if (cache.get(key) === entry) cache.delete(key); });
     return pending;
   }
 
@@ -99,7 +177,7 @@ export function createAcpHarness(profile: Profile) {
     let legacyModel: string | undefined;
     let defaultModel: string | undefined;
     let modelOverridden = false;
-    let legacyMode: Extract<NativeOption, { kind: "choice" }> | undefined;
+    let legacyMode: ModeOption | undefined;
     let closed = false;
     let active: ReturnType<typeof turn> | undefined;
     let settling: Promise<void> | undefined;
@@ -107,8 +185,8 @@ export function createAcpHarness(profile: Profile) {
     const applied = new Set<string>();
 
     function publish() {
-      const model = modelOf(config, profile);
-      events.options([...controls(config).filter((option) => !model || option.id !== optionId(model)), ...(legacyMode && !config.some((item) => item.category === "mode") ? [legacyMode] : [])]);
+      const model = modelOf(config, profile)?.currentValue ?? legacyModel;
+      events.options(visibleControls(config, profile, legacyMode), model);
     }
 
     function update(sessionId: string, part: AcpUpdate) {
@@ -125,7 +203,7 @@ export function createAcpHarness(profile: Profile) {
     }
 
     async function open() {
-      const current = await connectAcp(profile, start.sandboxSession, start.sessionWorkDir, {
+      const current = await connect(start.sandboxSession, start.sessionWorkDir, {
         update,
         permission: (request, signal) => request.sessionId === nativeId && active ? active.permission(request, signal) : Promise.resolve(cancelled),
       });
@@ -138,10 +216,7 @@ export function createAcpHarness(profile: Profile) {
         config = setup.configOptions ?? [];
         legacyModel = "models" in setup ? setup.models?.currentModelId : undefined;
         defaultModel ??= modelOf(config, profile)?.currentValue ?? legacyModel;
-        if ("modes" in setup && setup.modes) {
-          legacyMode = { id: "acp-mode", label: "Mode", category: "mode", kind: "choice", value: setup.modes.currentModeId,
-            choices: setup.modes.availableModes.map(({ id, name, description }) => ({ id, label: name, detail: description ?? undefined })) };
-        }
+        legacyMode = legacyModeOf(setup);
         for (const { id, value } of controls(config)) if (!originalValues.has(id)) originalValues.set(id, value);
         if (legacyMode && !originalValues.has(legacyMode.id)) originalValues.set(legacyMode.id, legacyMode.value);
         publish();
@@ -177,8 +252,13 @@ export function createAcpHarness(profile: Profile) {
         if (nextModel && nextModel !== (model?.currentValue ?? legacyModel)) {
           if (model) await setOption(optionId(model), nextModel);
           else {
-            await current.setLegacyModel(sessionId, nextModel);
+            const changed = await current.setLegacyModel(sessionId, nextModel);
+            if (changed?.configOptions) config = changed.configOptions;
             legacyModel = nextModel;
+          }
+          for (const descriptor of controls(config).filter(isModelNativeOption)) {
+            originalValues.set(descriptor.id, descriptor.value);
+            applied.delete(descriptor.id);
           }
         }
         modelOverridden = options.model !== undefined;
@@ -202,7 +282,13 @@ export function createAcpHarness(profile: Profile) {
             config = (await current.setCustomOption(sessionId, id, type, value)).configOptions;
             publish();
           } : undefined,
-          setLegacyModel: (modelId) => current.setLegacyModel(sessionId, modelId), extension: current.extension,
+          async setLegacyModel(modelId) {
+            const changed = await current.setLegacyModel(sessionId, modelId);
+            if (changed?.configOptions) config = changed.configOptions;
+            legacyModel = modelId;
+            publish();
+          },
+          extension: current.extension,
         }, options);
         publish();
         const content = promptContent(options.prompt);
@@ -251,14 +337,14 @@ export function createAcpHarness(profile: Profile) {
     supportsSessionApprovals: false,
     lifecycleStateSchema,
     options: profile.options,
-    discoverOptions: async (sandbox, cwd) => (await discover(sandbox, cwd)).options.filter(({ id }) => !profile.options?.some((option) => option.id === id)),
+    discoverOptions: async (sandbox, cwd, model) => (await discover(sandbox, cwd, model)).options.filter(({ id }) => !profile.options?.some((option) => option.id === id)),
     models: async (sandbox, cwd) => cwd ? (await discover(sandbox, cwd)).models : [],
     commands: async (sandbox, cwd) => (await discover(sandbox, cwd)).commands,
     async health(sandbox, cwd) {
       if (!cwd) return { installed: false, message: profile.install };
       probes.delete(sandbox);
       try {
-        const connection = await connectAcp(profile, sandbox, cwd, { update() {}, permission: async () => cancelled });
+        const connection = await connect(sandbox, cwd, { update() {}, permission: async () => cancelled });
         connection.close();
         return { installed: true, version: connection.initial?.version, message: `ACP v${connection.version}` };
       } catch (error) {
@@ -361,6 +447,10 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile) {
     },
     permission(request: AcpPermission, signal: AbortSignal): Promise<ApprovalOutcome> {
       if (run.ended || signal.aborted) return Promise.resolve(cancelled);
+      // ACP's "always" choices may persist past this session.
+      const allow = request.options.find(({ kind }) => kind === "allow_once");
+      const deny = request.options.find(({ kind }) => kind === "reject_once");
+      if (!allow && !deny) return Promise.resolve(cancelled);
       const subject = "subject" in request ? request.subject : undefined;
       const tool = "toolCall" in request ? request.toolCall : subject?.type === "tool_call" && isRecord(subject.toolCall) && typeof subject.toolCall.toolCallId === "string" ? subject.toolCall as AcpTool : undefined;
       const id = crypto.randomUUID();
@@ -370,15 +460,17 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile) {
       const settleApproval = (decision?: { approved: boolean }) => {
         pending.delete(id);
         signal.removeEventListener("abort", abort);
-        // ACP allow_always may persist beyond this session.
-        const choice = decision && request.options.find(({ kind }) => kind === (decision.approved ? "allow_once" : "reject_once"));
+        const choice = decision && (decision.approved ? allow : deny);
         answer.resolve(choice ? { outcome: { outcome: "selected", optionId: choice.optionId } } : cancelled);
         if (!tool) call({ ...item, status: choice && decision?.approved ? "completed" : "failed" });
       };
       const abort = () => settleApproval();
       signal.addEventListener("abort", abort, { once: true });
       pending.set(id, settleApproval);
-      run.emit({ type: "tool-approval-request", approvalId: id, toolCallId: item.toolCallId });
+      run.emit({
+        type: "tool-approval-request", approvalId: id, toolCallId: item.toolCallId,
+        providerMetadata: approvalMetadata(allow ? ["allow", "deny"] : ["deny"], !deny),
+      });
       return answer.promise;
     },
     async approve({ approvalId, approved }: { approvalId: string; approved: boolean }) {

@@ -11,6 +11,8 @@ export const queries = defineQueries({
   harnessHealth: query(async ({ refetching }, host: Host, agent: Agent) => (await host.health(refetching, true, agent))[agent], { stale: Infinity, keep: healthSchema.optional() }),
   /** What new sessions start with on the host (Settings); `setDefaults` invalidates it and `workspaceDefaults`. */
   harnessOptions: query((_, host: Host, agent: Agent) => host.harnessOptions(agent)),
+  composerOptions: query((_, host: Host, agent: Agent, workspace: string, model: string, session: string) =>
+    host.harnessOptions(agent, { workspace, model: model || undefined, session: session || undefined }), { keepFor: 0 }),
   defaults: query((_, host: Host) => host.defaults()),
   /** What a new session in `workspace` starts with. */
   workspaceDefaults: query((_, host: Host, workspace: string) => host.workspaceDefaults(workspace)),
@@ -18,4 +20,8 @@ export const queries = defineQueries({
   file: query((_, host: Host, path: string) => host.readFile(path)),
   /** `workspace`'s uncommitted changes. */
   changes: query((_, host: Host, workspace: string) => host.changes(workspace)),
+  /** Per-session totals fetched only while the usage dialog is open. */
+  usage: query(async (_, host: Host, session: string) => host.usage?.(session), { keepFor: 0 }),
+  usageOverview: query(async (_, host: Host, fromDay: number, toDay: number, harness: string, model: string) =>
+    host.usageOverview?.({ fromDay, toDay, harness: harness || undefined, model: model || undefined }), { keepFor: 0 }),
 });

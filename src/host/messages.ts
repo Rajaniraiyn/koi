@@ -35,7 +35,7 @@ const claudeModelUsage = z.object({
 
 export const providerMetadataSchema = z.object({
   "claude-code": z.object({
-    sessionId: z.string(), costUsd: z.number(), durationMs: z.number(), numTurns: z.number(),
+    sessionId: z.string(), costUsd: z.number(), sessionCostUsd: z.number(), durationMs: z.number(), numTurns: z.number(),
     modelId: z.string(),
     sessionModelUsage: z.record(z.string(), claudeModelUsage),
   }).partial().catchall(z.json()).optional(),
@@ -45,6 +45,8 @@ export const providerMetadataSchema = z.object({
 export const metadataSchema = z.object({
   /** A prompt's: when the host took it (ms since the epoch, host clock). */
   createdAt: z.number().optional(),
+  /** A reply's completion time on the host clock. */
+  completedAt: z.number().optional(),
   /** A reply's harness and model for this turn, independent of later session settings. */
   harness: z.string().optional(),
   model: z.string().optional(),

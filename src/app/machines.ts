@@ -6,6 +6,7 @@ import { pairingDialog } from "./nav";
 import { createHost, type Host } from "../host";
 import { parsePairingLink } from "../host/pairing";
 import { thisHost } from "../host/storage";
+import { availableSessionStore } from "../host/session-store";
 import { messageOf } from "../lib/errors";
 import { deviceName, hostsAgents, inPage } from "../lib/traits";
 import { sshTargets as configuredTargets } from "../ssh/config";
@@ -21,7 +22,7 @@ const thisName = () => `${homedir().split("/").pop()} on ${deviceName}`;
 
 const anotherHere = hostsAgents && LanServer.running(process.dataDir) !== null;
 
-export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName()) : undefined;
+export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName(), undefined, undefined, availableSessionStore(thisHost)) : undefined;
 
 const own = local ? listen(local) : undefined;
 
@@ -50,7 +51,7 @@ const registry = createRegistry({
         return { channel: await lanRoute(`127.0.0.1:${rendezvous.port}`), secret: rendezvous.secret };
       },
     }),
-    ssh: sshTransport(),
+    ssh: sshTransport({ storage: availableSessionStore }),
   },
   online: () => network().online,
 });

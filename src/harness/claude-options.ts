@@ -2,6 +2,37 @@
 import type { HarnessV1CallWarning } from "@ai-sdk/harness";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { unsupportedSetting } from "./define";
+import type { SandboxSession } from "./sandbox";
+import { apiBaseURLSchema, type HarnessOption, type HarnessOptions } from "./settings";
+
+type NativeSettings = Exclude<Options["settings"], string | undefined>;
+
+export const claudeFeatureOptions = [
+  { id: "appConnectors", label: "App connectors", detail: "Allow Claude Code to discover supported claude.ai connectors." },
+  { id: "artifacts", label: "Artifacts", detail: "Allow Claude Code to publish artifacts when the account supports them." },
+].map((option): HarnessOption => ({ ...option, kind: "switch", default: false, refreshCatalog: true }));
+
+export function claudeLaunchOptions(options?: HarnessOptions) {
+  return {
+    baseURL: apiBaseURLSchema.optional().parse(options?.apiBaseURL),
+    appConnectors: options?.appConnectors === true,
+    artifacts: options?.artifacts === true,
+  };
+}
+
+export async function launchSettings(sandbox: SandboxSession, settings: Options["settings"], cwd: string | undefined, launch: ReturnType<typeof claudeLaunchOptions>): Promise<NativeSettings> {
+  const source = typeof settings === "string" && !settings.trimStart().startsWith("{")
+    ? await sandbox.readTextFile({ path: cwd && !/^([a-z]:)?[\\/]/i.test(settings) ? `${cwd}/${settings}` : settings }) : settings;
+  if (source === null) throw new Error("Could not read the Claude Code settings file.");
+  const config = typeof source === "string" ? JSON.parse(source) as NativeSettings : source;
+  return {
+    ...config,
+    ...(!launch.appConnectors && { disableClaudeAiConnectors: true }),
+    // Keep the legacy key for Claude Code versions that only read disableArtifact.
+    ...(!launch.artifacts && { enableArtifact: false, disableArtifact: true }),
+    ...(launch.baseURL ? { env: { ...config?.env, ANTHROPIC_BASE_URL: launch.baseURL } } : {}),
+  };
+}
 
 /** What an Agent SDK option becomes: CLI flags, none (`passed`), or `unsupported` (a Node SDK setting a sandboxed CLI cannot take). */
 type Route<K extends keyof Options> = (value: NonNullable<Options[K]>) => string[] | "unsupported";

@@ -3,7 +3,7 @@ import { generateId, type ChatStatus } from "ai";
 import { signal } from "nsh";
 import type { System } from "./system";
 import { type Agent, agents, isAgent, type RegisteredHarnesses } from "./agents";
-import { effortSchema, optionSchema, type Effort, type HarnessOptions, type NativeOption, type OptionValue } from "../harness/settings";
+import { compatibleEffort, effortSchema, isModelNativeOption, optionSchema, withNativeValue, type Effort, type HarnessOptions, type NativeOption, type OptionValue } from "../harness/settings";
 import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
@@ -11,7 +11,10 @@ import { type Attachment, attachmentParts, inlineImage, sessionAttachments } fro
 import type { AgentMessage } from "./messages";
 import { plainLine, titleOf } from "./title";
 import { harnessTransport } from "./transport";
+import { sessionTools } from "./tools";
 import type { ApprovalDecision } from "../harness";
+import type { createCatalog } from "./catalog";
+import type { HistoryPage, NativeResume, SessionStorage } from "./session-store";
 
 export type SessionInfo = {
   id: string;
@@ -21,6 +24,8 @@ export type SessionInfo = {
   title: string;
   status: ChatStatus;
   waiting: boolean;
+  /** Allows session actions to check for a transcript without loading it. */
+  hasMessages?: boolean;
   /** The model its turns use; none: the agent's default. */
   model?: string;
   effort?: Effort;
@@ -51,55 +56,237 @@ export const busy = (status: ChatStatus) => status === "submitted" || status ===
 
 export type ConfirmedSelection = { agent: Agent; model: string | null };
 
-export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">) {
+type Entry = {
+  chat: Chat;
+  transport: ReturnType<typeof harnessTransport>;
+  start: number;
+  before: ReturnType<typeof signal<number | undefined>>;
+  saved: AgentMessage[];
+  descriptor?: SessionInfo;
+  savedError?: string;
+  savedResume?: NativeResume;
+  savedOverrides?: HarnessOptions;
+  writes: Promise<void>;
+  timer?: ReturnType<typeof setTimeout>;
+  loading?: Promise<void>;
+  hydrated: boolean;
+  evicting?: boolean;
+};
+
+const checkpointDelay = 350;
+const recentMessages = 48;
+
+/** Native tools from an interrupted process can't accept another approval. */
+function settleApprovals(message: AgentMessage): AgentMessage {
+  const pending = message.parts.some((part) => "state" in part && (part.state === "approval-requested" || part.state === "approval-responded"));
+  if (!pending) return message;
+  return { ...message, parts: message.parts.map((part) => {
+    if (!("state" in part) || (part.state !== "approval-requested" && part.state !== "approval-responded")) return part;
+    const { approval: _approval, ...tool } = part;
+    return { ...tool, state: "output-error", errorText: "The host stopped before this tool finished." };
+  }) };
+}
+
+export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">) {
   const { sandbox } = system;
   const list = signal<SessionInfo[]>([]);
-  const chats = new Map<string, { chat: Chat; transport: ReturnType<typeof harnessTransport> }>();
+  const chats = new Map<string, Entry>();
+  const runtimes = new Map<string, Entry["transport"]>();
+  const readers = new Map<string, number>();
+  const managed = new Set<string>();
   const overrides = new Map<string, HarnessOptions>();
+  const restored = new Map<string, string | undefined>();
+  const resumes = new Map<string, NativeResume>();
+  const removing = new Set<string>();
   const ends = new Set<(id: string, status: ChatStatus) => void>();
   const info = (id: string) => list().find((session) => session.id === id);
-  const open = (id: string) => {
-    const entry = chats.get(id);
-    if (!entry) throw new Error(`No session ${id}`);
-    return entry;
+  const sessionOptions = async (session: SessionInfo) => {
+    if (session.nativeOptions) return session.nativeOptions;
+    const fields = await catalog.options(session.agent, session.workspace, session.model);
+    const configured = defaults.of(session.workspace).agents[session.agent]?.options;
+    const chosen = overrides.get(session.id);
+    return fields.map((option) => withNativeValue(option, chosen?.[option.id] ?? configured?.[option.id]));
   };
   const set = (id: string, change: Partial<SessionInfo>) => {
     list.update((all) => all.map((session) => (session.id === id ? { ...session, ...change } : session)));
     events.tell({ type: "lists" });
+    checkpoint(id);
   };
   const remember = (id: string) => {
     const session = info(id);
     if (session) defaults.remember(session);
   };
 
-  function start(id: string, workspace: string, agent: Agent) {
-    const transport = harnessTransport(harnesses[agent].harness, { sandboxSession: sandbox, sessionWorkDir: workspace }, {
+  const ready = storage ? Promise.all([storage.list(), storage.queue.list()]).then(([rows, queues]) => {
+    for (const { info, resume, overrides: options, error } of rows) {
+      if (resume) resumes.set(info.id, resume);
+      if (options) overrides.set(info.id, options);
+      restored.set(info.id, error);
+    }
+    list.set(rows.map(({ info }) => ({ ...info, queue: queues.get(info.id) ?? [] })));
+    events.tell({ type: "lists" });
+  }) : Promise.resolve();
+  void ready.catch((error) => console.error("Could not load sessions:", error));
+
+  function open(id: string): Entry {
+    const session = info(id);
+    if (!session) throw new Error(`No session ${id}`);
+    return chats.get(id) ?? start(id, session.workspace, session.agent);
+  }
+
+  function load(id: string, entry: Entry) {
+    if (entry.hydrated) return Promise.resolve();
+    return entry.loading ??= storage!.page(id).then(({ start, messages, before }) => {
+      const error = restored.get(id);
+      const shown = messages.map(settleApprovals);
+      entry.start = start;
+      entry.saved = shown;
+      entry.chat.restore(shown, error ? new Error(error) : undefined);
+      entry.before.set(before);
+      entry.hydrated = true;
+      restored.delete(id);
+    }).finally(() => { entry.loading = undefined; });
+  }
+
+  async function prepare(id: string) {
+    await ready;
+    if (removing.has(id)) throw new Error(`Session ${id} is being removed`);
+    await load(id, open(id));
+  }
+
+  async function evict(id: string) {
+    const entry = chats.get(id);
+    if (!storage || !managed.has(id) || readers.has(id) || !entry || entry.evicting || busy(entry.chat.status) || entry.transport.running() || removing.has(id)) return;
+    entry.evicting = true;
+    try {
+      await entry.loading;
+      if (entry.hydrated) await flush(id);
+      if (readers.has(id) || chats.get(id) !== entry || busy(entry.chat.status) || entry.transport.running() || removing.has(id)) return;
+      if (entry.hydrated && (entry.chat.messages !== entry.saved || entry.timer !== undefined)) return;
+      // Retain the native runtime's continuation and cache while freeing the SDK chat and transcript.
+      entry.transport.releaseTurn();
+      if (entry.hydrated || !restored.has(id)) restored.set(id, entry.chat.error?.message);
+      chats.delete(id);
+    } catch (error) {
+      console.error("Could not unload session history:", error);
+    } finally {
+      entry.evicting = false;
+    }
+  }
+
+  function pin(id: string) {
+    readers.set(id, (readers.get(id) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (readers.get(id) ?? 1) - 1;
+      if (remaining > 0) readers.set(id, remaining);
+      else {
+        readers.delete(id);
+        void evict(id);
+      }
+    };
+  }
+
+  async function withSession<T>(id: string, action: () => T | Promise<T>) {
+    const release = pin(id);
+    try {
+      await prepare(id);
+      return await action();
+    } finally {
+      release();
+    }
+  }
+
+  /** Only the changed suffix is serialized. A retry can replace the prompt and truncate its old reply atomically. */
+  function flush(id: string): Promise<void> {
+    const entry = chats.get(id);
+    if (!storage || !entry?.hydrated || removing.has(id)) return Promise.resolve();
+    if (entry.timer !== undefined) clearTimeout(entry.timer);
+    entry.timer = undefined;
+    entry.writes = entry.writes.catch(() => {}).then(async () => {
+      const session = info(id);
+      if (!session || removing.has(id)) return;
+      const messages = entry.chat.messages;
+      const resume = resumes.get(id);
+      const options = overrides.get(id);
+      const error = entry.chat.error?.message;
+      if (messages === entry.saved && session === entry.descriptor && resume === entry.savedResume && options === entry.savedOverrides && error === entry.savedError) return;
+      let first = Math.min(messages.length, entry.saved.length);
+      // The SDK only edits a trailing reply or truncates to the last user prompt on retry.
+      while (first > 0 && messages[first - 1] !== entry.saved[first - 1]) first--;
+      const truncateFrom = messages.length < entry.saved.length ? entry.start + messages.length : undefined;
+      await storage.save(session, resume, options, error, messages.slice(first), entry.start + first, truncateFrom);
+      entry.saved = messages;
+      entry.descriptor = session;
+      entry.savedResume = resume;
+      entry.savedOverrides = options;
+      entry.savedError = error;
+    });
+    return entry.writes;
+  }
+
+  function checkpoint(id: string) {
+    const entry = chats.get(id);
+    if (!storage || !entry?.hydrated || removing.has(id) || entry.timer !== undefined) return;
+    entry.timer = setTimeout(() => void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save session:", error)), checkpointDelay);
+  }
+
+  function runtimeFor(id: string, workspace: string, agent: Agent) {
+    const existing = runtimes.get(id);
+    if (existing) return existing;
+    const transport = harnessTransport(harnesses[agent].harness, { sandboxSession: sandbox, sessionWorkDir: workspace, resumeFrom: resumes.get(id) }, {
+      tools: sessionTools(workspace),
       attachments: sessionAttachments(system),
       settings: () => {
         const session = info(id);
         if (!session) return {};
         return {
-          harnessId: session.agent, model: session.model, permissionMode: session.permissionMode, effort: session.effort,
+          harnessId: session.agent, model: session.model, permissionMode: session.permissionMode,
+          effort: compatibleEffort(session.effort, catalog.knownModel(session.agent, session.model)?.effortLevels),
           options: { ...defaults.of().agents[session.agent].options, ...overrides.get(id) },
         };
       },
-      onOptions: (nativeOptions) => {
-        if (JSON.stringify(info(id)?.nativeOptions) !== JSON.stringify(nativeOptions)) set(id, { nativeOptions });
+      onOptions: (nativeOptions, { requestedModel, nativeModel }) => {
+        const session = info(id);
+        if (!session || session.model !== requestedModel || (session.model && nativeModel && session.model !== nativeModel)) return;
+        if (JSON.stringify(session.nativeOptions) !== JSON.stringify(nativeOptions)) set(id, { nativeOptions });
       },
       onTitle: (title) => set(id, { title: plainLine(title) || title }),
       onTurn: () => events.tell({ type: "turn", session: id }),
-    });
+      onAuthentication: (failure) => {
+        const session = info(id);
+        if (session) catalog.authentication(session.agent, failure);
+      },
+      beforeSend: storage && (() => flush(id)),
+      onResumeState: storage && ((state) => { resumes.set(id, state); checkpoint(id); }),
+    }, restored.has(id));
+    runtimes.set(id, transport);
+    return transport;
+  }
+
+  function start(id: string, workspace: string, agent: Agent): Entry {
+    const transport = runtimeFor(id, workspace, agent);
     const chat: Chat = new Chat(id, transport, () => {
       const session = info(id);
-      if (!session) return;
+      if (!session || !entry.hydrated || removing.has(id)) return;
+      if (session.hasMessages === false && chat.messages.length) set(id, { hasMessages: true });
       if (chat.status !== session.status) {
         set(id, { status: chat.status, updated: Date.now() });
-        if (busy(session.status) && !busy(chat.status)) ends.forEach((listener) => listener(id, chat.status));
+        if (busy(session.status) && !busy(chat.status)) {
+          transport.releaseTurn();
+          ends.forEach((listener) => listener(id, chat.status));
+          void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save the finished turn:", error));
+        }
       }
       const waiting = waitingIn(chat.messages);
       if (waiting !== session.waiting) set(id, { waiting });
+      checkpoint(id);
     });
-    chats.set(id, { chat, transport });
+    const entry: Entry = { chat, transport, start: 0, before: signal<number>(), saved: [], writes: Promise.resolve(), hydrated: !restored.has(id) };
+    chats.set(id, entry);
+    return entry;
   }
 
   function select(id: string, agent?: Agent, model?: string | null, confirmed?: ConfirmedSelection) {
@@ -120,15 +307,52 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     if (switching) {
       transport.changeHarness(harnesses[agent].harness, started);
       overrides.delete(id);
+      resumes.delete(id);
+    } else if (next !== session.model) {
+      const kept = overrides.get(id);
+      const fields = session.nativeOptions ?? [];
+      if (kept) {
+        const retained = { ...kept };
+        for (const field of fields) {
+          if (isModelNativeOption(field)) delete retained[field.id];
+        }
+        overrides.set(id, retained);
+      }
     }
     set(id, { agent, model: next, nativeOptions: undefined, permissionMode: switching ? target.permissionMode : session.permissionMode });
     remember(id);
+  }
+
+  function outgoing(id: string, text: string, files: Attachment[], message?: string) {
+    const now = Date.now();
+    const chat = open(id).chat;
+    const title = chat.messages.length ? undefined : titleOf(text) || (files.every((file) => inlineImage(file.mediaType)) ? "Image" : files[0]?.name || "Attachment");
+    const metadata = { createdAt: now };
+    const parts = [...attachmentParts(files), ...(text ? [{ type: "text" as const, text }] : [])];
+    return { now, title, message: { id: message ?? generateId(), role: "user" as const, parts, metadata } };
+  }
+
+  function launch(id: string, { now, title, message }: ReturnType<typeof outgoing>) {
+    const { chat } = open(id);
+    set(id, title ? { title, updated: now } : { updated: now });
+    remember(id);
+    // The SDK appends the supplied message id before opening its transport.
+    void chat.sendMessage(message);
   }
 
   return {
     list,
     info,
     set,
+    ready,
+    prepare,
+    withSession,
+    retainChat(id: string) {
+      if (!storage) return () => {};
+      managed.add(id);
+      return pin(id);
+    },
+    flush,
     /** Calls `listener` when a turn ends (finished, failed or stopped) with its status. */
     onEnd(listener: (id: string, status: ChatStatus) => void) {
       ends.add(listener);
@@ -138,28 +362,48 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       const { agent, agents, effort } = defaults.of(workspace);
       start(id, workspace, agent);
       const { model, permissionMode } = agents[agent];
-      list.update((all) => [{ id, workspace, agent, model, effort, title: "New session", status: "ready", waiting: false, permissionMode, updated: Date.now(), queue: [] }, ...all]);
+      list.update((all) => [{ id, workspace, agent, model, effort, title: "New session", status: "ready", waiting: false, hasMessages: false, permissionMode, updated: Date.now(), queue: [] }, ...all]);
       events.tell({ type: "lists" });
       return id;
     },
-    remove(id: string) {
-      chats.get(id)?.transport.close();
-      chats.delete(id);
-      overrides.delete(id);
-      list.update((all) => all.filter((session) => session.id !== id));
-      events.tell({ type: "lists" });
+    async remove(id: string) {
+      await ready;
+      if (removing.has(id)) return;
+      const entry = chats.get(id);
+      removing.add(id);
+      try {
+        clearTimeout(entry?.timer);
+        if (entry) entry.timer = undefined;
+        await entry?.writes.catch(() => {});
+        await storage?.remove(id);
+        runtimes.get(id)?.close();
+        runtimes.delete(id);
+        chats.delete(id);
+        managed.delete(id);
+        restored.delete(id);
+        resumes.delete(id);
+        overrides.delete(id);
+        list.update((all) => all.filter((session) => session.id !== id));
+        events.tell({ type: "lists" });
+      } finally {
+        removing.delete(id);
+      }
     },
     select,
-    setHarnessOption(id: string, key: string, value: OptionValue) {
+    sessionOptions,
+    async setHarnessOption(id: string, key: string, value: OptionValue) {
+      const before = info(id);
+      if (!before) throw new Error("No session " + id);
+      const discovered = await sessionOptions(before);
       const session = info(id);
-      const field = session?.nativeOptions?.find((option) => option.id === key);
-      if (!session || !field) throw new Error("The harness no longer offers this option.");
+      if (!session || session.agent !== before.agent || session.model !== before.model) throw new Error("The session's model changed.");
+      const available = session.nativeOptions ?? discovered;
+      const field = available.find((option) => option.id === key);
+      if (!field) throw new Error("The harness no longer offers this option.");
       const next = optionSchema(field).parse(value);
       overrides.set(id, { ...overrides.get(id), [key]: next });
       // Runtime snapshots replace these values once the next turn starts.
-      const nativeOptions = session.nativeOptions?.map((option) => option.id !== key ? option
-        : option.kind === "switch" && typeof next === "boolean" ? { ...option, value: next }
-        : option.kind === "choice" && typeof next === "string" ? { ...option, value: next } : option);
+      const nativeOptions = available.map((option) => option.id === key ? withNativeValue(option, next) : option);
       set(id, { nativeOptions });
     },
     setEffort(id: string, value: Effort) {
@@ -179,17 +423,50 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     },
     /** Starts a turn, stamped by the host's clock so every view counts from the same time. */
     begin(id: string, text: string, files: Attachment[]) {
-      const { chat } = open(id);
-      const now = Date.now();
-      set(id, chat.messages.length ? { updated: now } : { title: titleOf(text) || (files.every((file) => inlineImage(file.mediaType)) ? "Image" : files[0]?.name || "Attachment"), updated: now });
-      remember(id);
-      // Given as parts, the message starts its turn at once, so a prompt right after it steers that turn.
-      void chat.sendMessage({ parts: [...attachmentParts(files), ...(text ? [{ type: "text" as const, text }] : [])], metadata: { createdAt: now } });
+      launch(id, outgoing(id, text, files));
+    },
+    /** Commit the outgoing prompt and remove the queue row before asking its harness to run. */
+    async claimFollowUp(id: string, prompt: QueuedPrompt, files: Attachment[]) {
+      const entry = open(id);
+      const claimed = () => {
+        const queue = info(id)?.queue ?? [];
+        set(id, { queue: queue.filter((row) => row.id !== prompt.id) });
+      };
+      if (!storage) {
+        claimed();
+        launch(id, outgoing(id, prompt.text, files, prompt.id));
+        return;
+      }
+      const turn = outgoing(id, prompt.text, files, prompt.id);
+      const write = flush(id).then(async () => {
+        const session = info(id);
+        if (!session || removing.has(id) || busy(entry.chat.status) || entry.transport.running()) throw new Error("The session changed before the queued prompt could start.");
+        const descriptor = { ...session, title: turn.title ?? session.title, hasMessages: true, status: "submitted" as const, updated: turn.now };
+        await storage.queue.claim(descriptor, resumes.get(id), overrides.get(id), turn.message, entry.start + entry.chat.messages.length);
+        entry.saved = [...entry.saved, turn.message];
+        if (removing.has(id)) return;
+        claimed();
+        launch(id, turn);
+      });
+      entry.writes = write;
+      await write;
     },
     /** Retry: resubmits the last user message by id (stamped now), dropping its reply. */
-    regenerate(id: string) {
-      const { chat } = open(id);
-      const prompt = chat.messages.findLast((message) => message.role === "user");
+    async regenerate(id: string) {
+      const entry = open(id);
+      const { chat } = entry;
+      let prompt = chat.messages.findLast((message) => message.role === "user");
+      // A large reply can fill the first history page on its own.
+      while (!prompt && storage && entry.before() !== undefined) {
+        const older = await storage.page(id, entry.before());
+        if (busy(chat.status) || removing.has(id) || !info(id)) throw new Error("The session changed while finding the last prompt");
+        entry.start = older.start;
+        const messages = older.messages.map(settleApprovals);
+        entry.saved = [...messages, ...entry.saved];
+        chat.messages = [...messages, ...chat.messages];
+        entry.before.set(older.before);
+        prompt = older.messages.findLast((message) => message.role === "user");
+      }
       if (!prompt) throw new Error("There is no prompt to retry");
       const now = Date.now();
       set(id, { updated: now });
@@ -197,20 +474,34 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     },
     /** Whether a turn is live: steerable, its approvals answerable. */
     running: (id: string) => open(id).transport.running(),
-    busy: (id: string) => busy(open(id).chat.status),
+    busy: (id: string) => removing.has(id) || busy(open(id).chat.status),
     /** Adds `text` to the running turn; false when it cannot take it. */
-    async steer(id: string, text: string) {
-      const steered = await open(id).transport.steer(text);
+    async steer(id: string, text: string, settled?: (delivered: boolean) => void) {
+      const steered = await open(id).transport.steer(text, settled);
       if (steered) set(id, { updated: Date.now() });
       return steered;
     },
     stop: (id: string) => open(id).chat.stop(),
     approve: (id: string, approvalId: string, decision: ApprovalDecision) => open(id).transport.approve(approvalId, decision),
-    chat: (id: string): ChatView => open(id).chat,
+    chat(id: string): ChatView {
+      const entry = open(id);
+      if (!entry.hydrated && !entry.loading && !entry.chat.error) void load(id, entry).catch((error) => entry.chat.restore([], new Error(String(error))));
+      return entry.chat;
+    },
+    historyBefore: (id: string) => chats.get(id)?.before(),
+    async history(id: string, before?: number): Promise<HistoryPage> {
+      await ready;
+      if (!info(id) || removing.has(id)) throw new Error(`No session ${id}`);
+      if (!storage) return { messages: [] };
+      const page = await storage.page(id, before);
+      return { messages: page.messages.map(settleApprovals), before: page.before };
+    },
     /** The messages, the running turn's chunks from its start, and why the last turn failed, for a mirror to resume from. */
-    resume(id: string) {
-      const { chat, transport } = open(id);
-      return { messages: chat.messages, stream: transport.replay(), error: chat.error?.message };
+    async resume(id: string) {
+      await prepare(id);
+      const { chat, transport, saved, start, before } = open(id);
+      const offset = storage ? Math.min(Math.max(0, chat.messages.length - recentMessages), saved.length) : 0;
+      return { messages: chat.messages.slice(offset), before: offset ? start + offset : before(), stream: transport.replay(), error: chat.error?.message };
     },
   };
 }

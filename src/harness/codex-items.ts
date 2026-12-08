@@ -65,6 +65,8 @@ export function asTool(item: ThreadItem) {
     case "commandExecution": return { ...nameTool("shell"), input: { command: item.command, cwd: item.cwd, commandActions: item.commandActions } };
     case "fileChange": return { ...nameTool("fileChange"), input: { changes: item.changes } };
     case "webSearch": return { ...nameTool("web_search"), input: { query: item.query, action: item.action } };
+    case "imageView": return { ...nameTool("imageView"), input: { path: item.path } };
+    case "imageGeneration": return { ...nameTool("imageGeneration"), input: {} };
     case "mcpToolCall": return { ...nameTool(`mcp__${item.server}__${item.tool}`), input: item.arguments };
     case "dynamicToolCall": return { ...nameTool(item.tool), input: item.arguments };
   }
@@ -100,6 +102,15 @@ export function toolResult(item: ThreadItem): { result: NonNullable<JSONValue>; 
       return item.status === "failed" ? error("The patch did not apply") : ok({ status: item.status });
     case "webSearch":
       return ok({ action: item.action, results: item.results });
+    case "imageView":
+      return ok({ path: item.path });
+    case "imageGeneration":
+      if (item.failure?.type === "usageLimitExceeded") return error("Image generation usage limit reached");
+      if (item.status === "failed") return error("Image generation failed");
+      return ok({ revisedPrompt: item.revisedPrompt, generationId: item.generationId,
+        ...(item.savedPath === undefined ? {} : { savedPath: item.savedPath }),
+        ...("fileId" in item ? { fileId: item.fileId } : {}),
+      });
     // An MCP tool's content blocks, as the model reads them (else its structured content).
     case "mcpToolCall":
       if (item.status === "failed" || item.error) return error(item.error?.message || "The tool failed");

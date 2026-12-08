@@ -2,6 +2,7 @@
 // whose system is that machine. The harnesses run here and only see a sandbox.
 import { z } from "zod";
 import { createHost } from "../host";
+import type { SessionStorage } from "../host/session-store";
 import { agents, type Harnesses } from "../host/agents";
 import { parseJson } from "../lib/json";
 import { hostsAgents } from "../lib/traits";
@@ -116,7 +117,12 @@ export async function probeKoi(target: string, options: LinkOptions = {}): Promi
  * `reach` by the registry): what the host's Retry calls, so the registry's own retry (backoff, state) runs; without it
  * Retry reopens the link itself. `reconnect` takes an optional `signIn`, for a sign-in after the link was lost.
  */
-export function sshTransport({ ssh, harnesses = agents, controlDir }: { ssh?: SshCommand; harnesses?: Harnesses; controlDir?: string } = {}) {
+export function sshTransport({ ssh, harnesses = agents, controlDir, storage }: {
+  ssh?: SshCommand;
+  harnesses?: Harnesses;
+  controlDir?: string;
+  storage?: (machine: string) => SessionStorage | undefined;
+} = {}) {
   return {
     available: hostsAgents,
     async reach(machine, { signIn, retry }: ReachOptions & { retry?(): void } = {}) {
@@ -128,7 +134,8 @@ export function sshTransport({ ssh, harnesses = agents, controlDir }: { ssh?: Ss
       // No `signIn`: the registry's retries ask nothing (BatchMode) and may fail with `SignInRequired`; the user's
       // Sign in passes one, and the same host carries on over the link it reopens.
       const reconnect = (options?: Pick<ReachOptions, "signIn">) => link.reopen(options);
-      const host = createHost(machine.id, machine.name, harnesses, system);
+      // A plain SSH target runs the harness remotely. This Koi owns its transcript.
+      const host = createHost(machine.id, machine.name, harnesses, system, storage?.(machine.id));
       return {
         host: {
           ...host,

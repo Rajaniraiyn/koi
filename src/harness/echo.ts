@@ -12,7 +12,7 @@ import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { ClaudeCodeFinishMetadata } from "./claude-code";
 import { toolResult as codexResult } from "./codex-items";
 import { codexTools } from "./codex-tools";
-import { defineHarness, type Emit, finishTurn, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
+import { defineHarness, type Emit, finishTurn, type HarnessModel, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
 const echoUsage: LanguageModelV4Usage = {
@@ -87,7 +87,7 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
     state: () => ({}),
     close() {},
   };
-}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, permissionModes: claudePermissionModes, commands: async () => echoCommands });
+}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, permissionModes: claudePermissionModes, commands: async () => echoCommands });
 
 /** The slash commands every echo lists: one of each kind. */
 export const echoCommands: SlashCommand[] = [
@@ -150,9 +150,14 @@ const tools: HarnessV1StreamPart[] = [
 ];
 
 /** Each agent's echo, listing models shaped like the real ones (an older version of a family among them). */
-const listing = (models: { id: string; label: string; isDefault?: boolean }[]): typeof echo => ({ ...echo, models: async () => models });
+const listing = (models: HarnessModel[]): typeof echo => ({ ...echo, models: async () => models });
 export const echoHarnesses = {
-  "claude-code": { harness: listing([{ id: "default", label: "Default (recommended)" }, { id: "opus", label: "Opus 5.5" }, { id: "sonnet", label: "Sonnet 5.5" }, { id: "claude-opus-4-7", label: "Opus 4.7" }]) },
+  "claude-code": { harness: listing([
+    { id: "default", label: "Default (recommended)" },
+    { id: "opus", label: "Opus 5.5", isDefault: true, effortLevels: ["low", "medium", "high"] },
+    { id: "sonnet", label: "Sonnet 5.5", effortLevels: ["low"] },
+    { id: "claude-opus-4-7", label: "Opus 4.7" },
+  ]) },
   codex: { harness: listing([{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true }, { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" }, { id: "gpt-6-sol", label: "GPT-6-Sol" }]) },
 };
 

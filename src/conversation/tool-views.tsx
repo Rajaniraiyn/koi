@@ -1,5 +1,5 @@
 // One `views` entry per tool; a new builtin tool fails `bun check` until it has one.
-import { Bot, FilePen, FileSearch, FileText, Globe, ListTodo, MessageCircleQuestion, Plug, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
+import { Bot, FilePen, FileSearch, FileText, Globe, Image, ListTodo, MessageCircleQuestion, Plug, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
 import { View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import type { ToolPart } from "../host/messages";
@@ -66,6 +66,13 @@ const views: Views = {
     if (part.state !== "output-available") return { icon: Globe, title };
     const { code, codeText, result } = part.output;
     return { icon: Globe, title, status: code >= 400 ? `${code} ${codeText}` : undefined, detail: result ? words(result) : undefined };
+  },
+  "tool-imageView": (part, workspace) => fileLook(Image, "View image", part.input?.path ?? "", workspace, undefined),
+  "tool-imageGeneration"(part, workspace) {
+    if (part.state !== "output-available") return { icon: Image, title: "Generate image" };
+    const { savedPath, revisedPrompt } = part.output;
+    const detail = revisedPrompt ? lines([revisedPrompt]) : savedPath ? files([shortPath(savedPath, workspace)]) : undefined;
+    return savedPath ? fileLook(Image, "Generated image", savedPath, workspace, undefined, detail) : { icon: Image, title: "Generated image", detail };
   },
   "tool-Agent"(part) {
     const title = `Agent: ${part.input?.description ?? ""}`;

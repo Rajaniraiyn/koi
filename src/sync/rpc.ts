@@ -21,14 +21,17 @@ type Decoded<E> = { call: z.infer<typeof call> } | { reply: Reply } | { event: E
 
 /** Events are trusted to be the answering end's type, like a call's result. */
 function decode<E>(text: string): Decoded<E> | undefined {
-  // Not a frame of ours: ignored.
   const json = parseJson(text);
-  const asCall = call.safeParse(json);
-  if (asCall.success) return { call: asCall.data };
-  const asReply = reply.safeParse(json);
-  if (asReply.success) return { reply: asReply.data };
-  const asEvent = z.custom<E>((value) => typeof value === "object" && value !== null && "event" in value).safeParse(json);
-  return asEvent.success ? { event: asEvent.data } : undefined;
+  if (!json || typeof json !== "object") return;
+  if ("call" in json) {
+    const decoded = call.safeParse(json);
+    if (decoded.success) return { call: decoded.data };
+  } else if ("event" in json && typeof json.event === "string") {
+    return { event: json as E };
+  } else if ("id" in json) {
+    const decoded = reply.safeParse(json);
+    if (decoded.success) return { reply: decoded.data };
+  }
 }
 
 /**
@@ -82,17 +85,35 @@ export function caller<C extends Calls, E>(channel: Channel, names: Record<keyof
     for (const [id, settle] of pending) settle({ id, error });
     pending.clear();
   });
-  const call = (name: string, args: readonly unknown[]) =>
-    new Promise<unknown>((resolve, reject) => {
+  function call<K extends keyof C & string>(name: K, args: Parameters<C[K]>, signal?: AbortSignal): ReturnType<C[K]>;
+  function call(name: string, args: readonly unknown[], signal?: AbortSignal): Promise<unknown>;
+  function call(name: string, args: readonly unknown[], signal?: AbortSignal) {
+    return new Promise<unknown>((resolve, reject) => {
       const id = next++;
-      pending.set(id, (reply) => {
+      const done = () => {
         pending.delete(id);
+        signal?.removeEventListener("abort", abort);
+      };
+      const abort = () => {
+        done();
+        reject(new Error("Call cancelled"));
+      };
+      if (signal?.aborted) return abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      pending.set(id, (reply) => {
+        done();
         if (reply.error === undefined) resolve(reply.result);
         else reject(new Error(reply.error));
       });
       // An optional argument left out stays out: JSON would send it as `null`, which no default takes.
-      channel.send(JSON.stringify({ id, call: name, args: args.slice(0, args.findLastIndex((arg) => arg !== undefined) + 1) }));
+      try {
+        channel.send(JSON.stringify({ id, call: name, args: args.slice(0, args.findLastIndex((arg) => arg !== undefined) + 1) }));
+      } catch (error) {
+        done();
+        reject(error);
+      }
     });
+  }
   return { remote: methods<C>(names, call), call };
 }
 

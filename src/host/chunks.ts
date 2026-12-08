@@ -2,6 +2,7 @@
 // Koi's: file changes as `data-file-change`, subagent runs as `data-subagent`, usage as metadata, and out-of-order
 // parts repaired. The transport's turn composes them.
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
+import type { ProviderMetadata } from "ai";
 import { asLanguageModelUsage } from "ai/internal";
 import type { SubagentEvent } from "../harness/define";
 import { parseJson } from "../lib/json";
@@ -17,6 +18,8 @@ type Part<T extends HarnessV1StreamPart["type"]> = Extract<HarnessV1StreamPart, 
 export function repairOrder() {
   const calls = new Set<string>();
   const texts = new Set<string>();
+  const reasoning = new Set<string>();
+  const idsOf = (type: string) => type.startsWith("text-") ? texts : reasoning;
   return (part: HarnessV1StreamPart): HarnessV1StreamPart[] => {
     switch (part.type) {
       case "tool-input-start": calls.add(part.id); return [part];
@@ -26,57 +29,96 @@ export function repairOrder() {
         if (calls.has(part.toolCallId)) return [part];
         calls.add(part.toolCallId);
         const toolName = part.type === "tool-result" ? part.toolName : "tool";
-        return [{ type: "tool-call", toolCallId: part.toolCallId, toolName, input: "{}", providerExecuted: true }, part];
+        return [{ type: "tool-call", toolCallId: part.toolCallId, toolName, input: "{}", providerExecuted: true, dynamic: part.type === "tool-result" ? part.dynamic : undefined }, part];
       }
-      case "text-start": case "reasoning-start": texts.add(part.id); return [part];
+      case "text-start": case "reasoning-start": idsOf(part.type).add(part.id); return [part];
       case "text-delta": case "reasoning-delta": {
-        if (texts.has(part.id)) return [part];
-        texts.add(part.id);
+        const ids = idsOf(part.type);
+        if (ids.has(part.id)) return [part];
+        ids.add(part.id);
         return [{ type: part.type === "text-delta" ? "text-start" : "reasoning-start", id: part.id, harnessMetadata: part.harnessMetadata }, part];
       }
-      case "text-end": case "reasoning-end": return texts.delete(part.id) ? [part] : [];
+      case "text-end": case "reasoning-end": return idsOf(part.type).delete(part.id) ? [part] : [];
       default: return [part];
     }
   };
 }
 
-/** One harness stream part as UI message chunks; tools the harness does not declare (`dynamic`) become dynamic parts. The turn maps its own parts (start, `finish`, `error`, subagents, denied calls). */
-export function toChunks(part: HarnessV1StreamPart, dynamic: (toolName: string) => boolean): AgentChunk[] {
-  switch (part.type) {
-    case "stream-start": return [{ type: "start-step" }];
-    case "finish-step": return [{ type: "finish-step" }];
-    case "text-start": case "reasoning-start":
-      return [{ type: part.type, id: part.id, providerMetadata: parentIn(part.harnessMetadata) }];
-    case "text-delta": case "reasoning-delta":
-      return [{ type: part.type, id: part.id, delta: part.delta }];
-    case "text-end": case "reasoning-end":
-      return [{ type: part.type, id: part.id }];
-    case "tool-input-start":
-      return [{ type: part.type, toolCallId: part.id, toolName: part.toolName, providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName), providerMetadata: parentIn(part.providerMetadata) }];
-    case "tool-input-delta":
-      return [{ type: part.type, toolCallId: part.id, inputTextDelta: part.delta }];
-    case "tool-call":
-      return [{ type: "tool-input-available", toolCallId: part.toolCallId, toolName: part.toolName, input: inputOf(part.input), providerExecuted: part.providerExecuted, dynamic: dynamic(part.toolName), providerMetadata: parentIn(part.providerMetadata) }];
-    case "tool-approval-request":
-      return [{ type: part.type, approvalId: part.approvalId, toolCallId: part.toolCallId }];
-    case "tool-result":
-      return [part.isError
-        ? { type: "tool-output-error", toolCallId: part.toolCallId, errorText: errorText(part.result), providerExecuted: true, dynamic: dynamic(part.toolName) }
-        : { type: "tool-output-available", toolCallId: part.toolCallId, output: part.result, providerExecuted: true, dynamic: dynamic(part.toolName) }];
-    case "file-change": return [{ type: "data-file-change", data: { event: part.event, path: part.path } }];
-    default: return [];
-  }
+/** Keeps a turn's call identity and metadata across the runtime's partial events. */
+export function harnessChunks(isDynamic: (toolName: string) => boolean) {
+  type Call = { providerExecuted?: boolean; dynamic: boolean; providerMetadata?: ProviderMetadata };
+  const calls = new Map<string, Call>();
+  const textMetadata = new Map<string, ProviderMetadata>();
+  const reasoningMetadata = new Map<string, ProviderMetadata>();
+  const recordCall = (id: string, part: Part<"tool-input-start"> | Part<"tool-call">) => {
+    const prior = calls.get(id);
+    const call = {
+      providerExecuted: part.providerExecuted ?? prior?.providerExecuted,
+      dynamic: prior?.dynamic ?? part.dynamic ?? isDynamic(part.toolName),
+      providerMetadata: mergeMetadata(prior?.providerMetadata, part.providerMetadata),
+    };
+    calls.set(id, call);
+    return call;
+  };
+  const wordsMetadata = (part: Part<"text-start" | "text-delta" | "text-end" | "reasoning-start" | "reasoning-delta" | "reasoning-end">) => {
+    if (!part.harnessMetadata) return;
+    const entries = part.type.startsWith("text-") ? textMetadata : reasoningMetadata;
+    const metadata = mergeMetadata(entries.get(part.id), part.harnessMetadata);
+    if (metadata) entries.set(part.id, metadata);
+    return metadata;
+  };
+  return {
+    providerExecuted: (toolCallId: string) => calls.get(toolCallId)?.providerExecuted,
+    map(part: HarnessV1StreamPart): AgentChunk[] {
+      switch (part.type) {
+        case "stream-start": return [{ type: "start-step" }];
+        case "finish-step": return [{ type: "finish-step" }];
+        case "text-start": case "reasoning-start":
+          return [{ type: part.type, id: part.id, providerMetadata: wordsMetadata(part) }];
+        case "text-delta": case "reasoning-delta":
+          return [{ type: part.type, id: part.id, delta: part.delta, providerMetadata: wordsMetadata(part) }];
+        case "text-end": case "reasoning-end": {
+          const providerMetadata = wordsMetadata(part);
+          const entries = part.type === "text-end" ? textMetadata : reasoningMetadata;
+          entries.delete(part.id);
+          return [{ type: part.type, id: part.id, providerMetadata }];
+        }
+        case "tool-input-start":
+          return [{ type: part.type, toolCallId: part.id, toolName: part.toolName, title: part.title, inputEncoding: part.inputEncoding, ...recordCall(part.id, part) }];
+        case "tool-input-delta":
+          return [{ type: part.type, toolCallId: part.id, inputTextDelta: part.delta }];
+        case "tool-call":
+          return [{ type: "tool-input-available", toolCallId: part.toolCallId, toolName: part.toolName, input: inputOf(part.input),
+            toolMetadata: part.nativeName ? { nativeName: part.nativeName } : undefined, ...recordCall(part.toolCallId, part) }];
+        case "tool-result": {
+          const call = calls.get(part.toolCallId);
+          const context = {
+            toolCallId: part.toolCallId,
+            providerExecuted: call?.providerExecuted,
+            providerMetadata: part.providerMetadata,
+            dynamic: call?.dynamic ?? part.dynamic ?? isDynamic(part.toolName),
+          };
+          return [part.isError
+            ? { type: "tool-output-error", errorText: errorText(part.result), ...context }
+            : { type: "tool-output-available", output: part.result, preliminary: part.preliminary, ...context }];
+        }
+        case "file-change": return [{ type: "data-file-change", data: { event: part.event, path: part.path } }];
+        default: return [];
+      }
+    },
+  };
 }
 
 /** A call's input parsed, or its text where it is not JSON: a call never fails the turn. */
-function inputOf(input: string): unknown {
-  return parseJson(input || "{}") ?? input;
+export function inputOf(input: string): unknown {
+  const parsed = parseJson(input || "{}");
+  return parsed === undefined ? input : parsed;
 }
 
-/** Only a subagent step's parent (`nested`) is kept of the harness's metadata. */
-function parentIn(metadata?: Record<string, Record<string, unknown>>) {
-  const parentToolCallId = metadata?.koi?.parentToolCallId;
-  return typeof parentToolCallId === "string" ? { koi: { parentToolCallId } } : undefined;
+/** Later events can add to a namespace without dropping earlier metadata such as subagent identity. */
+function mergeMetadata(before?: ProviderMetadata, next?: ProviderMetadata): ProviderMetadata | undefined {
+  if (!before || !next) return next ?? before;
+  return { ...before, ...Object.fromEntries(Object.entries(next).map(([name, values]) => [name, { ...before[name], ...values }])) };
 }
 
 /** A failed tool's result as a short message: the text, its `message` or `error`, else "The tool failed"; never the data itself. */
@@ -108,7 +150,7 @@ export function subagentRuns(write: (chunk: AgentChunk) => void) {
 }
 
 /** A turn's `finish` with usage, cost and the harness's metadata as message metadata; `turn` adds what the transport knows. */
-export function finishOf(part: Part<"finish">, turn: Pick<AgentMetadata, "model" | "reportedModel" | "durationMs">): AgentChunk {
+export function finishOf(part: Part<"finish">, turn: Pick<AgentMetadata, "model" | "reportedModel" | "durationMs" | "completedAt">): AgentChunk {
   const { inputTokenDetails, outputTokenDetails, raw, ...counts } = asLanguageModelUsage(part.totalUsage);
   const parsedRaw = jsonObject.safeParse(raw && known(raw));
   const usage = known({

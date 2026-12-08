@@ -1,9 +1,12 @@
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
+import { tool } from "ai";
+import { z } from "zod";
 import type { SandboxSession } from "./sandbox";
 import { expect, test } from "nsh/test";
 import { createCodex } from "./codex";
-import { toolResult } from "./codex-items";
+import { completed, started, toolResult } from "./codex-items";
 import { codexExited } from "./codex-server";
+import { harnessTransport } from "../host/transport";
 
 type Message = { id?: number; method?: string; params?: any; result?: any; error?: { message: string } };
 
@@ -13,16 +16,19 @@ type Message = { id?: number; method?: string; params?: any; result?: any; error
  */
 function fakeAppServer(serve: (message: Message, send: (message: Message) => void) => void) {
   const encoder = new TextEncoder();
-  let output!: ReadableStreamDefaultController<Uint8Array>;
-  const send = (message: Message) => output.enqueue(encoder.encode(`${JSON.stringify(message)}\n`));
+  let latest!: ReadableStreamDefaultController<Uint8Array>;
   const received: Message[] = [];
-  const decoder = new TextDecoder();
-  let buffer = "";
+  const commands: string[] = [];
   let spawned = 0;
-  const spawn = async () => {
+  const spawn = async ({ command }: { command: string }) => {
+    let output!: ReadableStreamDefaultController<Uint8Array>;
+    const send = (message: Message) => output.enqueue(encoder.encode(`${JSON.stringify(message)}\n`));
+    const decoder = new TextDecoder();
+    let buffer = "";
     spawned++;
+    commands.push(command);
     return {
-      stdout: new ReadableStream<Uint8Array>({ start: (controller) => void (output = controller) }),
+      stdout: new ReadableStream<Uint8Array>({ start: (controller) => void (latest = output = controller) }),
       stderr: new ReadableStream<Uint8Array>(),
       stdin: new WritableStream<Uint8Array>({
         write(bytes) {
@@ -42,10 +48,11 @@ function fakeAppServer(serve: (message: Message, send: (message: Message) => voi
   return {
     sandbox: { spawn } as unknown as SandboxSession,
     received,
+    commands,
     get spawned() {
       return spawned;
     },
-    exit: () => output.close(),
+    exit: () => latest.close(),
   };
 }
 
@@ -75,6 +82,147 @@ function oneTurn(message: Message, send: (message: Message) => void) {
 }
 
 const start = (sandbox: SandboxSession) => ({ sessionId: "s", sandboxSession: sandbox, sessionWorkDir: "/w" });
+
+test("Codex narrows a command approval to its available actions and sends native cancellation", async () => {
+  const { sandbox, received } = fakeAppServer((message, send) => oneTurn(message, (event) => {
+    send(event.method === "item/commandExecution/requestApproval"
+      ? { ...event, params: { ...event.params, availableDecisions: ["accept", "cancel"], reason: "Network access" } } : event);
+  }));
+  const transport = harnessTransport(createCodex(), start(sandbox), { settings: () => ({}), onTitle() {}, onTurn() {} });
+  const stream = await transport.sendMessages({ chatId: "s", trigger: "submit-message", messageId: undefined, abortSignal: undefined, messages: [
+    { id: "u", role: "user", parts: [{ type: "text", text: "Continue" }] },
+  ] });
+  await stream.pipeTo(new WritableStream({
+    async write(chunk) {
+      if (chunk.type !== "tool-approval-request") return;
+      expect(chunk.approvalDescriptor).toEqual({ decisions: ["allow", "deny"], cancel: true });
+      expect(chunk.reason).toBe("Network access");
+      await transport.approve(chunk.approvalId, "allow-session");
+      expect(received.find((message) => message.id === 100)).toBeUndefined();
+      await transport.approve(chunk.approvalId, "deny");
+    },
+  }));
+  expect(received.find((message) => message.id === 100)?.result).toEqual({ decision: "cancel" });
+  transport.close();
+});
+
+test("native image tools stream image references and keep embedded image data out of the transcript", () => {
+  const image = { type: "imageGeneration", id: "img", status: "completed", revisedPrompt: "A red kite", failure: null,
+    savedPath: "/w/kite.png", generationId: "gen", result: "base64 data" } as const;
+  const parts: HarnessV1StreamPart[] = [];
+  started(image, (part) => parts.push(part));
+  completed(image, (part) => parts.push(part));
+  expect(parts).toMatchObject([
+    { type: "tool-call", toolCallId: "img", toolName: "imageGeneration", providerExecuted: true },
+    { type: "tool-result", toolCallId: "img", toolName: "imageGeneration", result: { savedPath: "/w/kite.png", generationId: "gen", revisedPrompt: "A red kite" } },
+  ]);
+  expect(JSON.stringify(parts)).not.toContain("base64 data");
+  expect(toolResult({ type: "imageView", id: "read", path: "/w/kite.png" })).toEqual({ result: { path: "/w/kite.png" }, isError: false });
+});
+
+test("Codex uses the configured endpoint and answers native question requests without an approval", async () => {
+  const { sandbox, commands, received } = fakeAppServer((message, send) => {
+    if (message.method === "initialize") send({ id: message.id, result: {} });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1" } } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ id: 90, method: "item/tool/requestUserInput", params: { threadId: "th1", turnId: "tu1", itemId: "q1", questions: [], isBlocking: true, autoResolutionMs: null } });
+    }
+    if (message.id === 90) send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed" } } });
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn({
+    prompt: "Continue", tools: [], skills: [], options: { apiBaseURL: "https://gateway.example.test/v1" }, emit: (part) => parts.push(part),
+  });
+  await control.done;
+  expect(commands[0]).toContain("-c features.apps=false -c features.browser_use=false -c features.image_generation=false");
+  expect(commands[0]).toContain('openai_base_url="https://gateway.example.test/v1"');
+  expect(received.find((message) => message.id === 90)?.error?.message).toContain("Ask the user in the conversation");
+  expect(parts.some((part) => part.type === "tool-approval-request")).toBe(false);
+  await session.doStop();
+});
+
+for (const decision of ["allow", "deny", "stop"] as const) test(`Codex handles a registered host tool when the user chooses ${decision}`, async () => {
+  const at = { threadId: "th1", turnId: "tu1" };
+  const args = { label: "docs" };
+  const abort = new AbortController();
+  let markReplied!: () => void;
+  const replied = new Promise<void>((resolve) => { markReplied = resolve; });
+  let ran = 0;
+  const { sandbox, received } = fakeAppServer((message, send) => {
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/0.174.0" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: at.threadId }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: at.turnId } } });
+      send({ method: "item/started", params: { ...at, item: { type: "dynamicToolCall", id: "call1", tool: "koi_example", arguments: args } } });
+      for (const id of [90, 91]) send({ id, method: "item/tool/call", params: { ...at, callId: "call1", namespace: null, tool: "koi_example", arguments: args, supportedResultFormat: "structuredContent" } });
+    }
+    if (message.id === 91 && (message.result || message.error)) {
+      markReplied();
+      send({ method: "item/completed", params: { ...at, item: { type: "dynamicToolCall", id: "call1", tool: "koi_example", arguments: args, success: true } } });
+      send({ method: "turn/completed", params: { threadId: at.threadId, turn: { id: at.turnId, status: "completed" } } });
+    }
+    if (message.method === "turn/interrupt") send({ id: message.id, result: {} });
+  });
+  const transport = harnessTransport(createCodex(), start(sandbox), {
+    settings: () => ({}), onTitle() {}, onTurn() {},
+    tools: {
+      koi_example: tool({
+        description: "Return a workspace label.",
+        inputSchema: z.strictObject({ label: z.string() }),
+        outputSchema: z.object({ label: z.string() }),
+        needsApproval: true,
+        execute: async ({ label }) => { ran++; return { label }; },
+        toModelOutput: ({ output }) => ({ type: "json", value: { acceptedLabel: output.label } }),
+      }),
+    },
+  });
+  const stream = await transport.sendMessages({ chatId: "s", trigger: "submit-message", messageId: undefined, abortSignal: abort.signal, messages: [
+    { id: "u", role: "user", parts: [{ type: "text", text: "Inspect the workspace" }] },
+  ] });
+  const reader = stream.getReader();
+  const seen = [];
+  for (let next; !(next = await reader.read()).done;) {
+    const chunk = next.value;
+    seen.push(chunk);
+    if (chunk.type === "tool-approval-request") {
+      expect(ran).toBe(0);
+      if (decision === "stop") abort.abort();
+      else await transport.approve(chunk.approvalId, decision);
+    }
+  }
+  let replyTimeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([replied, new Promise<never>((_, reject) => {
+      replyTimeout = setTimeout(() => reject(new Error(`Missing tool replies: ${received.map(({ id, method }) => method ?? id).join(", ")}`)), 1000);
+    })]);
+  } finally {
+    clearTimeout(replyTimeout);
+  }
+  expect(received.find((message) => message.method === "thread/start")?.params.dynamicTools).toMatchObject([
+    { type: "function", name: "koi_example", inputSchema: { type: "object", required: ["label"] } },
+  ]);
+  const response = decision === "allow" ? { structuredContent: { acceptedLabel: "docs" }, success: true }
+    : { contentItems: [{ type: "inputText", text: decision === "deny" ? "Denied by the user." : "The turn ended." }], success: false };
+  const replies = received.filter(({ id }) => id === 90 || id === 91);
+  expect(replies).toHaveLength(2);
+  for (const reply of replies) {
+    // A request arriving after the interrupt gets a protocol error instead of a tool result.
+    if (decision === "stop" && reply.error) expect(reply.error.message).toMatch(/stopped|unavailable|no registered/);
+    else expect(reply.result).toEqual(response);
+  }
+  expect(ran).toBe(decision === "allow" ? 1 : 0);
+  expect(seen.filter(({ type }) => type === "tool-input-available")).toMatchObject([
+    { toolCallId: "call1", toolName: "koi_example", input: args, providerExecuted: false },
+  ]);
+  expect(seen.filter(({ type }) => type === "tool-output-available")).toMatchObject(decision === "allow"
+    ? [{ toolCallId: "call1", output: { label: "docs" }, providerExecuted: false }]
+    : []);
+  if (decision === "deny") expect(seen).toContainEqual({ type: "tool-output-denied", toolCallId: "call1" });
+  if (decision === "stop") expect(seen).toContainEqual({ type: "abort" });
+  transport.close();
+});
 
 test("a Codex turn streams its items as harness parts, asks for approval, and sums the turn's usage", async () => {
   const { sandbox, received } = fakeAppServer(oneTurn);
@@ -130,16 +278,19 @@ test("a stopped Codex session resumes its thread with thread/resume", async () =
   await session.doDestroy();
 });
 
-test("Codex lists every page of its models, without the hidden ones", async () => {
+test("Codex lists every page of its visible models and preserves native input modalities", async () => {
   const pages: Record<string, { data: object[]; nextCursor: string | null }> = {
-    first: { data: [{ model: "a", displayName: "A", description: "", hidden: false, isDefault: true }], nextCursor: "2" },
+    first: { data: [{ model: "a", displayName: "A", description: "", hidden: false, isDefault: true, inputModalities: ["text", "image"] }], nextCursor: "2" },
     "2": { data: [{ model: "b", displayName: "B", description: "", hidden: true, isDefault: false }, { model: "c", displayName: "C", description: "", hidden: false, isDefault: false }], nextCursor: null },
   };
   const { sandbox } = fakeAppServer((message, send) => {
     if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
     if (message.method === "model/list") send({ id: message.id, result: pages[message.params.cursor ?? "first"] });
   });
-  expect((await createCodex().models(sandbox)).map((model) => model.id)).toEqual(["a", "c"]);
+  const models = await createCodex().models(sandbox);
+  expect(models.map((model) => model.id)).toEqual(["a", "c"]);
+  expect(models[0].inputModalities).toEqual(["text", "image"]);
+  expect(models[1].inputModalities).toBeUndefined();
 });
 
 const command = (status: "completed" | "failed" | "declined", aggregatedOutput: string | null, exitCode: number | null) => ({
@@ -350,6 +501,33 @@ const run = async (session: Awaited<ReturnType<ReturnType<typeof createCodex>["d
   return parts;
 };
 const turnStarts = (received: Message[]) => received.filter((message) => message.method === "turn/start").map((message) => message.params.threadId);
+
+test("Codex feature settings are shared by discovery and resume without rejoining an old in-memory thread", async () => {
+  const serve = finishingServer(() => true);
+  const { sandbox, commands, received } = fakeAppServer((message, send) => {
+    if (message.method === "model/list") return send({ id: message.id, result: { data: [] } });
+    if (message.method === "thread/unsubscribe") return send({ id: message.id, result: { status: "unsubscribed" } });
+    serve(message, send);
+  });
+  const codex = createCodex();
+  const session = await codex.doStart(start(sandbox));
+  try {
+    await run(session, "Default policy");
+    const enabled = { appConnectors: true, browserUse: true, imageGeneration: true };
+    await codex.models(sandbox, "/w", enabled);
+    await (await session.doPromptTurn({ prompt: "Enabled", tools: [], skills: [], emit: () => {}, options: enabled })).done;
+    expect(commands.length).toBe(2);
+    expect(commands[1]).toContain("-c features.apps=true -c features.browser_use=true -c features.image_generation=true");
+
+    await run(session, "Back to default");
+    expect(commands.length).toBe(3);
+    expect(commands[2]).toBe(commands[0]);
+    expect(turnStarts(received)).toEqual(["th1", "th1", "th1"]);
+    expect(received.filter((message) => message.method === "thread/resume").length).toBe(2);
+  } finally {
+    await session.doDestroy();
+  }
+});
 
 test("an app-server that exits fails the turn it ran with a clear message; the next turn starts a new server and resumes the thread", async () => {
   const server = fakeAppServer(finishingServer(() => true));

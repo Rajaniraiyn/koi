@@ -1,6 +1,6 @@
 // One machine's agents: its workspaces and their sessions. Clients, here or on another device, use `Host`.
 import type { Accessor } from "nsh";
-import type { Effort, NativeOption, OptionValue } from "../harness/settings";
+import { withNativeValue, type Effort, type NativeOption, type OptionValue } from "../harness/settings";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
 import type { FileEntry, FileMatch } from "../native/find";
 import type { Pairing } from "./pairing";
@@ -13,6 +13,7 @@ import { type Changes, type FileContent, readFileContent, workspaceChanges } fro
 import type { Attachment } from "./attachments";
 import { createPrompts } from "./prompts";
 import { createSessions, type SessionInfo, type ConfirmedSelection } from "./sessions";
+import type { HistoryPage, PromptPage, SessionStorage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
 import { hostStorage } from "./storage";
 import { localSystem, type System } from "./system";
 import { type TerminalEvent, terminals } from "./terminals";
@@ -27,6 +28,7 @@ export type { DefaultsChange, WorkspaceDefaults } from "./defaults";
 export type { HostEvent } from "./events";
 export { type Attachment, attachmentLimits } from "./attachments";
 export { busy, type QueuedPrompt, type SessionInfo } from "./sessions";
+export type { HistoryPage, PromptPage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
 export { plainLine, titleLength, titleOf } from "./title";
 export { scratchPath } from "./workspaces";
 
@@ -53,7 +55,7 @@ export type Actions = {
    * reply dropped, the prompt sent to the agent again. Fails while a turn runs.
    */
   regenerate(session: string): Promise<void>;
-  /** Queues a prompt for when the running turn ends (`QueuedPrompt`); with none running, the queue goes now. */
+  /** Queues a prompt for when the running turn ends. An idle queue runs unless held after a stop, error, or restart. */
   queue(session: string, text: string, files?: Attachment[]): Promise<void>;
   /** Changes a queued prompt's text. */
   editQueued(session: string, id: string, text: string): Promise<void>;
@@ -73,7 +75,7 @@ export type Actions = {
   setModel(session: string, model: string | null): Promise<void>;
   /** Changes harness and model atomically. An omitted model uses the workspace default when switching harnesses. */
   selectModel(session: string, selection: { agent: Agent; model?: string | null; confirmed?: ConfirmedSelection }): Promise<void>;
-  harnessOptions(agent: Agent): Promise<NativeOption[]>;
+  harnessOptions(agent: Agent, selection?: { workspace: string; model?: string; session?: string }): Promise<NativeOption[]>;
   setHarnessOption(session: string, key: string, value: OptionValue): Promise<void>;
   setEffort(session: string, effort: Effort): Promise<void>;
   /** Sets the session's permission mode (an id of its agent's), at once where the agent allows it. */
@@ -109,6 +111,7 @@ export type Actions = {
 };
 
 export type Host = Actions & {
+  scopedHarnessOptions?: true;
   /** Which machine it is, whatever it is called: what this device keys what it keeps of the host by. */
   id: string;
   name: string;
@@ -123,6 +126,14 @@ export type Host = Actions & {
   sessions: Accessor<SessionInfo[]>;
   /** A session's chat, read reactively. */
   chat(session: string): ChatView;
+  /** Pins a view's in-memory chat until cleanup. Agent execution belongs to the host. */
+  retainChat?(session: string): () => void;
+  historyBefore?(session: string): number | undefined;
+  history?(session: string, before?: number): Promise<HistoryPage>;
+  prompts?(session: string, before?: number): Promise<PromptPage>;
+  prompt?(session: string, message: string): Promise<string | undefined>;
+  usage?(session: string): Promise<UsageReport | undefined>;
+  usageOverview?(filter: UsageFilter): Promise<UsageOverview | undefined>;
   /**
    * Calls `listener` with what the terminal wrote (the tail it keeps, as one `{ data }`), then its output as it comes,
    * and last how it exited (`{ exit }`); a closed or unknown terminal's at once. Returns the unsubscribe.
@@ -143,16 +154,30 @@ export type Host = Actions & {
 export type Connection = "connected" | "reconnecting" | "offline";
 
 /** The host of the machine `system` is (this one's by default): `id` keys its stored state, `name` is shown. */
-export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem()) {
+export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem(), sessionStorage?: SessionStorage) {
   const { home, sandbox } = system;
   const harnesses = eachAgent((agent) => overrides[agent] ?? agents[agent]);
   const storage = hostStorage(id);
   const events = createEvents();
   const defaults = createDefaults(storage, (agent) => harnesses[agent].harness.permissionModes, (agent) => harnesses[agent].harness.options ?? []);
-  const catalog = createCatalog(storage, harnesses, sandbox, home);
+  const catalog = createCatalog(storage, harnesses, sandbox, home, async (agent) => {
+    await defaults.loaded;
+    return defaults.of().agents[agent].options;
+  });
   const workspaces = createWorkspaces(storage, events);
-  const sessions = createSessions(harnesses, system, events, defaults);
-  const prompts = createPrompts(sessions);
+  const sessions = createSessions(harnesses, system, events, defaults, sessionStorage, catalog);
+  const ready = Promise.all([sessions.ready, workspaces.loaded]).then(() => {});
+  void ready.catch(() => {});
+  const prompts = createPrompts(sessions, sessionStorage?.queue);
+  const update = <T>(id: string, change: () => T | Promise<T>) => sessions.withSession(id, async () => {
+    const value = await change();
+    await sessions.flush(id);
+    return value;
+  });
+  async function checkSession(id: string) {
+    await sessions.ready;
+    if (!sessions.info(id)) throw new Error(`No session ${id}`);
+  }
   const shells = terminals(system.spawnShell);
   // A turn ended: a system that does not watch files reads its workspace again.
   sessions.onEnd((id) => {
@@ -163,15 +188,24 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
   const actions: Actions = {
     folders: (path, hidden) => folders(sandbox, path, hidden),
     async addWorkspace(path) {
+      await workspaces.loaded;
       workspaces.add(path);
     },
     async removeWorkspace(path) {
+      await workspaces.loaded;
       workspaces.remove(path);
       system.closeFiles(path);
     },
     async createSession(workspace) {
-      await defaults.loaded;
-      return sessions.create(workspace);
+      await Promise.all([defaults.loaded, sessions.ready]);
+      const id = sessions.create(workspace);
+      try {
+        await sessions.flush(id);
+      } catch (error) {
+        await sessions.remove(id).catch(() => {});
+        throw error;
+      }
+      return id;
     },
     async createScratchSession() {
       const path = scratchPath(home);
@@ -179,39 +213,55 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       return actions.createSession(path);
     },
     async setAgent(id, agent) {
-      sessions.select(id, agent);
+      await update(id, () => sessions.select(id, agent));
     },
     async removeSession(id) {
+      await sessions.remove(id);
       prompts.forget(id);
-      sessions.remove(id);
     },
-    send: prompts.send,
-    regenerate: prompts.regenerate,
-    queue: prompts.queue,
+    send: (id, text, files) => update(id, () => prompts.send(id, text, files)),
+    regenerate: (id) => update(id, () => prompts.regenerate(id)),
+    queue: (id, text, files) => sessions.withSession(id, () => prompts.queue(id, text, files)),
     async editQueued(id, prompt, text) {
-      prompts.edit(id, prompt, text);
+      await prompts.edit(id, prompt, text);
     },
     async moveQueued(id, prompt, index) {
-      prompts.move(id, prompt, index);
+      await prompts.move(id, prompt, index);
     },
-    unqueue: prompts.take,
+    unqueue: (id, prompt, now) => now ? sessions.withSession(id, () => prompts.take(id, prompt, now)) : prompts.take(id, prompt),
     approve: (id, approvalId, answer) => sessions.approve(id, approvalId, typeof answer === "boolean" ? (answer ? "allow" : "deny") : answer),
     stop: prompts.stop,
     models: catalog.models,
     async setModel(id, model) {
-      sessions.select(id, undefined, model);
+      await update(id, () => sessions.select(id, undefined, model));
     },
     async selectModel(id, { agent, model, confirmed }) {
-      sessions.select(id, agent, model, confirmed);
+      await update(id, () => sessions.select(id, agent, model, confirmed));
     },
-    harnessOptions: catalog.options,
+    async harnessOptions(agent, selection) {
+      if (selection?.session) {
+        await checkSession(selection.session);
+        const session = sessions.info(selection.session)!;
+        if (session.agent !== agent || session.workspace !== selection.workspace || session.model !== selection.model) {
+          throw new Error("The session's model or workspace changed.");
+        }
+        return sessions.sessionOptions(session);
+      }
+      const options = await catalog.options(agent, selection?.workspace, selection?.model);
+      if (!selection) return options;
+      await defaults.loaded;
+      const configured = defaults.of(selection.workspace).agents[agent]?.options;
+      return options.map((option) => withNativeValue(option, configured?.[option.id]));
+    },
     async setHarnessOption(id, key, value) {
-      sessions.setHarnessOption(id, key, value);
+      await update(id, () => sessions.setHarnessOption(id, key, value));
     },
     async setEffort(id, effort) {
-      sessions.setEffort(id, effort);
+      await update(id, () => sessions.setEffort(id, effort));
     },
-    setPermissionMode: sessions.setPermissionMode,
+    async setPermissionMode(id, mode) {
+      await update(id, () => sessions.setPermissionMode(id, mode));
+    },
     async workspaceDefaults(workspace) {
       await defaults.loaded;
       return defaults.of(workspace);
@@ -250,12 +300,31 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
 
   return {
     ...actions,
+    scopedHarnessOptions: true as const,
     id,
     name,
     home,
     workspaces: workspaces.list,
     sessions: sessions.list,
+    ready,
     chat: sessions.chat,
+    retainChat: sessions.retainChat,
+    historyBefore: sessions.historyBefore,
+    history: sessions.history,
+    async prompts(id: string, before?: number): Promise<PromptPage> {
+      await checkSession(id);
+      return sessionStorage ? sessionStorage.prompts(id, before) : { rows: [] };
+    },
+    async prompt(id: string, message: string) {
+      await checkSession(id);
+      return sessionStorage?.prompt(id, message);
+    },
+    usage: sessionStorage && (async (id: string) => {
+      await checkSession(id);
+      await sessions.flush(id);
+      return sessionStorage.usage(id);
+    }),
+    usageOverview: sessionStorage && ((filter) => sessionStorage.usageOverview(filter)),
     terminalOutput: shells.subscribe,
     /** As `terminalOutput` from offset `from`; `end` is where the output ends now. */
     followTerminal: (id: string, listener: (event: TerminalEvent) => void, from?: number) => ({ stop: shells.subscribe(id, listener, from), end: shells.end(id) }),

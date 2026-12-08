@@ -1,9 +1,9 @@
-import { effect } from "nsh";
+import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { claudeCodeTools } from "../harness/claude-tools";
 import { defineHarness, finishTurn, noHostTools, startTurn } from "../harness/define";
 import { slowHarnesses } from "../harness/echo";
-import { createHost } from "../host";
+import { createHost, type SessionInfo } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { type Admit, type Channel, connect, serve } from ".";
 import { echoHarnesses, failingOnce, until } from "./testing";
@@ -46,6 +46,49 @@ test("a device without the pairing code is refused", async () => {
   let error = "";
   await connect(there, "000000").catch((reason) => (error = reason.message));
   expect(error).toBe("Wrong or expired pairing code");
+});
+
+test("pairing keeps workspace and session updates received before the hello reply", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const [here, there] = loopback();
+  const session = await host.createSession("/work");
+  const sessions = signal<SessionInfo[]>([]);
+  let changed = false;
+  let observed: Parameters<typeof host.observe>[0] | undefined;
+  serve({
+    ...host,
+    observe(listener) {
+      observed = listener;
+      return host.observe(listener);
+    },
+    workspaces() {
+      if (changed) return ["/work"];
+      queueMicrotask(() => {
+        changed = true;
+        sessions.set(host.sessions());
+        observed?.({ type: "lists" });
+      });
+      return [];
+    },
+    sessions,
+  }, here, admit);
+
+  const remote = await connect(there, "424242");
+  expect(remote.workspaces()).toEqual(["/work"]);
+  expect(remote.sessions().map((each) => each.id)).toEqual([session]);
+  remote.close();
+});
+
+test("pairing rejects a channel that closes as the hello reply arrives", async () => {
+  const [here, there] = loopback();
+  serve(createHost("desk", "desk", echoHarnesses), {
+    ...here,
+    send(text) {
+      here.send(text);
+      here.close();
+    },
+  }, admit);
+  await expect(connect(there, "424242")).rejects.toThrow("Lost the connection");
 });
 
 test("a local secret is admitted only from this machine, and the hello names the install it serves", async () => {
@@ -112,6 +155,7 @@ test("a confirmed harness change keeps the transcript and gives the next runtime
 
 test("paired devices discover native harness controls and can override them for a session", async () => {
   const values: string[] = [];
+  const probes: [string, string | undefined][] = [];
   const option = (value: string) => ({
     id: "native-depth", label: "Depth", kind: "choice" as const, value,
     choices: [{ id: "brief", label: "Brief" }, { id: "thorough", label: "Thorough" }],
@@ -128,7 +172,10 @@ test("paired devices discover native harness controls and can override them for 
     state: () => ({}),
     close() {},
   }), {
-    discoverOptions: async () => [option("brief")],
+    discoverOptions: async (_sandbox, workspace, model) => {
+      probes.push([workspace, model]);
+      return [option("brief")];
+    },
   });
   const host = createHost("options-desk", "desk", { ...echoHarnesses, opencode: { harness } });
   const [here, there] = loopback();
@@ -137,14 +184,22 @@ test("paired devices discover native harness controls and can override them for 
   expect(await remote.harnessOptions("opencode")).toEqual([option("brief")]);
   await remote.setDefaults({ agent: "opencode", agents: { opencode: { options: { "native-depth": "thorough" } } } });
   const id = await remote.createSession("/work");
-  await remote.send(id, "first");
-  await until(() => remote.sessions()[0]?.nativeOptions?.[0]?.value === "thorough");
-  await expect(remote.setHarnessOption(id, "native-depth", "unknown")).rejects.toThrow();
+  expect(remote.scopedHarnessOptions).toBe(true);
+  await remote.setModel(id, "native");
+  expect(await remote.harnessOptions("opencode", { workspace: "/work", model: "native" })).toEqual([option("thorough")]);
+  expect(probes.at(-1)).toEqual(["/work", "native"]);
   await remote.setHarnessOption(id, "native-depth", "brief");
+  await remote.setModel(id, "native-next");
+  expect(await remote.harnessOptions("opencode", { workspace: "/work", model: "native-next", session: id })).toEqual([option("brief")]);
+  expect(probes.at(-1)).toEqual(["/work", "native-next"]);
+  await remote.send(id, "first");
+  await until(() => values.length === 1);
+  await expect(remote.setHarnessOption(id, "native-depth", "unknown")).rejects.toThrow();
+  await remote.setHarnessOption(id, "native-depth", "thorough");
   await until(() => remote.sessions()[0]?.status === "ready");
   await remote.send(id, "next");
   await until(() => values.length === 2);
-  expect(values).toEqual(["thorough", "brief"]);
+  expect(values).toEqual(["brief", "thorough"]);
 });
 
 test("a device sets a session's permission mode, allows for the session, and steers a running turn", async () => {

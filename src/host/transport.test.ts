@@ -4,7 +4,7 @@ import { createNshSandbox } from "../harness/sandbox";
 import { echoHarnesses, until } from "../sync/testing";
 import { createHost } from ".";
 import { Chat } from "./chat-state";
-import { parentOf, subagentsIn } from "./messages";
+import { type AgentChunk, parentOf, subagentsIn } from "./messages";
 import { errorText } from "./chunks";
 import { harnessTransport } from "./transport";
 
@@ -118,6 +118,87 @@ function failing(fail: (emit: Emit) => Promise<void> | void) {
 }
 
 const hooks = { settings: () => ({}), onTitle: () => {}, onTurn: () => {} };
+
+test("tool execution provenance and provider metadata survive the UI stream and replay", async () => {
+  const harness = defineHarness("extension-fixture", () => ({
+    async promptTurn({ emit }) {
+      emit({ type: "text-start", id: "text", harnessMetadata: { fixture: { span: "t" } } });
+      emit({ type: "text-delta", id: "text", delta: "One", harnessMetadata: { fixture: { sequence: 1 } } });
+      emit({ type: "text-end", id: "text", harnessMetadata: { fixture: { final: true } } });
+      emit({ type: "tool-input-start", id: "call", toolName: "bash", inputEncoding: "text", providerExecuted: false, dynamic: true,
+        providerMetadata: { fixture: { origin: "extension" } } });
+      emit({ type: "tool-call", toolCallId: "call", toolName: "bash", nativeName: "example-extension", input: "null",
+        providerMetadata: { fixture: { inputVersion: 1 } } });
+      emit({ type: "tool-approval-request", approvalId: "approval", toolCallId: "call" });
+      let finish!: () => void;
+      const done = new Promise<void>((resolve) => (finish = resolve));
+      return {
+        done, submitToolResult: noHostTools, submitUserMessage: async () => {},
+        async submitToolApproval() {
+          emit({ type: "tool-result", toolCallId: "call", toolName: "bash", result: { preview: true }, preliminary: true });
+          emit({ type: "tool-result", toolCallId: "call", toolName: "bash", result: { value: 3 }, providerMetadata: { fixture: { resultVersion: 1 } } });
+          finishTurn(emit, { unified: "stop", raw: "stop" });
+          finish();
+        },
+      };
+    },
+    state: () => ({}),
+    close() {},
+  }), { builtinTools: echoHarnesses["claude-code"].harness.builtinTools });
+  const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, hooks);
+  const chat = new Chat("s", transport, () => {}, 0);
+  const call = () => {
+    const part = chat.messages.at(-1)?.parts.find((part) => part.type === "dynamic-tool" && part.toolCallId === "call");
+    return part?.type === "dynamic-tool" ? part : undefined;
+  };
+  const sent = chat.sendMessage({ text: "go" });
+  await until(() => call()?.state === "approval-requested");
+  expect(call()?.approval?.descriptor).toEqual({ decisions: ["allow", "deny"] });
+  await transport.approve("approval", "allow-session");
+  expect(call()?.state).toBe("approval-requested");
+  const replayed: AgentChunk[] = [];
+  const replay = transport.replay()!.pipeTo(new WritableStream({ write: (part) => void replayed.push(part) }));
+  await transport.approve("approval", "allow");
+  await Promise.all([sent, replay]);
+  expect(replayed.find((chunk) => chunk.type === "tool-input-start")).toMatchObject({ inputEncoding: "text" });
+  expect(replayed.find((chunk) => chunk.type === "tool-approval-response")).toMatchObject({ providerExecuted: false });
+  expect(replayed.find((chunk) => chunk.type === "tool-output-available")).toMatchObject({ providerExecuted: false, preliminary: true });
+  expect(call()).toMatchObject({
+    state: "output-available", input: null, output: { value: 3 }, providerExecuted: false,
+    toolMetadata: { nativeName: "example-extension" },
+    callProviderMetadata: { fixture: { origin: "extension", inputVersion: 1 } },
+    resultProviderMetadata: { fixture: { resultVersion: 1 } },
+  });
+  expect(chat.messages.at(-1)?.parts.find((part) => part.type === "text")).toMatchObject({
+    providerMetadata: { fixture: { span: "t", sequence: 1, final: true } },
+  });
+});
+
+test("live option snapshots carry both the turn's requested model and the adapter model", async () => {
+  const harness = defineHarness("options-fixture", (_start, _resumed, events) => {
+    events.options([], "old-model");
+    return {
+      async promptTurn({ emit, model }) {
+        events.options([], "old-model");
+        events.options([], model);
+        finishTurn(emit, { unified: "stop", raw: "stop" });
+        return { done: Promise.resolve(), submitToolApproval: async () => {}, submitToolResult: noHostTools };
+      },
+      state: () => ({}),
+      close() {},
+    };
+  });
+  const seen: { requestedModel?: string; nativeModel?: string }[] = [];
+  const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, {
+    ...hooks, settings: () => ({ model: "new-model" }), onOptions: (_, context) => seen.push(context),
+  });
+  await new Chat("s", transport, () => {}, 0).sendMessage({ text: "go" });
+  expect(seen).toEqual([
+    { requestedModel: undefined, nativeModel: "old-model" },
+    { requestedModel: "new-model", nativeModel: "old-model" },
+    { requestedModel: "new-model", nativeModel: "new-model" },
+  ]);
+});
 
 test("a turn that errs part-way ends there: no longer running, its harness stopped, its readers closed", async () => {
   const { harness, turns } = failing((emit) => emit({ type: "error", error: new Error("The agent crashed") }));

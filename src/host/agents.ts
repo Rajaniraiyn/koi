@@ -1,6 +1,5 @@
-import { Terminal } from "nsh-icon-lucide";
 import { createAcpHarness } from "../harness/acp";
-import { Claude, OpenAI } from "../ui/icons";
+import { Claude, OpenAI, OpenCode } from "../ui/icons";
 import { createClaudeCode, createCodex, type Harness, type PermissionMode } from "../harness";
 
 export const agents = {
@@ -8,7 +7,7 @@ export const agents = {
   codex: { label: "Codex", icon: OpenAI, harness: createCodex() },
   opencode: {
     label: "OpenCode",
-    icon: Terminal,
+    icon: OpenCode,
     harness: createAcpHarness({ id: "opencode", command: ["opencode", "acp"], install: "Install OpenCode on this machine and sign in through its CLI." }),
   },
 };

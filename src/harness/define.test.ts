@@ -24,6 +24,17 @@ test("a session resumes only its own harness's state, and says what it cannot do
   expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
 });
 
+test("a harness refuses unsupported tool restrictions and turn continuations before opening a session", async () => {
+  type Start = Parameters<typeof echo.doStart>[0];
+  const continueFrom = { type: "continue-turn", harnessId: echo.harnessId, specificationVersion: "harness-v1", data: {} } as const;
+  const resumeFrom = { type: "resume-session", harnessId: echo.harnessId, specificationVersion: "harness-v1", data: {}, continueFrom } as const;
+  const builtinToolFiltering = { mode: "deny", toolNames: ["bash"] } satisfies NonNullable<Start["builtinToolFiltering"]>;
+  for (const options of [{ continueFrom }, { resumeFrom }, { builtinToolFiltering }]) {
+    const error = await Promise.resolve(echo.doStart({ sessionId: "s", ...options } as Start)).then(() => undefined, (error: unknown) => error);
+    expect(HarnessCapabilityUnsupportedError.isInstance(error)).toBe(true);
+  }
+});
+
 test("a prompt is text, or text and inline images", () => {
   expect(promptContent("hi")).toBe("hi");
   expect(promptContent({ role: "user", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] })).toBe("a\n\nb");

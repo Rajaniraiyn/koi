@@ -19,8 +19,23 @@ import { deferred } from "../lib/deferred";
 
 export type Emit = (part: HarnessV1StreamPart) => void;
 
+export const modelInputModalities = ["text", "image", "audio"] as const;
+export type ModelInputModality = (typeof modelInputModalities)[number];
+
 /** A model a harness offers, for a picker; its `id` is what a turn's `model` takes. */
-export type HarnessModel = { id: string; label: string; description?: string; isDefault?: boolean };
+export type HarnessModel = {
+  id: string;
+  label: string;
+  /** An optional display group from the runtime, independent of the model id. */
+  group?: string;
+  description?: string;
+  isDefault?: boolean;
+  effortLevels?: Effort[];
+  /** Native input capabilities, when the provider declares them. */
+  inputModalities?: ModelInputModality[];
+  /** ACP declares prompt media for a session, so a row's capabilities need that qualification. */
+  inputModalityScope?: "session";
+};
 
 /** A permission mode as the agent names it: `id` is the agent's own, passed through. `isDefault` is the starting mode. */
 export type PermissionMode<Id extends string = string> = { id: Id; label: string; description: string; icon?: string; dangerous?: boolean; isDefault?: boolean };
@@ -34,6 +49,9 @@ export const approvalDecisions = ["allow", "allow-session", "deny"] as const sat
 
 /** Whether an agent's CLI is on this machine and signed in; `message` says what to do when it is not. */
 export type Health = { installed: boolean; version?: string; signedIn?: boolean; message: string };
+
+/** The native provider rejected the harness's credentials. */
+export class HarnessSignInError extends Error {}
 
 /**
  * A turn's control; approvals also take a `session` scope. `submitUserMessage` (steering) resolves once the agent
@@ -51,15 +69,18 @@ export type PromptTurnOptions = HarnessV1PromptTurnOptions & {
 /** A session that can change its permission mode while it runs. */
 export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
   doPromptTurn(options: PromptTurnOptions): PromiseLike<PromptControl>;
+  /** The adapter's native continuation state without stopping its running session. */
+  resumeState?(): NonNullable<HarnessV1StartOptions["resumeFrom"]>;
   /** One of the harness's `permissionModes` ids (others are ignored): at once where the runtime allows it (Claude), else from the next turn (Codex). */
   setPermissionMode(mode: string): PromiseLike<void>;
   /** Calls `listener` with the agent's title for the session when it names or renames it (the latest at once); returns the unsubscribe. */
-  observeOptions?(listener: (options: NativeOption[]) => void): () => void;
+  observeOptions?(listener: (options: NativeOption[], model?: string) => void): () => void;
   observeTitle(listener: (title: string) => void): () => void;
 };
 
 type SessionEvents = {
-  options(options: NativeOption[]): void;
+  /** The runtime model, where known, identifies which selection these controls are for. */
+  options(options: NativeOption[], model?: string): void;
   /** The agent's own title for the session (e.g. Codex's `thread/name/updated`). */
   title(title: string): void;
 };
@@ -79,21 +100,26 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   doStart(options: HarnessV1StartOptions): PromiseLike<Session>;
   readonly options?: readonly HarnessOption[];
   readonly supportsEffort?: boolean;
+  /** The adapter registers host tools and can deliver their results in the active native turn. */
+  readonly supportsHostTools?: boolean;
   readonly supportsSessionApprovals?: boolean;
-  discoverOptions?(sandbox: SandboxSession, workDir: string): Promise<NativeOption[]>;
-  models(sandbox: SandboxSession, workDir?: string): Promise<HarnessModel[]>;
+  /** How long a resumable native session may keep its runtime warm after a turn. */
+  readonly idleReleaseMs?: number;
+  discoverOptions?(sandbox: SandboxSession, workDir: string, model?: string): Promise<NativeOption[]>;
+  models(sandbox: SandboxSession, workDir?: string, options?: HarnessOptions): Promise<HarnessModel[]>;
   /** The agent's own permission modes; none: it has no modes to pick. */
   permissionModes: readonly PermissionMode[];
-  health(sandbox: SandboxSession, workDir?: string): Promise<Health>;
+  health(sandbox: SandboxSession, workDir?: string, options?: HarnessOptions): Promise<Health>;
   /** What the agent offers after `/` in `workDir`: nothing billed, no session needed. */
-  commands(sandbox: SandboxSession, workDir: string): Promise<SlashCommand[]>;
+  commands(sandbox: SandboxSession, workDir: string, options?: HarnessOptions): Promise<SlashCommand[]>;
 };
 
-type Features<MODE extends string, STATE extends JSONObject> = {
-  supportsBuiltinToolApprovals?: boolean;
+type Features<MODE extends string, STATE extends JSONObject> = Pick<HarnessV1, "supportsBuiltinToolApprovals" | "supportsBuiltinToolFiltering"> & {
   options?: Harness["options"];
   supportsEffort?: boolean;
+  supportsHostTools?: boolean;
   supportsSessionApprovals?: boolean;
+  idleReleaseMs?: number;
   /** Validates the resume state's `data` that `state()` wrote. */
   lifecycleStateSchema?: z.ZodType<STATE>;
   models?: Harness["models"];
@@ -123,11 +149,14 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     specificationVersion: "harness-v1",
     harnessId,
     supportsBuiltinToolApprovals: features.supportsBuiltinToolApprovals,
+    supportsBuiltinToolFiltering: features.supportsBuiltinToolFiltering,
     lifecycleStateSchema: features.lifecycleStateSchema,
     builtinTools: features.builtinTools ?? {},
     options: features.options,
     supportsEffort: features.supportsEffort,
+    supportsHostTools: features.supportsHostTools,
     supportsSessionApprovals: features.supportsSessionApprovals,
+    idleReleaseMs: features.idleReleaseMs,
     discoverOptions: features.discoverOptions,
     models: features.models ?? (async () => []),
     permissionModes: features.permissionModes ?? [],
@@ -135,15 +164,17 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     commands: features.commands ?? (async () => []),
     async doStart(options) {
       const { resumeFrom } = options;
+      if (options.continueFrom || resumeFrom?.continueFrom) throw unsupported("continue a suspended turn");
+      if (options.builtinToolFiltering && !features.supportsBuiltinToolFiltering) throw unsupported("enforce built-in tool filtering");
       if (resumeFrom && resumeFrom.harnessId !== harnessId) throw new Error(`A ${resumeFrom.harnessId} session cannot resume in the ${harnessId} harness.`);
       let title: string | undefined;
       const titleListeners = new Set<(title: string) => void>();
-      let nativeOptions: NativeOption[] | undefined;
-      const optionListeners = new Set<(options: NativeOption[]) => void>();
+      let nativeOptions: { options: NativeOption[]; model?: string } | undefined;
+      const optionListeners = new Set<(options: NativeOption[], model?: string) => void>();
       const events: SessionEvents = {
-        options(options) {
-          nativeOptions = options;
-          optionListeners.forEach((listener) => listener(options));
+        options(options, model) {
+          nativeOptions = { options, model };
+          optionListeners.forEach((listener) => listener(options, model));
         },
         title(next) {
           next = next.trim();
@@ -154,13 +185,15 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
       };
       const adapter = start(options, resumeFrom && features.lifecycleStateSchema?.parse(resumeFrom.data), events);
       options.abortSignal?.addEventListener("abort", adapter.close, { once: true });
+      const resumeState = () => ({ type: "resume-session", harnessId, specificationVersion: "harness-v1", data: adapter.state() }) as const;
       const end = async () => {
         adapter.close();
-        return { type: "resume-session", harnessId, specificationVersion: "harness-v1", data: adapter.state() } as const;
+        return resumeState();
       };
       return {
         sessionId: options.sessionId,
         isResume: Boolean(resumeFrom),
+        resumeState,
         doPromptTurn: (turn) => adapter.promptTurn(turn),
         async setPermissionMode(mode) {
           const known = features.permissionModes?.find((known) => known.id === mode);
@@ -168,7 +201,7 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
         },
         observeOptions(listener) {
           optionListeners.add(listener);
-          if (nativeOptions) listener(nativeOptions);
+          if (nativeOptions) listener(nativeOptions.options, nativeOptions.model);
           return () => void optionListeners.delete(listener);
         },
         observeTitle(listener) {
