@@ -10,7 +10,7 @@ import { type ApprovalDecision, type Harness, HarnessSignInError, isSubagentEven
 import type { NativeOption } from "../harness/settings";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
-import { handoffPrompt, portableHistory, promptFile } from "./history";
+import { handoffPrompt, promptFile } from "./history";
 import type { sessionAttachments } from "./attachments";
 import { finishOf, harnessChunks, known, repairOrder, subagentRuns } from "./chunks";
 import { toolDisplayValue, toolSpecs, toolValue } from "./tools";
@@ -83,7 +83,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       keepWarm();
       const prompt = messages.at(-1);
       turn?.stop();
-      const context = handoff ? portableHistory(messages.slice(0, -1)) : undefined;
+      const input = handoff ? handoffPrompt(messages.slice(0, -1), promptOf(prompt)) : undefined;
       if (handoff && attempted) closeSession();
       attempted = handoff;
       const current = (turn = createTurn({
@@ -92,7 +92,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
         open: () => open(chatId),
         prompt: async () => {
           if (hooks.beforeSend) await hooks.beforeSend();
-          return preparePrompt(handoff && context?.length ? handoffPrompt(context, promptOf(prompt)) : promptOf(prompt), hooks.attachments);
+          return preparePrompt((handoff ? input : undefined) ?? promptOf(prompt), hooks.attachments);
         },
         onFinish: (opened) => {
           handoff = false;
