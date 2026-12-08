@@ -80,6 +80,7 @@ const isAccessor = <A extends readonly Param[]>(input: A | readonly [Accessor<A 
   typeof input[0] === "function";
 const partOf = (param: Param) => (typeof param === "object" ? param.id : param);
 const reachable = (args: readonly Param[]) => args.every((param) => typeof param !== "object" || (param.connected?.() ?? true));
+const sameArgs = (a: readonly Param[], b: readonly Param[]) => a.length === b.length && a.every((arg, index) => arg === b[index]);
 
 const queries = new Set<{ invalidate(entity: Entity): void; revalidate(): void }>();
 
@@ -112,11 +113,11 @@ export function query<const A extends readonly Param[], T>(
     const hash = JSON.stringify(parts);
     const known = entries.get(hash);
     if (known) {
-      // The latest objects fetch: a host met again may be a new one.
-      const replaced = known.args.some((arg, index) => typeof arg === "object" && arg !== args[index]);
-      known.args = args;
-      if (replaced) {
+      if (!sameArgs(known.args, args)) {
+        // Keep the last value while switching to the current host instance.
+        known.args = args;
         known.freshAt = 0;
+        known.reachable = untracked(() => reachable(args));
         abort(known);
       }
       return known;
@@ -162,13 +163,14 @@ export function query<const A extends readonly Param[], T>(
     if (entry.readers > 0 && entry.reachable !== false && !entry.running && isStale(entry)) run(entry).catch(() => {});
   };
 
-  function hold(entry: Entry<A, T>, up: boolean) {
+  function hold(entry: Entry<A, T>, args: A, up: boolean) {
     clearTimeout(entry.drop);
     entry.readers++;
-    // Back from unreachable: what it had may be outdated.
-    if (up && entry.reachable === false) entry.freshAt = 0;
-    entry.reachable = up;
-    refresh(entry);
+    if (sameArgs(entry.args, args)) {
+      if (up && entry.reachable === false) entry.freshAt = 0;
+      entry.reachable = up;
+      refresh(entry);
+    }
     return () => release(entry);
   }
 
@@ -176,7 +178,7 @@ export function query<const A extends readonly Param[], T>(
     const current = computed<{ args: A; entry: Entry<A, T> } | undefined>((previous) => {
       const now = args();
       if (!now) return;
-      if (previous && now.length === previous.args.length && now.every((arg, index) => arg === previous.args[index])) return previous;
+      if (previous && sameArgs(now, previous.args)) return previous;
       return { args: now, entry: untracked(() => entryOf(now)) };
     });
     effect(() => {
@@ -184,7 +186,7 @@ export function query<const A extends readonly Param[], T>(
       if (!reading) return;
       // Hosts can be replaced without changing the cache key. Follow the current reader's host.
       const up = reachable(reading.args);
-      return untracked(() => hold(reading.entry, up));
+      return untracked(() => hold(reading.entry, reading.args, up));
     });
     const mutate = (value: T) => {
       const entry = untracked(current)?.entry;

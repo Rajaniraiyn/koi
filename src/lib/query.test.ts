@@ -300,6 +300,26 @@ test("a query follows a replacement host's connection even when its cache key st
   reader.unmount();
 });
 
+test("a reader holding a retired host cannot disable refreshes for the replacement", async () => {
+  const source = asked<string>();
+  const health = query((info, machine: ReturnType<typeof host>) => source.fetch(info, machine), { stale: Infinity });
+  const original = host("desk");
+  const replacement = host("desk");
+  const older = mounted(() => health(original));
+  const newer = mounted(() => health(replacement));
+  source.last()?.answer("current");
+  await settled();
+
+  original.connected.set(false);
+  health.invalidate(replacement);
+  expect(source.calls.length).toBe(3);
+  expect(source.last()?.args[0]).toBe(replacement);
+  expect(older.cached()).toBe("current");
+  expect(newer.cached()).toBe("current");
+  older.unmount();
+  newer.unmount();
+});
+
 test("set writes a pushed value as fresh, superseding a running fetch", async () => {
   const source = asked<number>();
   const count = query((info, name: string) => source.fetch(info, name), { stale: Infinity });
