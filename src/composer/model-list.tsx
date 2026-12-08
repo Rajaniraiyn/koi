@@ -3,7 +3,8 @@ import { computed, effect, keymap, Scroll, signal, Text, untracked, View } from 
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
 import { ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
-import { type Agent, agentIcons, agentIds, agents } from "../host";
+import { type Agent, agentIds, agents } from "../host";
+import { harnessIcon } from "../ui/harness-icon";
 import { cells } from "../lib/traits";
 import { feedback } from "../ui/feedback";
 import { openSettings } from "../app/nav";
@@ -104,6 +105,9 @@ export function ModelSections(props: {
   return (
     <>
       <AgentRail first={props.agent} tab={tab()} searching={false} locked={locked} onPick={(value) => { if (value !== "favorites") pick(value); }} horizontal />
+      <If when={props.lockedAgent}>
+        <Text class="px-3 pb-1 text-xs text-muted-foreground">{lockedReason}</Text>
+      </If>
       <If when={favorite().length && !filter()}>
         <ChoiceSection label="Favorites">
           <Each of={favorite()} key={(entry) => keyOf(entry.agent, entry.model.id)}>
@@ -111,7 +115,7 @@ export function ModelSections(props: {
           </Each>
         </ChoiceSection>
       </If>
-      <ChoiceSection label={agents[tab()].label} icon={agentIcons[tab()]}>
+      <ChoiceSection label={agents[tab()].label} icon={harnessIcon(tab())}>
         <If when={issue()} else={
           <>
             <If when={sessionMedia(listing())}>
@@ -164,7 +168,7 @@ function AgentRail(props: { first: Agent; tab: Tab; searching: boolean; locked: 
           {(each) => {
             const look = (): { label: string; icon: string; disabled: boolean } => {
               const at = each();
-              return at === "favorites" ? { label: "Favorites", icon: Star, disabled: false } : { label: agents[at].label, icon: agentIcons[at], disabled: props.locked(at) };
+              return at === "favorites" ? { label: "Favorites", icon: Star, disabled: false } : { label: agents[at].label, icon: harnessIcon(at), disabled: props.locked(at) };
             };
             return (
               <View tooltip={<Tip label={look().disabled ? lockedReason : look().label} />}>
@@ -298,7 +302,7 @@ export function ModelBrowser(props: {
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         footer={
           <>
-            <If when={props.lockedAgent && searching()}>
+            <If when={props.lockedAgent}>
               <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
             </If>
             <If when={!searching() && tab() !== "favorites" && !issue() ? sessionMedia(props.catalog[tab() as Agent]) : undefined}>
@@ -334,7 +338,7 @@ export function ModelBrowser(props: {
           return (
             <View class="w-full min-w-0 flex-row items-center gap-2">
               <If when={mixed()}>
-                <Icon icon={agentIcons[byKey().get(key)?.agent ?? props.agent]} size={iconSize.inline} class="text-muted-foreground" />
+                <Icon icon={harnessIcon(byKey().get(key)?.agent ?? props.agent)} size={iconSize.inline} class="text-muted-foreground" />
               </If>
               <View class="min-w-0 shrink py-1">
                 <Text class="text-sm text-popover-foreground line-clamp-1 group-checked:font-medium">{entry.label}</Text>

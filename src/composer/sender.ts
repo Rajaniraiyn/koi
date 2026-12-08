@@ -12,6 +12,8 @@ export type Prompt = { text: string; files?: Attachment[] };
 export function promptSender(options: {
   host: () => Host;
   key: () => string;
+  /** A new conversation's workspace path: its draft lists there in the sidebar. */
+  place?: () => string;
   issue?: () => Notice | undefined;
 }) {
   const sending = signal(false);
@@ -37,6 +39,8 @@ export function promptSender(options: {
     }
   };
 
+  const keep = (text: string) => setDraft(options.host(), options.key(), text, options.place?.());
+
   return {
     sending,
     offline,
@@ -47,7 +51,12 @@ export function promptSender(options: {
     run,
     draft: () => draftOf(options.host(), options.key()),
     files: () => attachmentsOf(options.host(), options.key()),
-    setFiles: (next: Attachment[]) => setAttachments(options.host(), options.key(), next),
+    setDraft: keep,
+    setFiles: (next: Attachment[]) => {
+      setAttachments(options.host(), options.key(), next);
+      // Files alone make a draft, or end one.
+      keep(draftOf(options.host(), options.key()));
+    },
     /**
      * Sends the draft with `go`; once the host took it the draft clears (unless the user typed on) and the files that
      * went leave. `files: false` leaves them for the next prompt (a steer). False with nothing to send.
@@ -59,8 +68,9 @@ export function promptSender(options: {
       const files = take ? attachmentsOf(host, key) : [];
       if (!text && !files.length) return false;
       if (!(await run(() => go({ text, files: files.length ? files : undefined })))) return false;
-      if (draftOf(host, key).trim() === text) setDraft(host, key, "");
+      // The files leave first: a draft with files is still a draft.
       if (files.length) setAttachments(host, key, attachmentsOf(host, key).filter((image) => !files.includes(image)));
+      if (draftOf(host, key).trim() === text) setDraft(host, key, "");
       return true;
     },
     /** Over the composer, in order: the machine's connection, a failed send, whatever else (`issue`). */

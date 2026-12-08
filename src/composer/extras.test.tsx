@@ -204,3 +204,32 @@ test("a pressed Stop holds, off, until the turn has ended, so it is asked once",
   expect(app.shows("label:Wide >> role:button[Dictate]")).toBe(true);
   expect(app.shows("text:Wide: 1 stop asked")).toBe(true);
 });
+
+// A pending file's or image's name (`Named`): a press opens it, where a tooltip could only be hovered.
+test("a pending file's name opens on a press and Escape closes it, on the desktop", async () => {
+  const app = await open("../conversation/session.preview.tsx", { platform: "linux", host: { params: { inMemory: true } } });
+  app.onPick(() => [{ name: "quarterly-report-final-v2.txt", type: "text/plain", data: new TextEncoder().encode("x") }]);
+  await app.press("role:button[Attach files]");
+  await app.press("role:menuitem[Choose files…]");
+  await app.waitFor("role:button[Remove quarterly-report-final-v2.txt]");
+  await app.press("role:button[quarterly-report-final-v2.txt]");
+  await app.waitFor("label:quarterly-report-final-v2.txt details");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:quarterly-report-final-v2.txt details", { state: "gone" });
+});
+
+for (const platform of ["android", "ios"] as const) {
+  test(`a ${platform} phone: a pending image's name opens in a sheet on a tap and Back closes it`, async () => {
+    const app = await open("../conversation/session.preview.tsx", { platform });
+    await app.waitFor("text:What should we work on?");
+    app.onPick(() => [{ name: "cat.png", type: "image/png", data: png }]);
+    await app.press("role:button[Attach files]");
+    await app.press("label:Photo library");
+    await app.waitFor("role:button[Remove cat.png]");
+    expect(app.layout("role:button[cat.png]")?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await app.press("role:button[cat.png]");
+    await app.waitFor("label:cat.png details sheet height");
+    await app.back();
+    await app.waitFor("label:cat.png details sheet height", { state: "gone" });
+  });
+}

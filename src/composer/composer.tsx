@@ -52,6 +52,9 @@ export const tapPutsKeyboardAway = () => (coarse() && !hardwareKeyboard() ? () =
  */
 export const composerBand = () => (keyboardFrame().height > 0 || short() ? "pb-2" : "pb-4");
 
+/** What the field says in each state: one short line each (a phone's field is ~170 points across). */
+export const placeholders = { listening: "Listening…", idle: "Ask anything", queue: "Queue a follow-up", steer: "Steer the agent" } as const;
+
 export function Composer(props: {
   draft: string;
   onDraft: (text: string) => void;
@@ -68,7 +71,8 @@ export function Composer(props: {
   nativeOptions?: readonly NativeOption[];
   onNativeOption?: (id: string, value: OptionValue) => void;
   effort?: { value: Effort; onChange: (effort: Effort) => void };
-  permission?: Omit<Parameters<typeof PermissionPicker>[0], "placement" | "compact">;
+  /** `native`: the modes are the agent's own session modes (its `mode` option, `permissionModesIn`), so the picker is that option and it is not drawn again. */
+  permission?: Omit<Parameters<typeof PermissionPicker>[0], "placement" | "compact"> & { native?: boolean };
   /** Docked under the messages: pickers open upward. */
   docked: boolean;
   /** None: the composer takes no files. */
@@ -87,7 +91,7 @@ export function Composer(props: {
   const placement = () => (props.docked ? "top" : "bottom");
   const nativeChoice = (category: string) => props.nativeOptions?.find((option): option is NativeChoice =>
     option.category === category && option.kind === "choice" && option.choices.length > 1 && option.choices.some((choice) => choice.id === option.value));
-  const nativeMode = () => nativeChoice("mode");
+  const nativeMode = () => (props.permission?.native ? undefined : nativeChoice("mode"));
   const nativeEffort = () => {
     const option = nativeChoice("thought_level");
     if (option && !props.effort && option.choices.every(({ group }) => group === option.choices[0].group)) {
@@ -96,7 +100,7 @@ export function Composer(props: {
   };
   const reasoning = computed(nativeEffort);
   const moreControls = computed(() => props.nativeOptions?.filter((option) =>
-    option.id !== nativeMode()?.id && option.id !== reasoning()?.option.id && (option.kind === "switch" || option.choices.length > 1)) ?? []);
+    option.id !== nativeMode()?.id && !(props.permission?.native && option.category === "mode") && option.id !== reasoning()?.option.id && (option.kind === "switch" || option.choices.length > 1)) ?? []);
   const restoreFocus = () => { if (hardwareKeyboard()) focusAtEnd(); };
 
   const files = () => props.attachments?.files ?? [];
@@ -243,8 +247,9 @@ export function Composer(props: {
   // its bounds through pill and card: on Android a RichEditor whose bounds change while it takes the focus loses it.
   const textArea = () => `${compact() ? "min-h-6" : "min-h-12"} ${short() ? "max-h-28" : "max-h-52"}`;
 
-  // Content/state: listening says so where the words will land, as the phones' assistants do.
-  const placeholder = () => (dictation.listening() ? "Listening…" : !props.busy ? "Ask anything" : followUp() === "queue" ? "Queue a follow-up" : "Steer the agent while it works");
+  // Content/state: listening says so where the words will land, as the phones' assistants do. Each is one short line: the
+  // pill's field on a phone is about 190 points across, and a placeholder that wraps there reads as text, not a hint.
+  const placeholder = () => (dictation.listening() ? placeholders.listening : !props.busy ? placeholders.idle : followUp() === "queue" ? placeholders.queue : placeholders.steer);
   const attachButton = () => (
     <If when={props.attachments}>
       <AttachButton count={files().length} onAttach={attach} onActiveChange={attachmentActive} />

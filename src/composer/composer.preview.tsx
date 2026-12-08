@@ -4,8 +4,10 @@ import { host, mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
 import { appKey } from "../lib/keys";
 import { agentIds, permissionModesOf } from "../host";
+import { permissionModesIn } from "../harness/access";
+import type { NativeOption } from "../harness/settings";
 import { eachAgent } from "../host/agents";
-import { Composer } from "./composer";
+import { Composer, placeholders } from "./composer";
 import type { ComposerSuggestions } from "./completions";
 import type { SendIntent } from "./send-controls";
 import { codexMentions } from "../harness/mentions";
@@ -35,6 +37,15 @@ const catalog: ModelCatalog = {
   codex: catalogOf([{ id: "gpt", label: "GPT-6.1" }]),
   opencode: catalogOf([{ id: "runtime/one", label: "Example One", group: "Runtime Models", isDefault: true }]),
 };
+
+/** Each placeholder set as the field sets it, in the room a phone's pill leaves it (390 wide: attach, mic and Send take the rest). */
+const Hints = () => (
+  <View class="absolute" style={{ width: 170, opacity: 0 }}>
+    {Object.values(placeholders).map((text) => (
+      <Text accessibilityLabel={`Hint ${text}`} class="text-base">{text}</Text>
+    ))}
+  </View>
+);
 
 function Card(props: { name: string; width: number }) {
   const draft = signal("");
@@ -121,6 +132,10 @@ function Mentions() {
 function AdvertisedControls() {
   const mode = signal("build");
   const depth = signal("runtime-default");
+  const options = (): NativeOption[] => [
+    { id: "work-mode", label: "Mode", category: "mode", kind: "choice", value: mode(), choices: [{ id: "build", label: "Build" }, { id: "plan", label: "Plan", detail: "Read-only agent for planning." }] },
+    { id: "depth", label: "Thinking", category: "thought_level", kind: "choice", value: depth(), choices: [{ id: "runtime-default", label: "Default" }, { id: "runtime-extra", label: "Extended" }] },
+  ];
   return (
     <Composer
       draft="A prompt"
@@ -129,10 +144,9 @@ function AdvertisedControls() {
       busy={false}
       docked
       model={{ catalog, agent: "opencode", model: "runtime/one", onChange: () => {} }}
-      nativeOptions={[
-        { id: "work-mode", label: "Mode", category: "mode", kind: "choice", value: mode(), choices: [{ id: "build", label: "Build" }, { id: "plan", label: "Plan" }] },
-        { id: "depth", label: "Thinking", category: "thought_level", kind: "choice", value: depth(), choices: [{ id: "runtime-default", label: "Default" }, { id: "runtime-extra", label: "Extended" }] },
-      ]}
+      nativeOptions={options()}
+      // `nativePermission`: the agent's own modes are the permission picker, as for an ACP session.
+      permission={host.params.nativePermission ? { modes: permissionModesIn({ permissionModes: [], nativeModes: true }, options()), native: true, value: mode(), onChange: mode.set } : undefined}
       onNativeOption={(id, value) => {
         if (typeof value === "string") (id === "work-mode" ? mode : depth).set(value);
       }}
@@ -152,6 +166,7 @@ mount(() => (
     <RichEditor editor={notes} accessibilityLabel="Notes" class="h-10 text-foreground" />
     <Card name="Wide" width={640} />
     <Card name="Narrow" width={360} />
+    <Hints />
     <Troubled />
   </View>
 ));

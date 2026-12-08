@@ -234,3 +234,12 @@ test("a long draft grows the text to a limit, then scrolls inside it, above the 
   expect(text?.height).toBeLessThanOrEqual(224);
   expect((text?.y ?? 0) + (text?.height ?? 0)).toBeLessThanOrEqual(model?.y ?? 0);
 });
+
+// Content/state: a placeholder is a hint, one line at any width: on a phone's pill the field is about 170 points across.
+test("every placeholder is one line in a phone's field, in each state", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "android", width: 390, height: 900 });
+  await app.waitFor("label:Hint Ask anything");
+  const line = app.layout("label:Hint Ask anything")?.height ?? 0;
+  expect(line).toBeGreaterThan(0);
+  for (const text of ["Listening…", "Queue a follow-up", "Steer the agent"]) expect([text, app.layout(`label:Hint ${text}`)?.height]).toEqual([text, line]);
+});

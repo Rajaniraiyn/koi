@@ -81,6 +81,17 @@ test("advertised runtime mode and model effort use dedicated composer controls w
   await app.waitFor("label:Models >> label:Thinking: Extended");
 });
 
+test("an ACP agent's own modes are the permission picker, each with what it says, and its mode option is not drawn twice", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "linux", width: 840, height: 680, host: { params: { advertisedControls: true, nativePermission: true } } });
+  expect(app.shows("label:Mode: Build")).toBe(false);
+  await app.press("label:Permission mode: Build");
+  await app.waitFor("role:menuitemradio[Plan]");
+  expect(app.shows("text:Read-only agent for planning.")).toBe(true);
+  await app.press("role:menuitemradio[Plan]");
+  await app.waitFor("label:Permission mode: Plan");
+  expect(app.shows("label:Mode: Plan")).toBe(false);
+});
+
 /** In a compact room the composer rests as a pill without its chips: focusing its text grows it into the card. */
 const inUse = (app: App, scope = "") => app.press(`${scope}label:Prompt >> nth=0`);
 

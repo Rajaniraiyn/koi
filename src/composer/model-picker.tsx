@@ -3,7 +3,8 @@
 // finger in a compact room, `ModelSections` in the sheet. An active turn keeps its harness.
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Slider } from "nsh/base";
-import { agentIcons, agents, type Agent } from "../host";
+import { agents, type Agent } from "../host";
+import { harnessIcon } from "../ui/harness-icon";
 import { efforts, type Effort, type NativeChoice } from "../harness/settings";
 import { hardwareKeyboard } from "../lib/input";
 import { appKey } from "../lib/keys";
@@ -133,7 +134,7 @@ export function ModelPicker(props: ModelPickerProps) {
           trigger={(press) => (
             <MenuTrigger
               onPress={press}
-              icon={agentIcons[props.agent]}
+              icon={harnessIcon(props.agent)}
               iconClass="text-foreground"
               label={chosen()?.label ?? props.model ?? "Model"}
               accessibilityLabel="Model"

@@ -15,6 +15,7 @@ import { cells } from "../lib/traits";
 import { IconButton, Tip } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
 import { durations } from "../ui/motion";
+import { Reveal } from "../ui/reveal";
 
 type Add = (files: Attachment[]) => void;
 type Source = "files" | "library" | "camera";
@@ -77,11 +78,20 @@ function Thumb(props: { arriving: boolean; children: JSX.Element }) {
   );
 }
 
+/** A file's name past its clamped line, or an image's, which has none on its thumbnail: a press opens it (`Reveal`), where a hover only could. */
+const Named = (props: { name: string; children: JSX.Element }) => (
+  <Reveal label={props.name} class="shrink" trigger={props.children}>
+    {() => <Text class="text-sm text-popover-foreground">{props.name}</Text>}
+  </Reveal>
+);
+
 const FileLabel = (props: { name: string }) => (
-  <View class="max-w-52 flex-row items-center gap-2 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted px-3 py-2">
-    <Icon icon={FileText} size={iconSize.inline} class="text-muted-foreground" />
-    <Text class="min-w-0 shrink line-clamp-1 text-sm text-foreground">{props.name}</Text>
-  </View>
+  <Named name={props.name}>
+    <View class="max-w-52 flex-row items-center gap-2 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted px-3 py-2">
+      <Icon icon={FileText} size={iconSize.inline} class="text-muted-foreground" />
+      <Text class="min-w-0 shrink line-clamp-1 text-sm text-foreground">{props.name}</Text>
+    </View>
+  </Named>
 );
 
 /** The pending files above the prompt's text. */
@@ -95,14 +105,16 @@ export function AttachmentStrip(props: { files: Attachment[]; onRemove: (index: 
             <View>
               <If when={inlineImage(file().mediaType)} else={<FileLabel name={file().name || "Attachment"} />}>
                 <Thumb arriving={!there.has(untracked(file))}>
-                  <Image src={imageUrl(file())} accessibilityLabel={file().name ?? "Image"} class="size-14 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
+                  <Named name={file().name || "Image"}>
+                    <Image src={imageUrl(file())} accessibilityLabel={file().name ?? "Image"} class="size-14 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
+                  </Named>
                 </Thumb>
               </If>
               <Button
                 accessibilityLabel={`Remove ${file().name ?? "attachment"}`}
                 onPress={() => props.onRemove(index())}
                 hitSlop={hitSlop()}
-                tooltip={<Tip label="Remove attachment" detail={file().name} />}
+                tooltip={<Tip label="Remove attachment" />}
                 class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border-(length:--hairline) border-border bg-popover ${hover("hover:bg-accent")} ${press.fill()} ${focusRing}`}
               >
                 <Icon icon={X} size={iconSize.mark} class="text-muted-foreground" />
