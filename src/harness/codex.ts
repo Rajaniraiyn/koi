@@ -4,12 +4,13 @@ import type { HarnessV1CallWarning, HarnessV1ToolSpec } from "@ai-sdk/harness";
 import { Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
 import { approvalMetadata } from "./approval";
+import { codexAnswers, codexQuestions } from "./codex-question";
 import { apiBaseURLOption, effortLevels, wakeOption } from "./settings";
 import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
-import type { ApprovalsReviewer, AskForApproval, CommandExecutionApprovalDecision, FileChangeApprovalDecision, ModelListResponse, SandboxMode, SandboxPolicy, ThreadStartParams, TokenUsageBreakdown, TurnStartParams } from "./codex-protocol/v2";
+import type { ApprovalsReviewer, AskForApproval, CommandExecutionApprovalDecision, FileChangeApprovalDecision, ModelListResponse, SandboxMode, SandboxPolicy, ThreadStartParams, ThreadTokenUsage, TokenUsageBreakdown, TurnStartParams } from "./codex-protocol/v2";
 import { addUsage, agentStatus, completed, skillsIn, started, toInput, toUsage, turnFinish, turnRun, withSkills } from "./codex-items";
 import { codexHostTools, codexToolSpec } from "./codex-host-tools";
-import { codexExited, codexFeatureOptions, codexLaunchCommand, health, type Incoming, neverSaved, notLoaded, server, type Server, turnIdOf } from "./codex-server";
+import { autoCompactTokenLimitOption, codexExited, codexFeatureOptions, codexLaunchCommand, health, type Incoming, neverSaved, notLoaded, server, type Server, turnIdOf } from "./codex-server";
 import { type Collab, codexTools, type Item, nameTool } from "./codex-tools";
 import { type AdapterTurn, adapterTurn, approvalDecisions, type ApprovalDecision, defineHarness, type Emit, HarnessSignInError, nestUnder, type PermissionMode, type PromptControl, type PromptTurnOptions, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 
@@ -30,10 +31,10 @@ const presets = {
 } as const satisfies Record<string, Preset>;
 type CodexMode = keyof typeof presets;
 const codexPermissionModes = [
-  { id: "read-only", label: "Read Only", description: "Codex can read files in the current workspace. Approval is required to edit files or access the internet.", icon: Lock },
-  { id: "auto", label: "Auto", description: "Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files.", icon: PenLine, isDefault: true },
-  { id: "auto-review", label: "Auto-review", description: "As Auto, with approval requests routed through Codex's automatic review.", icon: ShieldCheck },
-  { id: "full-access", label: "Full Access", description: "Codex can edit files outside this workspace and access the internet without asking for approval. Exercise caution when using.", icon: ShieldOff, dangerous: true },
+  { id: "read-only", label: "Read Only", description: "Codex can read files in the current workspace. Approval is required to edit files or access the internet.", icon: Lock, access: "read-only" },
+  { id: "auto", label: "Auto", description: "Codex can read and edit files in the current workspace, and run commands. Approval is required to access the internet or edit other files.", icon: PenLine, isDefault: true, access: "auto-accept-edits" },
+  { id: "auto-review", label: "Auto-review", description: "As Auto, with approval requests routed through Codex's automatic review.", icon: ShieldCheck, access: "auto-accept-edits" },
+  { id: "full-access", label: "Full Access", description: "Codex can edit files outside this workspace and access the internet without asking for approval. Exercise caution when using.", icon: ShieldOff, dangerous: true, access: "full" },
 ] as const satisfies readonly PermissionMode<CodexMode>[];
 const specModes = { "allow-reads": "read-only", "allow-edits": "auto", "allow-all": "full-access" } as const satisfies Record<string, CodexMode>;
 const sandboxPolicy = (mode: SandboxMode): SandboxPolicy =>
@@ -47,8 +48,22 @@ type Opened = { codex: Server; threadId: string };
 
 type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; seen?: number; tools?: ReturnType<typeof codexHostTools>; server?: Server; approvals: Map<string, (decision: ApprovalDecision) => void> };
 
-/** A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its last words, its report. `over`: its run has ended. */
-type Child = { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string; over?: boolean };
+/**
+ * A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its
+ * last words, its report. `over`: its run has ended. `turn`: the turn that spawned it, whose usage its model calls join while
+ * that turn runs (`seen`: its thread's total when last counted).
+ */
+type Child = { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string; over?: boolean; turn?: CodexTurn; seen?: number };
+
+/**
+ * Adds a thread's latest model call (`last`) to `turn`'s usage, once: a repeated update leaves the thread's `total` as it was
+ * (`seen`). Codex reports each thread's usage apart, a spawned agent's in its own thread, so a turn sums its own and its agents'.
+ */
+function countUsage(turn: CodexTurn, thread: { seen?: number }, { total, last }: ThreadTokenUsage) {
+  if (total.totalTokens === thread.seen) return;
+  thread.seen = total.totalTokens;
+  turn.usage = turn.usage ? addUsage(turn.usage, last) : last;
+}
 
 /** A JSON schema as the JSON Codex takes; none where it is not JSON. */
 function jsonOf(schema: unknown): JsonValue | undefined {
@@ -97,11 +112,18 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       /** Plan updates so far: each is a call of its own. */
       let plans = 0;
       /** Where what a run reports goes: the running turn, else out of turn (a spawned agent goes on after its turn). */
+      /** Ends what spawned agents ask once the server is lost. */
+      let asking = new AbortController();
       const report: Emit = (part) => (turn ? turn.run.emit(part) : events.unprompted.part(part));
       /** Spawned agents' threads, by id. */
       const children = new Map<string, Child>();
-      /** Spawn calls whose agent's thread is not known yet, oldest first. */
-      const spawning: string[] = [];
+      /**
+       * Spawn calls whose agent's thread is not known yet, oldest first, by the run of the thread that spawned (the main
+       * thread's: ""). A new thread is told by Codex to its parent's thread (`parentThreadId`), so it links to that
+       * thread's own spawn calls and never to another thread's.
+       * TODO: two spawns from one thread in flight at once link in order: `thread/started` does not say which call it answers.
+       */
+      const spawning = new Map<string, string[]>();
       let mode: CodexMode = start.permissionMode ? specModes[start.permissionMode] : "auto";
 
       /**
@@ -151,6 +173,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
        */
       function lost(error: Error) {
         opened = undefined;
+        asking.abort();
+        asking = new AbortController();
         stopListening();
         // Agents it spawned end with it.
         children.forEach((child) => {
@@ -158,7 +182,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           if (child.parent && !child.over) report(subagentPart(child.parent, { status: "stopped", error: error.message }));
         });
         children.clear();
-        spawning.length = 0;
+        spawning.clear();
         streaming.clear();
         stopped.clear();
         const running = turn;
@@ -186,20 +210,26 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         const entry = adopt(codex, child);
         if (entry.parent) return;
         entry.parent = parent;
-        const waiting = spawning.indexOf(parent);
-        if (waiting >= 0) spawning.splice(waiting, 1);
+        entry.turn = turn;
+        for (const queue of spawning.values()) {
+          const waiting = queue.indexOf(parent);
+          if (waiting >= 0) queue.splice(waiting, 1);
+        }
         if (entry.nickname) report(subagentPart(parent, { description: entry.nickname }));
         entry.early.splice(0).forEach((message) => handle(codex, message, parent));
       }
       const parentOf = (child: string) => children.get(child)?.parent;
 
-      /** A collab tool's item: a spawn is a call of its own, its agent's subagent; any item says how its agents stand. */
-      function collab(codex: Server, item: Collab, done: boolean, emit: Emit) {
+      /**
+       * A collab tool's item, from the thread whose run is `spawner` (none: the main thread): a spawn is a call of its own,
+       * its agent's subagent, a run of that thread's agent; any item says how its agents stand.
+       */
+      function collab(codex: Server, item: Collab, done: boolean, emit: Emit, spawner?: string) {
         if (item.tool === "spawnAgent") {
           if (!done) {
             emit({ type: "tool-call", toolCallId: item.id, ...nameTool("spawnAgent"), input: JSON.stringify({ prompt: item.prompt, model: item.model, reasoningEffort: item.reasoningEffort }), providerExecuted: true });
-            emit(subagentPart(item.id, { status: "running", prompt: item.prompt ?? undefined, model: item.model ?? undefined }));
-            if (!item.receiverThreadIds.length) spawning.push(item.id);
+            emit(subagentPart(item.id, { status: "running", parentRunId: spawner, prompt: item.prompt ?? undefined, model: item.model ?? undefined }));
+            if (!item.receiverThreadIds.length) spawning.set(spawner ?? "", [...(spawning.get(spawner ?? "") ?? []), item.id]);
           } else {
             const failed = item.status === "failed";
             emit({ type: "tool-result", toolCallId: item.id, toolName: "spawnAgent", result: failed ? "The agent could not start" : { status: item.status, receiverThreadIds: item.receiverThreadIds }, isError: failed });
@@ -235,7 +265,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         if (message.method === "thread/started") {
           const { id, agentNickname, agentRole } = message.params.thread;
           adopt(codex, id).nickname = agentNickname ?? agentRole ?? undefined;
-          const waiting = spawning[0];
+          // Told to the spawning thread's listener: the run `parent` is that thread's, the main thread's when none.
+          const waiting = spawning.get(parent ?? "")?.[0];
           if (waiting) link(codex, id, waiting);
           return;
         }
@@ -252,7 +283,13 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           return turn.tools.request(codex, message);
         }
         if (message.method === "item/tool/requestUserInput") {
-          return codex.reject(message.id, "Ask the user in the conversation and end this turn so they can reply.");
+          const questions = codexQuestions(message.params);
+          // A spawned agent asks for its run, which may outlive the turn; the main agent asks in its turn.
+          const ask = parent ? events.ask : turn?.run.ask;
+          if (!questions.length) return codex.reject(message.id, "The request has no questions.");
+          if (!ask) return codex.reject(message.id, "No conversation turn is open to ask the user.");
+          return void ask(questions, { parent, signal: asking.signal }).then((reply) =>
+            "answers" in reply ? codex.respond(message.id, codexAnswers(reply.answers)) : codex.reject(message.id, "The user skipped these questions."));
         }
         // A turn Codex starts by itself (another client on the thread, a goal it pursues) is opened with the host, as an autonomous one.
         if (!turn && !parent && message.method === "turn/started") autonomous(codex, message.params.turn.id);
@@ -280,7 +317,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             const { item } = message.params;
             if (!parent && item.type === "dynamicToolCall" && turn?.tools?.owns(item.namespace, item.tool)) return;
             if (item.type === "userMessage" && item.clientId) turn?.run.took(item.clientId);
-            if (item.type === "collabAgentToolCall") return collab(codex, item, false, emit);
+            if (item.type === "collabAgentToolCall") return collab(codex, item, false, emit, parent);
             return started(item, emit);
           }
           case "item/completed": {
@@ -295,8 +332,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             } else if (item.type === "contextCompaction") {
               emit({ type: "compaction", trigger: compacting ? "manual" : "auto", summary: "" });
               compacting = false;
-            } else if (item.type === "collabAgentToolCall") collab(codex, item, true, emit);
-            else if (item.type === "subAgentActivity") activity(codex, item, emit);
+            } else if (item.type === "collabAgentToolCall") collab(codex, item, true, emit, parent);
+            else if (item.type === "subAgentActivity") activity(codex, item, emit, parent);
             else completed(item, emit);
             return;
           }
@@ -308,14 +345,9 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             emit({ type: "tool-result", toolCallId, toolName: "update_plan", result: { plan }, isError: false });
             return;
           }
-          case "thread/tokenUsage/updated": {
-            // Each model call's usage (`last`), summed over the turn; a repeated update leaves `total` unchanged.
-            const { total, last } = message.params.tokenUsage;
-            if (!turn || total.totalTokens === turn.seen) return;
-            turn.seen = total.totalTokens;
-            turn.usage = turn.usage ? addUsage(turn.usage, last) : last;
+          case "thread/tokenUsage/updated":
+            if (turn) countUsage(turn, turn, message.params.tokenUsage);
             return;
-          }
           case "error":
             if (!message.params.willRetry) emit({ type: "error", error: codexTurnError(message.params.error) });
             return;
@@ -368,12 +400,12 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       }
 
       /** A sub-agent's activity (Codex's newer multi-agent items): its start is a spawn call, its end its run's. */
-      function activity(codex: Server, item: Item<"subAgentActivity">, emit: Emit) {
+      function activity(codex: Server, item: Item<"subAgentActivity">, emit: Emit, spawner?: string) {
         if (item.kind === "started") {
           const input = { prompt: null, model: item.model, reasoningEffort: item.reasoningEffort, agentPath: item.agentPath };
           emit({ type: "tool-call", toolCallId: item.id, ...nameTool("spawnAgent"), input: JSON.stringify(input), providerExecuted: true });
           emit({ type: "tool-result", toolCallId: item.id, toolName: "spawnAgent", result: { status: "completed", receiverThreadIds: [item.agentThreadId] }, isError: false });
-          emit(subagentPart(item.id, { status: "running", description: item.agentPath, model: item.model ?? undefined }));
+          emit(subagentPart(item.id, { status: "running", parentRunId: spawner, description: item.agentPath, model: item.model ?? undefined }));
           return link(codex, item.agentThreadId, item.id);
         }
         const parent = parentOf(item.agentThreadId);
@@ -397,6 +429,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             return false;
           case "thread/tokenUsage/updated":
             emit({ usage: { totalTokens: message.params.tokenUsage.total.totalTokens } });
+            // Its calls join the turn that spawned it while that turn runs; after, they are only its run's.
+            if (entry?.turn && entry.turn === turn) countUsage(entry.turn, entry, message.params.tokenUsage);
             return true;
           case "error":
             if (!message.params.willRetry) emit({ error: message.params.error.message });
@@ -451,7 +485,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
 
       /** A turn Codex started on the main thread with none open: the host takes it as a turn of its own (none: its news are dropped). */
       function autonomous(codex: Server, turnId: string) {
-        const sink = events.unprompted.turn();
+        // The turn Codex makes of a compaction the host asked for is that compaction, not the agent going on by itself.
+        const sink = events.unprompted.turn(compacting ? "compaction" : undefined);
         if (!sink || !threadId) return;
         startTurn({ ...sink, tools: [], skills: [] }, model);
         const current: CodexTurn = { run: adapterTurn(sink), id: turnId, server: codex, approvals: new Map() };
@@ -540,7 +575,10 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         async compact() {
           const { codex, threadId } = await thread();
           compacting = true;
-          await codex.request("thread/compact/start", { threadId });
+          await codex.request("thread/compact/start", { threadId }).catch((error) => {
+            compacting = false;
+            throw error;
+          });
         },
       };
     },
@@ -548,14 +586,18 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       supportsEffort: true,
       supportsHostTools: true,
       supportsSessionApprovals: true,
+      interrupts: true,
       idleReleaseMs: 5 * 60_000,
       wakeOption: wakeOption.id,
       options: [
         apiBaseURLOption,
         { id: "serviceTier", label: "Service tier", detail: "Fast mode can use more of your plan or cost more per token.", kind: "choice", choices: [{ id: "default", label: "Standard" }, { id: "priority", label: "Fast" }] },
         wakeOption,
+        autoCompactTokenLimitOption,
         ...codexFeatureOptions,
       ],
+      // No `promptCache`: Codex declares no cache lifetime, so a conversation never goes stale (TODO: add one if Codex documents it).
+      context: { compact: true },
       builtinTools: codexTools,
       supportsBuiltinToolApprovals: true,
       lifecycleStateSchema,

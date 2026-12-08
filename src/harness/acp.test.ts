@@ -1,6 +1,7 @@
 import type { HarnessV1StreamPart } from "@ai-sdk/harness";
 import { expect, test } from "nsh/test";
 import { createAcpHarness } from "./acp";
+import { isQuestionEvent } from "./define";
 import type { SandboxSession, WritableProcess } from "./sandbox";
 
 type Rpc = { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown };
@@ -399,5 +400,180 @@ test("ACP v1 content with no observer is dropped without error", async () => {
   world.push(say("Alone"));
   await sleep(40);
   expect(world.turns).toHaveLength(0);
+  await world.session.doDestroy();
+});
+
+const form = {
+  type: "object",
+  required: ["name", "env"],
+  properties: {
+    name: { type: "string", title: "Name", description: "What to call it" },
+    env: { type: "string", title: "Environment", oneOf: [{ const: "stg", title: "Staging" }, { const: "prd", title: "Production", description: "Live" }] },
+    tags: { type: "array", title: "Tags", items: { type: "string", enum: ["a", "b", "c"] }, minItems: 1, maxItems: 2 },
+    ok: { type: "boolean", title: "Confirm" },
+    size: { type: "integer", title: "Size" },
+  },
+};
+
+/** An agent that, once prompted, asks `elicitation` (request 40) and ends its turn when the client has replied. */
+function eliciting(version: 1 | 2, elicitation: Record<string, unknown>) {
+  const peer = acpSandbox((request, send) => {
+    const reply = (result: unknown) => send({ id: request.id, result });
+    if (request.method === "initialize") reply(version === 1 ? { protocolVersion: 1, agentInfo: title } : { protocolVersion: 2, info: title });
+    if (request.method === "session/new") reply({ sessionId: "native" });
+    if (request.method === "session/prompt") {
+      if (version === 2) {
+        send({ method: "session/update", params: { sessionId: "native", update: { sessionUpdate: "user_message_chunk", messageId: "user-1", content: { type: "text", text: "go" } } } });
+        send({ method: "session/update", params: { sessionId: "native", update: { sessionUpdate: "state_update", state: "running" } } });
+      }
+      send({ id: 40, method: "elicitation/create", params: elicitation });
+    }
+    if (request.id === 40 && request.result) {
+      if (version === 1) send({ id: requests().findLast(({ method }) => method === "session/prompt")?.id, result: { stopReason: "end_turn" } });
+      else {
+        send({ id: requests().findLast(({ method }) => method === "session/prompt")?.id, result: { messageId: "user-1" } });
+        send({ method: "session/update", params: { sessionId: "native", update: { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" } } });
+      }
+    }
+  });
+  const requests = () => peer.requests;
+  return peer;
+}
+const questionOf = (parts: HarnessV1StreamPart[]) => parts.flatMap((part) => (part.type === "raw" && isQuestionEvent(part.rawValue) ? [part.rawValue] : []))[0];
+const answerOf = (requests: Rpc[]) => requests.find(({ id, result }) => id === 40 && result)?.result;
+
+for (const version of [1, 2] as const) {
+  test(`ACP v${version} advertises form elicitation to a session, not to a probe, and asks the user its form`, async () => {
+    const { sandbox, requests } = eliciting(version, { mode: "form", sessionId: "native", message: "Set it up", requestedSchema: form });
+    const harness = createAcpHarness({ ...profile, protocol: version });
+    await harness.models(sandbox, "/work");
+    const capabilities = (at: number) => requests.filter(({ method }) => method === "initialize")[at]?.params?.[version === 1 ? "clientCapabilities" : "capabilities"];
+    expect(JSON.stringify(capabilities(0)) ?? "").not.toContain("elicitation");
+    const session = await harness.doStart(start(sandbox));
+    const parts: HarnessV1StreamPart[] = [];
+    const control = await session.doPromptTurn({ prompt: "go", tools: [], skills: [], emit: (part) => parts.push(part) });
+    expect(requests.filter(({ method }) => method === "initialize").map((_, at) => capabilities(at)).some((each) => JSON.stringify(each)?.includes('"elicitation":{"form":{}}'))).toBe(true);
+    while (!questionOf(parts)) await new Promise((resolve) => setTimeout(resolve, 1));
+    const asked = questionOf(parts);
+    expect(asked.questions).toEqual([
+      { id: "name", header: "Name", question: "What to call it", options: [], multiSelect: false, allowCustom: true, required: true },
+      { id: "env", header: "Environment", question: "Set it up", options: [{ label: "Staging" }, { label: "Production", description: "Live" }], multiSelect: false, allowCustom: false, required: true },
+      { id: "tags", header: "Tags", question: "Set it up", options: [{ label: "a" }, { label: "b" }, { label: "c" }], multiSelect: true, allowCustom: false, required: true, maxSelections: 2 },
+      { id: "ok", header: "Confirm", question: "Set it up", options: [{ label: "Yes" }, { label: "No" }], multiSelect: false, allowCustom: false, required: false },
+      { id: "size", header: "Size", question: "Set it up", options: [], multiSelect: false, allowCustom: true, required: false },
+    ]);
+    asked.reply({ answers: { name: "demo", env: "Production", tags: ["a", "c"], ok: "Yes", size: "3" } });
+    await control.done;
+    expect(answerOf(requests)).toEqual({ action: "accept", content: { name: "demo", env: "prd", tags: ["a", "c"], ok: true, size: 3 } });
+    await session.doDestroy();
+  });
+}
+
+test("ACP elicitation: a skipped form is cancelled, and a mode or field Koi cannot ask, or a form for another session, is declined", async () => {
+  const skipped = eliciting(1, { mode: "form", sessionId: "native", message: "Name it", requestedSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } });
+  const harness = createAcpHarness({ ...profile, protocol: 1 });
+  const session = await harness.doStart(start(skipped.sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn({ prompt: "go", tools: [], skills: [], emit: (part) => parts.push(part) });
+  while (!questionOf(parts)) await new Promise((resolve) => setTimeout(resolve, 1));
+  questionOf(parts).reply({ cancelled: true });
+  await control.done;
+  expect(answerOf(skipped.requests)).toEqual({ action: "cancel" });
+  await session.doDestroy();
+
+  for (const elicitation of [
+    { mode: "url", sessionId: "native", message: "Sign in", elicitationId: "e1", url: "https://example.test" },
+    { mode: "form", sessionId: "native", message: "Pick", requestedSchema: { type: "object", properties: { x: { type: "object" } } } },
+    { mode: "form", sessionId: "other", message: "Name it", requestedSchema: { type: "object", properties: { name: { type: "string" } } } },
+  ]) {
+    const refused = eliciting(1, elicitation);
+    const open = await createAcpHarness({ ...profile, protocol: 1 }).doStart(start(refused.sandbox));
+    const seen: HarnessV1StreamPart[] = [];
+    await (await open.doPromptTurn({ prompt: "go", tools: [], skills: [], emit: (part) => seen.push(part) })).done;
+    expect(answerOf(refused.requests)).toEqual({ action: "decline" });
+    expect(questionOf(seen)).toBeUndefined();
+    await open.doDestroy();
+  }
+});
+
+for (const version of [1, 2] as const) {
+  test(`ACP v${version} interrupts with session/cancel and the next prompt is a turn of its own: each ends once, the new one after the cancel`, async () => {
+    let held: number | undefined;
+    let prompts = 0;
+    const { sandbox, requests } = acpSandbox((request, send) => {
+      const reply = (result: unknown) => send({ id: request.id, result });
+      const update = (change: object) => send({ method: "session/update", params: { sessionId: "native", update: change } });
+      if (request.method === "initialize") reply(version === 1 ? { protocolVersion: 1, agentInfo: title } : { protocolVersion: 2, info: title });
+      if (request.method === "session/new") reply({ sessionId: "native" });
+      if (request.method === "session/prompt" && ++prompts === 1) {
+        // The first turn works until it is cancelled.
+        if (version === 1) held = request.id;
+        else {
+          update({ sessionUpdate: "user_message_chunk", messageId: "user-1", content: { type: "text", text: "one" } });
+          reply({ messageId: "user-1" });
+          update({ sessionUpdate: "state_update", state: "running" });
+        }
+        return;
+      }
+      if (request.method === "session/cancel") {
+        if (version === 1) send({ id: held, result: { stopReason: "cancelled" } });
+        else update({ sessionUpdate: "state_update", state: "idle", stopReason: "cancelled" });
+      }
+      if (request.method === "session/prompt") {
+        update({ sessionUpdate: "agent_message_chunk", messageId: "agent-2", content: { type: "text", text: "Second" } });
+        if (version === 1) reply({ stopReason: "end_turn" });
+        else {
+          update({ sessionUpdate: "user_message_chunk", messageId: "user-2", content: { type: "text", text: "two" } });
+          reply({ messageId: "user-2" });
+          update({ sessionUpdate: "state_update", state: "running" });
+          update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
+        }
+      }
+    });
+    const session = await createAcpHarness({ ...profile, protocol: version }).doStart(start(sandbox));
+    const first: HarnessV1StreamPart[] = [];
+    const stop = new AbortController();
+    const interrupted = await session.doPromptTurn({ prompt: "one", tools: [], skills: [], abortSignal: stop.signal, emit: (part) => first.push(part) });
+    // ACP has no way to read a message now: the host stops the turn and sends it as its own.
+    expect(interrupted.deliverNow).toBeUndefined();
+    await until(() => requests.some(({ method }) => method === "session/prompt"));
+    stop.abort();
+    await interrupted.done;
+    const second: HarnessV1StreamPart[] = [];
+    await (await session.doPromptTurn({ prompt: "two", tools: [], skills: [], emit: (part) => second.push(part) })).done;
+    const methods = requests.map(({ method }) => method).filter((method) => method === "session/prompt" || method === "session/cancel");
+    expect(methods).toEqual(["session/prompt", "session/cancel", "session/prompt"]);
+    expect(first.filter((part) => part.type === "finish")).toHaveLength(1);
+    expect(first.at(-1)).toMatchObject({ finishReason: { unified: "interrupted" } });
+    expect(second.filter((part) => part.type === "finish")).toHaveLength(1);
+    expect(second.at(-1)).toMatchObject({ finishReason: { unified: "stop" } });
+    expect(second.find((part) => part.type === "text-delta")).toMatchObject({ delta: "Second" });
+    await session.doDestroy();
+  });
+}
+
+test("an agent's tool calls reach the stream as the views' tools: drawn once their input is known, edits with their diff, an unknown kind as other", async () => {
+  const world = await observed(1, { quietMs: 40 });
+  world.observe();
+  await world.prompt();
+  await sleep(60);
+  world.push(say("Working"));
+  // A bare first update waits for the one that says what the command is.
+  world.push({ sessionUpdate: "tool_call", toolCallId: "c", title: "bash", kind: "execute", status: "pending", rawInput: {} });
+  world.push({ sessionUpdate: "tool_call_update", toolCallId: "c", status: "in_progress", title: "Run tests", rawInput: { command: "bun test" } });
+  world.push({ sessionUpdate: "tool_call_update", toolCallId: "c", status: "completed", rawOutput: { output: "ok\n", metadata: { exit: 0 } } });
+  world.push({ sessionUpdate: "tool_call", toolCallId: "e", title: "edit", kind: "edit", status: "in_progress", locations: [{ path: "/work/a.ts" }] });
+  world.push({ sessionUpdate: "tool_call_update", toolCallId: "e", status: "completed", content: [{ type: "diff", path: "/work/a.ts", oldText: "a", newText: "b" }] });
+  world.push({ sessionUpdate: "tool_call", toolCallId: "x", title: "Beam up", kind: "teleport", status: "completed" });
+  await until(() => world.turns[0]?.parts.some((part) => part.type === "finish") ?? false);
+  const calls = world.turns[0].parts.flatMap((part) => (part.type === "tool-call" ? [part] : []));
+  expect(calls.map(({ toolCallId, toolName, dynamic }) => [toolCallId, toolName, dynamic])).toEqual([["c", "bash", false], ["e", "edit", false], ["x", "acp:other", true]]);
+  expect(calls.map(({ input }) => JSON.parse(input))).toEqual([
+    { command: "bun test" },
+    { file_path: "/work/a.ts", old_string: "a", new_string: "b" },
+    { title: "Beam up", subject: "Beam up" },
+  ]);
+  const results = world.turns[0].parts.flatMap((part) => (part.type === "tool-result" ? [part.result] : []));
+  expect(results[0]).toEqual({ output: "ok\n", exitCode: 0 });
   await world.session.doDestroy();
 });

@@ -3,7 +3,7 @@ import type { ClientRequest, InitializeResponse, ServerNotification, ServerReque
 import type { GetAccountResponse, ModelListResponse, SkillsListResponse, ThreadCompactStartResponse, ThreadResumeResponse, ThreadStartResponse, ThreadUnsubscribeResponse, TurnInterruptResponse, TurnStartResponse, TurnSteerResponse } from "./codex-protocol/v2";
 import type { Health } from "./define";
 import { joinCommand, lines, type SandboxSession } from "./sandbox";
-import { apiBaseURLSchema, type HarnessOption, type HarnessOptions } from "./settings";
+import { apiBaseURLSchema, type HarnessOption, type HarnessOptions, optionSchema } from "./settings";
 import { deferred } from "../lib/deferred";
 
 type Params<M extends Method> = Extract<ClientRequest, { method: M }>["params"];
@@ -37,11 +37,22 @@ export const codexFeatureOptions = features.map(({ id, label, detail }): Harness
   id, label, detail, kind: "switch", default: false, refreshCatalog: true,
 }));
 
+/**
+ * Codex's own `model_auto_compact_token_limit`: the tokens at which it compacts the conversation by itself. Unset, the
+ * model's own limit stands. TODO: the range is a guess (Codex documents none); the field is a whole number of tokens.
+ */
+export const autoCompactTokenLimitOption = {
+  id: "autoCompactTokenLimit", label: "Auto-compact token limit", kind: "number", min: 10_000, max: 2_000_000,
+  detail: "Tokens at which Codex compacts the conversation by itself. Leave blank for the model's own limit. A change restarts Codex's server before the next turn, which resumes the conversation from disk.",
+} as const satisfies HarnessOption;
+
 export function codexLaunchCommand(options?: HarnessOptions) {
   // Native config assignments also work on Codex releases that predate an individual feature flag.
   const args = features.flatMap(({ id, key }) => ["-c", `features.${key}=${options?.[id] === true}`]);
   const baseURL = apiBaseURLSchema.optional().parse(options?.apiBaseURL);
   if (baseURL) args.push("-c", `openai_base_url=${JSON.stringify(baseURL)}`);
+  const autoCompact = optionSchema(autoCompactTokenLimitOption).optional().parse(options?.[autoCompactTokenLimitOption.id]);
+  if (autoCompact !== undefined) args.push("-c", `model_auto_compact_token_limit=${autoCompact}`);
   return joinCommand(["codex", ...args, "app-server"]);
 }
 

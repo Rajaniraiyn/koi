@@ -1,6 +1,7 @@
 // Where each Agent SDK option goes on a sandboxed `claude` CLI's command line.
 import type { HarnessV1CallWarning } from "@ai-sdk/harness";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { unsupportedSetting } from "./define";
 import type { SandboxSession } from "./sandbox";
 import { apiBaseURLSchema, type HarnessOption, type HarnessOptions } from "./settings";
@@ -12,9 +13,18 @@ export const claudeFeatureOptions = [
   { id: "artifacts", label: "Artifacts", detail: "Allow Claude Code to publish artifacts when the account supports them." },
 ].map((option): HarnessOption => ({ ...option, kind: "switch", default: false, refreshCatalog: true }));
 
+/** Claude Code's own range for `autoCompactWindow`: "at least 100000" (the SDK's settings type); T3 Code offers up to 1M. */
+const autoCompactRange = { min: 100_000, max: 1_000_000 } as const;
+/** Claude Code's setting of the tokens at which it compacts by itself; unset, its own default for the model stands. */
+export const autoCompactWindowOption = {
+  id: "autoCompactWindow", label: "Auto-compact window", kind: "number", ...autoCompactRange,
+  detail: "Tokens at which Claude Code compacts the conversation by itself, from 100,000 to 1,000,000. Leave blank for its default. A change restarts Claude Code before the next turn, which resumes the session from its saved transcript (a cold resume).",
+} as const satisfies HarnessOption;
+
 export function claudeLaunchOptions(options?: HarnessOptions) {
   return {
     baseURL: apiBaseURLSchema.optional().parse(options?.apiBaseURL),
+    autoCompactWindow: z.number().int().min(autoCompactRange.min).max(autoCompactRange.max).optional().parse(options?.autoCompactWindow),
     appConnectors: options?.appConnectors === true,
     artifacts: options?.artifacts === true,
   };
@@ -27,6 +37,8 @@ export async function launchSettings(sandbox: SandboxSession, settings: Options[
   const config = typeof source === "string" ? JSON.parse(source) as NativeSettings : source;
   return {
     ...config,
+    // TODO(t3-parity): T3 Code also sets CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment; the setting alone is what this CLI's settings type documents.
+    ...(launch.autoCompactWindow && { autoCompactWindow: launch.autoCompactWindow }),
     ...(!launch.appConnectors && { disableClaudeAiConnectors: true }),
     // Keep the legacy key for Claude Code versions that only read disableArtifact.
     ...(!launch.artifacts && { enableArtifact: false, disableArtifact: true }),

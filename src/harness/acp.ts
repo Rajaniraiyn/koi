@@ -1,16 +1,21 @@
+import type { HarnessV1CallWarning } from "@ai-sdk/harness";
 import { z } from "zod";
+import { acpHostTools } from "./acp-mcp";
+import { acpCall, acpReady, acpResult } from "./acp-tools";
+import { parseElicitation } from "./acp-elicitation";
 import { approvalMetadata } from "./approval";
-import { adapterTurn, defineHarness, emptyUsage, noHostTools, promptContent, startTurn, type AdapterTurn, type Emit, type HarnessModel, type SlashCommand } from "./define";
-import { choicesOf, connectAcp, isSelect, optionId, type AcpOption, type AcpPermission, type AcpProfile, type AcpSession, type AcpTool, type AcpUpdate, type AcpVersion, type AcpConnection } from "./acp-connection";
+import { Lock } from "nsh-icon-lucide";
+import { adapterTurn, defineHarness, emptyUsage, noHostTools, promptContent, startTurn, type AdapterTurn, type Emit, type HarnessModel, type PermissionMode, type PromptTurnOptions, type SlashCommand } from "./define";
+import { choicesOf, connectAcp, isSelect, optionId, type AcpElicitation, type AcpElicitationResponse, type AcpOption, type AcpPermission, type AcpProfile, type AcpSession, type AcpTool, type AcpUpdate, type AcpVersion, type AcpConnection } from "./acp-connection";
 import { isModelNativeOption, type HarnessOption, type NativeOption } from "./settings";
-import type { SandboxSession } from "./sandbox";
+import { isOnAnotherMachine, type SandboxSession } from "./sandbox";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const lifecycleStateSchema = z.object({ sessionId: z.string().optional() });
 /** `quietMs` overrides `defaultQuietMs` (ACP v1's autonomous turns end on silence), for tests. */
-type Profile = AcpProfile & { options?: readonly HarnessOption[]; modelOption?: string; quietMs?: number };
+type Profile = AcpProfile & { options?: readonly HarnessOption[]; modelOption?: string; quietMs?: number; /** The endpoint Koi's tools are served on (`acp-mcp.ts`); the loopback HTTP server, a fake one in tests. */ listen?: Parameters<typeof acpHostTools>[1] };
 /**
  * ACP v1 has no foreground start/idle signal for the main session (its `state_update` describes child sessions, sent only
  * to clients that advertise `subagents`, which Koi does not). Koi's own rule for a v1 turn nobody prompted: it starts at
@@ -69,27 +74,18 @@ function visibleControls(config: readonly AcpOption[], profile: Profile, legacyM
   ];
 }
 
+/** The permission mode of an ACP agent that advertises no session modes: Koi answers the agent's permission requests through its approval path, so what it may do unasked is the agent's own to say (`constraints`). An agent that advertises modes offers those, each with its rung (`permissionModesIn`). */
+const acpPermissionMode = { id: "default", label: "Ask", description: "Koi asks before each action the agent asks permission for.", icon: Lock, isDefault: true, access: "approval-required" } satisfies PermissionMode;
+
 const finishReason = (raw: string) => ({
   unified: raw === "end_turn" ? "stop" : raw === "cancelled" ? "interrupted" : raw === "refusal" ? "content-filter"
     : raw === "max_tokens" || raw === "max_turn_requests" ? "length" : raw === "error" ? "error" : "other",
   raw,
 } as const);
 
-const toolName = (kind?: string | null) => kind === "execute" ? "command" : kind || "tool";
 const isFinal = (status?: string | null) => status === "completed" || status === "failed" || status === "cancelled";
 const textIn = (blocks: readonly { type: string; text?: unknown }[] | undefined) =>
   blocks?.flatMap((part) => part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("") ?? "";
-
-function outputOf(tool: AcpTool) {
-  // Keep structured inputs and results for provider-specific rendering.
-  const flattened = tool.content?.flatMap((part) => part.type === "content" && isRecord(part.content) && part.content.type === "text" && typeof part.content.text === "string" ? [part.content.text] : []).join("\n");
-  return flatJson(tool.rawOutput) ?? (flattened || (tool.content?.length ? flatJson(tool.content) : undefined)) ?? tool.title ?? "";
-}
-
-function flatJson(value: unknown) {
-  const result = z.json().safeParse(value);
-  return result.success ? result.data : undefined;
-}
 
 /** One ACP client for installed coding agents, with the HarnessV1 lifecycle and stream. */
 export function createAcpHarness(profile: Profile) {
@@ -186,11 +182,18 @@ export function createAcpHarness(profile: Profile) {
     let defaultModel: string | undefined;
     let modelOverridden = false;
     let legacyMode: ModeOption | undefined;
+    /** The session mode the host asked for (a Koi permission mode of this harness is the agent's own mode id): applied at the next prompt, and ignored when the agent offers no such mode. */
+    let wantedMode: string | undefined;
     let closed = false;
     /** Set once `setup()` returned: v1 `session/load` and v2 `session/resume` replay history as updates before that. */
     let ready = false;
     let active: ReturnType<typeof turn> | undefined;
     let settling: Promise<void> | undefined;
+    /** What the session's host tools say to the next turn's stream (the agent has none, say). */
+    const notes: HarnessV1CallWarning[] = [];
+    /** Whether the agent had the delegation instructions, which ride on its first prompt: ACP has no system prompt channel an agent must take. */
+    let instructed = false;
+    const hostTools = acpHostTools(() => active?.run, profile.listen);
     let endedAt = 0;
     let quietTimer: ReturnType<typeof setTimeout> | undefined;
     const quietMs = profile.quietMs ?? defaultQuietMs;
@@ -246,10 +249,10 @@ export function createAcpHarness(profile: Profile) {
       const sessionId = nativeId;
       if (!sink || !current || !sessionId) return;
       const run = adapterTurn(sink);
-      const working = active = turn(run, current.version, profile, true);
+      const working = active = turn(run, current.version, profile, true, hostTools.owns);
       startTurn({ ...sink, tools: [], skills: [] }, modelOf(config, profile)?.currentValue ?? legacyModel);
       stopWith(run, working, current, sessionId, track(working, working.settled));
-      sink.drive({ done: run.done, submitToolApproval: working.approve, submitToolResult: noHostTools });
+      sink.drive({ done: run.done, submitToolApproval: working.approve, submitToolResult: hostTools.submit });
       return working;
     }
 
@@ -286,16 +289,20 @@ export function createAcpHarness(profile: Profile) {
       });
     }
 
-    async function open() {
+    async function open(first: PromptTurnOptions) {
       const current = await connect(start.sandboxSession, start.sessionWorkDir, {
         update,
         permission: (request, signal) => request.sessionId === nativeId && active ? active.permission(request, signal) : Promise.resolve(cancelled),
+        // Asked of the running turn only: with none, there is no one to ask, and the agent is told so.
+        elicitation: (request, signal) => "sessionId" in request && request.sessionId === nativeId && active ? active.elicit(request, signal) : Promise.resolve({ action: "decline" }),
       });
       if (closed) { current.close(); throw new Error("ACP session closed."); }
       connection = current;
       const timeout = setTimeout(current.close, 12_000);
       try {
-        const setup = await current.setup(nativeId);
+        const { servers, note } = hostTools.serve(first.tools, current.mcpHttp, isOnAnotherMachine(start.sandboxSession));
+        if (note) notes.push(note);
+        const setup = await current.setup(nativeId, servers);
         nativeId = setup.sessionId;
         config = setup.configOptions ?? [];
         legacyModel = "models" in setup ? setup.models?.currentModelId : undefined;
@@ -326,7 +333,8 @@ export function createAcpHarness(profile: Profile) {
       async promptTurn(options) {
         await settling;
         if (options.abortSignal?.aborted || closed) throw new Error("ACP turn stopped.");
-        const current = await (opened ??= open().catch((error) => { opened = undefined; throw error; }));
+        const current = await (opened ??= open(options).catch((error) => { opened = undefined; throw error; }));
+        hostTools.update(options.tools);
         const sessionId = nativeId!;
         const setOption: AcpSession["setOption"] = async (id, value) => {
           const result = await current.setOption(sessionId, id, value);
@@ -350,7 +358,7 @@ export function createAcpHarness(profile: Profile) {
         modelOverridden = options.model !== undefined;
         for (const descriptor of [...controls(config), ...(legacyMode ? [legacyMode] : [])]) {
           if (model && descriptor.id === optionId(model)) continue;
-          const saved = options.options?.[descriptor.id];
+          const saved = options.options?.[descriptor.id] ?? (descriptor.category === "mode" ? wantedMode : undefined);
           const value = saved ?? (applied.has(descriptor.id) ? originalValues.get(descriptor.id) : undefined);
           if (value === undefined || value === descriptor.value) continue;
           if (descriptor.kind === "switch" ? typeof value !== "boolean" : !descriptor.choices.some(({ id }) => id === value)) continue;
@@ -385,13 +393,19 @@ export function createAcpHarness(profile: Profile) {
             if (part.type === "file") return { type: "resource_link" as const, uri: part.url.href, name: part.filename ?? "Attachment", mimeType: part.mediaType };
             return { type: "image" as const, data: part.data, mimeType: part.mediaType };
           });
+        // TODO(t3-parity): T3 wraps the first prompt (and again when its tools or interaction mode change) in `<t3_code_instructions>` and `<user_request>`; Koi does the same once per session, as `<koi_instructions>`, because ACP has no system prompt channel every agent takes (v2's `session.systemPrompt` is optional, and OpenCode's v1 initialize lists none) — reconsider per agent that advertises it.
+        const first = prompt[0];
+        if (!instructed && options.instructions && hostTools.active && first?.type === "text" && !first.text.trimStart().startsWith("/")) {
+          prompt[0] = { type: "text", text: `<koi_instructions>\n${options.instructions}\n\nA client may list these tools with the server's name before theirs (\`koi_delegate_task\` for \`delegate_task\`): the names above still mean them.\n</koi_instructions>\n\n<user_request>\n${first.text}\n</user_request>` };
+          instructed = true;
+        }
         const run = adapterTurn(options);
         if (options.abortSignal?.aborted) {
           run.onStop(() => {});
           return { done: run.done, submitToolApproval: noHostTools, submitToolResult: noHostTools };
         }
-        const working = active = turn(run, current.version, profile);
-        startTurn(options, modelOf(config, profile)?.currentValue ?? legacyModel);
+        const working = active = turn(run, current.version, profile, false, hostTools.owns);
+        startTurn({ ...options, tools: options.tools.filter((tool) => !hostTools.serves(tool)) }, modelOf(config, profile)?.currentValue ?? legacyModel, notes.splice(0));
         const completed = track(working, (async () => {
           const response = await current.prompt(sessionId, prompt, profile.promptMeta?.(options));
           if ("stopReason" in response) working.end(response.stopReason);
@@ -399,20 +413,34 @@ export function createAcpHarness(profile: Profile) {
           await working.settled;
         })().catch(working.fail));
         stopWith(run, working, current, sessionId, completed);
-        return { done: run.done, submitToolApproval: working.approve, submitToolResult: noHostTools };
+        return { done: run.done, submitToolApproval: working.approve, submitToolResult: hostTools.submit };
+      },
+      setPermissionMode(mode: string) {
+        wantedMode = mode;
       },
       state: () => ({ sessionId: nativeId }),
       close() {
         closed = true;
         clearTimeout(quietTimer);
         active?.fail(new Error("ACP session closed."));
+        hostTools.close();
         connection?.close();
       },
     };
   }, {
     supportsBuiltinToolApprovals: true,
     supportsSessionApprovals: false,
+    interrupts: true,
+    permissionModes: [acpPermissionMode],
+    nativeModes: true,
+    constraints: [
+      // TODO(t3-parity): the rung of each ACP mode is a name heuristic (`acpModeRungs` in access.ts): ACP has no standard permission modes, and Koi cannot enforce what the agent does without asking. Reconsider when ACP gains them.
+      "Koi asks the user for each permission request this agent sends; its own permission settings decide what it asks for, and Koi cannot cap them.",
+    ],
     lifecycleStateSchema,
+    // No `context`: ACP has no standard compaction method or prompt-cache lifetime. TODO(acp): declare `compact` for an agent whose
+    // `commands` (available_commands_update) list one, and map ACP's own when it standardises either. Meanwhile its `/compact` is
+    // an ordinary prompt from the composer's `/` menu, and its config options (auto-compact ones too) show as `discoverOptions`.
     options: profile.options,
     discoverOptions: async (sandbox, cwd, model) => (await discover(sandbox, cwd, model)).options.filter(({ id }) => !profile.options?.some((option) => option.id === id)),
     models: async (sandbox, cwd) => cwd ? (await discover(sandbox, cwd)).models : [],
@@ -435,13 +463,17 @@ export function createAcpHarness(profile: Profile) {
  * One turn's updates. `wakes`: the agent started it (nobody prompted), so it has no accepted message to wait for and
  * v2 ends it at the `idle` snapshot that follows its `running` one.
  */
-function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = false) {
+function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = false, owns: (title?: string | null) => boolean = () => false) {
   const { promise: settled, resolve: settle } = deferred<void>();
   const tools = new Map<string, AcpTool>();
   const sentTools = new Map<string, string>();
   const chunks = new Map<string, { type: "text" | "reasoning"; text: string }>();
   const pending = new Map<string, (decision?: { approved: boolean }) => void>();
   const accepted = new Set<string>();
+  /** Calls of the host's own tools the agent made over MCP: the host's tool part shows each, not the agent's. */
+  const hosted = new Set<string>();
+  /** Forms the agent waits on the user for. */
+  let asking = 0;
   let messageId: string | undefined;
   let foreground = false;
   let over = false;
@@ -468,31 +500,37 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = f
   const complete = () => {
     if (idle && (wakes || (messageId && idle.ids.has(messageId)))) end(idle.reason, idle.error);
   };
-  const call = (update: AcpTool, render = true) => {
+  /** The call as the views draw it (`acp-tools.ts`): drawn once the agent said what it is for, or at once when `force` (an approval asks about it). */
+  const sent = new Map<string, ReturnType<typeof acpCall>["native"]>();
+  const call = (update: AcpTool, force = false) => {
     const id = update.toolCallId;
     const previous = tools.get(id);
     const tool = { ...previous, ...update };
     tools.set(id, tool);
-    if (!render) return;
-    const name = sentTools.get(id) ?? toolName(tool.kind);
-    if (!sentTools.has(id)) {
-      sentTools.set(id, name);
+    if (owns(tool.title)) hosted.add(id);
+    if (hosted.has(id)) return;
+    if (!sentTools.has(id) && (force || acpReady(tool))) {
+      const drawn = acpCall(tool);
+      sentTools.set(id, drawn.toolName);
+      sent.set(id, drawn.native);
       run.emit({
-        type: "tool-call", toolCallId: id, toolName: name, nativeName: tool.title ?? name, providerExecuted: true,
-        input: JSON.stringify(flatJson(tool.rawInput) ?? { title: tool.title, locations: tool.locations }),
+        type: "tool-call", toolCallId: id, toolName: drawn.toolName, nativeName: tool.title ?? drawn.toolName, dynamic: drawn.dynamic, providerExecuted: true,
+        input: JSON.stringify(drawn.input),
       });
     }
-    if (isFinal(tool.status) && !isFinal(previous?.status)) {
-      run.emit({ type: "tool-result", toolCallId: id, toolName: name, result: outputOf(tool), isError: tool.status !== "completed" });
+    const name = sentTools.get(id);
+    if (name && isFinal(tool.status) && !isFinal(previous?.status)) {
+      run.emit({ type: "tool-result", toolCallId: id, toolName: name, dynamic: name.startsWith("acp:"), result: acpResult(tool, sent.get(id)), isError: tool.status !== "completed" });
     }
   };
   return {
     settled,
     wakes,
+    run,
     /** Not settled yet: it takes the session's updates. */
     get open() { return !over; },
     /** A tool call or an approval has not finished. */
-    get busy() { return pending.size > 0 || [...tools.values()].some(({ status }) => !isFinal(status)); },
+    get busy() { return pending.size > 0 || asking > 0 || [...tools.values()].some(({ status }) => !isFinal(status)); },
     end,
     acknowledge(id: string) { messageId = id; complete(); },
     fail(error: unknown) { cancelApprovals(); run.fail(error); over = true; settle(); },
@@ -540,17 +578,23 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = f
       const deny = request.options.find(({ kind }) => kind === "reject_once");
       if (!allow && !deny) return Promise.resolve(cancelled);
       const subject = "subject" in request ? request.subject : undefined;
+      const known = "toolCall" in request ? request.toolCall : subject?.type === "tool_call" && isRecord(subject.toolCall) ? subject.toolCall : undefined;
+      // The host's own tools run behind the host's approval path (a tool that needs it asks there), so the agent's own prompt for them is answered here.
+      // TODO(t3-parity): T3's MCP calls need no client-side approval either, but it never sees an agent ask; Koi auto-allows an ACP agent's permission request for a tool it serves, by the tool's title (`koi_<name>` or `<name>`), because ACP does not say which MCP server a call is for — reconsider when it does.
+      if (allow && known && isRecord(known) && typeof known.toolCallId === "string" && (owns(typeof known.title === "string" ? known.title : undefined) || hosted.has(known.toolCallId))) {
+        return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
+      }
       const tool = "toolCall" in request ? request.toolCall : subject?.type === "tool_call" && isRecord(subject.toolCall) && typeof subject.toolCall.toolCallId === "string" ? subject.toolCall as AcpTool : undefined;
       const id = crypto.randomUUID();
       const item = tool ?? { toolCallId: id, title: "title" in request ? request.title : "Permission request", kind: "other" };
-      call(item);
+      call(item, true);
       const answer = deferred<ApprovalOutcome>();
       const settleApproval = (decision?: { approved: boolean }) => {
         pending.delete(id);
         signal.removeEventListener("abort", abort);
         const choice = decision && (decision.approved ? allow : deny);
         answer.resolve(choice ? { outcome: { outcome: "selected", optionId: choice.optionId } } : cancelled);
-        if (!tool) call({ ...item, status: choice && decision?.approved ? "completed" : "failed" });
+        if (!tool) call({ ...item, status: choice && decision?.approved ? "completed" : "failed" }, true);
       };
       const abort = () => settleApproval();
       signal.addEventListener("abort", abort, { once: true });
@@ -560,6 +604,18 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = f
         providerMetadata: approvalMetadata(allow ? ["allow", "deny"] : ["deny"], !deny),
       });
       return answer.promise;
+    },
+    async elicit(request: AcpElicitation, signal: AbortSignal): Promise<AcpElicitationResponse> {
+      const form = request.mode === "form" ? parseElicitation(request.requestedSchema, request.message) : undefined;
+      if (!form) return { action: "decline" };
+      asking++;
+      try {
+        const reply = await run.ask(form.questions, { signal });
+        const content = "answers" in reply ? form.content(reply.answers) : undefined;
+        return content ? { action: "accept", content } : { action: "cancel" };
+      } finally {
+        asking--;
+      }
     },
     async approve({ approvalId, approved }: { approvalId: string; approved: boolean }) {
       pending.get(approvalId)?.({ approved });

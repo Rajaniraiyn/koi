@@ -16,6 +16,8 @@ import type { SandboxSession } from "./sandbox";
 import type { z } from "zod";
 import { nested, type Subagent } from "./subagent";
 import { deferred } from "../lib/deferred";
+import { cancelled, type Question, type QuestionReply } from "./question";
+import type { Access } from "./access";
 
 export type Emit = (part: HarnessV1StreamPart) => void;
 
@@ -38,7 +40,7 @@ export type HarnessModel = {
 };
 
 /** A permission mode as the agent names it: `id` is the agent's own, passed through. `isDefault` is the starting mode. */
-export type PermissionMode<Id extends string = string> = { id: Id; label: string; description: string; icon?: string; dangerous?: boolean; isDefault?: boolean };
+export type PermissionMode<Id extends string = string> = { id: Id; label: string; description: string; icon?: string; dangerous?: boolean; isDefault?: boolean; /** Its rung of the access ladder (`access.ts`), for capping a delegated task; none: asks before changes. */ access?: Access; /** An ACP agent's mode the rung table does not know: read as `approval-required`. */ unmapped?: true };
 
 /** A command the composer offers after `/`: Claude Code's slash commands and subagents, Codex's skills. */
 export type SlashCommand = { name: string; description?: string; argumentHint?: string; kind: "command" | "skill" | "agent" | "builtin" };
@@ -59,6 +61,11 @@ export class HarnessSignInError extends Error {}
  */
 export type PromptControl = HarnessV1PromptControl & {
   submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
+  /**
+   * The runtime's own way to read the steers it holds unread at once, instead of at its next step, with the turn going on
+   * (Claude Code). Absent: the runtime has none, and the host stops the turn and sends the message as a turn of its own.
+   */
+  deliverNow?(): PromiseLike<void>;
 };
 
 export type PromptTurnOptions = HarnessV1PromptTurnOptions & {
@@ -66,9 +73,17 @@ export type PromptTurnOptions = HarnessV1PromptTurnOptions & {
   options?: HarnessOptions;
 };
 
+/** What the next turn would run with, for a compaction that is not one of the user's turns. */
+export type CompactSettings = Pick<PromptTurnOptions, "model" | "effort" | "options">;
+
 /** A session that can change its permission mode while it runs. */
-export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
+export type Session = Omit<HarnessV1Session, "doPromptTurn" | "doCompact"> & {
   doPromptTurn(options: PromptTurnOptions): PromiseLike<PromptControl>;
+  /**
+   * The runtime's own compaction, with the model and options the next turn would use. The turn it makes is the agent's
+   * own, opened with the host (`Unprompted.turn("compaction")`): the chat follows it.
+   */
+  doCompact(instructions?: string, settings?: CompactSettings): PromiseLike<void>;
   /** The adapter's native continuation state without stopping its running session. */
   resumeState?(): NonNullable<HarnessV1StartOptions["resumeFrom"]>;
   /** One of the harness's `permissionModes` ids (others are ignored): at once where the runtime allows it (Claude), else from the next turn (Codex). */
@@ -79,6 +94,45 @@ export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
   /** Takes the news the agent has with no turn open (`Unprompted`); one observer at a time. Returns the unsubscribe. */
   observeUnprompted(observer: Unprompted): () => void;
 };
+
+/** Where a question belongs: `parent`, the call of the subagent run that asks; `signal` ends the wait when it aborts (the agent withdrew it). */
+export type AskOptions = { parent?: string; signal?: AbortSignal };
+/** Asks the user `questions` and waits for the reply: cancelled where nobody can be asked (no turn is open, the turn ended, the signal aborted). */
+export type Ask = (questions: readonly Question[], options?: AskOptions) => Promise<QuestionReply>;
+
+/**
+ * An agent's question as it reaches the host, in a `raw` part (`HarnessV1` has no part for it): the host shows it as a
+ * `data-question` part and calls `reply` once with the user's answer; `settled` resolves when the agent stops waiting
+ * for any reason, so the host can drop the request.
+ */
+export type QuestionEvent = {
+  type: "koi-question";
+  id: string;
+  questions: Question[];
+  parent?: string;
+  reply(reply: QuestionReply): void;
+  settled: Promise<QuestionReply>;
+};
+
+export const isQuestionEvent = (value: unknown): value is QuestionEvent =>
+  typeof value === "object" && value !== null && "type" in value && value.type === "koi-question" && "id" in value && typeof value.id === "string";
+
+/** The `ask` of whoever `send`s parts: it fails (`send` returns false) where nobody takes them. `cancelAll` ends every wait. */
+export function questioner(send: (part: HarnessV1StreamPart) => boolean) {
+  const waiting = new Set<() => void>();
+  const ask: Ask = (questions, { parent, signal } = {}) => {
+    if (signal?.aborted) return Promise.resolve(cancelled);
+    const { promise, resolve } = deferred<QuestionReply>();
+    const cancel = () => resolve(cancelled);
+    const event: QuestionEvent = { type: "koi-question", id: crypto.randomUUID(), questions: [...questions], parent, reply: resolve, settled: promise };
+    if (!send({ type: "raw", rawValue: event })) return Promise.resolve(cancelled);
+    waiting.add(cancel);
+    signal?.addEventListener("abort", cancel, { once: true });
+    void promise.then(() => (waiting.delete(cancel), signal?.removeEventListener("abort", cancel)));
+    return promise;
+  };
+  return { ask, cancelAll: () => [...waiting].forEach((cancel) => cancel()) };
+}
 
 /**
  * What an agent reports on its own, with no turn open: a run that outlived its turn (a background subagent) going on,
@@ -91,12 +145,15 @@ export type Unprompted = {
    * The agent started a turn nobody prompted: the host opens it as a turn of its own. Its parts go to `emit`, `abortSignal`
    * aborts when the host stops it, and `drive` hands the host the turn's control, as a prompted turn returns it. None
    * when the host takes no such turn (none observes, or another turn is running): the agent drops what it says.
+   * `compaction`: the runtime is compacting on request, not the agent continuing on its own.
    */
-  turn(): UnpromptedTurn | undefined;
+  turn(reason?: "compaction"): UnpromptedTurn | undefined;
 };
 export type UnpromptedTurn = Pick<HarnessV1PromptTurnOptions, "emit" | "abortSignal"> & { drive(control: PromptControl): void };
 
 type SessionEvents = {
+  /** Asks the user for a subagent run that outlived its turn (`AskOptions.parent`): cancelled while no host observes. */
+  ask: Ask;
   /** Where the agent reports with no turn open; its parts and turns are dropped while no host observes. */
   unprompted: Unprompted;
   /** The runtime model, where known, identifies which selection these controls are for. */
@@ -112,7 +169,22 @@ type Adapter<MODE extends string = string, STATE extends JSONObject = JSONObject
   /** What resuming this session needs; it becomes the resume state's `data`. */
   state(): STATE;
   close(): void;
-  compact?(instructions?: string): PromiseLike<void>;
+  compact?(instructions?: string, settings?: CompactSettings): PromiseLike<void>;
+};
+
+/**
+ * What a harness says of its conversation's context. Nothing here names a provider: a harness that declares no
+ * `promptCache` has no cache that goes stale, and one that cannot `compact` is offered no compaction.
+ */
+export type HarnessContext = {
+  /** The runtime compacts its conversation on request (`Session.doCompact`). */
+  compact?: true;
+  /**
+   * Reads what a finished reply's `harnessMetadata` for this harness says of its prompt cache: how long the provider keeps
+   * the cached prompt after that reply (`ttlMs`) and the tokens a cold request re-sends (`tokens`). None when that reply
+   * does not say (the cache's life is unknown for it): the host then suggests nothing.
+   */
+  promptCache?(finish: JSONObject): { ttlMs: number; tokens: number } | undefined;
 };
 
 /** A `HarnessV1` that also lists models, permission modes and commands, and reports its CLI's health. */
@@ -123,6 +195,8 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   /** The adapter registers host tools and can deliver their results in the active native turn. */
   readonly supportsHostTools?: boolean;
   readonly supportsSessionApprovals?: boolean;
+  /** The user may interrupt a running turn to send a message at once: through the turn's `deliverNow` where it has one, else by stopping the turn (every adapter interrupts the agent when its turn is aborted) and sending a turn of its own. */
+  readonly interrupts?: boolean;
   /** How long a resumable native session may keep its runtime warm after a turn. */
   readonly idleReleaseMs?: number;
   /**
@@ -130,10 +204,15 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
    * agent itself (Codex), so this costs a turn the user did not ask for. None: the runtime wakes itself or has no such runs.
    */
   readonly wakeOption?: string;
+  readonly context?: HarnessContext;
   discoverOptions?(sandbox: SandboxSession, workDir: string, model?: string): Promise<NativeOption[]>;
   models(sandbox: SandboxSession, workDir?: string, options?: HarnessOptions): Promise<HarnessModel[]>;
   /** The agent's own permission modes; none: it has no modes to pick. */
   permissionModes: readonly PermissionMode[];
+  /** The harness's permission modes are the agent's own session modes, read from its native options per session (`access.ts`); `permissionModes` is the fallback while it advertises none. */
+  nativeModes?: boolean;
+  /** What a delegating agent should know before it hands this harness a task, beyond its models and permission modes (`orchestrator_capabilities` lists them as the harness's `constraints`). */
+  constraints?: readonly string[];
   health(sandbox: SandboxSession, workDir?: string, options?: HarnessOptions): Promise<Health>;
   /** What the agent offers after `/` in `workDir`: nothing billed, no session needed. */
   commands(sandbox: SandboxSession, workDir: string, options?: HarnessOptions): Promise<SlashCommand[]>;
@@ -144,13 +223,17 @@ type Features<MODE extends string, STATE extends JSONObject> = Pick<HarnessV1, "
   supportsEffort?: boolean;
   supportsHostTools?: boolean;
   supportsSessionApprovals?: boolean;
+  interrupts?: boolean;
   idleReleaseMs?: number;
   wakeOption?: Harness["wakeOption"];
+  context?: HarnessContext;
   /** Validates the resume state's `data` that `state()` wrote. */
   lifecycleStateSchema?: z.ZodType<STATE>;
   models?: Harness["models"];
   discoverOptions?: Harness["discoverOptions"];
   permissionModes?: readonly PermissionMode<MODE>[];
+  constraints?: readonly string[];
+  nativeModes?: boolean;
   health?: Harness["health"];
   commands?: Harness["commands"];
 };
@@ -182,11 +265,15 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     supportsEffort: features.supportsEffort,
     supportsHostTools: features.supportsHostTools,
     supportsSessionApprovals: features.supportsSessionApprovals,
+    interrupts: features.interrupts,
     idleReleaseMs: features.idleReleaseMs,
     wakeOption: features.wakeOption,
+    context: features.context,
     discoverOptions: features.discoverOptions,
     models: features.models ?? (async () => []),
     permissionModes: features.permissionModes ?? [],
+    constraints: features.constraints,
+    nativeModes: features.nativeModes,
     health: features.health ?? (async () => ({ installed: true, message: "Ready" })),
     commands: features.commands ?? (async () => []),
     async doStart(options) {
@@ -199,8 +286,10 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
       let nativeOptions: { options: NativeOption[]; model?: string } | undefined;
       const optionListeners = new Set<(options: NativeOption[], model?: string) => void>();
       let observer: Unprompted | undefined;
+      const questions = questioner((part) => (observer?.part(part), !!observer));
       const events: SessionEvents = {
-        unprompted: { part: (part) => observer?.part(part), turn: () => observer?.turn() },
+        ask: questions.ask,
+        unprompted: { part: (part) => observer?.part(part), turn: (reason) => observer?.turn(reason) },
         options(options, model) {
           nativeOptions = { options, model };
           optionListeners.forEach((listener) => listener(options, model));
@@ -213,10 +302,11 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
         },
       };
       const adapter = start(options, resumeFrom && features.lifecycleStateSchema?.parse(resumeFrom.data), events);
-      options.abortSignal?.addEventListener("abort", adapter.close, { once: true });
+      const close = () => (questions.cancelAll(), adapter.close());
+      options.abortSignal?.addEventListener("abort", close, { once: true });
       const resumeState = () => ({ type: "resume-session", harnessId, specificationVersion: "harness-v1", data: adapter.state() }) as const;
       const end = async () => {
-        adapter.close();
+        close();
         return resumeState();
       };
       return {
@@ -225,8 +315,10 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
         resumeState,
         doPromptTurn: (turn) => adapter.promptTurn(turn),
         async setPermissionMode(mode) {
-          const known = features.permissionModes?.find((known) => known.id === mode);
-          if (known) await adapter.setPermissionMode?.(known.id);
+          // An agent's own modes are its to name: the adapter takes the ones it advertises and ignores the rest.
+          const native = (id: string): id is MODE => features.nativeModes === true;
+          const known = native(mode) ? mode : features.permissionModes?.find((known) => known.id === mode)?.id;
+          if (known !== undefined) await adapter.setPermissionMode?.(known);
         },
         observeOptions(listener) {
           optionListeners.add(listener);
@@ -242,15 +334,15 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
           if (title) listener(title);
           return () => void titleListeners.delete(listener);
         },
-        async doCompact(instructions) {
+        async doCompact(instructions, settings) {
           if (!adapter.compact) throw unsupported("compact on request");
-          await adapter.compact(instructions);
+          await adapter.compact(instructions, settings);
         },
         doContinueTurn: cannot("continue a suspended turn"),
         doSuspendTurn: cannot("suspend a turn"),
         doDetach: end,
         doStop: end,
-        doDestroy: async () => adapter.close(),
+        doDestroy: async () => close(),
       } satisfies Session;
     },
   };
@@ -294,10 +386,12 @@ export function adapterTurn<Sink extends Pick<HarnessV1PromptTurnOptions, "emit"
   let stopping: string[] | undefined;
   /** Steers sent and not taken in yet, by the adapter's id for each. */
   const steers = new Map<string, { taken: () => void; refused: (error: Error) => void }>();
+  const questions = questioner((part) => !ended && (emit(part), true));
   const finish = (finishReason: LanguageModelV4FinishReason, usage?: LanguageModelV4Usage, harnessMetadata?: Record<string, Record<string, JSONValue>>) => {
     if (ended) return;
     finishTurn(emit, finishReason, usage, harnessMetadata);
     ended = true;
+    questions.cancelAll();
     abortSignal?.removeEventListener("abort", stopped);
     const why = new Error(stopping ? "Stopped before the agent read it" : "The turn ended before the agent read it");
     steers.forEach(({ refused }) => refused(why));
@@ -317,6 +411,8 @@ export function adapterTurn<Sink extends Pick<HarnessV1PromptTurnOptions, "emit"
       return ended;
     },
     emit: (part: HarnessV1StreamPart) => void (ended || emit(part)),
+    /** Asks the user in this turn; cancelled once it has ended. */
+    ask: questions.ask,
     finish,
     /** The turn failed: its error, then its end. */
     fail(error: unknown) {
@@ -406,7 +502,7 @@ export function promptContent(prompt: HarnessV1Prompt): PromptContent {
  * a `raw` part (`subagentPart`) that the transport keeps whole as a `data-subagent` part and stamps with times.
  * Not a preliminary tool output: a run outlives its call (background agents, Codex spawns).
  */
-export type SubagentEvent = { type: "koi-subagent"; toolCallId: string } & Partial<Omit<Subagent, "startedAt" | "endedAt">>;
+export type SubagentEvent = { type: "koi-subagent"; toolCallId: string } & Partial<Subagent>;
 
 export const subagentPart = (toolCallId: string, change: Omit<SubagentEvent, "type" | "toolCallId">): HarnessV1StreamPart => ({
   type: "raw",

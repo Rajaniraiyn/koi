@@ -19,6 +19,12 @@ export type { SandboxProcess, SandboxSession, SpawnOptions, SpawnWithStdin, Spaw
 
 const encoder = new TextEncoder();
 
+const elsewhere = new WeakSet<object>();
+/** Marks `sandbox` as one whose processes run on another machine than this one. */
+export const onAnotherMachine = <Sandbox extends object>(sandbox: Sandbox) => (elsewhere.add(sandbox), sandbox);
+/** Whether `sandbox` runs its processes on another machine, which cannot reach this machine's loopback. */
+export const isOnAnotherMachine = (sandbox: object) => elsewhere.has(sandbox);
+
 export function createNshSandbox({ workDir }: { workDir: string }) {
   // Absolute: `/…`, and on Windows `C:\…`, `C:/…` or `\\server\share`.
   const at = (path: string) => (/^([a-zA-Z]:)?[\\/]/.test(path) ? path : `${workDir}/${path}`);

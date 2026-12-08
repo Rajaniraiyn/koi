@@ -6,8 +6,11 @@ import { expect, test } from "nsh/test";
 import { createCodex } from "./codex";
 import { completed, started, toolResult } from "./codex-items";
 import { codexExited } from "./codex-server";
-import { isSubagentEvent } from "./define";
+import { isQuestionEvent, isSubagentEvent } from "./define";
 import { harnessTransport } from "../host/transport";
+import { contractSnapshot, stubDelegation } from "../host/delegate/testing";
+import { delegationInstructions, delegationTools } from "../host/delegate/tools";
+import { toolSpecs } from "../host/tools";
 
 type Message = { id?: number; method?: string; params?: any; result?: any; error?: { message: string } };
 
@@ -121,7 +124,7 @@ test("native image tools stream image references and keep embedded image data ou
   expect(toolResult({ type: "imageView", id: "read", path: "/w/kite.png" })).toEqual({ result: { path: "/w/kite.png" }, isError: false });
 });
 
-test("Codex uses the configured endpoint and answers native question requests without an approval", async () => {
+test("Codex uses the configured endpoint and refuses a question request that asks nothing, with no approval", async () => {
   const { sandbox, commands, received } = fakeAppServer((message, send) => {
     if (message.method === "initialize") send({ id: message.id, result: {} });
     if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1" } } });
@@ -139,7 +142,7 @@ test("Codex uses the configured endpoint and answers native question requests wi
   await control.done;
   expect(commands[0]).toContain("-c features.apps=false -c features.browser_use=false -c features.image_generation=false");
   expect(commands[0]).toContain('openai_base_url="https://gateway.example.test/v1"');
-  expect(received.find((message) => message.id === 90)?.error?.message).toContain("Ask the user in the conversation");
+  expect(received.find((message) => message.id === 90)?.error?.message).toContain("no questions");
   expect(parts.some((part) => part.type === "tool-approval-request")).toBe(false);
   await session.doStop();
 });
@@ -168,7 +171,7 @@ for (const decision of ["allow", "deny", "stop"] as const) test(`Codex handles a
   });
   const transport = harnessTransport(createCodex(), start(sandbox), {
     settings: () => ({}), onTitle() {}, onTurn() {},
-    tools: {
+    tools: () => ({
       koi_example: tool({
         description: "Return a workspace label.",
         inputSchema: z.strictObject({ label: z.string() }),
@@ -177,7 +180,7 @@ for (const decision of ["allow", "deny", "stop"] as const) test(`Codex handles a
         execute: async ({ label }) => { ran++; return { label }; },
         toModelOutput: ({ output }) => ({ type: "json", value: { acceptedLabel: output.label } }),
       }),
-    },
+    }),
   });
   const stream = await transport.sendMessages({ chatId: "s", trigger: "submit-message", messageId: undefined, abortSignal: abort.signal, messages: [
     { id: "u", role: "user", parts: [{ type: "text", text: "Inspect the workspace" }] },
@@ -616,6 +619,41 @@ test("an agent Codex spawned that outlives the turn goes on in the background: i
   await session.doDestroy();
 });
 
+test("what a spawned agent uses while its turn runs joins the turn's usage; after the turn, only its run's", async () => {
+  const at = { threadId: "th1", turnId: "tu1" };
+  const child = { threadId: "th2", turnId: "tu2" };
+  const spawn = { type: "collabAgentToolCall", id: "sp1", tool: "spawnAgent", senderThreadId: "th1", prompt: "Check the tests", model: "gpt-x", reasoningEffort: null, agentsStates: {} };
+  let tell!: (message: Message) => void;
+  const { sandbox } = fakeAppServer((message, send) => {
+    tell = send;
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1", name: null }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "item/completed", params: { ...at, item: { ...spawn, status: "completed", receiverThreadIds: ["th2"] } } });
+      // Each thread reports its own usage; the child's repeated update counts once.
+      send({ method: "thread/tokenUsage/updated", params: { ...child, tokenUsage: { total: usage(1), last: usage(1) } } });
+      send({ method: "thread/tokenUsage/updated", params: { ...child, tokenUsage: { total: usage(1), last: usage(1) } } });
+      send({ method: "thread/tokenUsage/updated", params: { ...at, tokenUsage: { total: usage(1), last: usage(1) } } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed", error: null } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const outside: HarnessV1StreamPart[] = [];
+  session.observeUnprompted({ part: (part) => void outside.push(part), turn: () => undefined });
+  const parts: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn({ prompt: "spawn", tools: [], skills: [], emit: (part) => parts.push(part) })).done;
+  expect(parts.at(-1)).toMatchObject({ type: "finish", totalUsage: { raw: usage(2) } });
+  const runs = (from: HarnessV1StreamPart[]) => from.flatMap((part) => (part.type === "raw" && isSubagentEvent(part.rawValue) ? [part.rawValue] : []));
+  expect(runs(parts).find((run) => run.usage)).toMatchObject({ usage: { totalTokens: 3 } });
+
+  // Its run goes on after the turn: what it uses then is its run's count alone.
+  tell({ method: "thread/tokenUsage/updated", params: { ...child, tokenUsage: { total: usage(3), last: usage(2) } } });
+  while (!runs(outside).some((run) => run.usage)) await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(runs(outside).at(-1)).toMatchObject({ toolCallId: "sp1", usage: { totalTokens: 9 } });
+  await session.doDestroy();
+});
+
 test("a turn Codex starts on the main thread by itself is an autonomous turn of the host's; with no host to take it, it is dropped", async () => {
   const at = { threadId: "th1", turnId: "tu9" };
   let tell!: (message: Message) => void;
@@ -658,5 +696,151 @@ test("a turn Codex starts on the main thread by itself is an autonomous turn of 
   expect(parts.filter((part) => part.type === "text-delta").map((part) => part.type === "text-delta" ? part.delta : "")).toEqual(["I have news."]);
   expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
   expect(received.filter(({ method }) => method === "turn/start").length).toBe(1);
+  await session.doDestroy();
+});
+
+/** A Codex turn that asks `questions` (request 90) and completes once the client has answered it. */
+function questioning(questions: object[]) {
+  return fakeAppServer((message, send) => {
+    if (message.method === "initialize") send({ id: message.id, result: {} });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1" } } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ id: 90, method: "item/tool/requestUserInput", params: { threadId: "th1", turnId: "tu1", itemId: "q1", questions, isBlocking: true, autoResolutionMs: null } });
+    }
+    if (message.id === 90) send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed" } } });
+  });
+}
+const codexQuestionsAsked = [
+  { id: "env", header: "Environment", question: "Where should it deploy?", isOther: true, isSecret: false, options: [{ label: "Staging", description: "The shared environment" }, { label: "Production", description: "" }] },
+  { id: "note", header: "Note", question: "Anything to add?", isOther: false, isSecret: true, options: null },
+];
+
+/** Runs a turn that asks, and answers with `reply` once the question reaches the transport's stream. */
+async function askedOnce(questions: object[], reply: Parameters<ReturnType<typeof harnessTransport>["answerQuestion"]>[1]) {
+  const { sandbox, received } = questioning(questions);
+  const transport = harnessTransport(createCodex(), start(sandbox), { settings: () => ({}), onTitle() {}, onTurn() {} });
+  const stream = await transport.sendMessages({ chatId: "s", trigger: "submit-message", messageId: undefined, abortSignal: undefined, messages: [
+    { id: "u", role: "user", parts: [{ type: "text", text: "Deploy" }] },
+  ] });
+  const seen: unknown[] = [];
+  await stream.pipeTo(new WritableStream({
+    async write(chunk) {
+      if (chunk.type !== "data-question") return;
+      seen.push(chunk.data);
+      if (chunk.data.status === "pending" && chunk.id) await transport.answerQuestion(chunk.id, reply);
+    },
+  }));
+  transport.close();
+  return { seen, response: received.find((message) => message.id === 90) };
+}
+
+test("Codex's question request is a normalized question, and the answers go back as arrays under its own ids", async () => {
+  const { seen, response } = await askedOnce(codexQuestionsAsked, { answers: { env: "Staging", note: "ship it" } });
+  expect(seen[0]).toMatchObject({ status: "pending", questions: [
+    { id: "env", header: "Environment", question: "Where should it deploy?", multiSelect: false, allowCustom: true, required: true,
+      options: [{ label: "Staging", description: "The shared environment" }, { label: "Production" }] },
+    { id: "note", options: [], allowCustom: true, secret: true },
+  ] });
+  expect(seen[1]).toMatchObject({ status: "answered", answers: { env: "Staging" } });
+  expect(JSON.stringify(seen)).not.toContain("ship it");
+  expect(response?.result).toEqual({ answers: { env: { answers: ["Staging"] }, note: { answers: ["ship it"] } } });
+});
+
+test("Codex is told the user skipped its questions", async () => {
+  const { seen, response } = await askedOnce(codexQuestionsAsked, { cancelled: true });
+  expect(seen[1]).toMatchObject({ status: "cancelled" });
+  expect(response?.error?.message).toBe("The user skipped these questions.");
+});
+
+test("a question a spawned Codex agent asks after the turn ended reaches the host for its run, and the answer goes back to Codex", async () => {
+  const at = { threadId: "th1", turnId: "tu1" };
+  const spawn = { type: "collabAgentToolCall", id: "sp1", tool: "spawnAgent", senderThreadId: "th1", prompt: "Check the tests", model: "gpt-x", reasoningEffort: null, agentsStates: {} };
+  let tell!: (message: Message) => void;
+  const { sandbox, received } = fakeAppServer((message, send) => {
+    tell = send;
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1", name: null }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "item/completed", params: { ...at, item: { ...spawn, status: "completed", receiverThreadIds: ["th2"] } } });
+      send({ method: "thread/started", params: { thread: { id: "th2", parentThreadId: "th1", agentNickname: "tester", agentRole: null } } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed", error: null } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const outside: HarnessV1StreamPart[] = [];
+  session.observeUnprompted({ part: (part) => void outside.push(part), turn: () => undefined });
+  await (await session.doPromptTurn({ prompt: "spawn", tools: [], skills: [], emit: () => {} })).done;
+  const asked = () => outside.flatMap((part) => (part.type === "raw" && isQuestionEvent(part.rawValue) ? [part.rawValue] : []))[0];
+
+  tell({ id: 91, method: "item/tool/requestUserInput", params: { threadId: "th2", turnId: "tu2", itemId: "q9", isBlocking: true, autoResolutionMs: null, questions: codexQuestionsAsked.slice(0, 1) } });
+  while (!asked()) await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(asked().parent).toBe("sp1");
+  asked().reply({ answers: { env: "Production" } });
+  while (!received.some((message) => message.id === 91)) await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(received.find((message) => message.id === 91)?.result).toEqual({ answers: { env: { answers: ["Production"] } } });
+  await session.doDestroy();
+});
+
+test("Codex registers the delegation tools as T3 Code's contract and starts the thread with the delegation instructions as developer instructions", async () => {
+  const specs = await toolSpecs(delegationTools(stubDelegation(), "s"));
+  const { sandbox, received } = fakeAppServer((message, send) => {
+    if (message.method === "initialize") send({ id: message.id, result: {} });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1" } } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed" } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const control = await session.doPromptTurn({ prompt: "Continue", tools: specs, skills: [], instructions: delegationInstructions("codex"), emit: () => {} });
+  await control.done;
+  const params = received.find((message) => message.method === "thread/start")?.params;
+  expect(params.developerInstructions).toContain("## Koi delegation");
+  expect(params.developerInstructions).toContain("`spawn_agent`");
+  const contract = await contractSnapshot();
+  expect(params.dynamicTools.map((spec: { name: string; description: string }) => [spec.name, spec.description])).toEqual(Object.entries(contract).map(([name, { description }]) => [name, description]));
+  expect(params.dynamicTools.map((spec: { inputSchema: unknown }) => spec.inputSchema)).toEqual(Object.values(contract).map(({ inputSchema }) => inputSchema));
+  await session.doStop();
+});
+
+test("Codex has no way to read a message now: an interrupted turn and the turn after it are each reported once, the late usage of the first never joining the second", async () => {
+  let turns = 0;
+  const { sandbox, received } = fakeAppServer((message, send) => {
+    const threadId = "th1";
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: threadId, name: null }, model: "gpt-x" } });
+    if (message.method === "turn/interrupt") {
+      send({ id: message.id, result: {} });
+      // Codex's news of the interrupted turn: its usage, then its end.
+      send({ method: "thread/tokenUsage/updated", params: { threadId, turnId: "tu1", tokenUsage: { total: usage(7), last: usage(7) } } });
+      send({ method: "turn/completed", params: { threadId, turn: { id: "tu1", status: "interrupted", error: null } } });
+    }
+    if (message.method !== "turn/start") return;
+    const turnId = `tu${++turns}`;
+    send({ id: message.id, result: { turn: { id: turnId } } });
+    if (turns === 1) return send({ method: "item/agentMessage/delta", params: { threadId, turnId, itemId: "m1", delta: "Working" } });
+    send({ method: "thread/tokenUsage/updated", params: { threadId, turnId, tokenUsage: { total: usage(2), last: usage(2) } } });
+    send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed", error: null } } });
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const first: HarnessV1StreamPart[] = [];
+  const stop = new AbortController();
+  const interrupted = await session.doPromptTurn({ prompt: "one", tools: [], skills: [], abortSignal: stop.signal, emit: (part) => first.push(part) });
+  while (!first.some((part) => part.type === "text-delta")) await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(interrupted.deliverNow).toBeUndefined();
+  stop.abort();
+  await interrupted.done;
+  const second: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn({ prompt: "two", tools: [], skills: [], emit: (part) => second.push(part) })).done;
+  expect(received.filter((message) => message.method === "turn/interrupt")).toHaveLength(1);
+  expect(first.filter((part) => part.type === "finish")).toHaveLength(1);
+  expect(first.at(-1)).toMatchObject({ finishReason: { unified: "interrupted" } });
+  expect(second.filter((part) => part.type === "finish")).toHaveLength(1);
+  const total = (parts: HarnessV1StreamPart[]) => parts.flatMap((part) => (part.type === "finish" ? [part.totalUsage.inputTokens.total] : []));
+  // TODO: the interrupted turn's own usage (7) is dropped with the rest of what Codex sends of it, as for every Stop.
+  expect(total(first)).toEqual([undefined]);
+  expect(total(second)).toEqual([4]);
   await session.doDestroy();
 });

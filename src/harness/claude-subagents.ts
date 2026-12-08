@@ -61,13 +61,14 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
     toolNames.set(id, name);
     const part = { type: "tool-call", toolCallId: id, ...nameTool(name), input: JSON.stringify(input), providerExecuted: true } as const;
     emit(parent ? nestUnder(part, parent) : part);
-    if (agentTools.includes(name)) started(id, name, input);
+    started(id, name, input, parent);
   };
-  function started(id: string, name: string, input: unknown) {
+  /** An Agent call starts a run, a run of the subagent `parent` (the call's own `parent_tool_use_id`) or, with none, of the main agent. */
+  function started(id: string, name: string, input: unknown, parent?: string) {
     if (!agentTools.includes(name)) return;
     calls.add(id);
     const subagentType = text(field(input, "subagent_type"));
-    run(id, { status: "running", description: text(field(input, "description")), agentType: subagentType, prompt: text(field(input, "prompt")), model: text(field(input, "model")) });
+    run(id, { status: "running", parentRunId: parent, description: text(field(input, "description")), agentType: subagentType, prompt: text(field(input, "prompt")), model: text(field(input, "model")) });
   }
   /** A task's news, for the run of the Agent call it belongs to. */
   function task(news: TaskNews) {
@@ -121,8 +122,10 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
     task,
     said,
     answered,
-    /** The main agent called `name`: an Agent call starts a run. */
-    started,
+    /** The main agent called `name`: an Agent call starts a run (a subagent's own calls come through `said`). */
+    started: (id: string, name: string, input: unknown) => started(id, name, input),
+    /** The Agent call whose run a subagent (by its `agentID`) is; none for the main agent or one whose task is not known yet. */
+    parent: (agentID: string | undefined) => (agentID ? tasks.get(agentID) : undefined),
     /** A subagent's call asks for approval: its part, if its message has not come yet, under the subagent whose task asks. */
     asking(name: string, input: unknown, id: string, agentID: string | undefined) {
       // A subagent whose task is not known yet asks among the main agent's calls: an approval with no call to stand

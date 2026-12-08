@@ -1,12 +1,16 @@
+import { z } from "zod";
 import { expect, test } from "nsh/test";
-import type { HarnessV1StreamPart } from "@ai-sdk/harness";
+import type { HarnessV1StreamPart, HarnessV1ToolSpec } from "@ai-sdk/harness";
 import type { SandboxSession } from "./sandbox";
 import { createHost } from "../host";
 import { localSystem } from "../host/system";
 import { echoHarnesses, until as waitFor } from "../sync/testing";
-import { allowForSession, createClaudeCode } from "./claude-code";
+import { contractSnapshot, stubDelegation } from "../host/delegate/testing";
+import { delegationInstructions, delegationTools } from "../host/delegate/tools";
+import { type HostToolSpec, toolSpecs } from "../host/tools";
+import { allowForSession, claudePromptCache, createClaudeCode } from "./claude-code";
 import { toolResult } from "./claude-content";
-import { isSubagentEvent } from "./define";
+import { isQuestionEvent, isSubagentEvent } from "./define";
 import { subagentSteps } from "./claude-subagents";
 import { createNshSandbox, splitCommand } from "./sandbox";
 
@@ -60,7 +64,7 @@ test("a subagent's messages are steps under its Agent call, and its task's news 
 });
 
 /** A line the Agent SDK writes to the CLI: a control request, or a user message (a prompt or a steer). */
-type Frame = { type: string; request_id?: string; request?: { subtype: string }; uuid?: string; message?: { content: unknown } };
+type Frame = { type: string; request_id?: string; request?: { subtype: string }; response?: { request_id?: string; response?: unknown }; uuid?: string; message?: { content: unknown } };
 /** One `claude` process the fake ran: its command, what it was sent, whether it was killed. */
 type Run = { command: string; frames: Frame[]; killed: boolean; send: (message: object) => void; exit: (code: number, stderr?: string) => void };
 
@@ -68,7 +72,7 @@ type Run = { command: string; frames: Frame[]; killed: boolean; send: (message: 
  * A sandbox whose every `claude` is a fake CLI: it answers the SDK's control requests, and hands each user message to
  * `serve` with its run, to answer as the CLI would.
  */
-function fakeClaude(serve: (frame: Frame, run: Run) => void) {
+function fakeClaude(serve: (frame: Frame, run: Run) => void, backgrounded = true) {
   const encoder = new TextEncoder();
   const runs: Run[] = [];
   const spawn = async ({ command }: { command: string }) => {
@@ -101,7 +105,7 @@ function fakeClaude(serve: (frame: Frame, run: Run) => void) {
           for (const line of lines.filter(Boolean)) {
             const frame: Frame = JSON.parse(line);
             run.frames.push(frame);
-            if (frame.type === "control_request") run.send({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: frame.request?.subtype === "interrupt" ? { still_queued: [] } : {} } });
+            if (frame.type === "control_request") run.send({ type: "control_response", response: { subtype: "success", request_id: frame.request_id, response: frame.request?.subtype === "interrupt" ? { still_queued: [] } : frame.request?.subtype === "background_tasks" ? { backgrounded } : {} } });
             else serve(frame, run);
           }
         },
@@ -432,4 +436,377 @@ test("when no host takes the CLI's own reply it is dropped, and the CLI exiting 
   await until(() => runOf(outside).some((run) => run.status === "stopped"));
   expect(runOf(outside)).toEqual([{ type: "koi-subagent", toolCallId: "a1", status: "stopped", error: "Claude Code exited" }]);
   await session.doDestroy();
+});
+
+const askInput = {
+  questions: [
+    { question: "Which database?", header: "Database", multiSelect: false, options: [{ label: "SQLite", description: "Embedded" }, { label: "Postgres", description: "Server", preview: "pg" }] },
+    { question: "Which extras?", header: "Extras", multiSelect: true, options: [{ label: "Auth", description: "Sign in" }, { label: "Billing", description: "Pay" }] },
+  ],
+};
+/** The CLI asking for `AskUserQuestion` (by a subagent, with `agent_id`) once it has the first prompt. */
+const askRequest = (agent?: string) => ({
+  type: "control_request", request_id: "ask1",
+  request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: askInput, tool_use_id: "tu1", ...(agent ? { agent_id: agent } : {}) },
+});
+const permissionReplyTo = (run: Run, id: string) => run.frames.find((frame) => frame.type === "control_response" && frame.response?.request_id === id)?.response?.response;
+const permissionReply = (run: Run) => permissionReplyTo(run, "ask1");
+const questionIn = (parts: HarnessV1StreamPart[]) => parts.flatMap((part) => (part.type === "raw" && isQuestionEvent(part.rawValue) ? [part.rawValue] : []))[0];
+
+test("Claude's AskUserQuestion is a normalized question, and the answers go back as the tool's updated input", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, askRequest()].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn(turnOf("go", parts));
+  await until(() => questionIn(parts) !== undefined);
+  const asked = questionIn(parts);
+  expect(asked.parent).toBeUndefined();
+  expect(asked.questions).toEqual([
+    { id: "q0", header: "Database", question: "Which database?", multiSelect: false, allowCustom: true, required: true,
+      options: [{ label: "SQLite", description: "Embedded" }, { label: "Postgres", description: "Server", preview: "pg" }] },
+    { id: "q1", header: "Extras", question: "Which extras?", multiSelect: true, allowCustom: true, required: true,
+      options: [{ label: "Auth", description: "Sign in" }, { label: "Billing", description: "Pay" }] },
+  ]);
+  asked.reply({ answers: { q0: "SQLite", q1: ["Auth", "Billing"] } });
+  await until(() => permissionReply(runs[0]) !== undefined);
+  expect(permissionReply(runs[0])).toMatchObject({ behavior: "allow", updatedInput: { questions: askInput.questions, answers: { "Which database?": "SQLite", "Which extras?": "Auth, Billing" } } });
+  runs[0].send(result("r1"));
+  await control.done;
+  await session.doDestroy();
+});
+
+test("Claude's question the user skips, or the turn's stop ends, is denied with why", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, askRequest()].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const stop = new AbortController();
+  const control = await session.doPromptTurn(turnOf("go", parts, stop.signal));
+  await until(() => questionIn(parts) !== undefined);
+  stop.abort();
+  await control.done;
+  await until(() => permissionReply(runs[0]) !== undefined);
+  expect(permissionReply(runs[0])).toMatchObject({ behavior: "deny", message: "The user skipped the question." });
+  // Whoever answers it afterwards changes nothing: the agent's wait is over.
+  questionIn(parts).reply({ answers: { q0: "SQLite", q1: [] } });
+  await session.doDestroy();
+});
+
+test("a background subagent's question reaches the host for its run, with no turn open, and the CLI exiting cancels it", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => [init, ...launched("x")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const outside: HarnessV1StreamPart[] = [];
+  session.observeUnprompted({ part: (part) => void outside.push(part), turn: () => undefined });
+  await (await session.doPromptTurn(turnOf("go", []))).done;
+
+  runs[0].send(askRequest("k1"));
+  await until(() => questionIn(outside) !== undefined);
+  const asked = questionIn(outside);
+  expect(asked.parent).toBe("a1");
+  asked.reply({ answers: { q0: "Postgres", q1: [] } });
+  await until(() => permissionReply(runs[0]) !== undefined);
+  expect(permissionReply(runs[0])).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Which database?": "Postgres", "Which extras?": "" } } });
+
+  // A second question is still waiting when the CLI exits: it is cancelled, not left hanging.
+  runs[0].send({ ...askRequest("k1"), request_id: "ask2" });
+  await until(() => outside.filter((part) => part.type === "raw" && isQuestionEvent(part.rawValue)).length === 2);
+  const second = outside.flatMap((part) => (part.type === "raw" && isQuestionEvent(part.rawValue) ? [part.rawValue] : []))[1];
+  runs[0].exit(1, "claude: killed");
+  expect(await second.settled).toEqual({ cancelled: true });
+  await session.doDestroy();
+});
+
+test("a subagent's question with no turn open and no run known is refused, not left waiting", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, ...saying("m1", "Hi"), result("r1")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  session.observeUnprompted({ part: () => {}, turn: () => undefined });
+  await (await session.doPromptTurn(turnOf("go", []))).done;
+  runs[0].send(askRequest("unknown"));
+  await until(() => permissionReply(runs[0]) !== undefined);
+  expect(permissionReply(runs[0])).toMatchObject({ behavior: "deny" });
+  expect(JSON.stringify(permissionReply(runs[0]))).toContain("No conversation turn is open");
+  await session.doDestroy();
+});
+
+const lookup = { name: "lookup", description: "Looks something up.", inputSchema: { type: "object" as const, properties: { query: { type: "string" as const, description: "What to look up" } }, required: ["query"] } };
+/** The CLI calling `method` of the SDK's in-process server `koi`, as request `id`. */
+const mcpRequest = (id: string, method: string, params: object = {}) =>
+  ({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "koi", message: { jsonrpc: "2.0", id, method, params } } });
+const mcpReply = (run: Run, id: string) => run.frames.find((frame) => frame.type === "control_response" && frame.response?.request_id === id)?.response?.response;
+const callLookup = (id: string) => mcpRequest(id, "tools/call", { name: "lookup", arguments: { query: "koi" } });
+const hostCalls = (parts: HarnessV1StreamPart[]) => parts.filter((part) => part.type === "tool-call" || part.type.startsWith("tool-input") || part.type === "tool-result");
+
+test("Claude's CLI is served the host's tools by an in-process server, with their schemas", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, mcpRequest("list", "tools/list")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const control = await session.doPromptTurn({ ...turnOf("go", []), tools: [lookup, { name: "loose", inputSchema: { type: "array" } }] });
+  await until(() => mcpReply(runs[0], "list") !== undefined);
+  expect(runs[0].frames.find((frame) => frame.request?.subtype === "initialize")).toMatchObject({ request: { sdkMcpServers: ["koi"] } });
+  expect(mcpReply(runs[0], "list")).toMatchObject({ mcp_response: { result: { tools: [{
+    name: "lookup", description: "Looks something up.",
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "What to look up" } }, required: ["query"] },
+  }] } } });
+  runs[0].send(result("r1"));
+  await control.done;
+  await session.doDestroy();
+});
+
+test("a host tool's call is the host's, shown once: its result goes back to the CLI, with no approval asked", async () => {
+  const native = { type: "tool_use", id: "n1", name: "mcp__koi__lookup", input: { query: "koi" } };
+  const { sandbox, runs } = fakeClaude((frame, run) => {
+    if (frame.type === "user" && !frame.uuid) {
+      return [
+        init,
+        { type: "stream_event", uuid: "e1", session_id: "c1", parent_tool_use_id: null, event: { type: "message_start", message: { id: "m1" } } },
+        { type: "stream_event", uuid: "e2", session_id: "c1", parent_tool_use_id: null, event: { type: "content_block_start", index: 0, content_block: { ...native, input: {} } } },
+        { type: "stream_event", uuid: "e3", session_id: "c1", parent_tool_use_id: null, event: { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{\"query\":\"koi\"}" } } },
+        { type: "stream_event", uuid: "e4", session_id: "c1", parent_tool_use_id: null, event: { type: "content_block_stop", index: 0 } },
+        { type: "assistant", uuid: "a1", session_id: "c1", parent_tool_use_id: null, message: { id: "m1", role: "assistant", content: [native] } },
+        { type: "control_request", request_id: "perm", request: { subtype: "can_use_tool", tool_name: "mcp__koi__lookup", input: native.input, tool_use_id: "n1" } },
+        callLookup("call"),
+      ].forEach(run.send);
+    }
+    if (frame.type === "control_response" && frame.response?.request_id === "call") {
+      [{ type: "user", uuid: "u1", session_id: "c1", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "n1", content: "Found koi" }] } },
+        ...saying("m2", "Done"), result("r1")].forEach(run.send);
+    }
+  });
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn({ ...turnOf("go", parts), tools: [lookup] });
+  await until(() => parts.some((part) => part.type === "tool-call"));
+  const call = parts.find((part) => part.type === "tool-call");
+  expect(call).toMatchObject({ toolName: "lookup", input: JSON.stringify({ query: "koi" }), providerExecuted: false, dynamic: true });
+  expect(parts[0]).toMatchObject({ type: "stream-start", warnings: [] });
+  if (call?.type !== "tool-call") throw new Error("no call");
+  const { toolCallId } = call;
+  await control.submitToolResult({ toolCallId, output: { hits: 1 }, isError: false, toolResult: { type: "tool-result", toolCallId, toolName: "lookup", output: { type: "text", value: "Found koi" } } });
+  await control.done;
+  expect(mcpReply(runs[0], "call")).toMatchObject({ mcp_response: { result: { content: [{ type: "text", text: "Found koi" }], isError: false } } });
+  expect(permissionReplyTo(runs[0], "perm")).toMatchObject({ behavior: "allow", updatedInput: { query: "koi" } });
+  // The CLI's own parts for the call are left out: the host's call is its one.
+  expect(hostCalls(parts)).toEqual([call]);
+  expect(parts.some((part) => part.type === "tool-approval-request")).toBe(false);
+  expect(words(parts)).toBe("Done");
+  await session.doDestroy();
+});
+
+test("a host tool called with no turn open, or whose turn ends first, gets an error result, never a wait", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => {
+    if (frame.type === "user" && runs[0].frames.filter((sent) => sent.type === "user").length === 1) [init, callLookup("early"), result("r1")].forEach(run.send);
+    else if (frame.type === "user") run.send(callLookup("stopped"));
+  });
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const first: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn({ ...turnOf("one", first), tools: [lookup] })).done;
+  // Its result came before the host could answer: the call is the turn's, which ended.
+  await until(() => mcpReply(runs[0], "early") !== undefined);
+  runs[0].send(callLookup("late"));
+  await until(() => mcpReply(runs[0], "late") !== undefined);
+  for (const id of ["early", "late"]) expect(mcpReply(runs[0], id)).toMatchObject({ mcp_response: { result: { content: [{ type: "text", text: "The turn ended." }], isError: true } } });
+
+  const second: HarnessV1StreamPart[] = [];
+  const stop = new AbortController();
+  const stopped = await session.doPromptTurn({ ...turnOf("two", second, stop.signal), tools: [lookup] });
+  await until(() => second.some((part) => part.type === "tool-call"));
+  stop.abort();
+  await until(() => mcpReply(runs[0], "stopped") !== undefined);
+  expect(mcpReply(runs[0], "stopped")).toMatchObject({ mcp_response: { result: { content: [{ type: "text", text: "The turn ended." }], isError: true } } });
+  // A result after the stop changes nothing.
+  const call = second.find((part) => part.type === "tool-call");
+  if (call?.type !== "tool-call") throw new Error("no call");
+  await stopped.submitToolResult({ toolCallId: call.toolCallId, output: "late", isError: false });
+  await session.doDestroy();
+});
+
+test("Claude reopens its CLI when the host's tools change, and keeps it while they stay", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, result("r")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const turn = async (tools: HarnessV1ToolSpec[]) => void await (await session.doPromptTurn({ ...turnOf("go", []), tools })).done;
+  await turn([lookup]);
+  await turn([lookup]);
+  expect(runs.length).toBe(1);
+  await turn([{ ...lookup, description: "Looks it up." }]);
+  await turn([]);
+  expect(runs.map((run) => run.killed)).toEqual([true, true, false]);
+  expect(runs[2].command).toContain("--resume c1");
+  expect(runs[2].frames.find((frame) => frame.request?.subtype === "initialize")).not.toMatchObject({ request: { sdkMcpServers: ["koi"] } });
+  await session.doDestroy();
+});
+
+test("a host tool's call reaches the host with every key the CLI sent, also the ones its schema does not know: the server strips nothing", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, mcpRequest("call", "tools/call", { name: "lookup", arguments: { query: "koi", machine: "this", harness: "opencode" } })].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn({ ...turnOf("go", parts), tools: [lookup] });
+  await until(() => parts.some((part) => part.type === "tool-call"));
+  const call = parts.find((part) => part.type === "tool-call");
+  if (call?.type !== "tool-call") throw new Error("no call");
+  // The host's schema decides (`host/tools.ts` refuses the unknown keys with the valid ones named); the adapter never drops them.
+  expect(JSON.parse(call.input)).toEqual({ query: "koi", machine: "this", harness: "opencode" });
+  runs[0].send(result("r1"));
+  await control.done;
+  await session.doDestroy();
+});
+
+test("a changed schema, description or annotation reaches the CLI on the next turn: the stale CLI is closed and the new one lists the new tool", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, mcpRequest(`list-${runs.length}`, "tools/list"), result("r")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const turn = async (tools: HostToolSpec[]) => void await (await session.doPromptTurn({ ...turnOf("go", []), tools })).done;
+  const listed = (index: number) => (mcpReply(runs[index], `list-${index + 1}`) as { mcp_response: { result: { tools: { description: string; annotations?: object; inputSchema: { properties: Record<string, unknown> } }[] } } } | undefined)?.mcp_response.result.tools[0];
+  await turn([lookup]);
+  await waitFor(() => listed(0) !== undefined);
+  expect(Object.keys(listed(0)?.inputSchema.properties ?? {})).toEqual(["query"]);
+  // The schema gains a field: the first CLI keeps its old list, so a new one is opened, and its list is the new schema.
+  const wider = { ...lookup, inputSchema: { ...lookup.inputSchema, properties: { ...lookup.inputSchema.properties, scope: { type: "string" as const } } } };
+  await turn([wider]);
+  await waitFor(() => listed(1) !== undefined);
+  expect(runs.map((run) => run.killed)).toEqual([true, false]);
+  expect(Object.keys(listed(1)?.inputSchema.properties ?? {})).toEqual(["query", "scope"]);
+  // A changed annotation alone is a change too.
+  await turn([{ ...wider, annotations: { title: "Look", readOnlyHint: true } }]);
+  await waitFor(() => listed(2) !== undefined);
+  expect(runs.length).toBe(3);
+  expect(listed(2)?.annotations).toMatchObject({ readOnlyHint: true });
+  await session.doDestroy();
+});
+
+test("Claude gets the delegation tools as T3 Code's contract on its in-process server, pre-approved, with the instructions appended to its system prompt", async () => {
+  const specs = await toolSpecs(delegationTools(stubDelegation(), "s"));
+  const { sandbox, runs } = fakeClaude((frame, run) => frame.type === "user" && [init, mcpRequest("list", "tools/list"), result("r1")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const instructions = delegationInstructions("claude-code");
+  await (await session.doPromptTurn({ ...turnOf("go", []), tools: specs, instructions })).done;
+  await waitFor(() => mcpReply(runs[0], "list") !== undefined);
+  const listed = (mcpReply(runs[0], "list") as { mcp_response: { result: { tools: { name: string; description: string; annotations?: object; inputSchema: { properties: Record<string, unknown> } }[] } } }).mcp_response.result.tools;
+  const contract = await contractSnapshot();
+  expect(listed.map((tool) => tool.name)).toEqual(Object.keys(contract));
+  for (const tool of listed) {
+    const expected = contract[tool.name];
+    expect(tool.description).toBe(expected.description);
+    // T3's annotations reach the CLI with the tool.
+    expect(tool.annotations).toMatchObject(expected.annotations ?? {});
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(Object.keys(z.object({ properties: z.record(z.string(), z.unknown()) }).parse(expected.inputSchema).properties).sort());
+  }
+  // "Don't ask" would deny the tools before the host is asked, so the CLI is told they are allowed.
+  for (const name of Object.keys(contract)) expect(runs[0].command).toContain(`mcp__koi__${name}`);
+  expect(runs[0].command).toContain("--allowedTools");
+  expect(runs[0].command).toContain("--append-system-prompt");
+  expect(runs[0].command).toContain("## Koi delegation");
+  await session.doDestroy();
+});
+
+const subtypes = (run: Run) => run.frames.flatMap((frame) => (frame.type === "control_request" && frame.request ? [frame.request.subtype] : []));
+const echoed = (uuid: string) => ({ type: "user", isReplay: true, uuid, session_id: "c1", parent_tool_use_id: null, message: { role: "user", content: "x" } });
+
+test("Claude reads a held steer now by moving the running commands to the background: no interrupt, one turn, one result", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => {
+    if (frame.uuid) return;
+    [init, ...saying("m1", "Working")].forEach(run.send);
+  });
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn(turnOf("one", parts));
+  await until(() => parts.some((part) => part.type === "text-delta"));
+  const steer = Promise.resolve(control.submitUserMessage?.("change course")).then(() => "taken", () => "refused");
+  await until(() => prompted(runs[0]).includes("change course"));
+  await control.deliverNow?.();
+  expect(subtypes(runs[0]).filter((subtype) => subtype === "background_tasks" || subtype === "interrupt")).toEqual(["background_tasks"]);
+  // The CLI reads it at the end of the step it was in, and answers once.
+  const uuid = runs[0].frames.find((frame) => frame.type === "user" && frame.uuid)?.uuid ?? "";
+  [echoed(uuid), ...saying("m2", " then course"), result("r1")].forEach(runs[0].send);
+  await control.done;
+  expect(await steer).toBe("taken");
+  expect(words(parts)).toBe("Working then course");
+  expect(parts.filter((part) => part.type === "finish").map((part) => part.type === "finish" && part.finishReason.unified)).toEqual(["stop"]);
+  await session.doDestroy();
+});
+
+test("Claude with nothing to move interrupts the step and reads the held steer next: the cut step's result is not the turn's end, and the turn's usage is one result's", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => {
+    if (frame.uuid) return;
+    [init, ...saying("m1", "Writing")].forEach(run.send);
+  }, false);
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn(turnOf("one", parts));
+  await until(() => parts.some((part) => part.type === "text-delta"));
+  const steer = Promise.resolve(control.submitUserMessage?.("change course")).then(() => "taken", () => "refused");
+  await until(() => prompted(runs[0]).includes("change course"));
+  await control.deliverNow?.();
+  expect(subtypes(runs[0]).filter((subtype) => subtype === "background_tasks" || subtype === "interrupt")).toEqual(["background_tasks", "interrupt"]);
+  // The CLI ends the cut step with an error result; the steer's echo may come before it (the harder order) or after.
+  const uuid = runs[0].frames.find((frame) => frame.type === "user" && frame.uuid)?.uuid ?? "";
+  runs[0].send(echoed(uuid));
+  runs[0].send({ ...result("cut"), subtype: "error_during_execution", is_error: true, errors: [] });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(parts.some((part) => part.type === "finish" || part.type === "error")).toBe(false);
+  [...saying("m2", "New course"), result("r1")].forEach(runs[0].send);
+  await control.done;
+  expect(await steer).toBe("taken");
+  expect(parts.some((part) => part.type === "error")).toBe(false);
+  expect(parts.filter((part) => part.type === "finish")).toHaveLength(1);
+  expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  // The CLI was never closed: no new process, no second turn.
+  expect(runs.length).toBe(1);
+  expect(runs[0].killed).toBe(false);
+  await session.doDestroy();
+});
+
+const requestOf = (id: string, usage: object) => ({
+  type: "assistant", uuid: `a${id}`, session_id: "c1", parent_tool_use_id: null, message: { id, role: "assistant", content: [{ type: "text", text: "ok" }], usage },
+});
+const boundary = { type: "system", subtype: "compact_boundary", uuid: "b1", session_id: "c1", compact_metadata: { trigger: "manual", pre_tokens: 280_000, post_tokens: 9_000 } };
+
+test("a turn's finish says what its last request to the model wrote to the cache, which a compaction clears", async () => {
+  const written = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 200_000, cache_creation_input_tokens: 80_000, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 80_000 } };
+  const cached = { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 280_000, cache_creation_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } };
+  const replies = [[requestOf("m1", written)], [requestOf("m2", cached)], [requestOf("m3", written), boundary]];
+  let turns = 0;
+  const { sandbox } = fakeClaude((_frame, run) => {
+    run.send(init);
+    replies[turns++].forEach(run.send);
+    run.send(result(`r${turns}`));
+  });
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const finishOf = async () => {
+    const parts: HarnessV1StreamPart[] = [];
+    await (await session.doPromptTurn(turnOf("go", parts))).done;
+    const finish = parts.at(-1);
+    return finish?.type === "finish" ? finish.harnessMetadata?.["claude-code"] : undefined;
+  };
+  try {
+    const first = await finishOf();
+    expect(first?.lastRequest).toEqual({ tokens: 280_150, cacheWrite5m: 0, cacheWrite1h: 80_000 });
+    expect(first && claudePromptCache(first)).toEqual({ ttlMs: 3_600_000, tokens: 280_150 });
+    // A request served wholly from the cache wrote nothing: its life is unknown.
+    const second = await finishOf();
+    expect(second?.lastRequest).toEqual({ tokens: 280_150, cacheWrite5m: 0, cacheWrite1h: 0 });
+    expect(second && claudePromptCache(second)).toBeUndefined();
+    // A compaction ends in a summary that is no cached prompt.
+    expect((await finishOf())?.lastRequest).toBeUndefined();
+  } finally {
+    await session.doDestroy();
+  }
+});
+
+test("Claude compacts with its own /compact, as a turn the host opens for the compaction, not a wake", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => [init, boundary, result("r1")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const own: HarnessV1StreamPart[] = [];
+  const reasons: (string | undefined)[] = [];
+  let driven = false;
+  session.observeUnprompted({
+    part: () => {},
+    turn: (reason) => (reasons.push(reason), { emit: (part) => void own.push(part), abortSignal: undefined, drive: () => void (driven = true) }),
+  });
+  try {
+    await session.doCompact("keep the plan", { model: "opus" });
+    expect(reasons).toEqual(["compaction"]);
+    expect(prompted(runs[0])).toEqual(["/compact keep the plan"]);
+    expect(driven).toBe(true);
+    expect(own.map((part) => part.type)).toEqual(["stream-start", "compaction", "finish-step", "finish"]);
+    expect(own.find((part) => part.type === "compaction")).toMatchObject({ trigger: "manual", tokensBefore: 280_000, tokensAfter: 9_000 });
+  } finally {
+    await session.doDestroy();
+  }
 });

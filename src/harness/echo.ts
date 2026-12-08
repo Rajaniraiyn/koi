@@ -1,7 +1,9 @@
 // A harness that bills nothing, for tests and previews: echoes the prompt, then calls a bash tool that waits for approval.
 // A steer is taken in once the tool is answered. Commands: `/rename <title>`, `/fail`, `/exit` (non-zero exits), `/tools`
 // (one call of every other kind), `/agents` (a Claude and a Codex subagent), `/background` (a Claude agent that goes on after
-// the turn, then the agent's own reply; `/background 3 together quiet fail` varies it), `/plan` (a to-do list). Results go through the real adapters' mapping.
+// the turn, then the agent's own reply; `/background 3 together quiet fail` varies it; `/background ask` has the agent ask
+// the user while no turn is open), `/plan` (a to-do list), `/ask [text|choice|multi|secret]` (asks the user questions, then
+// echoes the answers). Results go through the real adapters' mapping.
 import { deferred } from "../lib/deferred";
 import { sleep } from "../lib/sleep";
 import { claudePermissionModes } from "./claude-code";
@@ -14,7 +16,8 @@ import type { ClaudeCodeFinishMetadata } from "./claude-code";
 import { toolResult as codexResult } from "./codex-items";
 import { codexTools } from "./codex-tools";
 import { wakeOption } from "./settings";
-import { defineHarness, type Emit, finishTurn, type HarnessModel, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart, type Unprompted } from "./define";
+import { adapterTurn, type Ask, defineHarness, type Emit, finishTurn, type HarnessModel, nestUnder, noHostTools, promptContent, type PromptTurnOptions, type SlashCommand, startTurn, subagentPart, type Unprompted } from "./define";
+import { answerText, type Answers, type Question } from "./question";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
 const echoUsage: LanguageModelV4Usage = {
@@ -32,6 +35,7 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
     async promptTurn(options) {
       const { emit } = options;
       const steers: { text: string; taken: () => void }[] = [];
+      let immediate = 0;
       startTurn(options, options.model ?? "echo");
       const text = promptContent(options.prompt);
       const rename = typeof text === "string" && /^\/rename (.+)/.exec(text);
@@ -43,7 +47,9 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
       }
       if (text === "/agents") return agents(options.emit, start.sessionId);
       const flags = typeof text === "string" ? /^\/background(?: (.*))?$/.exec(text) : null;
-      if (flags) return background(options.emit, events.unprompted, start.sessionId, flags[1]?.split(" ") ?? []);
+      if (flags) return background(options.emit, events.unprompted, events.ask, start.sessionId, flags[1]?.split(" ") ?? []);
+      const asked = typeof text === "string" ? /^\/ask(?: (\w+))?$/.exec(text) : null;
+      if (asked) return asking(options, start.sessionId, asked[1]);
       if (text === "/exit" || text === "/tools") {
         (text === "/exit" ? exits : tools).forEach((part) => emit(part));
         finishTurn(emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(start.sessionId));
@@ -82,6 +88,17 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
         done,
         submitToolApproval: async (answer: Answer) => decide(answer),
         submitUserMessage: (text: string) => new Promise<void>((taken) => steers.push({ text, taken })),
+        // As Claude's: the held steers are read at once, mid-step, and the turn goes on.
+        async deliverNow() {
+          for (const { text, taken } of steers.splice(0)) {
+            taken();
+            await sleep(0);
+            const id = `n${++immediate}`;
+            emit({ type: "text-start", id });
+            emit({ type: "text-delta", id, delta: `steered now: ${text}` });
+            emit({ type: "text-end", id });
+          }
+        },
         submitToolResult: noHostTools,
       };
     },
@@ -91,7 +108,38 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
     state: () => ({}),
     close() {},
   };
-}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, permissionModes: claudePermissionModes, commands: async () => echoCommands });
+}, { builtinTools: echoTools(), supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, interrupts: true, permissionModes: claudePermissionModes, commands: async () => echoCommands });
+
+/** What `/ask` asks: a choice (with an "other"), a multi-select that may stay empty, and a line of text; one of them with the kind named. */
+const askQuestions: Record<string, Question> = {
+  choice: { id: "approach", header: "Approach", question: "Which approach should I take?", options: [
+    { label: "Refactor first", description: "Clean up the module, then add the feature." },
+    { label: "Add the feature", description: "Leave the module as it is.", preview: "export function feature() {\n  return true;\n}" },
+  ], multiSelect: false, allowCustom: true, required: true },
+  multi: { id: "checks", header: "Checks", question: "Which checks should run?", options: [
+    { label: "Types", description: "Type-check the project." }, { label: "Lint" }, { label: "Tests", description: "Run the unit tests." },
+  ], multiSelect: true, allowCustom: false, required: false },
+  text: { id: "branch", header: "Branch", question: "What should the branch be called?", options: [], multiSelect: false, allowCustom: true, required: true },
+  secret: { id: "token", header: "Token", question: "Paste the API token to use.", options: [], multiSelect: false, allowCustom: true, required: true, secret: true },
+};
+
+/** The echo's words for what the user answered. */
+const sayAnswers = (questions: readonly Question[], answers: Answers) =>
+  questions.map(({ id, header }) => `${header}: ${answerText(answers[id]) || "none"}`).join("; ");
+
+/** `/ask [kind]`: the turn asks its questions and, once answered, echoes the answers (or says it was skipped). */
+function asking(options: PromptTurnOptions, sessionId: string, kind?: string) {
+  const run = adapterTurn(options);
+  const one = kind && Object.hasOwn(askQuestions, kind) ? askQuestions[kind] : undefined;
+  const questions = one ? [one] : [askQuestions.choice, askQuestions.multi, askQuestions.text];
+  const say = (id: string, words: string) => (run.emit({ type: "text-start", id }), run.emit({ type: "text-delta", id, delta: words }), run.emit({ type: "text-end", id }));
+  say("a", "I need a few answers first.");
+  void run.ask(questions).then((reply) => {
+    say("b", "answers" in reply ? `Got it. ${sayAnswers(questions, reply.answers)}` : "Skipped, so I will pick for you.");
+    run.finish({ unified: "stop", raw: "stop" }, echoUsage, echoMetadata(sessionId));
+  });
+  return { done: run.done, submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+}
 
 /** The slash commands every echo lists: one of each kind. */
 export const echoCommands: SlashCommand[] = [
@@ -271,9 +319,10 @@ const backgroundAgents = [
  * the background, so the turn ends with them running. Then, with no turn open, each one's progress, a step (a Read) and its
  * notification (`fail`: the first one fails), a little apart, and the agent's own reply to each (a turn nobody prompted).
  * `together`: the notifications come at once, and one reply names them all. `quiet`: the agent does not reply by itself,
- * as Codex does not when a child it spawned ends.
+ * as Codex does not when a child it spawned ends. `ask`: the first agent asks the user a question while no turn is open, and
+ * reports what it was told.
  */
-function background(emit: Emit, unprompted: Unprompted, sessionId: string, flags: readonly string[]) {
+function background(emit: Emit, unprompted: Unprompted, ask: Ask, sessionId: string, flags: readonly string[]) {
   let open = true;
   const outside: Emit = (part) => (open ? emit(part) : unprompted.part(part));
   const steps = subagentSteps(outside, new Map());
@@ -307,20 +356,25 @@ function background(emit: Emit, unprompted: Unprompted, sessionId: string, flags
     finishTurn(sink.emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(sessionId));
     finished.resolve();
   };
+  /** The agent asks which migrations to look at, and says what it was told. */
+  const question = async (agent: (typeof agents)[number]) => {
+    const reply = await ask([askQuestions.choice], { parent: agent.id });
+    return "answers" in reply ? `Told: ${sayAnswers([askQuestions.choice], reply.answers)}` : "The question was skipped.";
+  };
   const work = async (agent: (typeof agents)[number]) => {
     steps.task({ subtype: "task_progress", task_id: agent.task, tool_use_id: agent.id, description: agent.description, usage: { total_tokens: 1200, tool_uses: 1, duration_ms: 400 }, summary: "Reading the files" });
     steps.said(agent.id, `${agent.id}:u`, [{ type: "tool_use", id: `${agent.id}:r`, name: "Read", input: { file_path: agent.file } }]);
     steps.answered(agent.id, { message: { role: "user", content: [{ type: "tool_result", tool_use_id: `${agent.id}:r`, content: agent.content }] } });
   };
-  const finish = (agent: (typeof agents)[number]) =>
-    steps.task({ subtype: "task_notification", task_id: agent.task, tool_use_id: agent.id, status: flags.includes("fail") && agent === agents[0] ? "failed" : "completed", summary: agent.result, output_file: "", usage: { total_tokens: 2000, tool_uses: 2, duration_ms: 900 } });
+  const finish = (agent: (typeof agents)[number], result = agent.result) =>
+    steps.task({ subtype: "task_notification", task_id: agent.task, tool_use_id: agent.id, status: flags.includes("fail") && agent === agents[0] ? "failed" : "completed", summary: result, output_file: "", usage: { total_tokens: 2000, tool_uses: 2, duration_ms: 900 } });
   void (async () => {
     // As each agent's own turn, a little apart: the one after its reply is not begun until the reply is through.
     await sleep(30);
     if (together) {
       for (const agent of agents) await work(agent);
       await sleep(30);
-      agents.forEach(finish);
+      agents.forEach((agent) => finish(agent));
       await sleep(30);
       if (!quiet) await reply(agents.map((agent) => agent.reply).join(" "));
       return;
@@ -328,7 +382,7 @@ function background(emit: Emit, unprompted: Unprompted, sessionId: string, flags
     for (const agent of agents) {
       await work(agent);
       await sleep(30);
-      finish(agent);
+      finish(agent, flags.includes("ask") && agent === agents[0] ? await question(agent) : undefined);
       await sleep(30);
       if (!quiet) await reply(agent.reply);
       await sleep(30);

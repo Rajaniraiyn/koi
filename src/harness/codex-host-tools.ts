@@ -6,6 +6,7 @@ import type { Server } from "./codex-server";
 import type { Emit, PromptControl } from "./define";
 import type { ServerRequest } from "./codex-protocol";
 
+// TODO(t3-parity): tool annotations (title, read-only, destructive, idempotent, open-world hints) are not sent: Codex's dynamic tool spec has only name, description, input schema and `deferLoading`; reconsider if Codex adds annotations.
 export function codexToolSpec(tool: HarnessV1ToolSpec): DynamicToolFunctionSpec & { type: "function" } {
   return { type: "function", name: tool.name, description: tool.description ?? "", inputSchema: z.json().parse(tool.inputSchema ?? { type: "object" }) };
 }

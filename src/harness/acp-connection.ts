@@ -1,10 +1,12 @@
 import * as v1 from "@agentclientprotocol/sdk";
 import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import type { JSONValue } from "@ai-sdk/provider";
+import type { AcpMcpServer } from "./acp-mcp";
 import type { SandboxSession } from "./sandbox";
 import { provideStructuredClone } from "../lib/structured-clone";
 
 export type AcpVersion = 1 | 2;
+
 type KnownUpdate<T> = T extends { sessionUpdate: infer U extends string }
   ? string extends U ? never : U extends `_${string}` ? never : T
   : never;
@@ -12,6 +14,8 @@ export type AcpUpdate = KnownUpdate<v1.SessionUpdate | v2.SessionUpdate>;
 export type AcpOption = v1.SessionConfigOption | v2.SessionConfigOption;
 export type AcpTool = Omit<v2.ToolCallUpdate, "content"> & { content?: (v1.ToolCallContent | v2.ToolCallContent)[] | null };
 export type AcpPermission = v1.RequestPermissionRequest | v2.RequestPermissionRequest;
+export type AcpElicitation = v1.CreateElicitationRequest | v2.CreateElicitationRequest;
+export type AcpElicitationResponse = v1.CreateElicitationResponse & v2.CreateElicitationResponse;
 export type AcpContent = Extract<v1.ContentBlock & v2.ContentBlock, { type: "text" | "image" | "resource_link" }>;
 
 type Extensions = {
@@ -23,6 +27,8 @@ type Extensions = {
  * Optional hooks receive the provider's raw ACP options and update extensions. */
 export type AcpProfile = {
   id: string;
+  /** Whether the agent may ask the user forms (`elicitation/create`): advertised to it on connections that handle them. Default: yes, in both protocol versions. */
+  elicitation?: boolean;
   command: readonly [executable: string, ...args: string[]];
   protocol?: AcpVersion;
   install: string;
@@ -37,6 +43,8 @@ export type AcpProfile = {
 type Handlers = {
   update(sessionId: string, update: AcpUpdate): void;
   permission(params: AcpPermission, signal: AbortSignal): Promise<v1.RequestPermissionResponse>;
+  /** Answers a form the agent asks. Absent: the connection takes none, and does not say it can (a probe asks no one). */
+  elicitation?(params: AcpElicitation, signal: AbortSignal): Promise<AcpElicitationResponse>;
 };
 
 type LegacyModels = { currentModelId: string; availableModels: { modelId: string; name: string; description?: string | null }[] };
@@ -72,6 +80,10 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
     const notification = (method: string, params: unknown) => {
       if (method.startsWith("_")) profile.extensions?.notification?.(method as `_${string}`, params, version);
     };
+    // Both versions name form elicitation the same way: a capability the client advertises once it can show forms.
+    const elicitation = profile.elicitation !== false && handlers.elicitation ? { elicitation: { form: {} } } : {};
+    const ask = (params: AcpElicitation, signal: AbortSignal): Promise<AcpElicitationResponse> =>
+      handlers.elicitation?.(params, signal) ?? Promise.resolve({ action: "decline" });
     try {
       if (version === 2) {
         // ACP v2 clones JSON-RPC initialization records.
@@ -79,20 +91,22 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
         const connection = new v2.ClientApp()
           .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
           .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
+          .onRequest("elicitation/create", ({ params, signal }) => ask(params, signal))
           .onRequest("*", ({ method, params, signal }) => extension(method, params, signal))
           .onNotification("*", ({ method, params }) => notification(method, params))
           .connect(v2.ndJsonStream(child.stdin, child.stdout));
         const { agent } = connection;
-        const initial = await agent.request("initialize", { protocolVersion: 2, info });
+        const initial = await agent.request("initialize", { protocolVersion: 2, info, capabilities: elicitation });
         if (initial.protocolVersion !== 2) throw new Error(`Unsupported ACP version ${initial.protocolVersion} on the v2 connection.`);
         return {
           version, initial: initial.info, image: Boolean(initial.capabilities?.session?.prompt?.image),
+          mcpHttp: Boolean(initial.capabilities?.session?.mcp?.http),
           audio: Boolean(initial.capabilities?.session?.prompt?.audio), closed: connection.closed,
           close: () => { connection.close(); close(); },
           deleteProbe: initial.capabilities?.session?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
-          setup: async (resume?: string) => resume
-            ? { ...await agent.request("session/resume", { ...profile.session, cwd, sessionId: resume }), sessionId: resume }
-            : agent.request("session/new", { ...profile.session, cwd }),
+          setup: async (resume?: string, mcpServers: readonly AcpMcpServer[] = []) => resume
+            ? { ...await agent.request("session/resume", { ...profile.session, cwd, sessionId: resume, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] }), sessionId: resume }
+            : agent.request("session/new", { ...profile.session, cwd, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] }),
           prompt: (sessionId: string, prompt: AcpContent[], _meta?: Record<string, unknown>) =>
             agent.request("session/prompt", { sessionId, prompt, _meta }),
           cancel: (sessionId: string) => agent.notify("session/cancel", { sessionId }),
@@ -109,25 +123,27 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
       const connection = new v1.ClientApp()
         .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
         .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
+        .onRequest("elicitation/create", ({ params, signal }) => ask(params, signal))
         .onRequest("*", ({ method, params, signal }) => extension(method, params, signal))
         .onNotification("*", ({ method, params }) => notification(method, params))
         .connect(v1.ndJsonStream(child.stdin, child.stdout));
       const { agent } = connection;
       const initial = await agent.request<v1.InitializeResponse>("initialize", {
-        protocolVersion: 1, clientInfo: info, clientCapabilities: { session: { configOptions: { boolean: {} } } },
+        protocolVersion: 1, clientInfo: info, clientCapabilities: { session: { configOptions: { boolean: {} } }, ...elicitation },
       });
       if (initial.protocolVersion !== 1) throw new Error(`Unsupported ACP version ${initial.protocolVersion}.`);
       return {
         version, initial: initial.agentInfo, image: initial.agentCapabilities?.promptCapabilities?.image === true,
+        mcpHttp: initial.agentCapabilities?.mcpCapabilities?.http === true,
         audio: initial.agentCapabilities?.promptCapabilities?.audio === true, closed: connection.closed,
         close: () => { connection.close(); close(); },
         deleteProbe: initial.agentCapabilities?.sessionCapabilities?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
-        setup: async (resume?: string) => resume
+        setup: async (resume?: string, mcpServers: readonly AcpMcpServer[] = []) => resume
           ? { ...await agent.request<v1.LoadSessionResponse & LegacySetup>(
             initial.agentCapabilities?.sessionCapabilities?.resume ? "session/resume" : "session/load",
-            { ...profile.session, cwd, sessionId: resume, mcpServers: profile.session?.mcpServers ?? [] },
+            { ...profile.session, cwd, sessionId: resume, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] },
           ), sessionId: resume }
-          : await agent.request("session/new", { ...profile.session, cwd, mcpServers: profile.session?.mcpServers ?? [] }) as v1.NewSessionResponse & LegacySetup,
+          : await agent.request("session/new", { ...profile.session, cwd, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] }) as v1.NewSessionResponse & LegacySetup,
         prompt: (sessionId: string, prompt: AcpContent[], _meta?: Record<string, unknown>) =>
           agent.request("session/prompt", { sessionId, prompt, _meta }),
         cancel: (sessionId: string) => agent.notify("session/cancel", { sessionId }),

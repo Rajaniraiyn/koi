@@ -12,22 +12,24 @@ import {
 import { Ban, ListChecks, Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
 import { toContent, toolResults } from "./claude-content";
+import { claudeInput, claudeQuestions } from "./claude-question";
 import { commands, health, models } from "./claude-info";
-import { claudeFeatureOptions, claudeLaunchOptions, launchSettings as claudeLaunchSettings, route } from "./claude-options";
+import { autoCompactWindowOption, claudeFeatureOptions, claudeLaunchOptions, launchSettings as claudeLaunchSettings, route } from "./claude-options";
 import { apiBaseURLOption } from "./settings";
 import { type SessionTitleChanged, subagentSteps } from "./claude-subagents";
 import { claudeCodeTools, nameTool } from "./claude-tools";
-import { type AdapterTurn, adapterTurn, defineHarness, type Emit, HarnessSignInError, noHostTools, type PermissionMode, type PromptControl, type PromptTurnOptions, startTurn } from "./define";
+import { claudeHostTools } from "./claude-host-tools";
+import { type AdapterTurn, adapterTurn, defineHarness, type Emit, type HarnessContext, HarnessSignInError, type PermissionMode, type PromptControl, type PromptTurnOptions, startTurn } from "./define";
 import { withSandboxSocket } from "./socket";
 import { deferred } from "../lib/deferred";
 
 export const claudePermissionModes = [
-  { id: "default", label: "Default", description: "Standard behavior: prompts for dangerous operations.", icon: Lock, isDefault: true },
-  { id: "acceptEdits", label: "Accept edits", description: "Auto-accepts file edits.", icon: PenLine },
-  { id: "plan", label: "Plan", description: "Planning mode: no tools run.", icon: ListChecks },
-  { id: "auto", label: "Auto", description: "A model classifier approves or denies each call, prompting when it cannot decide.", icon: ShieldCheck },
-  { id: "dontAsk", label: "Don't ask", description: "Never prompts: denies what is not pre-approved.", icon: Ban },
-  { id: "bypassPermissions", label: "Bypass permissions", description: "Bypasses all permission checks.", icon: ShieldOff, dangerous: true },
+  { id: "default", label: "Default", description: "Standard behavior: prompts for dangerous operations.", icon: Lock, isDefault: true, access: "approval-required" },
+  { id: "acceptEdits", label: "Accept edits", description: "Auto-accepts file edits.", icon: PenLine, access: "auto-accept-edits" },
+  { id: "plan", label: "Plan", description: "Planning mode: no tools run.", icon: ListChecks, access: "read-only" },
+  { id: "auto", label: "Auto", description: "A model classifier approves or denies each call, prompting when it cannot decide.", icon: ShieldCheck, access: "auto-accept-edits" },
+  { id: "dontAsk", label: "Don't ask", description: "Never prompts: denies what is not pre-approved.", icon: Ban, access: "read-only" },
+  { id: "bypassPermissions", label: "Bypass permissions", description: "Bypasses all permission checks.", icon: ShieldOff, dangerous: true, access: "full" },
 ] as const satisfies readonly PermissionMode<ClaudePermissionMode>[];
 /** The AI SDK's start option, for hosts that set only that. */
 const specModes = { "allow-all": "bypassPermissions", "allow-edits": "acceptEdits", "allow-reads": "default" } as const satisfies Record<string, ClaudePermissionMode>;
@@ -50,8 +52,27 @@ function totalsOf(message: SDKResultMessage): Totals {
     cacheRead: usage.cache_read_input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0 };
 }
 
+/** What the turn's last request to the model reported (the main thread's): the prompt it sent and what it wrote to the cache. */
+const requestSchema = z.object({ tokens: z.number(), cacheWrite5m: z.number(), cacheWrite1h: z.number() });
+type Request = z.infer<typeof requestSchema>;
+
+const fiveMinutes = 5 * 60_000;
+const oneHour = 60 * 60_000;
+
+/**
+ * How long Anthropic keeps the prompt cached after a reply, from what its last request wrote (as T3 Code reads it):
+ * a write with a 1 hour lifetime, else a 5 minute one. A request served wholly from the cache wrote nothing, so the
+ * lifetime is unknown for it (no suggestion); it refreshed the cache, but not by how much.
+ */
+export const claudePromptCache: NonNullable<HarnessContext["promptCache"]> = (finish) => {
+  const request = requestSchema.safeParse(finish.lastRequest).data;
+  const ttlMs = request && (request.cacheWrite1h > 0 ? oneHour : request.cacheWrite5m > 0 ? fiveMinutes : undefined);
+  return request && ttlMs !== undefined ? { ttlMs, tokens: request.tokens } : undefined;
+};
+
 export type ClaudeCodeFinishMetadata = {
   sessionId: string;
+  lastRequest?: Request;
   costUsd?: number;
   sessionCostUsd?: number;
   durationMs: number;
@@ -72,16 +93,22 @@ export const createClaudeCode = (settings: Options = {}) =>
       let reportedModel: string | undefined;
       let selectedModel: string | undefined;
       let launchSettings: string | undefined;
-      let launchOptions: Pick<PromptTurnOptions, "effort" | "options"> = {};
+      let launchOptions: Pick<PromptTurnOptions, "effort" | "options" | "tools"> = { tools: [] };
       type Cli = { query: Query; send: (message: SDKUserMessage) => void };
       let cli: Cli | undefined;
       let mode: ClaudePermissionMode = settings.permissionMode ?? (start.permissionMode ? specModes[start.permissionMode] : "default");
       let turn: AdapterTurn | undefined;
       /** Results the CLI still owes for turns stopped here: they come after the stop, with what it said before them. */
       let owed = 0;
+      /** The CLI was interrupted to read a steer at once (`deliverNow`): the result of the step it cut short is not this turn's end. */
+      let rushed = false;
       let warnings: HarnessV1CallWarning[] = [];
+      /** The turn's last request of the main agent; none after a compaction, whose summary is no cached prompt. */
+      let lastRequest: Request | undefined;
       const approvals = new Map<string, (answer: { approved: boolean; reason?: string; session?: boolean }) => void>();
       const toolNames = new Map<string, string>(); // native names by tool call id
+      // The host's tools run in the host: a call goes to the open turn, shown once, as the host's call.
+      const hostTools = claudeHostTools(() => turn);
       // News of a subagent goes to the open turn, else out of turn: a background run outlives its turn.
       const subagents = subagentSteps((part) => (turn ? turn.emit(part) : events.unprompted.part(part)), toolNames);
       const blocks = new Map<number, { kind: "text" | "reasoning" | "tool"; id: string }>();
@@ -90,8 +117,33 @@ export const createClaudeCode = (settings: Options = {}) =>
       const send = (content: SDKUserMessage["message"]["content"], uuid?: SDKUserMessage["uuid"]) =>
         cli?.send({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
 
-      const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID }) => {
-        if (tool === "AskUserQuestion") return Promise.resolve({ behavior: "deny", message: "Ask the user in the conversation and end this turn so they can reply." });
+      /** Ends what a subagent asks when the CLI goes: its questions outlive the turn, so no turn ends them. */
+      const subagentAsks = new Set<() => void>();
+      const endAsks = () => (subagentAsks.forEach((end) => end()), subagentAsks.clear());
+
+      /** Asks the user an `AskUserQuestion` call's questions: a subagent's for its run (which may outlive the turn), the main agent's in its turn. */
+      async function askQuestions(input: Record<string, unknown>, agentID: string | undefined, signal: AbortSignal): Promise<PermissionResult> {
+        const questions = claudeQuestions(input);
+        const parent = subagents.parent(agentID);
+        const gone = new AbortController();
+        const end = () => gone.abort();
+        signal.addEventListener("abort", end, { once: true });
+        subagentAsks.add(end);
+        try {
+          const ask = parent ? events.ask : turn?.ask;
+          if (!questions.length || !ask) return { behavior: "deny", message: "No conversation turn is open to ask the user: ask again once it is." };
+          const reply = await ask(questions, { parent, signal: gone.signal });
+          return "answers" in reply ? { behavior: "allow", updatedInput: claudeInput(input, questions, reply.answers) } : { behavior: "deny", message: "The user skipped the question." };
+        } finally {
+          subagentAsks.delete(end);
+          signal.removeEventListener("abort", end);
+        }
+      }
+
+      const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID, signal }) => {
+        if (tool === "AskUserQuestion") return askQuestions(input, agentID, signal);
+        // A host tool's approval is the host's, once it runs the call.
+        if (hostTools.owns(tool)) return Promise.resolve({ behavior: "allow", updatedInput: input });
         // With no turn open there is no one to ask: a background subagent's call is denied, and says why.
         const asking = turn;
         if (!asking) return Promise.resolve({ behavior: "deny", message: "No conversation turn is open to ask the user: ask again once it is." });
@@ -124,6 +176,9 @@ export const createClaudeCode = (settings: Options = {}) =>
         model = options.model;
         if (first.instructions && !options.systemPrompt) options.systemPrompt = { type: "preset", preset: "claude_code", append: first.instructions };
         options.permissionMode = mode;
+        const hostServers = hostTools.server(first.tools);
+        // The host's tools are pre-approved for the CLI: "Don't ask" would deny them before the host is asked.
+        options.allowedTools = [...(options.allowedTools ?? []), ...hostTools.allowed()];
         // Lets the session switch to Full access later; it grants nothing by itself.
         options.allowDangerouslySkipPermissions ??= true;
         options.canUseTool ??= askHost;
@@ -139,7 +194,7 @@ export const createClaudeCode = (settings: Options = {}) =>
           query({
             abortController, canUseTool, hooks, onElicitation, onUserDialog, supportedDialogKinds, promptSuggestions, websocket,
             prompt: inbox.messages(),
-            mcpServers: Object.fromEntries(sdkServers),
+            mcpServers: { ...Object.fromEntries(sdkServers), ...hostServers },
             jsonSchema: options.outputFormat?.type === "json_schema" ? options.outputFormat.schema : undefined,
           }),
         );
@@ -167,6 +222,7 @@ export const createClaudeCode = (settings: Options = {}) =>
         if (turn || owed) totals = undefined;
         // What it ran in the background ends with it.
         subagents.abandon("Claude Code exited");
+        endAsks();
         turn?.fail(failure);
         turn = undefined;
       }
@@ -175,6 +231,7 @@ export const createClaudeCode = (settings: Options = {}) =>
       function quit() {
         if (owed) totals = undefined;
         if (cli) subagents.abandon("Claude Code was closed");
+        endAsks();
         cli?.query.close();
         cli = undefined;
       }
@@ -218,6 +275,7 @@ export const createClaudeCode = (settings: Options = {}) =>
         if (message.type === "system" && message.subtype === "compact_boundary") {
           const { trigger, pre_tokens, post_tokens } = message.compact_metadata;
           emit({ type: "compaction", trigger, summary: "", tokensBefore: pre_tokens, tokensAfter: post_tokens });
+          lastRequest = undefined;
         } else if (message.type === "stream_event") {
           const event = message.event;
           if (event.type === "message_start") {
@@ -227,6 +285,7 @@ export const createClaudeCode = (settings: Options = {}) =>
           else if (event.type === "content_block_start") {
             const block = event.content_block;
             if (block.type === "tool_use") {
+              if (hostTools.owns(block.name)) return;
               blocks.set(event.index, { kind: "tool", id: block.id });
               const { toolName, dynamic } = nameTool(block.name);
               emit({ type: "tool-input-start", id: block.id, toolName, providerExecuted: true, dynamic });
@@ -258,16 +317,30 @@ export const createClaudeCode = (settings: Options = {}) =>
               ? new HarnessSignInError(`${reason}\n\nSign in to Claude Code on this machine, then retry.`)
               : new Error(reason));
           }
+          // Synthetic messages (a rejection's) carry no usage.
+          const usage = message.parent_tool_use_id ? undefined : message.message.usage;
+          if (usage) {
+            const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens, cache_creation } = usage;
+            lastRequest = {
+              tokens: input_tokens + (cache_read_input_tokens ?? 0) + (cache_creation_input_tokens ?? 0) + output_tokens,
+              cacheWrite5m: cache_creation?.ephemeral_5m_input_tokens ?? 0,
+              cacheWrite1h: cache_creation?.ephemeral_1h_input_tokens ?? 0,
+            };
+          }
           for (const block of message.message.content) {
             if (block.type !== "tool_use") continue;
             toolNames.set(block.id, block.name);
+            if (hostTools.owns(block.name)) continue;
             emit({ type: "tool-call", toolCallId: block.id, ...nameTool(block.name), input: JSON.stringify(block.input), providerExecuted: true });
             subagents.started(block.id, block.name, block.input);
           }
         } else if (message.type === "user") {
-          for (const part of toolResults(message, toolNames)) (emit(part), subagents.returned(part));
+          for (const part of toolResults(message, toolNames)) if (!hostTools.owns(part.toolName)) (emit(part), subagents.returned(part));
         } else if (message.type === "result") {
           if (message.is_error && message.subtype === "success") return failTurn(new Error(message.result.trim() || "Claude Code reported an error without details."));
+          // The step `deliverNow` interrupted ends with an error result, then the steer's own turn begins: one reply goes on.
+          // TODO: unverified against a real CLI (no billed prompts): its order against the steer's echo; `turn.unread` covers one order.
+          if (rushed && message.subtype === "error_during_execution") return void (rushed = false);
           // A steer sent too late for this turn starts the CLI's next one: its reply goes on in this turn.
           if (!turn || turn.unread) return;
           const ending = turn;
@@ -289,7 +362,7 @@ export const createClaudeCode = (settings: Options = {}) =>
               outputTokens: { total: output, text: undefined, reasoning: undefined },
             },
             { "claude-code": {
-              sessionId: message.session_id, sessionCostUsd: next.cost, durationMs: message.duration_ms, numTurns: message.num_turns,
+              sessionId: message.session_id, sessionCostUsd: next.cost, ...(lastRequest ? { lastRequest } : {}), durationMs: message.duration_ms, numTurns: message.num_turns,
               ...(costUsd !== undefined ? { costUsd } : {}),
               ...(reportedModel ? { modelId: reportedModel } : {}),
               ...(message.modelUsage ? { sessionModelUsage: message.modelUsage } : {}),
@@ -302,6 +375,8 @@ export const createClaudeCode = (settings: Options = {}) =>
       function begin(sink: Pick<PromptTurnOptions, "emit" | "abortSignal">) {
         const current = (turn = adapterTurn(sink));
         reportedModel = undefined;
+        lastRequest = undefined;
+        rushed = false;
         current.onStop((unread) => {
           if (turn === current) turn = undefined;
           // Steers the CLI holds unread would start a turn of their own once this one stops (an interrupt leaves them
@@ -333,7 +408,18 @@ export const createClaudeCode = (settings: Options = {}) =>
           if (!current.ended) send(text, uuid);
           return taken;
         },
-        submitToolResult: noHostTools,
+        // The CLI's own ways to read a held steer now (no stop and no new turn, so the turn's result and usage stay one):
+        // Ctrl+B (`backgroundTasks`) moves the foreground shell commands and subagents to the background, so the step
+        // ends at once and the CLI reads the steer next; with nothing to move, `interrupt` ends the step and the CLI
+        // reads the messages it holds (an interrupt keeps them queued). Background runs the CLI keeps are its own call.
+        async deliverNow() {
+          const active = cli?.query;
+          if (!active || current.ended) return;
+          if (await active.backgroundTasks().catch(() => false) || current.ended) return;
+          rushed = true;
+          await active.interrupt().catch(() => void (rushed = false));
+        },
+        submitToolResult: hostTools.submit,
       });
 
       /** A turn the CLI starts by itself, opened with the host; none when no host takes it (its messages are dropped). */
@@ -348,7 +434,9 @@ export const createClaudeCode = (settings: Options = {}) =>
 
       async function promptTurn(options: PromptTurnOptions) {
         const launch = claudeLaunchOptions(options.options);
-        const config = JSON.stringify([options.effort ?? "provider-default", options.options?.maxTurns, options.options?.fallbackModel, launch]);
+        // The CLI serves the host's tools from its start: another set needs another CLI.
+        const tools = options.tools.map((spec) => [spec.name, spec.description, spec.inputSchema, "annotations" in spec ? spec.annotations : undefined]);
+        const config = JSON.stringify([options.effort ?? "provider-default", options.options?.maxTurns, options.options?.fallbackModel, launch, tools]);
         if (config !== launchSettings || (!options.model && selectedModel)) quit();
         if (!cli) await open(options, launch);
         else if (options.model && options.model !== selectedModel) {
@@ -357,9 +445,9 @@ export const createClaudeCode = (settings: Options = {}) =>
         }
         selectedModel = options.model;
         launchSettings = config;
-        launchOptions = { effort: options.effort, options: options.options };
+        launchOptions = { effort: options.effort, options: options.options, tools: options.tools };
         const current = begin(options);
-        startTurn(options, model, warnings);
+        startTurn({ ...options, tools: options.tools.filter((tool) => !hostTools.serves(tool)) }, model, warnings);
         warnings = [];
         send(toContent(options.prompt));
         return controlOf(current);
@@ -376,19 +464,33 @@ export const createClaudeCode = (settings: Options = {}) =>
           turn = undefined;
           quit();
         },
-        async compact(instructions) {
-          const control = await promptTurn({ ...launchOptions, model: selectedModel, prompt: `/compact ${instructions ?? ""}`.trim(), emit: () => {}, tools: [], skills: [] });
-          await control.done;
+        // Claude Code's own `/compact`, as its turn of its own: the host follows it like the CLI's reply to a background task.
+        async compact(instructions, settings) {
+          const sink = events.unprompted.turn("compaction");
+          try {
+            const control = await promptTurn({
+              ...launchOptions, ...settings, model: settings?.model ?? selectedModel, prompt: `/compact ${instructions ?? ""}`.trim(),
+              emit: sink?.emit ?? (() => {}), abortSignal: sink?.abortSignal, skills: [],
+            });
+            sink?.drive(control);
+            await control.done;
+          } catch (error) {
+            sink?.emit({ type: "error", error });
+            throw error;
+          }
         },
       };
     },
     {
       supportsEffort: true,
+      supportsHostTools: true,
       options: [
         apiBaseURLOption,
+        autoCompactWindowOption,
         ...claudeFeatureOptions,
       ],
-      builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, lifecycleStateSchema, permissionModes: claudePermissionModes,
+      context: { compact: true, promptCache: claudePromptCache },
+      builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, interrupts: true, lifecycleStateSchema, permissionModes: claudePermissionModes,
       models: (sandbox, workDir, options) => models(sandbox, settings, workDir, claudeLaunchOptions(options)),
       health: (sandbox) => health(sandbox, settings),
       commands: (sandbox, workDir, options) => commands(sandbox, workDir, settings, claudeLaunchOptions(options)),
