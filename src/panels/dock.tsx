@@ -25,6 +25,7 @@ import {
   newPanelId,
   openBeside,
   openPanelIn,
+  type Panel,
   panelActions,
   panelDetail,
   panelFocused,
@@ -32,8 +33,9 @@ import {
   panelTitle,
   requested,
   setPanelsIn,
-  showSession,
   type Side,
+  slotId,
+  type Where,
 } from "./index";
 import { iconOf, kindNameOf, PanelContent, titleOf } from "./kinds";
 import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topGroupsIn } from "./layout";
@@ -47,8 +49,10 @@ import { IconButton } from "../ui/button";
 const tabMargin = tabGap / 2;
 
 /**
- * A workspace's main pane: `conversation` in the center, the workspace's panels docked around it. While mounted it is
- * the dock on screen (`dockControls`). Host and workspace are fixed for its life.
+ * The main pane of the conversation shown: `conversation` in the center, its panels docked around it. Another
+ * conversation (`host`, `workspace`, `session`; none: a new session's) has panels of its own, which come back as they were
+ * left. While mounted it is the dock on screen (`dockControls`). It stays mounted as the conversation changes, so a page
+ * of another conversation keeps showing, parked out of sight, rather than being rebuilt on return.
  *
  * `title` names the conversation's tab; alone in its group, `header` leads its group's bar. `actions` go in its
  * group's bar; `leading` is the window's controls at the title bar's start.
@@ -57,6 +61,8 @@ export function PanelDock(props: {
   host: Host;
   workspace: string;
   session?: string;
+  /** The new session shown when there is no session. */
+  draft?: string;
   title: string;
   header: () => JSX.Element;
   sessionPreview?: (trigger: JSX.Element) => JSX.Element;
@@ -64,13 +70,25 @@ export function PanelDock(props: {
   leading?: () => JSX.Element;
   conversation: () => JSX.Element;
 }) {
-  const state = () => panelsIn(props.host, props.workspace);
+  const where = computed((): Where => ({ host: props.host, workspace: props.workspace, session: props.session, draft: props.draft }));
+  const here = computed(() => slotId(where()));
+  const state = () => panelsIn(where());
   const layout = () => state().layout;
-  const setLayout = (next: DockAreaLayout) => setPanelsIn(props.host, props.workspace, { ...untracked(state), layout: next });
+  const setLayout = (next: DockAreaLayout) => setPanelsIn(untracked(where), { ...untracked(state), layout: next });
+
+  // The conversations shown since the app opened. A page of one of them that is not the one shown is parked.
+  const visited = signal<Record<string, Where>>({});
   effect(() => {
-    const session = props.session;
-    untracked(() => showSession(props.host, props.workspace, session));
+    const at = where();
+    untracked(() => visited.update((all) => (here() in all ? all : { ...all, [here()]: at })));
   });
+  const parked = computed(() =>
+    Object.entries(visited()).flatMap(([id, at]) =>
+      id === here() ? [] : Object.entries(panelsIn(at).panels).flatMap(([key, panel]) => (panel.kind === "browser" ? [{ key, panel, at }] : [])),
+    ),
+  );
+  /** The place of a panel: its conversation's, which is not the one shown when the panel is parked. */
+  const placeOf = (key: string) => parked().find((each) => each.key === key)?.at ?? where();
 
   let area: DockAreaRef | undefined;
   const adopt = () => {
@@ -84,7 +102,7 @@ export function PanelDock(props: {
 
   const width = signal(Number.POSITIVE_INFINITY);
   const height = signal(Number.POSITIVE_INFINITY);
-  const open = (side: Side | "left") => {
+  const open = (side: Side) => {
     const dock = layout()[side];
     return !!dock && dock.open !== false && keysIn(dock.layout).length > 0;
   };
@@ -95,39 +113,46 @@ export function PanelDock(props: {
   // Compact (a drawer and a sheet over the conversation) when a dock beside the conversation has no room across a narrow
   // area. The width decides only what sits side by side: a bottom dock and the splits under the conversation keep their
   // place at any width, so a sidebar shown or hidden beside a narrow area never swaps them away.
-  const compact = () => narrow() && (open("left") || open("right"));
+  const compact = () => narrow() && open("right");
+  // The pages of other conversations wait in the area's left dock, closed: the area keeps their content as it keeps any
+  // panel's, and Koi has no left dock of its own.
+  const waiting = (): DockAreaLayout["left"] => (parked().length ? { layout: { type: "tabs", panels: parked().map(({ key }) => key) }, open: false } : undefined);
   // The area shows the docks no larger than leaves the conversation its room; the layout keeps the sizes the user chose,
   // which come back as the window grows.
   const fit = computed((): DockAreaLayout => {
     const at = layout();
-    if (compact()) return at;
-    const left = at.left && at.left.open !== false ? (at.left.size ?? 0) : 0;
-    return { ...at, right: fitted(at.right, width() - left - room.center, room.side), bottom: fitted(at.bottom, height() - room.centerHeight, room.bottom) };
+    if (compact()) return { ...at, left: waiting() };
+    return { ...at, left: waiting(), right: fitted(at.right, width() - room.center, room.side), bottom: fitted(at.bottom, height() - room.centerHeight, room.bottom) };
   });
-  /** Keep the user's dock sizes and close any dock that lost its last panel. */
+  /** Keep the user's dock sizes (the stored layout settles the rest: a dock without panels closes). */
   const chosen = (next: DockAreaLayout): DockAreaLayout => {
     const [was, shown] = [untracked(layout), untracked(fit)];
-    const keep = (side: Side | "left") => {
+    const keep = (side: Side) => {
       const dock = next[side];
-      if (!dock) return dock;
       const size = was[side]?.size;
-      return {
-        ...dock,
-        size: size != null && dock.size === shown[side]?.size ? size : dock.size,
-        open: keysIn(dock.layout).length ? dock.open : false,
-      };
+      return dock && { ...dock, size: size != null && dock.size === shown[side]?.size ? size : dock.size };
     };
-    return { ...next, left: keep("left"), right: keep("right"), bottom: keep("bottom") };
+    return { ...next, right: keep("right"), bottom: keep("bottom") };
   };
   // The stacked layout's page of panels: every one but the conversation.
-  const page = createPhonePage(() => keysOf(layout()).filter((key) => key !== conversationKey));
-  // Compact drawers and sheets shown (`onDockOpenChange`); the full presentation reads the layout.
+  const page = createPhonePage(() => keysOf(layout()).filter((key) => key !== conversationKey), here);
+  // Compact drawers and sheets shown (`onDockOpenChange`); the full presentation reads the layout. Another
+  // conversation's docks are another's to present: they start hidden, and a dock shown is one that holds panels.
   const presented = signal<Partial<Record<Side, boolean>>>({});
-  const shown = (side: Side) => (compact() ? (presented()[side] ?? false) : open(side));
+  const holds = (side: Side) => keysIn(regionIn(layout(), side)).length > 0;
+  const shown = (side: Side) => (compact() ? (presented()[side] ?? false) && holds(side) : open(side));
+  effect(() => {
+    here();
+    untracked(() => {
+      presented.set({});
+      if (!compact()) return;
+      for (const side of ["right", "bottom"] as const) if (holds(side)) queueMicrotask(() => area?.setDockOpen(side, false));
+    });
+  });
   const dockOf = (key: string): Side | undefined => dockSideOf(regionOf(layout(), key));
 
   // Stacked, the panels are a page over the conversation; else the area's docks. It follows the room as it changes.
-  const pageControls: DockControls = { host: props.host, workspace: props.workspace, shown: page.open, holds: () => page.panels().length > 0, toggle: () => page.setOpen(!page.open()) };
+  const pageControls: DockControls = { where, shown: page.open, holds: () => page.panels().length > 0, toggle: () => page.setOpen(!page.open()) };
   // A side dock opened in a narrow area makes the area compact (`compact`), where a dock shows only when presented: it
   // comes in as its drawer once the area is, as a requested panel does.
   const toggleDock = (side: Side) => {
@@ -135,7 +160,7 @@ export function PanelDock(props: {
     area?.toggleDock(side);
     if (drawer) queueMicrotask(() => area?.setDockOpen(side, true));
   };
-  const areaControls: DockControls = { host: props.host, workspace: props.workspace, shown, holds: (side) => keysIn(regionIn(layout(), side)).length > 0, toggle: toggleDock };
+  const areaControls: DockControls = { where, shown, holds, toggle: toggleDock };
   effect(() => dockControls.set(stacked() ? pageControls : areaControls));
   cleanup(() => {
     const now = untracked(dockControls);
@@ -147,10 +172,10 @@ export function PanelDock(props: {
   let handled = untracked(requested)?.seq ?? 0;
   effect(() => {
     const request = requested();
-    if (!request || request.seq <= handled || request.host !== props.host || request.workspace !== props.workspace) return;
+    if (!request || request.seq <= handled || slotId(request) !== here()) return;
     handled = request.seq;
     const focus = () => {
-      if (request.focus) focusPanel(props.host, props.workspace, request.key);
+      if (request.focus) focusPanel(request.key);
     };
     if (untracked(stacked)) {
       untracked(() => page.show(request.key));
@@ -175,11 +200,11 @@ export function PanelDock(props: {
     laid = next;
     if (moved.length) untracked(() => builds.update((was) => ({ ...was, ...Object.fromEntries(moved.map((key) => [key, (was[key] ?? 0) + 1])) })));
   });
-  const panelOf = (key: string) => state().panels[key];
+  const panelOf = (key: string): Panel | undefined => state().panels[key] ?? parked().find((each) => each.key === key)?.panel;
   const title = (key: string) => {
     if (key === conversationKey) return props.title;
     const panel = panelOf(key);
-    return panelTitle(props.host, props.workspace, key) ?? (panel ? titleOf(panel) : "");
+    return panelTitle(key) ?? (panel ? titleOf(panel) : "");
   };
   const icon = (key: string) => {
     const panel = panelOf(key);
@@ -187,19 +212,18 @@ export function PanelDock(props: {
   };
   const alone = (key: string) => key === conversationKey && groupOf(layout(), key)?.panels.length === 1;
 
-  const docked = (side: "left" | "right") => (!compact() && open(side) ? regionIn(layout(), side) : undefined);
   const row = () => {
-    const [left, center, right] = [topGroupsIn(docked("left")), topGroupsIn(layout().center), topGroupsIn(docked("right"))];
-    return { all: [...left, ...center, ...right], first: left[0] ?? center[0] };
+    const center = topGroupsIn(layout().center);
+    const right = topGroupsIn(!compact() && open("right") ? regionIn(layout(), "right") : undefined);
+    return { all: [...center, ...right], first: center[0] };
   };
   const inRow = (tab: DockTab) => tab.zoomed || (compact() ? dockOf(tab.panel) === undefined : row().all.some((group) => group.panels.includes(tab.panel)));
   const first = (tab: DockTab) => inRow(tab) && (tab.zoomed || compact() || !!row().first?.panels.includes(tab.panel));
-  const several = () =>
-    groupsIn(layout().center).length + groupsIn(docked("left")).length + groupsIn(docked("right")).length + (shown("bottom") ? groupsIn(regionIn(layout(), "bottom")).length : 0) > 1;
+  const several = () => groupsIn(layout().center).length + groupsIn(!compact() && open("right") ? regionIn(layout(), "right") : undefined).length + (shown("bottom") ? groupsIn(regionIn(layout(), "bottom")).length : 0) > 1;
 
   const close = (key: string) => {
     const side = dockOf(key);
-    closePanelIn(props.host, props.workspace, key);
+    closePanelIn(untracked(where), key);
     if (side && compact() && !keysIn(regionIn(untracked(layout), side)).length) area?.setDockOpen(side, false);
   };
   // What a pointer asks of the islands glides: they spring to their new frames as a dock or a tab group comes or goes
@@ -207,7 +231,7 @@ export function PanelDock(props: {
   // own slide, and a keystroke (Mod+`, the palette, the menu bar) changes the layout at once.
   const pressed = (change: () => void) => (compact() ? change() : glide(change));
   const closable = (key: string) => key !== conversationKey && !(panelOf(key)?.kind === "launcher" && keysIn(layout().center).join() === key);
-  const newTab = (key: string) => openBeside(props.host, props.workspace, key, { kind: "launcher", id: newPanelId() });
+  const newTab = (key: string) => openBeside(untracked(where), key, { kind: "launcher", id: newPanelId() });
   const dockTitle = (side: Side) => {
     const names = new Set(
       keysIn(regionIn(layout(), side)).flatMap((key) => {
@@ -282,19 +306,18 @@ export function PanelDock(props: {
   };
 
   const content = (key: string) => {
-    const actions = panelActions(props.host, props.workspace, key);
+    // The conversation the panel belongs to, fixed while its content lives: a new session's panels are renamed as its
+    // session takes them (`carryDraft`), which builds the content again.
+    const at = untracked(() => placeOf(key));
+    const actions = panelActions(() => at, key);
     return (
-      <View
-        class="flex-1 bg-background"
-        onFocusIn={() => panelFocused(props.host, props.workspace, key, true)}
-        onFocusOut={() => panelFocused(props.host, props.workspace, key, false)}
-      >
+      <View class="flex-1 bg-background" onFocusIn={() => panelFocused(key, true)} onFocusOut={() => panelFocused(key, false)}>
         <If when={panelOf(key)}>
           {(shown) => (
             <PanelContent
-              host={props.host}
-              workspace={props.workspace}
-              session={props.session}
+              host={at.host}
+              workspace={at.workspace}
+              session={at.session}
               panel={shown()}
               open={actions.open}
               replace={actions.replace}
@@ -314,13 +337,14 @@ export function PanelDock(props: {
       title={(key) => (panelOf(key)?.kind === "launcher" ? "New panel" : title(key))}
       icon={icon}
       content={content}
+      parked={() => parked().map(({ key }) => key)}
       fresh={(key) => panelOf(key)?.kind === "launcher"}
       onNew={() => {
         const launcher = page.panels().find((key) => panelOf(key)?.kind === "launcher");
         if (launcher) page.show(launcher);
-        else openPanelIn(props.host, props.workspace, { kind: "launcher", id: newPanelId() });
+        else openPanelIn(untracked(where), { kind: "launcher", id: newPanelId() });
       }}
-      onClose={(key) => closePanelIn(props.host, props.workspace, key)}
+      onClose={(key) => closePanelIn(untracked(where), key)}
     >
       {props.conversation()}
     </PhonePanels>
@@ -336,7 +360,7 @@ export function PanelDock(props: {
       compact={compact()}
       layout={fit()}
       onLayoutChange={({ layout: next }) => setLayout(chosen(next))}
-      onPanelRemove={({ panel }) => closePanelIn(props.host, props.workspace, panel)}
+      onPanelRemove={({ panel }) => closePanelIn(untracked(where), panel)}
       onDockOpenChange={({ placement, open }) => placement !== "left" && placement !== "center" && presented.update((was) => ({ ...was, [placement]: open }))}
       panels={[{ id: conversationKey, closable: false }]}
       groupClass={islands() ? "flex-1" : "flex-1 bg-background"}
@@ -369,7 +393,7 @@ export function PanelDock(props: {
           <If when={!alone(tab.panel)}>
             {/* The tab's slot is the tab's, margins too: a press that slips off a tab never moves the window. */}
             <View desktop={{ windowDrag: false }} class="flex-1 justify-center" style={{ paddingHorizontal: tabMargin }}>
-              <Tab title={title(tab.panel)} detail={panelDetail(props.host, props.workspace, tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))}
+              <Tab title={title(tab.panel)} detail={panelDetail(tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))}
                 preview={tab.panel === conversationKey ? props.sessionPreview : undefined} />
             </View>
           </If>

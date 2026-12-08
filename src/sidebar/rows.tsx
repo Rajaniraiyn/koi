@@ -5,6 +5,9 @@
 //   of names, each folded one carrying its most urgent state.
 // - A workspace is a quiet heading (meta size, muted, a chevron after its name) over its sessions, newest first, the
 //   first few shown and "Show N more" for the rest. Folded, it carries its sessions' most urgent state and their count.
+// - A new conversation's draft is a line of its own above the sessions, newest typed first: the unfinished work is
+//   what you return to, so it leads. A session's own draft is not a second line: its line wears the pen (and, untitled,
+//   the prompt as its title).
 // - A session is one line: its title from the heading's edge, its state and age trailing, quietly. No line has a fill
 //   at rest; the open session has the one subtle selected fill.
 // - Acting on a line is `Actions`: a right click's menu with a pointer, a long press's sheet with a finger. No swipes:
@@ -15,7 +18,7 @@ import { Icon } from "../ui/glyph";
 import { FolderPlus, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { type Host, scratchPath, type SessionInfo } from "../host";
-import { draftOf } from "../composer/drafts";
+import { draftOf, type NewDraft } from "../composer/drafts";
 import type { MachineEntry } from "../sync/machine";
 import { isCollapsed, isOpen, openSession, placeKey, search, toggleCollapsed } from "../app/nav";
 import { ago, fullTime } from "../ui/age";
@@ -29,10 +32,11 @@ import { Spinner } from "../ui/spinner";
 import { reveal } from "../ui/states";
 import { type } from "../ui/type";
 import { askForget, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
-import { addWorkspaceOn, matchingSessionsByWorkspace, sameSessions, severalMachines, type SessionState, startIn, stateOf, urgency } from "./model";
+import { addWorkspaceOn, draftsByWorkspace, matchingSessionsByWorkspace, sameSessions, severalMachines, type SessionState, startIn, stateOf, urgency } from "./model";
 import { nameOf } from "../lib/path";
 import { act, actionFor, connected, kinds } from "./machine";
 import { StateMark } from "./state-mark";
+import { DraftMark, DraftRow } from "./draft-row";
 
 /** A session's actions: a right click's menu, a long press's sheet. Each `Actions` sits in a view of its own: it lays
  * out its sheet beside its item, which would take a second gap of the list's. */
@@ -52,10 +56,10 @@ const fold = (key: string) => glide(() => toggleCollapsed(key));
 const mostUrgent = (host: Host, sessions: readonly SessionInfo[]): SessionState => urgency.find((state) => sessions.some((session) => stateOf(host, session) === state)) ?? "idle";
 
 /** A folded heading's meta: its lines' most urgent state, then how many there are. */
-function Folded(props: { state: SessionState; count: number }) {
+function Folded(props: { state: SessionState; count: number; drafts?: number }) {
   return (
     <>
-      <If when={props.state !== "idle"}>
+      <If when={props.state !== "idle"} else={<If when={props.drafts}><DraftMark /></If>}>
         <StateMark state={props.state} />
       </If>
       <If when={props.count}>
@@ -143,16 +147,17 @@ export function MachineSection(props: { machine: MachineEntry; named?: boolean }
 function Workspaces(props: { host: Host }) {
   const host = props.host;
   const scratch = scratchPath(host.home);
-  const hasScratch = computed(() => host.sessions().some((session) => session.workspace === scratch));
+  const drafting = computed(() => draftsByWorkspace(host));
+  const hasScratch = computed(() => host.sessions().some((session) => session.workspace === scratch) || !!drafting().get(scratch)?.length);
   const matching = computed(() => matchingSessionsByWorkspace(host));
   const offline = () => host.connected?.() === false;
   listed.update((all) => [...all, host]);
   cleanup(() => listed.update((all) => all.filter((each) => each !== host)));
   return (
     <>
-      <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} sessions={matching().get(path()) ?? []} />}</Each>
+      <Each of={host.workspaces()}>{(path) => <WorkspaceGroup host={host} path={path()} sessions={matching().get(path()) ?? []} drafts={drafting().get(path()) ?? []} />}</Each>
       <If when={hasScratch()}>
-        <WorkspaceGroup host={host} path={scratch} sessions={matching().get(scratch) ?? []} scratch />
+        <WorkspaceGroup host={host} path={scratch} sessions={matching().get(scratch) ?? []} drafts={drafting().get(scratch) ?? []} scratch />
       </If>
       <If when={!offline() && !host.workspaces().length && !hasScratch() && !search().trim()}>
         <SideEmpty
@@ -167,7 +172,7 @@ function Workspaces(props: { host: Host }) {
   );
 }
 
-function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo[]; scratch?: boolean }) {
+function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo[]; drafts: NewDraft[]; scratch?: boolean }) {
   const host = props.host;
   const name = props.scratch ? "No workspace" : nameOf(props.path);
   const key = placeKey(host, props.path);
@@ -178,7 +183,7 @@ function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo
   const visible = () => (all() || searching() ? sessions() : sessions().slice(0, shownAtFirst));
   const start = () => startIn({ host, path: props.path, scratch: props.scratch });
   return (
-    <If when={!searching() || sessions().length}>
+    <If when={!searching() || sessions().length || props.drafts.length}>
       <View class={list.rows}>
         <View>
           <Actions title={name} groups={groupsOf(workspaceActions(props.scratch))} onSelect={(id) => void runWorkspaceAction(host, props.path, id, props.scratch)}>
@@ -190,7 +195,7 @@ function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo
               accessibilityLabel={open() ? `Collapse ${name}` : `Expand ${name}`}
               trailing={
                 <If when={!open()}>
-                  <Folded state={mostUrgent(host, sessions())} count={sessions().length} />
+                  <Folded state={mostUrgent(host, sessions())} count={sessions().length + props.drafts.length} drafts={props.drafts.length} />
                 </If>
               }
               action={<IconButton kind="chip" icon={SquarePen} label={props.scratch ? "New session without a workspace" : `New session in ${name}`} onPress={start} class={reveal()} />}
@@ -198,6 +203,9 @@ function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo
           </Actions>
         </View>
         <If when={open()}>
+          <Each of={props.drafts} key={(draft) => draft.key}>
+            {(draft) => <DraftRow draft={draft} />}
+          </Each>
           <Each of={visible()} key={(session) => session.id}>
             {(session) => <SessionRow host={host} session={session} />}
           </Each>
@@ -215,7 +223,7 @@ function SessionMeta(props: { state: SessionState; draft: boolean; updated: numb
   return (
     <View class="flex-row items-center gap-1.5">
       <If when={props.draft && props.state === "idle"}>
-        <Icon icon={SquarePen} size={iconSize.mark} label="Draft" class="text-faint" />
+        <DraftMark />
       </If>
       <If when={props.state !== "idle"}>
         <StateMark state={props.state} />

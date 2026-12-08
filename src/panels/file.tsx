@@ -12,6 +12,7 @@ import { Button, IconButton } from "../ui/button";
 import { notify } from "../ui/toast";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
+import { z } from "zod";
 import { definePanel, messagesIn, type Where } from "./kind";
 import { PanelBar, prose, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
@@ -208,6 +209,7 @@ export const filePanel = definePanel<FileData>({
   icon: FileText,
   id: (panel) => panel.path,
   title: (panel) => nameOf(normalize(panel.path)),
+  data: z.object({ kind: z.literal("file"), path: z.string(), line: z.number().optional() }),
   Content: FilePanel,
   suggest: (where) => {
     const root = where.workspace.replace(/\/$/, "");

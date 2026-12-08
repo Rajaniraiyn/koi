@@ -1,6 +1,8 @@
 import { LayoutGrid } from "nsh-icon-lucide";
+import { z } from "zod";
 import { browserPanel } from "./browser";
 import { changesPanel } from "./changes";
+import { delegatedPanel } from "./delegated";
 import { filePanel } from "./file";
 import { filesPanel } from "./files";
 import { definePanel, type PanelKind, type PanelProps, type Where } from "./kind";
@@ -16,6 +18,7 @@ const launcherPanel = definePanel<LauncherData>({
   name: "New tab",
   icon: LayoutGrid,
   id: (panel) => panel.id,
+  data: z.object({ kind: z.literal("launcher"), id: z.string() }),
   Content: (props) => <Launcher host={props.host} workspace={props.workspace} session={props.session} offers={offers()} onOpen={props.replace} />,
 });
 
@@ -27,6 +30,7 @@ const registryOf = () => ({
   browser: browserPanel,
   plan: planPanel,
   subagent: subagentPanel,
+  delegated: delegatedPanel,
   file: filePanel,
   launcher: launcherPanel,
 });
@@ -58,9 +62,9 @@ export const iconOf = (panel: Panel) => kindOf(panel).icon;
 export const kindNameOf = (panel: Panel) => kindOf(panel).name;
 /** The dock a panel opens into when it is not in the layout: a terminal the bottom one, everything else the right one. */
 export const sideOf = (panel: Panel) => kindOf(panel).side ?? "right";
-/** A session's own panels: another session shown closes them. */
-export const sessionBound = (panel: Panel) => kindOf(panel).sessionBound?.(panel) ?? false;
-/** A panel left its workspace for good: what it holds outside its view ends. */
+/** A panel as it is kept and read back: one of the kinds, with what its kind keeps. */
+export const panelSchema = z.custom<Panel>((value) => Object.values(kinds()).some((each) => each.data.safeParse(value).success)).transform((panel) => kindOf(panel).data.parse(panel));
+/** A panel left its place for good: what it holds outside its view ends. */
 export const closed = (panel: Panel, where: Where) => kindOf(panel).closed?.(panel, where);
 
 export function PanelContent(props: PanelProps<Panel>) {

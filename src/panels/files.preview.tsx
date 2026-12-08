@@ -7,7 +7,7 @@ import { connect, serve } from "../sync";
 import { loopback } from "../sync/loopback";
 import { Toasts } from "../ui/toast";
 import { FilesPanel } from "./files";
-import { panelActions, panelsIn } from "./index";
+import { keyOf, panelActions, panelsIn } from "./index";
 
 const workspace = "/work/koi";
 const tree: Record<string, FileEntry[]> = {
@@ -46,7 +46,7 @@ host.createSession(workspace).then(async (id) => {
   mirror.set(await connect(there, "token"));
 });
 
-const opened = () => Object.keys(panelsIn(host, workspace).panels).join(", ");
+const opened = () => Object.values(panelsIn({ host, workspace }).panels).map(keyOf).join(", ");
 
 mount(() => (
   <View class="flex-1 bg-background">
@@ -57,10 +57,10 @@ mount(() => (
     <Text class="p-1 text-sm text-foreground">{`Opened: ${opened()}`}</Text>
     <View class="flex-1 flex-row">
       <View testID="desk" class="flex-1 border-(length:--hairline) border-border">
-        <If when={session()}>{(id) => <FilesPanel host={host} workspace={workspace} session={id()} panel={{ kind: "files" }} {...panelActions(host, workspace, "files")} />}</If>
+        <If when={session()}>{(id) => <FilesPanel host={host} workspace={workspace} session={id()} panel={{ kind: "files" }} {...panelActions(() => ({ host, workspace }), "files")} />}</If>
       </View>
       <View testID="phone" class="w-72 border-(length:--hairline) border-border">
-        <If when={mirror()}>{(remote) => <FilesPanel host={remote()} workspace={workspace} session={session()} panel={{ kind: "files" }} {...panelActions(remote(), workspace, "files")} />}</If>
+        <If when={mirror()}>{(remote) => <FilesPanel host={remote()} workspace={workspace} session={session()} panel={{ kind: "files" }} {...panelActions(() => ({ host: remote(), workspace }), "files")} />}</If>
       </View>
     </View>
     <Toasts />

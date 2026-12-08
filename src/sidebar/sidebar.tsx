@@ -18,11 +18,11 @@ import { type } from "../ui/type";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { connected } from "./machine";
-import { matches, newSession } from "./model";
+import { draftsByWorkspace, matches, newSession } from "./model";
 import { listed, MachineSection, SideEmpty } from "./rows";
 
 const NoMatch = () => (
-  <If when={!!search().trim() && !listed().some((host) => host.sessions().some(matches))}>
+  <If when={!!search().trim() && !listed().some((host) => host.sessions().some(matches) || draftsByWorkspace(host).size > 0)}>
     <Text class="px-2 pt-4 text-sm text-faint">{`No sessions match “${search().trim()}”`}</Text>
   </If>
 );

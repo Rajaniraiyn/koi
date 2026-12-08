@@ -126,6 +126,10 @@ export function without(layout: DockAreaLayout, keys: string[]): DockAreaLayout 
   return next;
 }
 
+/** `layout` with every key renamed by `edit`, each panel where it was. */
+export const rename = (layout: DockAreaLayout, edit: (key: string) => string): DockAreaLayout =>
+  mapRegions(layout, (node) => mapGroups(node, (group) => ({ ...group, panels: group.panels.map(edit) })));
+
 /** `layout` with `to` in `from`'s place (a launcher's choice); `to` there already stays where it is and `from` goes. Either way `to` shows. */
 export function replace(layout: DockAreaLayout, from: string, to: string): DockAreaLayout {
   if (keysOf(layout).includes(to)) return reveal(without(layout, [from]), to) ?? layout;

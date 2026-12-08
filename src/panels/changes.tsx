@@ -15,6 +15,7 @@ import { Button, IconButton } from "../ui/button";
 import { iconSize, small, tiny } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
+import { z } from "zod";
 import { definePanel, type PanelProps } from "./kind";
 import { gripClass, PanelBar, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
@@ -301,7 +302,7 @@ export const changesPanel = definePanel<ChangesData>({
   icon: FileDiff,
   id: (panel) => panel.turn,
   title: (panel) => (panel.turn ? "Turn changes" : "Changes"),
-  sessionBound: (panel) => !!panel.turn,
+  data: z.object({ kind: z.literal("changes"), path: z.string().optional(), turn: z.string().optional() }),
   Content: ChangesPanel,
   tile: { hint: () => "What git sees uncommitted, as a diff", shortcut: "changes", panel: () => ({ kind: "changes" }) },
 });

@@ -11,6 +11,7 @@ import { iconSize, tiny, treeRow } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
+import { z } from "zod";
 import { definePanel, type PanelProps } from "./kind";
 import { BarField, barInput, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
@@ -251,6 +252,7 @@ export const filesPanel = definePanel<FilesData>({
   kind: "files",
   name: "Files",
   icon: FolderTree,
+  data: z.object({ kind: z.literal("files") }),
   Content: FilesPanel,
   tile: { hint: () => "The workspace's files, as a tree", panel: () => ({ kind: "files" }) },
 });

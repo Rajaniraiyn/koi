@@ -3,6 +3,7 @@ import { Empty } from "../ui/empty";
 import { ListTodo } from "nsh-icon-lucide";
 import { latestPlan, progressOf, TodoList } from "../conversation/todos";
 import { useChatLease } from "../conversation/scope";
+import { z } from "zod";
 import { definePanel, messagesIn, type Where } from "./kind";
 
 type PlanData = { kind: "plan" };
@@ -40,6 +41,7 @@ export const planPanel = definePanel<PlanData>({
   kind: "plan",
   name: "Plan",
   icon: ListTodo,
+  data: z.object({ kind: z.literal("plan") }),
   Content: PlanPanel,
   tile: {
     hint: (where) => {

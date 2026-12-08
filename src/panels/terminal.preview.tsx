@@ -7,7 +7,7 @@ import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
-import { keyOf, openPanelIn, type Panel, panelActions, panelDetail, panelsIn, panelTitle, setPanelsIn } from "./index";
+import { keyIn, openPanelIn, type Panel, panelActions, panelDetail, panelsIn, panelTitle, setPanelsIn } from "./index";
 import { TerminalPanel } from "./terminal";
 
 const started = signal<string[]>([]);
@@ -54,25 +54,27 @@ async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty
 
 const host = previewHost({ system: { ...localSystem(), spawnShell: madeUpShell } });
 const panel: Panel = { kind: "terminal", id: "t1" };
+const where = { host, workspace: "/work" };
+const key = keyIn(where, panel);
 const session = signal<string>();
 const hidden = signal(false);
 const collapsed = signal(false);
 host.createSession("/work").then((id) => {
-  openPanelIn(host, "/work", panel);
+  openPanelIn(where, panel);
   session.set(id);
 });
 
 const shown = () => {
   const id = session();
-  const open = id && panelsIn(host, "/work").panels[keyOf(panel)];
+  const open = id && panelsIn(where).panels[key];
   return id && open && open.kind === "terminal" && !hidden() ? { id, open } : undefined;
 };
 
-const title = () => [panelTitle(host, "/work", keyOf(panel)) ?? "none", panelDetail(host, "/work", keyOf(panel))].filter(Boolean).join(" in ");
+const title = () => [panelTitle(key) ?? "none", panelDetail(key)].filter(Boolean).join(" in ");
 
 function close() {
-  const { [keyOf(panel)]: _, ...rest } = panelsIn(host, "/work").panels;
-  setPanelsIn(host, "/work", { ...panelsIn(host, "/work"), panels: rest });
+  const { [key]: _, ...rest } = panelsIn(where).panels;
+  setPanelsIn(where, { ...panelsIn(where), panels: rest });
 }
 
 const Action = (props: { label: string; onPress: () => void }) => (
@@ -94,7 +96,7 @@ mount(() => (
     <Text>{`Title ${title()}`}</Text>
     <Text>{`Typed [${JSON.stringify(typed())}]`}</Text>
     <View class={collapsed() ? "h-0 w-0 overflow-hidden" : "flex-1"}>
-      <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} {...panelActions(host, "/work", keyOf(panel))} />}</If>
+      <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} {...panelActions(() => where, key)} />}</If>
     </View>
   </View>
 ));

@@ -11,6 +11,8 @@ import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import { cells, conventions } from "../lib/traits";
 import { compact, Region } from "../ui/space";
 import { iconSize } from "../ui/scale";
+import { z } from "zod";
+import { persistedRecord } from "../lib/persisted";
 import { definePanel, newPanelId, type PanelProps } from "./kind";
 import { BarField, barInput } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
@@ -19,8 +21,8 @@ import { DockRevision } from "./workarounds";
 
 export type BrowserData = { kind: "browser"; url: string; id: string };
 
-/** The page each browser panel is at, by id, so a panel shown again reopens it. */
-const pages = new Map<string, string>();
+/** The page each browser panel is at, by id, so a panel shown again, or in a later launch, reopens it. */
+const pages = persistedRecord("pages", z.string(), 400);
 
 const pageName = (url: string) => {
   try {
@@ -231,8 +233,9 @@ export const browserPanel = definePanel<BrowserData>({
   icon: Globe,
   id: (panel) => panel.id,
   title: (panel) => pageName(panel.url),
+  data: z.object({ kind: z.literal("browser"), url: z.string(), id: z.string() }),
   Content: BrowserPanel,
-  closed: (panel) => void pages.delete(panel.id),
+  closed: (panel) => pages.set(panel.id, undefined),
   tile: {
     hint: () => "A dev server's page, or any address",
     offered: () => !cells,

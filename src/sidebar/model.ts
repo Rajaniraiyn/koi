@@ -1,4 +1,5 @@
-import { computed, signal } from "nsh";
+import { computed, signal, untracked } from "nsh";
+import { hasDraft, makeDraftId, type NewDraft, newDraftKey, newDrafts } from "../composer/drafts";
 import { nameOf } from "../lib/path";
 import { busy, type Host, scratchPath, type SessionInfo } from "../host";
 import { hosts, local, machineList } from "../app/machines";
@@ -54,13 +55,26 @@ export const draftTarget = computed(() => {
 }, { equals: (a, b) => a?.host === b?.host && a?.path === b?.path });
 export const chooseTarget = (target: Target) => chosenTarget.set(target);
 
-/** Shows the draft for `target`; the session is made when its first prompt is sent. */
-export function startIn(target: Target) {
+/** The new conversation shown when no session is (its draft's key is `newDraftKey(draftId())`). Several can wait,
+ * each a draft row of its own in the sidebar once typed in; the one shown is replaced by a fresh one only when it has
+ * nothing in it to lose. */
+export const draftId = signal(makeDraftId());
+export const isDraftOpen = (host: Host, id: string) => !shown() && !settingsOpen() && draftId() === id && draftTarget()?.host === host;
+
+/** Shows the new conversation for `target` (a draft row's own `id`, else a fresh one, or the empty one shown now);
+ * the session is made when its first prompt is sent. */
+export function startIn(target: Target, id?: string) {
+  const now = untracked(draftTarget);
+  const reusable = !shown() && now?.host === target.host && now.path === target.path && !hasDraft(target.host, newDraftKey(untracked(draftId)));
+  draftId.set(id ?? (reusable ? untracked(draftId) : makeDraftId()));
   chooseTarget(target);
   settingsOpen.set(false);
   shown.set(undefined);
   closeDrawer();
 }
+
+/** Brings a draft row's conversation back into the composer with its text. */
+export const openDraft = (draft: NewDraft) => startIn({ host: draft.host, path: draft.path, scratch: isScratch(draft.host, draft.path) }, draft.id);
 
 export function newSession() {
   const here = shownSession();
@@ -98,6 +112,20 @@ export function matchingSessionsByWorkspace(host: Host) {
     else groups.set(session.workspace, [session]);
   }
   for (const group of groups.values()) group.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+  return groups;
+}
+
+/** `host`'s new-conversation drafts under their workspaces (a search keeps those whose prompt matches); a draft whose
+ * workspace is gone from the machine is not listed (it comes back with the workspace). */
+export function draftsByWorkspace(host: Host) {
+  const places = new Set(host.workspaces()).add(scratchPath(host.home));
+  const groups = new Map<string, NewDraft[]>();
+  for (const draft of newDrafts(host)) {
+    if (!places.has(draft.path) || (needle() && !draft.text.toLowerCase().includes(needle()))) continue;
+    const group = groups.get(draft.path);
+    if (group) group.push(draft);
+    else groups.set(draft.path, [draft]);
+  }
   return groups;
 }
 

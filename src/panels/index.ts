@@ -1,208 +1,217 @@
-// A workspace's panels and their arrangement (a `DockAreaLayout`, edited with `layout.ts`), kept in memory per
-// workspace rather than per session: another session of the same workspace finds its terminals, pages and files as
-// they were. A session's own panels (a subagent's work, a turn's changes) close when another session shows.
+// A conversation's panels and their arrangement, kept in memory per conversation (a session's, or a new session's by its
+// workspace) and between launches, as its draft's text is: a split, a terminal, a page made in one are there when
+// the user comes back to it, and a conversation with nothing set up shows the default (`slot.ts` is the model).
 // This module is the contract; `dock.tsx` draws the dock.
-import { type Signal, signal, untracked } from "nsh";
-import type { DockAreaLayout } from "nsh/base";
+import { type Accessor, signal, type Signal, untracked } from "nsh";
 import type { Host } from "../host";
+import { persistedRecord } from "../lib/persisted";
 import { newPanelId, type Where } from "./kind";
-import { closed, keyOf, type Panel, sessionBound, sideOf } from "./kinds";
-import { append, appendBeside, dockSideOf, groupOf, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, replace, reveal, show, type Side, splitBeside, type SplitSide, without } from "./layout";
+import { closed, type Panel, sideOf } from "./kinds";
+import { append, appendBeside, dockSideOf, groupOf, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, rename, replace, reveal, show, type Side, splitBeside, type SplitSide, without } from "./layout";
+import { conversationKey, emptySlot, isEmpty, keyIn, kept, type Slot, settled, slotId, slotSchema } from "./slot";
 import { holdCenter } from "./workarounds";
 
 export type { Panel } from "./kinds";
-export { keyOf, sessionBound, sideOf } from "./kinds";
+export { keyOf, sideOf } from "./kinds";
 export { newPanelId } from "./kind";
 export type { PanelProps, Where } from "./kind";
 export { keysIn, type Placement, type Side, type SplitSide } from "./layout";
-
-/** The conversation's key in the layout; it is never closed. */
-export const conversationKey = "conversation";
-
-type WorkspacePanels = { layout: DockAreaLayout; panels: Record<string, Panel>; session?: string };
-
-const initialLayout = (): DockAreaLayout => ({ center: { type: "tabs", panels: [conversationKey] } });
+export { conversationKey, keyIn, type Slot, slotId } from "./slot";
 
 /** A new dock's size across its edge. */
 const dockSize = (side: Side) => (side === "right" ? 440 : 260);
 
-/** Each host object's number, so a machine and its mirror in one process keep their panels apart. */
-const hostIds = new WeakMap<Host, number>();
-let hosts = 0;
-function hostId(host: Host) {
-  const known = hostIds.get(host);
+/**
+ * Every conversation's slot. What was set up this run is in `live`, a signal per slot so one conversation's edits do
+ * not wake the others' readers; `stored` is what Storage kept (read once it loads, written a beat after an edit) and
+ * shows until a slot is edited. A slot with nothing but its conversation is not kept at all.
+ */
+let record: ReturnType<typeof persistedRecord<Slot>> | undefined;
+// Made when first used: the kind modules this one reaches import it back, so `slotSchema` may still be loading.
+const stored = () => (record ??= persistedRecord("panels", slotSchema, 400));
+const live = new Map<string, Signal<Slot | undefined>>();
+const liveOf = (id: string) => {
+  const known = live.get(id);
   if (known) return known;
-  hostIds.set(host, ++hosts);
-  return hosts;
-}
-const workspaceKey = (host: Host, workspace: string) => `${hostId(host)}\n${workspace}`;
-
-/** Each workspace's panels in a signal of its own, so one workspace's edits do not notify the others' readers. */
-const workspaces = new Map<string, Signal<WorkspacePanels | undefined>>();
-const slotOf = (host: Host, workspace: string) => {
-  const key = workspaceKey(host, workspace);
-  const known = workspaces.get(key);
-  if (known) return known;
-  const made = signal<WorkspacePanels>();
-  workspaces.set(key, made);
+  const made = signal<Slot>();
+  live.set(id, made);
   return made;
 };
-const unopened: WorkspacePanels = { layout: initialLayout(), panels: {} };
+const read = (id: string) => liveOf(id)() ?? stored().get(id);
+/** `slot` is the conversation's from now, and kept for the next launch when it is a session's: a new session's draft
+ * does not outlast the app (its id is made anew each launch), so its panels are not kept. */
+function write(id: string, slot?: Slot, keep = true) {
+  liveOf(id).set(slot ?? emptySlot());
+  stored().set(id, keep && slot ? kept(slot) : undefined);
+}
+
+let blank: Slot | undefined;
+const unopened = () => (blank ??= emptySlot());
 
 export const workspaceOf = (host: Host, session: string) => host.sessions().find((info) => info.id === session)?.workspace ?? host.home;
 
-export const panelsIn = (host: Host, workspace: string): WorkspacePanels => slotOf(host, workspace)() ?? unopened;
+export const panelsIn = (where: Where): Slot => read(slotId(where)) ?? unopened();
 
-/** Every edit of a workspace's panels: keeps the center from emptying (`workarounds.ts`) and tells panels that left for good. */
-function update(host: Host, workspace: string, edit: (current: WorkspacePanels) => WorkspacePanels) {
-  const slot = slotOf(host, workspace);
-  const current = untracked(slot) ?? unopened;
-  const next = holdCenter(edit(current), (): [string, Panel] => {
-    const launcher: Panel = { kind: "launcher", id: newPanelId() };
-    return [keyOf(launcher), launcher];
-  });
-  slot.set(next);
-  const where: Where = { host, workspace, session: next.session };
+/** Every edit of a conversation's panels: keeps the invariants (`settled`, the center never empty) and tells panels that left for good. */
+function update(where: Where, edit: (current: Slot) => Slot) {
+  const id = slotId(where);
+  const current = untracked(() => read(id)) ?? unopened();
+  const next = settled(
+    holdCenter(edit(current), (): [string, Panel] => {
+      const launcher: Panel = { kind: "launcher", id: newPanelId() };
+      return [keyIn(where, launcher), launcher];
+    }),
+  );
+  write(id, next, where.session !== undefined);
   for (const [key, panel] of Object.entries(current.panels)) {
     if (next.panels[key]) continue;
     closed(panel, where);
-    setPanelTitle(host, workspace, key, undefined);
+    setPanelTitle(key, undefined);
   }
 }
 
-export const setPanelsIn = (host: Host, workspace: string, next: WorkspacePanels) => update(host, workspace, () => next);
+export const setPanelsIn = (where: Where, next: Slot) => update(where, () => next);
 
-type PanelRequest = { host: Host; workspace: string; key: string; seq: number; focus?: boolean };
+/** The conversation `session` has is gone (deleted): its panels end with it, and its slot with them. */
+export function forgetSession(host: Host, session: string, workspace: string) {
+  const where = { host, workspace, session };
+  update(where, () => emptySlot());
+  write(slotId(where), undefined);
+}
+
+/** The first prompt of a new session (`draft`) made it: the session takes the panels its draft had, as they were. */
+export function carryDraft(host: Host, workspace: string, draft: string, session: string) {
+  const [from, to] = [{ host, workspace, draft }, { host, workspace, session }];
+  const had = untracked(() => read(slotId(from)));
+  if (!had || isEmpty(had)) return;
+  const key = (old: string) => (old === conversationKey || !had.panels[old] ? old : keyIn(to, had.panels[old]));
+  const next = { layout: rename(had.layout, key), panels: Object.fromEntries(Object.entries(had.panels).map(([old, panel]) => [key(old), panel])) };
+  write(slotId(to), next);
+  write(slotId(from), undefined, false);
+}
+
+/** A new session's draft was thrown away: its panels end with it. */
+export function forgetDraft(host: Host, workspace: string, draft: string) {
+  const where = { host, workspace, draft };
+  update(where, () => emptySlot());
+  write(slotId(where), undefined, false);
+}
+
+type PanelRequest = Where & { key: string; seq: number; focus?: boolean };
 let seq = 0;
 /** The latest request to show a panel (and with `focus`, to give it the keyboard focus); `dock.tsx` shows it,
  * presenting the drawer or sheet when compact and the page on a phone. */
 export const requested = signal<PanelRequest>();
-const request = (host: Host, workspace: string, key: string, focus?: boolean) => requested.set({ host, workspace, key, seq: ++seq, focus });
+const request = (where: Where, key: string, focus?: boolean) => requested.set({ ...where, key, seq: ++seq, focus });
 
 /** Opens `panel` in the dock at `side`, or shows it where it is already open; with `focus`, it takes the keyboard focus. */
-export function openPanelIn(host: Host, workspace: string, panel: Panel, side: Placement = sideOf(panel), focus?: boolean) {
-  const key = keyOf(panel);
-  update(host, workspace, (current) => ({ ...current, layout: show(current.layout, key, side, dockSize), panels: { ...current.panels, [key]: panel } }));
-  request(host, workspace, key, focus);
+export function openPanelIn(where: Where, panel: Panel, side: Placement = sideOf(panel), focus?: boolean) {
+  const key = keyIn(where, panel);
+  update(where, (current) => ({ layout: show(current.layout, key, side, dockSize), panels: { ...current.panels, [key]: panel } }));
+  request(where, key, focus);
 }
 
-/** Opens `panel` in the session's workspace. */
-export const openPanel = (host: Host, session: string, panel: Panel) => openPanelIn(host, workspaceOf(host, session), panel);
+/** Opens `panel` in the session's conversation. */
+export const openPanel = (host: Host, session: string, panel: Panel) => openPanelIn({ host, workspace: workspaceOf(host, session), session }, panel);
 
 /** Opens `panel` as a new tab of the group holding `beside`. */
-export function openBeside(host: Host, workspace: string, beside: string, panel: Panel) {
-  const key = keyOf(panel);
-  update(host, workspace, (current) => ({ ...current, layout: appendBeside(current.layout, beside, key), panels: { ...current.panels, [key]: panel } }));
-  request(host, workspace, key);
+export function openBeside(where: Where, beside: string, panel: Panel) {
+  const key = keyIn(where, panel);
+  update(where, (current) => ({ layout: appendBeside(current.layout, beside, key), panels: { ...current.panels, [key]: panel } }));
+  request(where, key);
 }
 
 /** Puts `panel` in the place of the panel at `key`, or shows it where it is open already. */
-function replacePanel(host: Host, workspace: string, key: string, panel: Panel) {
-  const next = keyOf(panel);
-  update(host, workspace, (current) => {
+function replacePanel(where: Where, key: string, panel: Panel) {
+  const next = keyIn(where, panel);
+  update(where, (current) => {
     const { [key]: _, ...panels } = current.panels;
-    return { ...current, layout: replace(current.layout, key, next), panels: { ...panels, [next]: panel } };
+    return { layout: replace(current.layout, key, next), panels: { ...panels, [next]: panel } };
   });
-  request(host, workspace, next);
+  request(where, next);
 }
 
 /** Closes the panel at `key`; the conversation stays. */
-export function closePanelIn(host: Host, workspace: string, key: string) {
-  const current = panelsIn(host, workspace);
+export function closePanelIn(where: Where, key: string) {
+  const current = panelsIn(where);
   if (key === conversationKey || !(key in current.panels || keysOf(current.layout).includes(key))) return;
-  update(host, workspace, (current) => {
+  update(where, (current) => {
     const { [key]: _, ...panels } = current.panels;
-    return { ...current, layout: without(current.layout, [key]), panels };
+    return { layout: without(current.layout, [key]), panels };
   });
 }
 
 /** Moves the panel at `key` to `to` as a drag does: after the group's tabs there, or in place of a launcher alone there. */
-function movePanelIn(host: Host, workspace: string, key: string, to: Placement) {
-  update(host, workspace, (current) => {
+function movePanelIn(where: Where, key: string, to: Placement) {
+  update(where, (current) => {
     const layout = without(current.layout, [key]);
     const there = keysIn(regionIn(layout, to));
     const holder = there.length === 1 && current.panels[there[0]]?.kind === "launcher" ? there[0] : undefined;
     if (!holder) return { ...current, layout: append(layout, key, to, dockSize) };
     const { [holder]: _, ...panels } = current.panels;
-    return { ...current, layout: replace(layout, holder, key), panels };
+    return { layout: replace(layout, holder, key), panels };
   });
 }
 
-/** Shows the workspace's panels for `session` (none: the draft): another session than last closes session-bound panels and reveals the conversation. */
-export function showSession(host: Host, workspace: string, session?: string) {
-  const known = untracked(slotOf(host, workspace));
-  if (known && known.session === session) return;
-  update(host, workspace, (current) => {
-    const gone = Object.entries(current.panels).flatMap(([key, panel]) => (sessionBound(panel) ? [key] : []));
-    const panels = Object.fromEntries(Object.entries(current.panels).filter(([key]) => !gone.includes(key)));
-    const layout = without(current.layout, gone);
-    return { layout: reveal(layout, conversationKey) ?? layout, panels, session };
-  });
-}
-
-/** Titles panels give themselves while shown (a page's, a shell's folder), with a tooltip's detail, by workspace and
- * key; they override the kind's own. */
+/** Titles panels give themselves while shown (a page's, a shell's folder), with a tooltip's detail, by key (a key is of
+ * one conversation's panel); they override the kind's own. */
 type Title = { title: string; detail?: string };
 const titles = signal<Record<string, Title>>({});
-const givenTitle = (host: Host, workspace: string, key: string): Title | undefined => titles()[`${workspaceKey(host, workspace)}\n${key}`];
-export const panelTitle = (host: Host, workspace: string, key: string) => givenTitle(host, workspace, key)?.title;
-export const panelDetail = (host: Host, workspace: string, key: string) => givenTitle(host, workspace, key)?.detail;
-function setPanelTitle(host: Host, workspace: string, key: string, title?: string, detail?: string) {
-  const at = `${workspaceKey(host, workspace)}\n${key}`;
-  const was = untracked(titles)[at];
+export const panelTitle = (key: string) => titles()[key]?.title;
+export const panelDetail = (key: string) => titles()[key]?.detail;
+function setPanelTitle(key: string, title?: string, detail?: string) {
+  const was = untracked(titles)[key];
   if (was?.title === title && was?.detail === detail) return;
-  titles.update(({ [at]: _, ...rest }) => (title ? { ...rest, [at]: { title, detail } } : rest));
+  titles.update(({ [key]: _, ...rest }) => (title ? { ...rest, [key]: { title, detail } } : rest));
 }
 
-/** How each panel shown takes the keyboard focus (`PanelProps.focusable`), by workspace and key, and the one asked to
- * before its content showed, which takes it as it registers. */
+/** How each panel shown takes the keyboard focus (`PanelProps.focusable`), by key, and the one asked to before its
+ * content showed, which takes it as it registers. */
 const focusers = new Map<string, () => void>();
 let pendingFocus: string | undefined;
-/** The panel with the keyboard focus inside it (`dock.tsx` follows it), by workspace and key. */
+/** The panel with the keyboard focus inside it (`dock.tsx` follows it). */
 let focusedAt: string | undefined;
 
 /** Gives the panel at `key` the keyboard focus, now or as soon as its content shows. */
-export function focusPanel(host: Host, workspace: string, key: string) {
-  const at = `${workspaceKey(host, workspace)}\n${key}`;
-  const focus = focusers.get(at);
-  pendingFocus = focus ? undefined : at;
+export function focusPanel(key: string) {
+  const focus = focusers.get(key);
+  pendingFocus = focus ? undefined : key;
   focus?.();
 }
 
 /** The dock says the keyboard focus came into (`true`) or left the panel at `key`. */
-export function panelFocused(host: Host, workspace: string, key: string, now: boolean) {
-  const at = `${workspaceKey(host, workspace)}\n${key}`;
-  if (now) focusedAt = at;
-  else if (focusedAt === at) focusedAt = undefined;
+export function panelFocused(key: string, now: boolean) {
+  if (now) focusedAt = key;
+  else if (focusedAt === key) focusedAt = undefined;
 }
-const hasFocus = (host: Host, workspace: string, key: string) => focusedAt === `${workspaceKey(host, workspace)}\n${key}`;
 
-export const panelActions = (host: Host, workspace: string, key: string) => ({
-  open: (panel: Panel) => openPanelIn(host, workspace, panel),
-  replace: (panel: Panel) => replacePanel(host, workspace, key, panel),
-  retitle: (title?: string, detail?: string) => setPanelTitle(host, workspace, key, title, detail),
-  close: () => closePanelIn(host, workspace, key),
+/** What a panel's content may do, from where its conversation is (read when it acts: a new session's panels become the session's). */
+export const panelActions = (where: Accessor<Where>, key: string) => ({
+  open: (panel: Panel) => openPanelIn(where(), panel),
+  replace: (panel: Panel) => replacePanel(where(), key, panel),
+  retitle: (title?: string, detail?: string) => setPanelTitle(key, title, detail),
+  close: () => closePanelIn(where(), key),
   focusable: (focus: () => void) => {
-    const at = `${workspaceKey(host, workspace)}\n${key}`;
-    focusers.set(at, focus);
-    if (pendingFocus === at) {
+    focusers.set(key, focus);
+    if (pendingFocus === key) {
       pendingFocus = undefined;
       focus();
     }
     return () => {
-      if (focusers.get(at) === focus) focusers.delete(at);
+      if (focusers.get(key) === focus) focusers.delete(key);
     };
   },
 });
 
-/** The dock on screen (set by `dock.tsx`): whether the dock at a side shows and holds panels, and showing or hiding it. A phone's one page of panels is every side. */
-export type DockControls = { host: Host; workspace: string; shown: (side: Side) => boolean; holds: (side: Side) => boolean; toggle: (side: Side) => void };
+/** The dock on screen (set by `dock.tsx`): the conversation it is of, whether the dock at a side shows and holds panels,
+ * and showing or hiding it. A phone's one page of panels is every side. */
+export type DockControls = { where: Accessor<Where>; shown: (side: Side) => boolean; holds: (side: Side) => boolean; toggle: (side: Side) => void };
 export const dockControls = signal<DockControls>();
 
-/** Shows or hides the dock at `side`; an empty one opens with the launcher. */
+/** Shows or hides the dock at `side`; an empty one opens with the launcher: a dock is never shown empty. */
 export function toggleIn(dock: DockControls, side: Side) {
   if (dock.holds(side)) return dock.toggle(side);
-  openPanelIn(dock.host, dock.workspace, { kind: "launcher", id: newPanelId() }, side);
+  openPanelIn(dock.where(), { kind: "launcher", id: newPanelId() }, side);
 }
 
 /** Shows or hides the dock at `side` on screen (Mod+Alt+B, Mod+J). */
@@ -217,14 +226,15 @@ export function toggleDock(side: Side) {
  * focused already, the bottom dock hides instead.
  */
 function toggleTerminalIn(dock: DockControls) {
-  const { layout, panels } = untracked(() => panelsIn(dock.host, dock.workspace));
+  const where = untracked(dock.where);
+  const { layout, panels } = untracked(() => panelsIn(where));
   const bottom = regionIn(layout, "bottom");
   const terminals = keysIn(bottom).filter((key) => panels[key]?.kind === "terminal");
-  if (untracked(() => dock.shown("bottom")) && terminals.some((key) => hasFocus(dock.host, dock.workspace, key))) return dock.toggle("bottom");
+  if (untracked(() => dock.shown("bottom")) && terminals.some((key) => focusedAt === key)) return dock.toggle("bottom");
   const front = bottom && groupsIn(bottom).flatMap((group) => group.panels[group.activeIndex ?? 0] ?? []);
   const key = terminals.find((each) => front?.includes(each)) ?? terminals[0];
   const panel: Panel = (key && panels[key]) || { kind: "terminal", id: newPanelId() };
-  openPanelIn(dock.host, dock.workspace, panel, "bottom", true);
+  openPanelIn(where, panel, "bottom", true);
 }
 
 export function toggleTerminal() {
@@ -235,19 +245,19 @@ export function toggleTerminal() {
 export function conversationPlace(): Placement | undefined {
   const dock = dockControls();
   if (!dock) return undefined;
-  return dockSideOf(regionOf(panelsIn(dock.host, dock.workspace).layout, conversationKey)) ?? "center";
+  return dockSideOf(regionOf(panelsIn(dock.where()).layout, conversationKey)) ?? "center";
 }
 
 export function moveConversation(to: Placement) {
   const dock = dockControls();
-  if (dock) movePanelIn(dock.host, dock.workspace, conversationKey, to);
+  if (dock) movePanelIn(untracked(dock.where), conversationKey, to);
 }
 
 /** The panel a split acts on (VS Code's active editor): the one with the keyboard focus in the dock on screen, else the
  * conversation. */
 function activeIn(dock: DockControls) {
-  const prefix = `${workspaceKey(dock.host, dock.workspace)}\n`;
-  return focusedAt?.startsWith(prefix) ? focusedAt.slice(prefix.length) : conversationKey;
+  const { layout } = panelsIn(dock.where());
+  return focusedAt && keysOf(layout).includes(focusedAt) ? focusedAt : conversationKey;
 }
 
 /** Splits the active panel's group (Mod+\ to the right): a new group on `side` with the launcher, to choose what goes
@@ -255,33 +265,41 @@ function activeIn(dock: DockControls) {
 export function splitShown(side: SplitSide) {
   const dock = dockControls();
   if (!dock) return;
-  const beside = activeIn(dock);
+  const where = untracked(dock.where);
+  const beside = untracked(() => activeIn(dock));
   const launcher: Panel = { kind: "launcher", id: newPanelId() };
-  const key = keyOf(launcher);
-  update(dock.host, dock.workspace, (current) => ({ ...current, layout: splitBeside(current.layout, beside, key, side), panels: { ...current.panels, [key]: launcher } }));
-  request(dock.host, dock.workspace, key, true);
+  const key = keyIn(where, launcher);
+  update(where, (current) => ({ layout: splitBeside(current.layout, beside, key, side), panels: { ...current.panels, [key]: launcher } }));
+  request(where, key, true);
 }
 
 /** Whether the active panel shares its group, so it can move into a split of its own beside the rest. */
 export function activeShares() {
   const dock = dockControls();
-  return !!dock && (groupOf(panelsIn(dock.host, dock.workspace).layout, activeIn(dock))?.panels.length ?? 0) > 1;
+  return !!dock && (groupOf(panelsIn(dock.where()).layout, activeIn(dock))?.panels.length ?? 0) > 1;
 }
 
 /** Moves the active panel out of its group into a new one on `side` of it, as a tab dragged to that edge does. */
 export function moveToSplit(side: SplitSide) {
   const dock = dockControls();
-  if (!dock || !activeShares()) return;
-  const key = activeIn(dock);
-  update(dock.host, dock.workspace, (current) => {
+  if (!dock || !untracked(activeShares)) return;
+  const where = untracked(dock.where);
+  const key = untracked(() => activeIn(dock));
+  update(where, (current) => {
     const group = groupOf(current.layout, key);
     const beside = group?.panels.find((each) => each !== key);
     return beside ? { ...current, layout: splitBeside(without(current.layout, [key]), beside, key, side) } : current;
   });
-  request(dock.host, dock.workspace, key, true);
+  request(where, key, true);
 }
 
-export function openInShown(panel: Panel) {
+export function openInShown(panel: Panel, side?: Placement) {
   const dock = dockControls();
-  if (dock) openPanelIn(dock.host, dock.workspace, panel);
+  if (dock) openPanelIn(untracked(dock.where), panel, side);
+}
+
+/** The panels of the conversation on screen. */
+export function shownPanels(): Record<string, Panel> {
+  const dock = dockControls();
+  return dock ? panelsIn(dock.where()).panels : {};
 }

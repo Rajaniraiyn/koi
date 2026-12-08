@@ -118,7 +118,7 @@ test("the palette's panel commands act on the dock shown", async () => {
   await app.waitFor("role:tab[Changes]", { state: "gone" });
 });
 
-test("the panels are the workspace's: another session keeps them, its own ones close; another workspace has its own", async () => {
+test("each conversation has its panels: another session shows its own, back they are where they were; one with nothing set up shows the default", async () => {
   const app = await open("./dock.preview.tsx", desktop);
   await app.waitFor("text:What should we work on?");
   await app.press("role:button[Open terminal]");
@@ -128,20 +128,81 @@ test("the panels are the workspace's: another session keeps them, its own ones c
   await app.waitFor("role:tab[Turn changes]");
   await app.waitFor("role:tab[Plan]");
 
-  // Another session of the workspace: the terminal, the file and the plan stay; the first session's turn closes.
+  // Another session of the same workspace has none of them: the default, the conversation alone.
   await app.press("role:button[Second session]");
   await app.waitFor("role:tab[Turn changes]", { state: "gone" });
-  expect(app.shows("role:tab[Terminal]")).toBe(true);
-  expect(app.shows("role:tab[README.md]")).toBe(true);
-  expect(app.shows("role:tab[Plan]")).toBe(true);
+  for (const name of ["Terminal", "README.md", "Plan"]) expect(app.shows(`role:tab[${name}]`)).toBe(false);
+  expect(app.count("role:tablist")).toBe(1);
+  // What it sets up is its own.
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:tab[Changes]");
 
-  // Another workspace: none of them; back, they are where they were.
+  // Back in the first: its panels, and not the second's.
+  await app.press("role:button[First session]");
+  await app.waitFor("role:tab[README.md]");
+  for (const name of ["Terminal", "Turn changes", "Plan"]) expect(app.shows(`role:tab[${name}]`)).toBe(true);
+  expect(app.shows("role:tab[Changes]")).toBe(false);
+
+  // Another workspace has its own too; back, the first is as it was.
   await app.press("role:button[Other workspace]");
   await app.waitFor("role:tab[README.md]", { state: "gone" });
   expect(app.shows("role:tab[Terminal]")).toBe(false);
   await app.press("role:button[First session]");
   await app.waitFor("role:tab[README.md]");
   expect(app.shows("role:tab[Terminal]")).toBe(true);
+  await app.press("role:button[Second session]");
+  await app.waitFor("role:tab[Changes]");
+});
+
+test("the side panel is never empty: shown with no panel it is the launcher, whatever emptied it", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  // First open: the launcher.
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[New tab]");
+  await app.waitFor("role:button[Terminal]");
+  // Its last tab closed: the dock goes, and shows the launcher again, never a blank area.
+  await app.hover("role:tab[New tab]");
+  await app.press("label:Close New tab");
+  await app.waitFor("role:tab[New tab]", { state: "gone" });
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[New tab]");
+  // Another conversation with nothing set up has no dock; its first open is the launcher too.
+  await app.press("role:button[Open file]");
+  await app.waitFor("role:tab[README.md]");
+  await app.press("role:button[Second session]");
+  await app.waitFor("role:tab[README.md]", { state: "gone" });
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[New tab]");
+  await app.waitFor("role:button[Terminal]");
+});
+
+test("a terminal survives another conversation being shown: its shell goes on and the panel draws its output again on return", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[Open terminal]");
+  await app.waitFor("label:Terminal");
+  await app.type("label:Terminal", "echo kept");
+  await app.waitFor("text:echo kept");
+  await app.press("role:button[Second session]");
+  await app.waitFor("label:Terminal", { state: "gone" });
+  await app.press("role:button[First session]");
+  await app.waitFor("text:echo kept");
+  // Still the one shell: not ended, nor started over.
+  expect(app.shows("text:/The shell/")).toBe(false);
+});
+
+test("a page keeps showing while another conversation is: its address bar is as it was left, typed text and all", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[Open page]");
+  await app.waitFor("label:Address");
+  await app.type("label:Address", "/typed-not-sent");
+  await app.press("role:button[Second session]");
+  await app.waitFor("label:Address", { state: "gone" });
+  await app.press("role:button[First session]");
+  await app.waitFor("label:Address");
+  expect(app.value("label:Address")).toContain("/typed-not-sent");
 });
 
 test("the conversation is a panel: beside another tab of its group it drags into the side panel", async () => {
@@ -231,13 +292,27 @@ test("a narrow pane keeps a split under the conversation in place: only what sit
   await app.setViewport(820, 700);
   await app.waitFor("label:Prompt");
   await app.press("label:Show session");
-  await app.keyboard.press("mod+alt+b");
+  await app.press("label:Open right panel");
   await app.press("label:Close Changes");
   await app.waitFor("role:tab[Changes]", { state: "gone" });
   await app.press("label:Open bottom panel");
   await app.waitFor("text:Terminal");
   expect(app.count("id:island")).toBe(2);
   expect(app.layout("role:tab[Terminal]")?.y ?? 0).toBeGreaterThan(300);
+});
+
+test("a narrow pane's drawer does not outlast its conversation: another has no panels to show in it, and its first open is the launcher", async () => {
+  const app = await open("../app/shell.preview.tsx", { platform: "linux", width: 820, height: 700 });
+  await app.setViewport(820, 700);
+  await app.waitFor("label:Prompt");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[Changes]");
+  await app.press("label:Show session");
+  await app.waitFor("role:tab[Changes]", { state: "gone" });
+  expect(app.shows("label:Prompt")).toBe(true);
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[New tab]");
+  await app.waitFor("role:button[Terminal]");
 });
 
 const android = { platform: "android", width: 432, height: 900 } as const;
@@ -307,8 +382,13 @@ test("on a phone a panel that closes gives its place to the one seen before it; 
   await app.waitFor("role:toolbar[Panel] >> text:Changes");
   await app.back();
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
-  // Another session closes the turn's changes; the Changes panel was seen last of the rest.
+  // Another session has none of them: the Panels toggle offers the launcher; the first session's are as they were.
   await app.press("role:button[Second session]");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+  await app.back();
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  await app.press("role:button[First session]");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:toolbar[Panel] >> text:Changes");
   await app.back();
@@ -449,4 +529,19 @@ test("on a phone the panels page on a new tab is the launcher alone: no New pane
   await app.press("role:button[Terminal]");
   await app.waitFor("role:toolbar[Panel] >> text:Terminal");
   expect(app.shows("role:toolbar[Panel] >> role:button[New panel]")).toBe(true);
+});
+
+test("sessions switched by the sidebar's rows: each shows the panels it was left with", async () => {
+  const app = await open("./slots.preview.tsx", desktop);
+  // The second has its side panel opened with nothing in it: the launcher.
+  await app.waitFor("role:tab[New tab]");
+  await app.waitFor("role:button[Terminal]");
+  expect(app.shows("role:tab[Files]")).toBe(false);
+  await app.press("label:Show first");
+  await app.waitFor("role:tab[Files]");
+  await app.waitFor("role:tab[Terminal]");
+  expect(app.shows("role:tab[New tab]")).toBe(false);
+  await app.press("label:Show second");
+  await app.waitFor("role:tab[New tab]");
+  expect(app.shows("role:tab[Files]")).toBe(false);
 });

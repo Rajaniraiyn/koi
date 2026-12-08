@@ -21,7 +21,9 @@ export function adoptIds(area: DockAreaRef | undefined, layout: DockAreaLayout, 
   if (!area) return;
   // After the turn: the area takes the layout once the dock's props are passed.
   queueMicrotask(() =>
-    void area.layout().then((own) => {
+    void area.layout().then((reported) => {
+      // Its left dock is where the dock parks other conversations' pages, never the layout's own.
+      const { left: _, ...own } = reported;
       if (keysOf(own).join("\n") === keysOf(layout).join("\n") && JSON.stringify(own) !== JSON.stringify(layout)) adopt(own);
     }),
   );

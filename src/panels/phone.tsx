@@ -26,19 +26,22 @@ const swipe = { activeOffsetX: 12, failOffsetY: 12 } as const;
 /** The page's state, which the dock drives: the open panels, the one shown, whether the page is up. */
 export type PhonePage = ReturnType<typeof createPhonePage>;
 
-/** The page of `panels` (the open panels' keys, in the layout's order). */
-export function createPhonePage(panels: () => string[]) {
+/** The page of `panels` (the open panels' keys, in the layout's order) of the conversation `slot` names: each
+ * conversation remembers which of its panels was seen last. */
+export function createPhonePage(panels: () => string[], slot: () => string) {
   const open = signal(false);
   /** The panels shown, the latest last: one closed gives its place to the one seen before it. */
-  const seen = signal<string[]>([]);
+  const seen = signal<Record<string, string[]>>({});
+  const seenHere = () => seen()[slot()] ?? [];
   return {
     panels,
-    shown: computed(() => seen().findLast((key) => panels().includes(key)) ?? panels().at(-1)),
+    shown: computed(() => seenHere().findLast((key) => panels().includes(key)) ?? panels().at(-1)),
     open: () => open(),
     setOpen: open.set,
     /** Shows the panel at `key`, bringing the page up. */
     show(key: string) {
-      seen.update((all) => [...all.filter((each) => each !== key && untracked(panels).includes(each)), key]);
+      const at = untracked(slot);
+      seen.update((all) => ({ ...all, [at]: [...(all[at] ?? []).filter((each) => each !== key && untracked(panels).includes(each)), key] }));
       open.set(true);
     },
   };
@@ -49,6 +52,8 @@ export function PhonePanels(props: {
   title: (key: string) => string;
   icon: (key: string) => string;
   content: (key: string) => JSX.Element;
+  /** Panels of other conversations kept mounted, out of sight, for their conversations to come back to (a page's view). */
+  parked: () => string[];
   /** The panel at `key` is a new tab's page (the launcher): it offers every kind itself. */
   fresh: (key: string) => boolean;
   onNew: () => void;
@@ -142,6 +147,13 @@ export function PhonePanels(props: {
             <Each of={page.panels()}>
               {(key) => (
                 <View class="absolute inset-0" style={{ display: key() === page.shown() ? "flex" : "none" }}>
+                  {props.content(key())}
+                </View>
+              )}
+            </Each>
+            <Each of={props.parked()}>
+              {(key) => (
+                <View class="absolute inset-0" style={{ display: "none" }}>
                   {props.content(key())}
                 </View>
               )}

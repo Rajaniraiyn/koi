@@ -2,21 +2,23 @@
 import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { BrowserPanel, type BrowserData } from "./browser";
-import { keyOf, openPanelIn, panelActions, panelTitle } from "./index";
+import { keyIn, openPanelIn, panelActions, panelTitle } from "./index";
 
 const host = previewHost();
 const panel: BrowserData = { kind: "browser", url: "localhost:3000", id: "b1" };
+const where = { host, workspace: "/work" };
+const key = keyIn(where, panel);
 const session = signal<string>();
 host.createSession("/work").then((id) => {
-  openPanelIn(host, "/work", panel);
+  openPanelIn(where, panel);
   session.set(id);
 });
 
 mount(() => (
   <View class="flex-1 bg-background">
-    <Text>{`Title ${panelTitle(host, "/work", keyOf(panel)) ?? "none"}`}</Text>
+    <Text>{`Title ${panelTitle(key) ?? "none"}`}</Text>
     <View class="flex-1">
-      <If when={session()}>{(id) => <BrowserPanel host={host} workspace="/work" session={id()} panel={panel} {...panelActions(host, "/work", keyOf(panel))} />}</If>
+      <If when={session()}>{(id) => <BrowserPanel host={host} workspace="/work" session={id()} panel={panel} {...panelActions(() => where, key)} />}</If>
     </View>
   </View>
 ));

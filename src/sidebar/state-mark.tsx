@@ -14,13 +14,14 @@ const marks: Partial<Record<SessionState, { tone: string; icon?: string }>> = {
   unread: { tone: "primary" },
 };
 
-export function StateMark(props: { state: SessionState }) {
+/** `hint` is the hover's name for the mark; where the mark already opens the session's details (the header), none. */
+export function StateMark(props: { state: SessionState; hint?: boolean }) {
   const label = () => stateLabels[props.state];
   return (
     <If when={props.state !== "working"} else={<Spinner size={iconSize.inline} class="text-muted-foreground" label={label()} />}>
       <If when={marks[props.state]}>
         {(mark) => (
-          <View tooltip={<Tip label={label()} />}>
+          <View tooltip={props.hint === false ? undefined : <Tip label={label()} />}>
             <If when={mark().icon} else={<Dot tone={mark().tone} label={label()} />}>
               {(icon) => <Glyph icon={icon()} label={label()} class={`text-${mark().tone}`} />}
             </If>

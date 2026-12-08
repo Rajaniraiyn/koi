@@ -71,7 +71,7 @@ const Pane = (props: { id: string; host: Host; session?: string; class: string }
           workspace={workspaceOf(props.host, session())}
           session={session()}
           panel={{ kind: "changes", path: "src/a.ts" }}
-          {...panelActions(props.host, workspaceOf(props.host, session()), "changes")}
+          {...panelActions(() => ({ host: props.host, workspace: workspaceOf(props.host, session()), session: session() }), "changes")}
         />
       )}
     </If>

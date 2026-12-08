@@ -4,10 +4,12 @@ import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import type { Panel } from "./kinds";
 import type { Side } from "./layout";
+import type { z } from "zod";
 import { type keys } from "../lib/keys";
 
-/** Where a panel shows: the workspace's machine, the workspace, and the session shown with it (none: the draft). */
-export type Where = { host: Host; workspace: string; session?: string };
+/** Where a panel shows: the workspace's machine, the workspace, and the session shown with it; none, the new session
+ * (`draft`: which of the new sessions waiting, as its draft's key says). */
+export type Where = { host: Host; workspace: string; session?: string; draft?: string };
 
 /** What a panel's content gets: where it is, the panel (following it as it changes: a file at another line), and what it may do. */
 export type PanelProps<P> = Where & {
@@ -53,11 +55,11 @@ export type PanelKind<P extends { kind: string }> = {
   title?: (panel: P) => string;
   /** The dock it opens into when it is not in the layout; by default the right one. */
   side?: Side;
-  /** It is a session's own (a subagent's work, a turn's changes): another session shown closes it. */
-  sessionBound?: (panel: P) => boolean;
+  /** What of a panel is kept between launches, and what is read back (what lives only while it shows, a turn's messages, is left out). */
+  data: z.ZodType<P>;
   /** What it shows. */
   Content: (props: PanelProps<P>) => JSX.Element;
-  /** It left its workspace for good (closed, replaced, its session's gone): what it holds outside its view (a shell) ends. */
+  /** It left its place for good (closed, replaced, its session's gone): what it holds outside its view (a shell) ends. */
   closed?: (panel: P, where: Where) => void;
   /** What the launcher offers to open of it. */
   tile?: Tile<P>;

@@ -10,14 +10,17 @@ import { iconSize, small } from "../ui/scale";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { hardwareKeyboard } from "../lib/input";
+import { z } from "zod";
+import { persistedRecord } from "../lib/persisted";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
 import { focusRing, press } from "../ui/states";
 
 type TerminalData = { kind: "terminal"; id: string };
 
 const placeOf = (where: Where, panel: TerminalData) => `${where.host.id}\n${where.workspace}\n${panel.id}`;
-/** The host's terminal each panel shows, by place, for a panel shown again to attach to. */
-const opened = new Map<string, string>();
+/** The host's terminal each panel shows, by place, for a panel shown again to attach to, here or in a later launch (one
+ * the host no longer has says it ended). */
+const opened = persistedRecord("terminals", z.string(), 400);
 /** Panels closed before their shell started: the shell ends as it starts. */
 const closedEarly = new Set<string>();
 
@@ -96,6 +99,15 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     exit.set(undefined);
     try {
       const asked = size;
+      // The shell of an earlier launch, if it is kept: attaching says whether the host still has it.
+      await opened.loaded;
+      const earlier = opened.get(at);
+      if (earlier && !id()) {
+        id.set(earlier);
+        quietly(props.host.resizeTerminal(earlier, asked.cols, asked.rows));
+        if (live) attach(earlier);
+        return;
+      }
       const terminal = await props.host.openTerminal(props.workspace, asked.cols, asked.rows);
       // The panel closed while it started: nothing shows it.
       if (closedEarly.delete(at)) return quietly(props.host.closeTerminal(terminal));
@@ -114,7 +126,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
   function restart() {
     const ended = id();
     if (ended) quietly(props.host.closeTerminal(ended));
-    opened.delete(at);
+    opened.set(at, undefined);
     id.set(undefined);
     unsubscribe();
     view?.reset();
@@ -256,11 +268,12 @@ export const terminalPanel = definePanel<TerminalData>({
   icon: SquareTerminal,
   id: (panel) => panel.id,
   side: "bottom",
+  data: z.object({ kind: z.literal("terminal"), id: z.string() }),
   Content: TerminalPanel,
   closed: (panel, where) => {
     const at = placeOf(where, panel);
     const terminal = opened.get(at);
-    opened.delete(at);
+    opened.set(at, undefined);
     if (terminal) quietly(where.host.closeTerminal(terminal));
     else closedEarly.add(at);
   },
