@@ -19,6 +19,7 @@ use nsh_core::prelude::*;
 #[native_module("koi-lan")]
 fn native(registry: &mut Registry) {
     registry.class::<LanServer>();
+    registry.class::<loopback::LoopbackServer>();
 }
 
 /// Something that happened on a connection.
@@ -290,6 +291,7 @@ impl Drop for LanServer {
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 mod connection;
+mod loopback;
 #[cfg(not(target_arch = "wasm32"))]
 mod rendezvous;
 
