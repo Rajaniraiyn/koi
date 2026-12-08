@@ -74,6 +74,26 @@ test("a mirror cancels a superseded Changes reply and sends only the workspace t
   }
 });
 
+test("a Changes request cancelled during reconnect settles before the next connection", async () => {
+  const [here, there] = loopback();
+  serve(createHost("desk", "desk", echoHarnesses), here, admit);
+  const remote = await connect(there, "424242");
+  try {
+    here.close();
+    await until(() => remote.connection() === "reconnecting");
+    const controller = new AbortController();
+    let reason: unknown;
+    const pending = remote.changes("/work", controller.signal).catch((error) => (reason = error));
+    const cancelled = new Error("Preview closed");
+    controller.abort(cancelled);
+    await until(() => reason === cancelled);
+    expect(await pending).toBe(cancelled);
+    expect(remote.connection()).toBe("reconnecting");
+  } finally {
+    remote.close();
+  }
+});
+
 test("a device without the pairing code is refused", async () => {
   const [here, there] = loopback();
   serve(createHost("desk", "desk"), here, admit);

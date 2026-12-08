@@ -18,23 +18,33 @@ export class OfflineError extends Error {
 /** `reconnecting` until first settled; `name()` names the machine in an `OfflineError`. */
 export function connectionState(name: () => string) {
   const connection = signal<Connection>("reconnecting");
-  const waiting = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
+  const waiting = new Set<(next: Connection) => void>();
   return {
     connection,
     settle(next: Connection) {
       connection.set(next);
       if (next === "reconnecting") return;
-      for (const each of waiting) {
-        if (next === "connected") each.resolve();
-        else each.reject(new OfflineError(name()));
-      }
+      for (const finish of waiting) finish(next);
       waiting.clear();
     },
-    ready(): Promise<void> {
+    ready(signal?: AbortSignal): Promise<void> {
+      if (signal?.aborted) return Promise.reject(signal.reason);
       const now = untracked(connection);
       if (now === "connected") return Promise.resolve();
       if (now === "offline") return Promise.reject(new OfflineError(name()));
-      return new Promise<void>((resolve, reject) => void waiting.add({ resolve, reject }));
+      return new Promise<void>((resolve, reject) => {
+        const abort = () => {
+          waiting.delete(finish);
+          reject(signal?.reason);
+        };
+        const finish = (next: Connection) => {
+          signal?.removeEventListener("abort", abort);
+          if (next === "connected") resolve();
+          else reject(new OfflineError(name()));
+        };
+        waiting.add(finish);
+        signal?.addEventListener("abort", abort, { once: true });
+      });
     },
   };
 }
@@ -266,8 +276,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
   return {
     ...methods<Actions>(actionNames, request),
     async changes(workspace, signal) {
-      signal?.throwIfAborted();
-      await ready();
+      await ready(signal);
       return current.call("changes", [workspace], signal);
     },
     get scopedHarnessOptions() { return scopedHarnessOptions; },
