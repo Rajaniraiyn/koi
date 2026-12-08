@@ -1,6 +1,6 @@
 // An AI SDK sandbox on an SSH machine, like src/harness/sandbox.ts here. Commands run through the far `sh`; files cross
 // as base64 lines, so the machine needs only a POSIX shell and core utilities (GNU or BSD).
-import { collectProcessOutput, type SandboxProcess, type SandboxSession, type SpawnOptions, type SpawnWithStdin, type SpawnWithoutStdin, type WritableProcess } from "../harness/sandbox";
+import { collectProcessOutput, onAnotherMachine, type SandboxProcess, type SandboxSession, type SpawnOptions, type SpawnWithStdin, type SpawnWithoutStdin, type WritableProcess } from "../harness/sandbox";
 import { deferred } from "../lib/deferred";
 import type { ChildStream } from "../native/child";
 import { finished, type SshLink } from "./link";
@@ -79,7 +79,7 @@ export function sshSandbox(link: SshLink, home: string) {
     if (result.code !== 0) throw failed(`Cannot write ${path}`, result);
   }
 
-  return {
+  return onAnotherMachine({
     description: `SSH machine ${link.target}, in ${home}`,
     readFile,
     readBinaryFile,
@@ -135,7 +135,7 @@ export function sshSandbox(link: SshLink, home: string) {
     async run({ maxOutputLength, ...options }) {
       return collectProcessOutput(await spawn(options), maxOutputLength);
     },
-  } satisfies SandboxSession;
+  } satisfies SandboxSession);
 }
 
 /** A remote command as a sandbox process: its output as streams of lines (each with its `\n`), its exit, its end. */

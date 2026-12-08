@@ -104,6 +104,9 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     async unfollowChat(session) {
       unfollow(session);
     },
+    async removeWorktree(path, opts) {
+      return host.removeWorktree(path, opts);
+    },
     async usage(session) {
       return host.usage?.(session);
     },

@@ -4,7 +4,7 @@ import type { AgentChunk } from "../host/messages";
 import { LanServer } from "../native/lan";
 import { connect } from ".";
 import { listen } from "./pairing-server";
-import { type Event, type Remote, remoteNames } from "./protocol";
+import { actionNames, type Event, type Remote, remoteNames } from "./protocol";
 import { caller } from "./rpc";
 import { openChannel } from "./transports";
 import { slowHarnesses } from "../harness/echo";
@@ -103,6 +103,10 @@ test("concurrent native replays also work with a runner that has no drain method
   } finally {
     Object.defineProperty(LanServer.prototype, "drain", drain);
   }
+});
+
+test("removeWorktree is declared as a host action", () => {
+  expect(actionNames.removeWorktree).toBe(true);
 });
 
 test("this machine's own browser gets no pass: without a token it is refused like any device", async () => {

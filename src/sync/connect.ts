@@ -279,6 +279,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
 
   return {
     ...methods<Actions>(actionNames, request),
+    async removeWorktree(path, opts) {
+      await ready();
+      return current.remote.removeWorktree(path, opts);
+    },
     async changes(workspace, signal) {
       await ready(signal);
       return current.call("changes", [workspace], signal);

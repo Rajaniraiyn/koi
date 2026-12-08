@@ -43,14 +43,18 @@ export const actionNames = {
   createSession: true,
   createScratchSession: true,
   removeSession: true,
+  removeWorktree: true,
   send: true,
   regenerate: true,
   queue: true,
   editQueued: true,
   moveQueued: true,
   unqueue: true,
+  interrupt: true,
   approve: true,
+  answerQuestion: true,
   stop: true,
+  compact: true,
   models: true,
   setModel: true,
   selectModel: true,
@@ -72,6 +76,8 @@ export const actionNames = {
   findFiles: true,
   listFiles: true,
   slashCommands: true,
+  startTask: true,
+  taskProfile: true,
 } satisfies Record<keyof Actions, true>;
 
 export const remoteNames = {

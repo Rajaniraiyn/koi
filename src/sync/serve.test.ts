@@ -175,3 +175,17 @@ test("a failed RPC reply prevents later calls while the socket closes", async ()
     await first;
   }
 });
+
+
+test("removeWorktree is available over sync", async () => {
+  const host = createHost("desk", "desk") as any;
+  const [here, there] = loopback();
+  const removed: unknown[] = [];
+  host.removeWorktree = async (path: string, opts?: { discard?: boolean }) => { removed.push({ path, opts }); return { removed: true }; };
+  serve(host, here, () => "token");
+  const { remote: rpc } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
+  await rpc.hello("secret");
+  expect(await (rpc as any).removeWorktree("/tmp/wt", { discard: true })).toEqual({ removed: true });
+  expect(removed).toEqual([{ path: "/tmp/wt", opts: { discard: true } }]);
+  there.close();
+});
