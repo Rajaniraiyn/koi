@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { createHost, type TerminalEvent } from "../host";
 import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
-import { type Admit, connect, serve } from ".";
+import { type Admit, type Channel, connect, serve } from ".";
 import { echoHarnesses, until } from "./testing";
 import { loopback } from "./loopback";
 
@@ -102,11 +102,19 @@ test("a paired device opens a terminal on the host, types in it, and sees it liv
   expect(shell.killed).toBe(true);
 });
 
-test("a device that reconnects picks its terminal up where it left off", async () => {
+test("a device that reconnects to an older peer picks its terminal up where it left off", async () => {
   const shells = fakeShells();
   const host = createHost("desk", "desk", echoHarnesses, { ...localSystem(), spawnShell: shells.spawnShell });
+  const legacy = (channel: Channel): Channel => ({
+    ...channel,
+    send(text) {
+      const event = JSON.parse(text);
+      if (event.event !== "terminal" || !("data" in event)) return channel.send(text);
+      return channel.send(JSON.stringify({ event: event.event, id: event.id, data: event.data }));
+    },
+  });
   const [here, there] = loopback();
-  serve(host, here, admit);
+  serve(host, legacy(here), admit);
   const remote = await connect(there, "token");
   const id = await remote.openTerminal("/work", 80, 24);
   const shell = shells.made[0];
@@ -118,10 +126,63 @@ test("a device that reconnects picks its terminal up where it left off", async (
   await until(() => remote.connection() === "reconnecting");
   shell.write("two\r\n");
   const [again, back] = loopback();
-  serve(host, again, admit);
+  serve(host, legacy(again), admit);
   await remote.reconnect(back);
   shell.write("three\r\n");
   await until(() => phone.heard.text.endsWith("three\r\n"));
   // Nothing twice: only what it missed while away.
   expect(phone.heard.text).toBe("one\r\ntwo\r\nthree\r\n");
+});
+
+test("terminal resume keeps live output once when a pruned tail precedes a delayed follow reply", async () => {
+  const shells = fakeShells();
+  const host = createHost("desk", "desk", echoHarnesses, { ...localSystem(), spawnShell: shells.spawnShell });
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "token");
+  try {
+    const id = await remote.openTerminal("/work", 80, 24);
+    const shell = shells.made[0];
+    const phone = record();
+    remote.terminalOutput(id, phone.listener);
+    const before = "before 🦊\r\n";
+    shell.write(before);
+    await until(() => phone.heard.text === before);
+    there.close();
+    await until(() => remote.connection() === "reconnecting");
+
+    // Enough output to omit the prefix when the host replays its bounded tail.
+    const pruned = "x".repeat(130 * 1024) + "\n";
+    const tail = "retained 🐈\r\n";
+    const live = "live 🐦\r\n";
+    shell.write(pruned + tail);
+    const snapshotEnd = before.length + pruned.length + tail.length;
+    const [again, back] = loopback();
+    let emitted = false;
+    serve(host, {
+      ...again,
+      send(text) {
+        if (!emitted && JSON.parse(text).result === snapshotEnd) {
+          emitted = true;
+          shell.write(live);
+        }
+        again.send(text);
+      },
+    }, admit);
+    await remote.reconnect(back);
+    await until(() => phone.heard.text === before + tail + live);
+    await remote.defaults(); // The follow reply is ahead of this reply on the same channel.
+    expect(emitted).toBe(true);
+    back.close();
+    await until(() => remote.connection() === "reconnecting");
+
+    const [last, client] = loopback();
+    serve(host, last, admit);
+    await remote.reconnect(client);
+    shell.write("new");
+    await until(() => phone.heard.text.endsWith("new"));
+    expect(phone.heard.text).toBe(before + tail + live + "new");
+  } finally {
+    remote.close();
+  }
 });

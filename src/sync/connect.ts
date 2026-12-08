@@ -95,8 +95,12 @@ export async function connect(channel: Channel, secret: string, options: { retry
   const followTerminal = (id: string) => {
     const shown = terminals.get(id);
     if (!shown || untracked(connection) !== "connected") return;
-    current.remote.followTerminal(id, shown.received).then(
-      (end) => void (shown.received = end),
+    const link = current;
+    link.remote.followTerminal(id, shown.received).then(
+      (end) => {
+        // The reply can follow newer output or outlive this link or subscription.
+        if (current === link && terminals.get(id) === shown) shown.received = Math.max(shown.received, end);
+      },
       () => {},
     );
   };
@@ -104,7 +108,14 @@ export async function connect(channel: Channel, secret: string, options: { retry
     const shown = terminals.get(id);
     if (!shown) return;
     if ("data" in event) {
-      shown.received += event.data.length;
+      const end = event.end;
+      if (end === undefined) shown.received += event.data.length;
+      else {
+        const unseen = end - shown.received;
+        if (unseen <= 0) return;
+        if (unseen < event.data.length) event = { ...event, data: event.data.slice(-unseen) };
+        shown.received = end;
+      }
       shown.output.add(event.data);
     } else if ("folder" in event) {
       shown.output.folder = event.folder;
@@ -135,7 +146,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
       case "turn":
         return resume(event.session);
       case "terminal":
-        return terminalEvent(event.id, "data" in event ? { data: event.data } : "folder" in event ? { folder: event.folder } : { exit: event.exit });
+        return terminalEvent(event.id, "data" in event ? { data: event.data, end: event.end } : "folder" in event ? { folder: event.folder } : { exit: event.exit });
       case "stream":
         return received(event);
     }

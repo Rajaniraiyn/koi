@@ -2,9 +2,9 @@
 import { generateId } from "ai";
 import type { Pty } from "../native/pty";
 
-/** What a terminal's subscriber hears: output, the folder its shell says it is in as that changes, then (last) how its
- * shell exited. */
-export type TerminalEvent = { data: string } | { folder: string } | { exit: number | null };
+/** Output with its absolute ending offset in UTF-16 code units, working folder changes, and the exit status.
+ * Older peers can send output without an offset. */
+export type TerminalEvent = { data: string; end?: number } | { folder: string } | { exit: number | null };
 
 const scrollbackLength = 64 * 1024;
 
@@ -59,7 +59,7 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       open.set(id, created);
       pty.onData((data) => {
         created.output.add(data);
-        broadcast(created, { data });
+        broadcast(created, { data, end: created.output.end });
         // A shell says where it is (OSC 7) in its output, so a change shows after some.
         const folder = pty.folder?.();
         if (!folder || folder === created.output.folder) return;
@@ -91,7 +91,7 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
         return () => {};
       }
       const missed = found.output.since(from);
-      if (missed) listener({ data: missed });
+      if (missed) listener({ data: missed, end: found.output.end });
       if (found.output.folder) listener({ folder: found.output.folder });
       if (found.output.ended) listener({ exit: found.output.exit ?? null });
       else found.listeners.add(listener);

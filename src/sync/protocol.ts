@@ -31,7 +31,7 @@ export type Remote = Actions & {
   prompt(session: string, message: string): Promise<string | undefined>;
   usage(session: string): Promise<UsageReport | undefined>;
   usageOverview(filter: UsageFilter): Promise<UsageOverview | undefined>;
-  /** Sends output after `from`, then live, as `terminal` events; resolves to how far it is now. */
+  /** Replays output after UTF-16 offset `from`, then follows live output. The reply reports the offset at subscription. */
   followTerminal(id: string, from: number): Promise<number>;
   unfollowTerminal(id: string): Promise<void>;
 };
