@@ -81,6 +81,18 @@ test("a steer starts a section of its own, with its own summary and reply", () =
   expect(summaryLine(sections[1].facts, { first: sections[1].first }).sentence).toBe("Continued · 2 steps");
 });
 
+test("activity modes keep failures and approvals, and Zen keeps the reply before a steer", () => {
+  const nonzero: AgentPart = { type: "tool-bash", toolCallId: "nonzero", state: "output-available", input: { command: "check" }, output: { output: "failed", exitCode: 1, status: "failed" } };
+  const messages = [reply(text("Looking."), bash("done"), text("First."), steer("s", "also this"), text("Checking."), nonzero, bash("live", "input-available"), bash("ask", "approval-requested"))];
+  const shown = (activity: "failures" | "quiet" | "zen") => foldTurn("t", messages, { activity, live: true, showReasoning: true }).sections.map(shape);
+  expect(shown("failures")).toEqual([["r:text:0", "r:text:2"], ["r:text:4", "nonzero", "live", "ask"]]);
+  expect(shown("quiet")).toEqual([["r:text:0", "r:text:2"], ["r:text:4", "nonzero", "ask"]]);
+  expect(shown("zen")).toEqual([["r:text:2"], ["nonzero", "ask"]]);
+  const latest = { ...reply(text("Let me check."), thinking("Checking"), text("Done."), text("It works.")), id: "latest" };
+  const { sections } = foldTurn("t", [reply(text("Earlier update.")), latest], { activity: "zen", live: false, showReasoning: false });
+  expect(sections.map(shape)).toEqual([["latest:text:2", "latest:text:3"]]);
+});
+
 test("unfinished work remains in the same order as it settles", () => {
   const live = shape(fold([bash("1", "input-available"), text("Checking."), bash("2", "input-available")], true).sections[0]);
   expect(live).toEqual([["1"], "r:text:1", ["2"]]);

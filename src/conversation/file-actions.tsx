@@ -1,6 +1,5 @@
 import { Clipboard, View } from "nsh";
 import { Copy, FileDiff, PanelRight } from "nsh-icon-lucide";
-import type { JSX } from "nsh/jsx-runtime";
 import { openPanel } from "../panels";
 import { Button } from "../ui/button";
 import type { MenuAction } from "../ui/menu";
@@ -22,7 +21,7 @@ export function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: s
   return { items, onSelect };
 }
 
-function FileButtons(props: { actions: NonNullable<ReturnType<typeof fileActions>> }) {
+export function FileButtons(props: { actions: NonNullable<ReturnType<typeof fileActions>> }) {
   return (
     <View class="flex-row flex-wrap gap-2">
       <Each of={props.actions.items.filter((item) => item.id !== "copy")} key={(item) => item.id}>
@@ -31,13 +30,3 @@ function FileButtons(props: { actions: NonNullable<ReturnType<typeof fileActions
     </View>
   );
 }
-
-export const withButtons = (content: JSX.Element | undefined, actions: ReturnType<typeof fileActions>) =>
-  content && actions ? (
-    <View class="gap-2">
-      {content}
-      <FileButtons actions={actions} />
-    </View>
-  ) : (
-    content
-  );

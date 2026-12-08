@@ -103,9 +103,9 @@ test("a subagent's steps are the reply's parts under its call, and its run a dat
   await until(() => chat.status === "ready");
   const message = chat.messages.at(-1);
   if (!message) throw new Error("no reply");
-  expect(message.parts.filter((part) => parentOf(part) === "a1").map((part) => part.type)).toEqual(["tool-read", "text", "tool-bash"]);
+  expect(message.parts.filter((part) => parentOf(part) === "a1").map((part) => part.type)).toEqual(["tool-read", "text", "tool-bash", "tool-bash", "tool-bash"]);
   const [claude, codex] = subagentsIn(message);
-  expect(claude.info).toMatchObject({ status: "done", description: "Find the login bug", agentType: "Explore", usage: { totalTokens: 4200, toolUses: 2 } });
+  expect(claude.info).toMatchObject({ status: "done", description: "Find the login bug", agentType: "Explore", usage: { totalTokens: 4200, toolUses: 4 } });
   expect(claude.info?.result).toBe("The login API answers **401**: the token is not sent.");
   expect(claude.info?.endedAt).toBeGreaterThanOrEqual(claude.info?.startedAt ?? Infinity);
   expect(codex.info).toMatchObject({ status: "done", result: "All tests pass." });

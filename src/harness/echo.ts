@@ -230,11 +230,14 @@ function agents(emit: Emit, sessionId: string) {
     steps.said("a1", "u3", [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "curl localhost:3000/api/login" } }]);
     steps.answered("a1", {
       message: { role: "user", content: [{ type: "tool_result", tool_use_id: "b1", content: approved ? "401" : "The user denied this.", is_error: !approved }] },
-      tool_use_result: approved ? { stdout: "401", stderr: "", interrupted: false } : undefined,
     });
+    for (const [id, command, content] of [["b2", "check parser", "Parser ready"], ["b3", "true", ""]]) {
+      steps.said("a1", id, [{ type: "tool_use", id, name: "Bash", input: { command } }]);
+      steps.answered("a1", { message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
+    }
     await pause();
-    steps.task({ subtype: "task_notification", task_id: "k1", tool_use_id: "a1", status: "completed", summary: "The login API answers 401.", output_file: "", usage: { total_tokens: 4200, tool_uses: 2, duration_ms: 3000 } });
-    const output = { agentId: "k1", status: "completed", prompt: input.prompt, content: [{ type: "text", text: "The login API answers **401**: the token is not sent." }], totalToolUseCount: 2, totalDurationMs: 3000, totalTokens: 4200, usage: {} };
+    steps.task({ subtype: "task_notification", task_id: "k1", tool_use_id: "a1", status: "completed", summary: "The login API answers 401.", output_file: "", usage: { total_tokens: 4200, tool_uses: 4, duration_ms: 3000 } });
+    const output = { agentId: "k1", status: "completed", prompt: input.prompt, content: [{ type: "text", text: "The login API answers **401**: the token is not sent." }], totalToolUseCount: 4, totalDurationMs: 3000, totalTokens: 4200, usage: {} };
     const result = claudeResult("Agent", { type: "tool_result", tool_use_id: "a1", content: "", is_error: false }, output);
     const returned = { type: "tool-result", toolCallId: "a1", toolName: "Agent", ...result } as const;
     emit(returned);

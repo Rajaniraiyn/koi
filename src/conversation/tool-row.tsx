@@ -6,7 +6,7 @@ import { material } from "../ui/material";
 import { disclosure } from "./disclosure";
 import { running } from "./fold";
 import { Counts, countsOf } from "./file-changes";
-import { fileActions, withButtons } from "./file-actions";
+import { fileActions, FileButtons } from "./file-actions";
 import { Row } from "./row";
 import { ToolScope, workspaceIn } from "./scope";
 import { look } from "./tool-views";
@@ -69,8 +69,9 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
         running={running(props.part)}
         trailing={<If when={counts()}>{(each) => <Counts {...each()} />}</If>}
         // An edit's diff ends in its file's actions; View diff only once the edit went through (`fileActions`).
-        detail={withButtons(shown().detail, actions())}
-        card={withButtons(shown().card, actions())}
+        detail={shown().detail}
+        card={shown().card}
+        actions={() => <If when={actions()}>{(file) => <FileButtons actions={file()} />}</If>}
         menu={actions()}
         open={open()}
         onToggle={() => choices.choose(props.part.toolCallId, !open())}

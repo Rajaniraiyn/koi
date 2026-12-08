@@ -64,13 +64,12 @@ export function SubagentCall(props: { part: ToolPart; onApprove: Approve }) {
               label="Open"
               variant="ghost"
               accessibilityLabel={`Open ${each().name}`}
-              onPress={() => scope && openPanel(scope.host, scope.session, { kind: "subagent", toolCallId: props.part.toolCallId })}
+              onPress={() => scope && openPanel(scope.host, scope.session, { kind: "subagent", toolCallId: props.part.toolCallId, turn: scope.rowMessages?.() })}
               class="px-2"
             />
           </View>
-          {/* Its line is there from the run's start, so its first step fills it rather than pushing the thread down. */}
-          <If when={each().status === "running"}>
-            <Text class="line-clamp-1 pl-6 text-xs text-muted-foreground">{each().last ?? "Starting…"}</Text>
+          <If when={each().status === "running" ? each().last : undefined}>
+            {(last) => <Text class="line-clamp-1 pl-6 text-xs text-muted-foreground">{last()}</Text>}
           </If>
         </View>
       )}

@@ -212,7 +212,7 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
   const replies = computed(() => props.turn.messages.filter((message) => message.role !== "user"), {
     equals: (a, b) => a.length === b.length && a.every((message, index) => message === b[index]),
   });
-  const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, showReasoning: display().showReasoning }, before));
+  const fold = computed<Fold>((before) => foldTurn(props.turn.key, replies(), { live: props.live, showReasoning: display().showReasoning, activity: display().activity }, before));
   const metadata = () => replies().findLast((message) => message.metadata)?.metadata;
   const usage = () => !!usageOf(metadata(), props.modelName);
   const footer = () => !props.live && (fold().files.count > 0 || usage());

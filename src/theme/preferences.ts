@@ -11,6 +11,7 @@ const oneOf = <T extends string | number>(allowed: readonly T[], fallback: T) =>
 
 const displaySchema = z.object({
   times: z.enum(["relative", "absolute", "off"]).catch("relative"),
+  activity: z.enum(["full", "failures", "quiet", "zen"]).catch("full"),
   expandTools: z.boolean().catch(true),
   showReasoning: z.boolean().catch(true),
   wrapLines: z.boolean().catch(false),
@@ -32,6 +33,7 @@ const preferencesSchema = displaySchema.extend({
 
 type Preferences = z.infer<typeof preferencesSchema>;
 type Display = z.infer<typeof displaySchema>;
+export type Activity = Display["activity"];
 type NotifyOn = z.infer<typeof notifySchema>;
 type SendKey = Preferences["sendKey"];
 type FollowUp = Preferences["followUp"];

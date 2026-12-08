@@ -70,6 +70,8 @@ export function Toasts() {
         <ToastStack
           placement={snackbar ? "bottomCenter" : "topCenter"}
           class="w-full"
+          // Android uses this prop for system Back as well. A timed snackbar must not take Back from a page.
+          closeOnEscape={!snackbar}
           onExpandedChange={({ expanded }) => (paused = expanded)}
           onCancel={() => {
             const newest = entries().at(-1);

@@ -5,8 +5,8 @@ import { expect, open, test } from "nsh/test";
 const summary = "role:button[/^(Worked|Working|Waiting)/]";
 const answer = "text:/^The loader now reads/";
 
-const start = async (options: { width?: number; platform?: "macos" | "android" } = {}) => {
-  const app = await open("./fold.preview.tsx", { platform: options.platform ?? "macos", width: options.width, height: 1000 });
+const start = async (options: { width?: number; platform?: "macos" | "android"; activity?: "zen" } = {}) => {
+  const app = await open("./fold.preview.tsx", { platform: options.platform ?? "macos", width: options.width, height: 1000, storage: { preferences: JSON.stringify({ activity: options.activity }) } });
   await app.waitFor("label:Prompt");
   await app.type("label:Prompt", "fix the config test");
   await app.press("role:button[Send]");
@@ -20,6 +20,19 @@ const finished = async (options?: { width?: number; platform?: "macos" | "androi
   await app.waitFor(answer);
   return app;
 };
+
+test("Zen keeps approvals and failures visible and shows the final reply when work finishes", async () => {
+  const app = await start({ platform: "android", activity: "zen" });
+  const failure = "text:String to replace not found in file.";
+  await app.waitFor(failure);
+  expect(app.shows("text:I'll look at the config loader first.")).toBe(false);
+  expect(app.shows("role:button[Read src/config.ts]")).toBe(false);
+  await app.press("role:button[Allow]");
+  await app.waitFor(answer);
+  expect(app.shows(failure)).toBe(true);
+  expect(app.shows("text:Now the tests, which need to run a command.")).toBe(false);
+  expect(app.shows("role:button[bun test config]")).toBe(false);
+});
 
 test("work and narration stay in order as the turn settles; collapse hides the steps only", async () => {
   const app = await start();

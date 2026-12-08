@@ -49,7 +49,7 @@ import { toggleSteps } from "../conversation/disclosure";
 import { noteKey } from "../lib/input";
 import { inPage, menuBar } from "../lib/traits";
 import { chooseHarness, chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
-import { closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
+import { atHome, closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
 import { toggleSidebar } from "../ui/sidebar-layout";
 
 /** macOS's menus that hold commands. */
@@ -131,7 +131,7 @@ export const registry: Command[] = [
   { id: "add-workspace", title: "Add a workspace…", icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], shortcut: keys.addWorkspace, menu: { in: "File", title: "Add Workspace…", separated: true }, when: () => hosts().length > 0, run: () => addWorkspace() },
   { id: "palette", title: "Command palette", icon: Search, group: "Commands", shortcut: keys.palette, binding: "keymap", hidden: true, menu: { in: "View", title: "Command Palette…" }, run: () => togglePalette() },
   { id: "commands", title: "Commands", icon: CommandIcon, group: "Commands", shortcut: keys.commands, binding: "keymap", hidden: true, menu: { in: "View", title: "Commands…" }, run: () => showCommands() },
-  { id: "sidebar", title: "Toggle sidebar", icon: PanelLeft, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, run: () => toggleSidebar() },
+  { id: "sidebar", title: "Toggle sidebar", icon: PanelLeft, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
   { id: "previous", title: "Previous session", icon: ArrowUp, group: "Commands", keywords: ["up", "go"], shortcut: keys.previous, menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
   { id: "next", title: "Next session", icon: ArrowDown, group: "Commands", keywords: ["down", "go"], shortcut: keys.next, menu: { in: "View", title: "Next Session" }, run: () => step(1) },
   // The keyboard's way to the side panels (VS Code's Mod+Alt+B); a pointer's are the rails' New tab, a tab dragged to

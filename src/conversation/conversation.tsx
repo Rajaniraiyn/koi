@@ -32,7 +32,6 @@ import { PendingSteers, Prompt } from "./message";
 import { conversationPosition, follow, railed } from "./position";
 import { QueueBar } from "./queue";
 import { ToolScope, useChatLease } from "./scope";
-import { SubagentBar } from "./subagents";
 import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
@@ -362,7 +361,6 @@ export function Conversation(props: { host: Host; id: string }) {
                 <If when={nameOf(info()?.workspace ?? "")}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
               </View>
             </If>
-            <SubagentBar host={props.host} session={props.id} />
             <TodoCard host={props.host} session={props.id} />
             <QueueBar host={props.host} session={props.id} busy={busy()} onError={sender.fail} />
           </If>

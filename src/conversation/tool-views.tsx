@@ -26,7 +26,7 @@ function fileLook(icon: string, verb: string, path: string, workspace: string | 
 
 const views: Views = {
   "tool-bash"(part) {
-    const title = part.input?.command ?? "";
+    const title = part.input?.command || "Run command";
     const card = title.length > 60 || title.includes("\n") ? commandCard(title) : undefined;
     // Show the whole command so it is read before it is allowed; a short one is the title already.
     if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: title.length > 40 || title.includes("\n") ? command(title) : undefined };
@@ -35,36 +35,48 @@ const views: Views = {
     const { text, status } = ran(part.output);
     return { icon: TerminalIcon, title, status, card, detail: text.trim() ? shell(text) : undefined };
   },
-  "tool-read": (part, workspace) => fileLook(FileText, "Read", part.input?.file_path ?? "", workspace, undefined),
+  "tool-read"(part, workspace) {
+    const out = part.state === "output-available" ? part.output : undefined;
+    const text = typeof out === "string" ? out : out?.type === "text" ? out.file?.content : undefined;
+    return fileLook(FileText, "Read", part.input?.file_path ?? "", workspace, undefined, text?.trim() ? command(text.trimEnd(), "File contents", "line-clamp-8") : undefined);
+  },
   "tool-write": (part, workspace) => fileLook(FilePen, "Write", part.input?.file_path ?? "", workspace, part, diffs(part)),
   "tool-edit": (part, workspace) => fileLook(FilePen, "Edit", part.input?.file_path ?? "", workspace, part, diffs(part)),
   "tool-grep"(part) {
     const title = `Search “${part.input?.pattern ?? ""}”${part.input?.path ? ` in ${part.input.path}` : ""}`;
     if (part.state !== "output-available") return { icon: FileSearch, title };
     const out = part.output;
+    if (typeof out === "string") return { icon: FileSearch, title, detail: returned(out) };
     if (!out.numFiles && !out.content) return { icon: FileSearch, title, status: "No matches" };
-    return { icon: FileSearch, title, detail: out.content ? shell(out.content) : files(out.filenames) };
+    return { icon: FileSearch, title, detail: out.content ? shell(out.content) : files(out.filenames ?? []) };
   },
   "tool-glob"(part) {
     const title = `Find ${part.input?.pattern ?? ""}`;
     if (part.state !== "output-available") return { icon: FileSearch, title };
-    return { icon: FileSearch, title, status: part.output.numFiles ? undefined : "No matches", detail: files(part.output.filenames) };
+    const out = part.output;
+    if (typeof out === "string") return { icon: FileSearch, title, detail: returned(out) };
+    return { icon: FileSearch, title, status: out.numFiles ? undefined : "No matches", detail: files(out.filenames ?? []) };
   },
   "tool-webSearch"(part) {
     const input = part.input;
-    const action = input && "action" in input ? input.action : undefined;
-    const page = action && "url" in action ? action.url : undefined;
+    const action = input && typeof input === "object" && "action" in input ? input.action : undefined;
+    const page = action && typeof action === "object" && "url" in action ? action.url : undefined;
     const title = input?.query ? `Search the web: ${input.query}` : page ? `Open ${page}` : "Search the web";
     if (part.state !== "output-available") return { icon: Globe, title };
-    const found = hitsOf(part.output.results ?? []);
+    const out = part.output;
+    if (typeof out === "string") return { icon: Globe, title, detail: returned(out) };
+    const results = Array.isArray(out.results) ? out.results : [];
+    const found = hitsOf(results);
     // Claude Code's results also hold prose.
-    const said = "action" in part.output ? [] : part.output.results.flatMap((result) => (typeof result === "string" ? [result] : []));
+    const said = "action" in out ? [] : results.flatMap((result) => (typeof result === "string" ? [result] : []));
     return { icon: Globe, title, detail: found.length || said.length ? <View class="gap-2">{hits(found)}{said.length ? words(said.join("\n\n")) : undefined}</View> : undefined };
   },
   "tool-WebFetch"(part) {
     const title = `Fetch ${part.input?.url ?? ""}`;
     if (part.state !== "output-available") return { icon: Globe, title };
-    const { code, codeText, result } = part.output;
+    const out = part.output;
+    if (typeof out === "string") return { icon: Globe, title, detail: returned(out) };
+    const { code, codeText, result } = out;
     return { icon: Globe, title, status: code >= 400 ? `${code} ${codeText}` : undefined, detail: result ? words(result) : undefined };
   },
   "tool-imageView": (part, workspace) => fileLook(Image, "View image", part.input?.path ?? "", workspace, undefined),
@@ -78,8 +90,9 @@ const views: Views = {
     const title = `Agent: ${part.input?.description ?? ""}`;
     if (part.state !== "output-available") return { icon: Bot, title };
     const out = part.output;
+    if (typeof out === "string") return { icon: Bot, title, detail: returned(out) };
     if (out.status !== "completed") return { icon: Bot, title, status: "In the background" };
-    const report = out.content.map((block) => block.text).join("\n\n");
+    const report = Array.isArray(out.content) ? out.content.map((block) => block?.text).join("\n\n") : undefined;
     return { icon: Bot, title, detail: report ? words(report) : undefined };
   },
   "tool-TodoWrite": (part) => ({
@@ -111,7 +124,8 @@ const views: Views = {
   "dynamic-tool"(part) {
     const args = record(part.input);
     const output = part.state === "output-available" ? part.output : undefined;
-    const detail = args?.length || (output != null && output !== "")
+    const hasOutput = typeof output === "string" ? !!output.trim() : output != null;
+    const detail = args?.length || hasOutput
       ? () => <View class="gap-2">{args?.length ? fields(args) : undefined}{returned(output)}</View>
       : undefined;
     return { icon: part.toolName.startsWith("mcp__") ? Plug : Wrench, title: toolTitle(part.toolName), detail };

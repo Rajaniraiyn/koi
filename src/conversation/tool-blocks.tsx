@@ -32,14 +32,20 @@ export const Diff = (props: FileChange & { class?: string }) => (
   <DiffView oldValue={props.oldValue} newValue={props.newValue} patch={props.patch} language={props.path} layout="unified" softWrap={display().wrapLines} fontSize={token("text-code")} class={props.class ?? frame} style={props.class ? undefined : { height: diffFit(diffLines(props)) }} />
 );
 
-export const diffs = (part: ToolPart) => <Each of={changesOf(part)}>{(change) => <Diff {...change()} />}</Each>;
+export const diffs = (part: ToolPart) => {
+  const changes = changesOf(part).filter((change) => change.path);
+  return changes.length ? <Each of={changes}>{(change) => <Diff {...change()} />}</Each> : undefined;
+};
 
-export const command = (text: string) => (
+export const command = (text: string, label = "Command", clamp = "") => (
   <View selectable class={`${frame} px-2.5 py-2`}>
-    <Text accessibilityLabel="Command" class={`${type.code} font-mono text-foreground`}>{text}</Text>
+    <Text accessibilityLabel={label} class={`${type.code} font-mono text-foreground ${clamp}`}>{text}</Text>
   </View>
 );
-export const lines = (items: string[]) => <Text class="text-sm text-foreground/80">{items.join("\n")}</Text>;
+export const lines = (items: string[]) => {
+  const text = items.join("\n");
+  return text.trim() ? <Text class="text-sm text-foreground/80">{text}</Text> : undefined;
+};
 const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border-(length:--hairline) border-border bg-card", codeBlockCode: "font-mono text-(length:--text-code)", image: replyImage };
 export const words = (markdown: string) => <TextView selectable markdown={markdown} classes={prose} />;
 export const data = (value: unknown) => command(typeof value === "string" ? value : JSON.stringify(value, null, 2));
@@ -74,7 +80,9 @@ export function hitsOf(results: unknown[]): Hit[] {
 }
 
 /** A command's output and how it ended, from either agent's result. */
-export function ran(out: Extract<ToolPart, { type: "tool-bash"; state: "output-available" }>["output"]) {
+export function ran(out: Extract<ToolPart, { type: "tool-bash"; state: "output-available" }>["output"] | string | null | undefined) {
+  if (typeof out === "string") return { text: out, status: undefined };
+  if (!out || typeof out !== "object") return { text: "", status: undefined };
   const exit = out.exitCode ? `Exit ${out.exitCode}` : undefined;
   if ("output" in out) return { text: out.output ?? "", status: exit ?? (out.status === "failed" ? "Failed" : undefined) };
   return { text: [out.stdout, out.stderr].filter(Boolean).join("\n"), status: exit ?? (out.interrupted ? "Interrupted" : undefined) };
@@ -83,7 +91,7 @@ export function ran(out: Extract<ToolPart, { type: "tool-bash"; state: "output-a
 /** A dynamic tool's text content as words (images left out), else its data as code. */
 export function returned(output: unknown) {
   if (output === undefined || output === null || output === "") return undefined;
-  if (typeof output === "string") return words(output);
+  if (typeof output === "string") return output.trim() ? words(output) : undefined;
   const blocks = Array.isArray(output) ? output.map((block) => new Map(record(block) ?? [])) : [];
   const text = blocks.flatMap((block) => (block.get("type") === "text" && typeof block.get("text") === "string" ? [String(block.get("text"))] : []));
   if (text.length) return words(text.join("\n\n"));

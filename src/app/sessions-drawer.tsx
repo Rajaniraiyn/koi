@@ -20,8 +20,6 @@
 // - Open, it closes with a swipe toward the leading edge, Back (Android's predictive back moves it as the finger
 //   goes), Escape, or choosing a session. A keystroke (Escape, Mod+B) shows or shuts it at once: nothing a key does
 //   waits on motion.
-// - At the shell's page with a session shown, Android's Back opens it (the way up from a session to the sessions), the
-//   back gesture drawing it out as the finger goes; the page pushed over it pops instead, as NavStack does.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
 // Reduced motion: it appears and goes at once, blur and all.
 import { cleanup, createAnimatedValue, effect, Keyboard, keymap, reduceMotion, safeArea, Shader, signal, token, untracked, View, windowSize, type AnimatedNode, type AnimatedValue, type PanEvent, type PanActivation } from "nsh";
@@ -72,8 +70,8 @@ const swipe = { activeOffsetX: 12, failOffsetY: 12 } as const;
 export function SessionsDrawer(props: {
   /** The sessions. */
   drawer: JSX.Element;
-  /** Back at the shell's page opens the drawer (a session is shown, nothing else is up). */
-  backOpens: () => boolean;
+  /** A panel covers the drawer and takes Back first. */
+  covered: () => boolean;
   /** The page, given the swipe that opens the drawer from it. */
   children: (swipe: DrawerSwipe) => JSX.Element;
 }) {
@@ -123,33 +121,21 @@ export function SessionsDrawer(props: {
   };
 
   effect(() => {
-    if (drawerOpen()) {
-      cleanup(BackHandler.on("press", () => (closeDrawer(), true)));
-      cleanup(
-        BackHandler.on("progress", ({ phase, progress }) => {
-          if (phase === "start" || phase === "move") x.set(travel() * (1 - progress));
-          else if (phase === "cancel") moveTo(travel());
-        }),
-      );
-      cleanup(keymap.bind("escape", escapeDrawer, { when: "always" }));
-      return;
-    }
-    if (!props.backOpens()) return;
-    cleanup(BackHandler.on("press", () => (drawerOpen.set(true), true)));
+    if (!drawerOpen() || !stacked() || !atHome() || props.covered()) return;
+    cleanup(BackHandler.on("press", () => (closeDrawer(), true)));
     cleanup(
-      BackHandler.on("progress", ({ phase, progress, edge }) => {
-        // From the trailing edge the drawer would come from the far side of the finger: Back still opens it.
-        if (edge === "right") return;
-        if (phase === "start" || phase === "move") (show(), x.set(travel() * progress));
-        else if (phase === "cancel") moveTo(0);
+      BackHandler.on("progress", ({ phase, progress }) => {
+        if (phase === "start" || phase === "move") x.set(travel() * (1 - progress));
+        else if (phase === "cancel") moveTo(travel());
       }),
     );
+    cleanup(keymap.bind("escape", escapeDrawer, { when: "always" }));
   });
 
   // One binding object, so the page's pan is the same while the finger moves.
   const bound = { x };
   // A finger on the page can draw it out.
-  const swipeable = () => stacked() && atHome() && coarse();
+  const swipeable = () => stacked() && atHome() && !props.covered() && coarse();
   const opener: DrawerSwipe = {
     get pan() {
       return swipeable() ? bound : undefined;

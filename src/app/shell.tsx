@@ -18,7 +18,7 @@ import { requestComposerFocus } from "../lib/focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
-import { atHome, closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shown, shownSession, watchUnread } from "./nav";
+import { closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shownSession, watchUnread } from "./nav";
 import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
@@ -214,8 +214,6 @@ function tabTitle() {
 
 export function App() {
   reopenLastSession(hostById);
-  // Back from a session opens the sessions (Android): only from the shell's page, stacked, with nothing over it.
-  const backOpens = () => stacked() && atHome() && !!shown() && !panelsUp();
   return (
     // The window's base. It hears every press, mouse move and key, so sizes, hover and hints follow the input in use
     // (lib/input).
@@ -224,7 +222,7 @@ export function App() {
         <Head title={tabTitle()} />
       </If>
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
-      <SessionsDrawer drawer={<Sidebar />} backOpens={backOpens}>
+      <SessionsDrawer drawer={<Sidebar />} covered={panelsUp}>
         {(swipe) => (
           <If
             when={!bareHome()}

@@ -36,6 +36,13 @@ const schemes: { id: Scheme; label: string; icon: string }[] = [
   { id: "dark", label: "Dark", icon: Moon },
 ];
 
+const activityModes = [
+  { id: "full", label: "Full activity", detail: "Show tool groups and narration." },
+  { id: "failures", label: "Keep failures", detail: "Show running tools and keep failures when they finish." },
+  { id: "quiet", label: "Quiet", detail: "Keep narration, failures and requests for input." },
+  { id: "zen", label: "Zen", detail: "Keep final replies, failures and requests for input." },
+] as const;
+
 /** A palette's token in `mode`, over theme.json's, with `var(--…)` references followed. */
 function tokenOf(palette: Palette, mode: Mode, name: string) {
   const vars: Record<string, string> = { ...base.cssVars[mode], ...palette[mode] };
@@ -266,8 +273,11 @@ export function Appearance() {
         <If when={!cells}>
           <SegmentedRow label="Conversation background" options={[{ id: "plain", label: "Plain" }, { id: "gradient", label: "Gradient" }]} value={look().conversationBackground} onChange={(conversationBackground) => setLook({ conversationBackground })} />
         </If>
-        <SwitchRow label="Show steps opened" detail="A turn's commands, edits and searches, instead of a summary." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
-        <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
+        <MenuRow label="Tool activity" detail={activityModes.find(({ id }) => id === display().activity)?.detail} options={activityModes} value={display().activity} onChange={(activity) => setDisplay({ activity })} />
+        <If when={display().activity === "full"}>
+          <SwitchRow label="Show steps opened" detail="A turn's commands, edits and searches, instead of a summary." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
+          <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
+        </If>
         <SwitchRow label="Wrap long lines" detail="In diffs and files, rather than scrolling sideways." checked={display().wrapLines} onChange={(wrapLines) => setDisplay({ wrapLines })} />
         <SegmentedRow
           label="Diff layout"

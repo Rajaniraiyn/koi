@@ -2,13 +2,14 @@
 // trailing edge over a dimmed conversation and goes back the way phones go back: its back button, Android's back
 // (following the predictive back gesture), or a swipe toward the trailing edge, tracked by the finger and settled
 // with the release's velocity, as the sessions drawer is from the other side. A swipe toward the leading edge over
-// the conversation brings it back while panels are open: sessions, conversation and panels lie left to right.
+// the conversation opens the panels: sessions, conversation and panels lie left to right.
 // Its header names the panel shown, whose title is the menu of the open panels; every panel stays mounted, so a
 // terminal, a page or a scroll position is as it was left.
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { BackHandler } from "nsh/mobile";
 import { ArrowLeft, ChevronLeft, Plus, X } from "nsh-icon-lucide";
+import { atHome } from "../app/nav";
 import { coarse } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { IconButton } from "../ui/button";
@@ -55,6 +56,7 @@ export function PhonePanels(props: {
   children: JSX.Element;
 }) {
   const page = props.page;
+  const visible = () => atHome() && page.open();
 
   const width = () => windowSize().width;
   // How far the page is from covering the screen, in points: 0 up, `width()` gone. Drags drive it on the UI thread.
@@ -73,7 +75,7 @@ export function PhonePanels(props: {
     if (target > 0) out.set(false);
   };
   effect(() => {
-    const to = page.open() ? 0 : width();
+    const to = visible() ? 0 : width();
     untracked(() => to !== target && void moveTo(to));
   });
   // Nothing left to show (another session took its panels): the page goes.
@@ -93,7 +95,7 @@ export function PhonePanels(props: {
   // While the page is up Back takes it away, and Android's predictive back moves it as the finger goes; otherwise the
   // listeners are gone, so the stack under it keeps its own.
   effect(() => {
-    if (!page.open()) return;
+    if (!visible()) return;
     cleanup(BackHandler.on("press", () => (back(), true)));
     cleanup(
       BackHandler.on("progress", ({ phase, progress }) => {
@@ -113,7 +115,7 @@ export function PhonePanels(props: {
   return (
     <View class="flex-1">
       <View
-        pan={page.panels().length && coarse() ? { x } : undefined}
+        pan={atHome() && page.panels().length && coarse() ? { x } : undefined}
         panActivation={{ ...swipe, direction: "left" }}
         onPanStart={() => out.set(true)}
         onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
@@ -121,12 +123,12 @@ export function PhonePanels(props: {
       >
         {props.children}
       </View>
-      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: out() ? "flex" : "none" }}>
+      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: out() && atHome() ? "flex" : "none" }}>
         <View accessibilityElementsHidden class="absolute inset-0 bg-scrim" style={{ opacity: dim() }} />
         <View
           accessibilityLabel="Panels"
-          accessibilityElementsHidden={!page.open()}
-          importantForAccessibility={page.open() ? "yes" : "no-hide-descendants"}
+          accessibilityElementsHidden={!visible()}
+          importantForAccessibility={visible() ? "yes" : "no-hide-descendants"}
           pan={{ x }}
           panActivation={{ ...swipe, direction: "right" }}
           onPanEnd={(e) => release(e.value?.x, e.velocity.x)}

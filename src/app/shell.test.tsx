@@ -76,6 +76,49 @@ test("the drawer is as wide as the window, opens and closes by drags alike, and 
   await app.waitUntil(() => drawerShut(app));
 });
 
+test("Android Back dismisses a dialog before the drawer and leaves the root to the system", async () => {
+  const app = await open(preview, portrait);
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.press(sessions);
+  await app.waitUntil(() => drawerOut(app));
+  await app.keyboard.press("mod+k");
+  await app.waitFor("label:Command palette");
+  await app.back();
+  await app.waitFor("label:Command palette", { state: "gone" });
+  expect(drawerOut(app)).toBe(true);
+  await app.back();
+  await app.waitUntil(() => drawerShut(app));
+  await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
+  expect(drawerShut(app)).toBe(true);
+});
+
+test("Android Back dismisses the panel menu, Settings pages, then the open panel", async () => {
+  const app = await open(preview, portrait);
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.press("role:button[Panels] >> nth=0");
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+  await app.press("role:button[Changes]");
+  await app.waitFor("role:toolbar[Panel] >> text:Changes");
+  await app.press("role:toolbar[Panel] >> role:button[Open panels]");
+  await app.waitFor("text:Close Changes");
+  await app.back();
+  await app.waitFor("text:Close Changes", { state: "gone" });
+  expect(app.shows("role:toolbar[Panel] >> text:Changes")).toBe(true);
+  await app.keyboard.press("mod+,");
+  await app.waitFor("label:Appearance");
+  expect(app.shows("role:toolbar[Panel]")).toBe(false);
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
+  await app.back();
+  await app.waitFor("label:Appearance");
+  await app.back();
+  await app.waitFor("role:toolbar[Panel] >> text:Changes");
+  await app.back();
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  expect(drawerShut(app)).toBe(true);
+  await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
+});
+
 // Its strength is bound natively to the drawer's progress (the finger's, on the UI thread), which headless runs do not
 // report (`viewStyle` gives what the app set); what they can see is where the blur lies and that it is the only fill.
 test("the page's blur is one layer over the whole page, not the drawer's, and the drawer has no fill of its own", async () => {

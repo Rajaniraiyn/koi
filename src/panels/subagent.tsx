@@ -1,15 +1,17 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Empty } from "../ui/empty";
-import { Button as Pressable, TextView } from "nsh/base";
-import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
+import { Button as Pressable } from "nsh/base";
+import { Bot, Check, ChevronDown, ChevronRight, Square, X } from "nsh-icon-lucide";
 import { useChatLease } from "../conversation/scope";
 import type { Host } from "../host";
-import { subagentRun, subagentsIn } from "../host/messages";
-import { StatusMark } from "../conversation/subagents";
+import { type AgentMessage, subagentRun, subagentsIn, type SubagentStatus } from "../host/messages";
 import { Work } from "../conversation/work";
-import { Glyph } from "../ui/glyph";
+import { Words } from "../conversation/message";
+import { followLink } from "../app/links";
+import { Glyph, Icon } from "../ui/glyph";
+import { iconSize } from "../ui/scale";
+import { Spinner } from "../ui/spinner";
 import { definePanel, messagesIn, type Where } from "./kind";
-import { prose } from "./parts";
 import { runFacts, runLive, stepsSaid, subagentStates, ticking } from "../conversation/runs";
 import { ToolScope } from "../conversation/scope";
 import { compact } from "../conversation/usage";
@@ -17,7 +19,27 @@ import { type Segment, sameSegments, segments } from "../conversation/segments";
 import { focusRing, hover } from "../ui/states";
 
 /** The tool call that started the subagent (Claude's Task/Agent, Codex's collab agents). */
-type SubagentData = { kind: "subagent"; toolCallId: string };
+type SubagentData = {
+  kind: "subagent";
+  toolCallId: string;
+  /** The turn that opened the panel, including replies the conversation paged in. */
+  turn?: AgentMessage[];
+};
+
+const ends: Record<Exclude<SubagentStatus, "running">, { icon: string; tone: string }> = {
+  done: { icon: Check, tone: "text-up" },
+  failed: { icon: X, tone: "text-destructive" },
+  stopped: { icon: Square, tone: "text-muted-foreground" },
+  background: { icon: Bot, tone: "text-muted-foreground" },
+};
+
+function StatusMark(props: { status: SubagentStatus }) {
+  return (
+    <If when={props.status === "running" ? undefined : ends[props.status]} else={<Spinner size={iconSize.inline} />}>
+      {(end) => <Icon icon={end().icon} size={iconSize.inline} class={end().tone} />}
+    </If>
+  );
+}
 
 function Task(props: { prompt: string }) {
   const open = signal(false);
@@ -42,11 +64,11 @@ function Task(props: { prompt: string }) {
   );
 }
 
-function Report(props: { result?: string; error?: string }) {
+function Report(props: { result?: string; error?: string; onLink: (url: string) => void }) {
   return (
     <View class="gap-1 border-t-(length:--hairline) border-border pt-3">
       <Text class="text-xs font-medium text-muted-foreground">{props.error && !props.result ? "Error" : "Report"}</Text>
-      <If when={props.result}>{(result) => <TextView selectable markdown={result()} classes={prose()} />}</If>
+      <If when={props.result}>{(result) => <Words words={{ text: result(), streaming: false }} onLink={props.onLink} />}</If>
       <If when={props.error}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
     </View>
   );
@@ -62,14 +84,25 @@ export function SubagentPanel(props: Where & { panel: SubagentData }) {
 
 function Run(props: { host: Host; workspace: string; session: string; panel: SubagentData }) {
   useChatLease(() => props.host, () => props.session);
-  const scope = { host: props.host, session: props.session };
-  const run = () => subagentRun(props.host.chat(props.session).messages, props.panel.toolCallId);
+  const chat = () => props.host.chat(props.session);
+  const run = computed(() => subagentRun(chat().messages, props.panel.toolCallId) ?? subagentRun(props.panel.turn ?? [], props.panel.toolCallId));
+  const rowMessages = () => {
+    const turn = props.panel.turn ?? [];
+    const reply = run()?.message;
+    return reply ? turn.map((message) => message.id === reply.id ? reply : message) : turn;
+  };
+  const scope = {
+    host: props.host,
+    session: props.session,
+    rowMessages: props.panel.turn ? rowMessages : undefined,
+  };
   const live = () => {
     const shown = run();
     return !!shown && runLive(scope, shown);
   };
   const now = ticking(() => live() && run()?.info?.status === "running");
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
+  const followIn = (url: string) => void followLink(props.host, props.workspace, url);
   return (
     <If
       when={run()}
@@ -87,6 +120,17 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
             info()?.usage?.totalTokens ? `${compact(info()?.usage?.totalTokens ?? 0)} tokens` : "",
           ].filter(Boolean);
         const steps = computed<Segment[]>((before) => segments(run().message.parts, run().toolCallId, before), { equals: sameSegments });
+        const report = () => {
+          const result = info()?.result;
+          if (!result?.trim()) return undefined;
+          const last = steps().findLast((step) => step.kind === "text");
+          return last?.text.trim() === result.trim() ? undefined : result;
+        };
+        const problem = () => info()?.error?.trim();
+        const summary = () => {
+          if (steps().length || report() || problem()) return undefined;
+          return info()?.summary || (facts().status === "running" ? (info()?.prompt ? undefined : "Waiting for activity…") : "No activity was recorded.");
+        };
         return (
           <ToolScope.Provider value={scope}>
             <View class="flex-1">
@@ -102,17 +146,15 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
               </View>
               <Scroll class="flex-1" contentClass="gap-3 px-4 py-3">
                 <If when={info()?.prompt}>{(prompt) => <Task prompt={prompt()} />}</If>
-                <Each of={steps()} key="index">
+                <Each of={steps()} key={(step) => step.key}>
                   {(segment) => (
-                    <If when={stepsOf(segment())} else={<If when={wordsOf(segment())}>{(text) => <Words text={text().text} streaming={text().streaming} />}</If>}>
+                    <If when={stepsOf(segment())} else={<If when={wordsOf(segment())}>{(text) => <Words words={text()} onLink={followIn} />}</If>}>
                       {(steps) => <Work steps={steps()} onApprove={approve} />}
                     </If>
                   )}
                 </Each>
-                <If when={!steps().length && facts().status === "running"}>
-                  <Text class="text-sm text-muted-foreground">{info()?.summary ?? "Starting…"}</Text>
-                </If>
-                <If when={info()?.result || info()?.error ? info() : undefined}>{(ended) => <Report result={ended().result} error={ended().error} />}</If>
+                <If when={summary()}>{(text) => <Text class="text-sm text-muted-foreground">{text()}</Text>}</If>
+                <If when={report() || problem()}><Report result={report()} error={problem()} onLink={followIn} /></If>
               </Scroll>
             </View>
           </ToolScope.Provider>
@@ -124,8 +166,6 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
 
 const stepsOf = (segment: Segment) => (segment.kind === "work" ? segment.steps : null);
 const wordsOf = (segment: Segment) => (segment.kind === "text" ? segment : null);
-
-const Words = (props: { text: string; streaming: boolean }) => <TextView selectable markdown={props.text} options={{ streaming: props.streaming }} classes={prose()} />;
 
 export const subagentPanel = definePanel<SubagentData>({
   kind: "subagent",

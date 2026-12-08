@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { createHost } from "../host";
 import type { AgentChunk } from "../host/messages";
+import { LanServer } from "../native/lan";
 import { connect } from ".";
 import { listen } from "./pairing-server";
 import { type Event, type Remote, remoteNames } from "./protocol";
@@ -56,7 +57,7 @@ test("an oversized native WebSocket call is rejected before it reaches the host"
   }
 });
 
-test("concurrent native replays deliver more than one outbox of chunks in order", async () => {
+async function concurrentReplays() {
   const count = 1500;
   const host = createHost("desk", "desk", echoHarnesses);
   const { loopback, code } = await started({
@@ -88,6 +89,19 @@ test("concurrent native replays deliver more than one outbox of chunks in order"
     for (const received of frames.values()) expect(received).toEqual(expected);
   } finally {
     channel.close();
+  }
+}
+
+test("concurrent native replays deliver more than one outbox of chunks in order", concurrentReplays);
+
+test("concurrent native replays also work with a runner that has no drain method", async () => {
+  const drain = Object.getOwnPropertyDescriptor(LanServer.prototype, "drain");
+  if (!drain) throw new Error("The test runner should provide native drain");
+  Object.defineProperty(LanServer.prototype, "drain", { ...drain, value: undefined });
+  try {
+    await concurrentReplays();
+  } finally {
+    Object.defineProperty(LanServer.prototype, "drain", drain);
   }
 });
 

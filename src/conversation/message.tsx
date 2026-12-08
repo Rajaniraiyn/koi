@@ -69,7 +69,7 @@ const prose = () => ({
   footnotes: "mt-2 border-t-(length:--hairline) border-line pt-3 text-xs text-muted-foreground",
 });
 
-export const Words = (props: { words: SegmentWords; onLink?: (url: string) => void }) => (
+export const Words = (props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) => (
   <TextView
     selectable
     onLinkPress={({ url }) => props.onLink?.(url)}

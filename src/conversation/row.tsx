@@ -26,6 +26,7 @@ export function Row(props: {
   running?: boolean;
   trailing?: JSX.Element;
   detail?: JSX.Element;
+  actions?: () => JSX.Element;
   open?: boolean;
   onToggle?: () => void;
   card?: JSX.Element;
@@ -54,11 +55,14 @@ export function Row(props: {
   );
   const carded = () => (
     <If when={props.card && hovers()} else={line()}>
-      <HoverCard trigger={line()} placement="bottom" align="start" offset={overlay.snug} margin={overlay.margin} {...cardLook()}>{props.card}</HoverCard>
+      <HoverCard trigger={line()} placement="bottom" align="start" offset={overlay.snug} margin={overlay.margin} {...cardLook()}>
+        {props.card}
+        {props.actions?.()}
+      </HoverCard>
     </If>
   );
   return (
-    <Collapsible reveal open={!!props.open && !!props.detail} content={<View class="gap-2 pt-1 pb-2 pl-6">{props.detail}</View>}>
+    <Collapsible reveal open={!!props.open && !!props.detail} content={<View class="gap-2 pt-1 pb-2 pl-6">{props.detail}{props.actions?.()}</View>}>
       <If when={props.menu} else={carded()}>
         {(menu) => <ContextMenu items={menu().items} onSelect={menu().onSelect}>{carded()}</ContextMenu>}
       </If>

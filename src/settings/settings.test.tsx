@@ -253,6 +253,10 @@ test("what the conversation and the sidebar show is kept with the preferences", 
   await app.waitUntil(() => saved().expandTools === false);
   await app.press("label:Show reasoning");
   await app.waitUntil(() => saved().showReasoning === false);
+  await app.press("label:Tool activity");
+  await app.press("text:Zen");
+  await app.waitUntil(() => saved().activity === "zen");
+  expect(app.shows("label:Show steps opened")).toBe(false);
   await app.press("label:Wrap long lines");
   await app.waitUntil(() => saved().wrapLines === true);
   await app.press("label:Diff layout >> text:Split");

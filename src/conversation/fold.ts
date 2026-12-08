@@ -2,6 +2,7 @@
 // background subagents stay visible. Steers start new sections. Unchanged rows keep their identity while streaming.
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import { startsSubagent, statusOf, subagentRun } from "../host/messages";
+import type { Activity } from "../theme/preferences";
 import { changesOf, countsOf } from "./file-changes";
 import { elapsed, stepsSaid } from "./runs";
 import { atoms, isTool, type Step, type Steer, type Words } from "./segments";
@@ -21,6 +22,13 @@ const isPlanWrite = (step: Step) => step.type === "tool-TodoWrite" || step.type 
 /** A call in flight: its input streams or waits to run, or the user approved it and it runs. */
 export const running = (part: ToolPart) => part.state === "input-streaming" || part.state === "input-available" || (part.state === "approval-responded" && part.approval.approved);
 const denied = (part: ToolPart) => part.state === "output-denied" || (part.state === "approval-responded" && !part.approval.approved);
+
+function problem(step: ToolPart) {
+  if (step.state === "output-error" || denied(step)) return true;
+  if (step.type !== "tool-bash" || step.state !== "output-available") return false;
+  const out = step.output;
+  return !!out && typeof out === "object" && (!!out.exitCode || ("output" in out ? out.status === "failed" : out.interrupted));
+}
 
 /** Shown whatever the fold: a call waiting for the user, or a subagent still running. */
 function pinned(step: Step, message: AgentMessage, live: boolean) {
@@ -120,23 +128,33 @@ function reuser(before: Fold | undefined) {
 }
 
 /** Groups activity in place; the live section exists even before the harness emits its first part. */
-export function foldTurn(turnKey: string, replies: readonly AgentMessage[], options: { live: boolean; showReasoning: boolean }, before?: Fold): Fold {
+export function foldTurn(turnKey: string, replies: readonly AgentMessage[], options: { live: boolean; showReasoning: boolean; activity?: Activity }, before?: Fold): Fold {
   const reuse = reuser(before);
-  const plan = planOf(replies);
-  const all = sectionsOf(turnKey, replies, options.showReasoning);
+  const activity = options.activity ?? "full";
+  const full = activity === "full";
+  const plan = full ? planOf(replies) : undefined;
+  // In Zen, reasoning still separates passages even though it is hidden.
+  const all = sectionsOf(turnKey, replies, (full && options.showReasoning) || activity === "zen");
   const sections = all.flatMap((raw, index): Section[] => {
     const live = options.live && index === all.length - 1;
     const blocks: Block[] = [];
     const facts: Facts = { steps: 0, failed: 0, denied: 0, thoughts: 0 };
     let logged = 0;
-    for (const entry of raw.entries) {
+    // A steer ends the previous section. Keep its last passage as well as the turn's final one.
+    const lastText = activity === "zen" && !live ? raw.entries.findLastIndex(({ item }) => item.kind === "text") : -1;
+    const finalReply = raw.entries[lastText]?.message;
+    const beforeLastText = finalReply ? raw.entries.findLastIndex(({ item, message }, at) => at < lastText && (item.kind !== "text" || message !== finalReply)) : -1;
+    for (const [at, entry] of raw.entries.entries()) {
       let item = entry.item;
+      if (activity === "zen" && item.kind === "text" && (at <= beforeLastText || at > lastText)) continue;
+      const always = item.kind === "step" && pinned(item.step, entry.message, options.live);
+      if (!full && item.kind === "step" && !always && !(isTool(item.step) && (problem(item.step) || (activity === "failures" && live && running(item.step))))) continue;
       if (item.kind === "step" && isPlanWrite(item.step) && isTool(item.step)) {
         if (!plan || item.step.toolCallId !== plan.first) continue;
         item = { key: plan.key, kind: "plan", plan: plan.plan };
       }
       item = reuse.item(item);
-      if (item.kind === "text" || (item.kind === "step" && pinned(item.step, entry.message, options.live))) {
+      if (!full || item.kind === "text" || always) {
         blocks.push({ key: item.key, kind: "shown", item });
         continue;
       }
