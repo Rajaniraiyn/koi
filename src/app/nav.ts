@@ -7,25 +7,26 @@ import { isAgent } from "../host/agents";
 // - Settings: a window of its own where the OS opens windows (the desktops), else pages pushed on `pages`, the app's
 //   one stack, whose first page is the shell in either form, so turning the window keeps them.
 // Persisted under the Storage keys "collapsed" and "shown".
-import { effect, lifecycle, signal, untracked } from "nsh";
+import { batch, effect, lifecycle, signal, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import { z } from "zod";
 import { type Agent, busy, type Host, type SessionInfo } from "../host";
 import { persisted } from "../lib/persisted";
 import { hostsAgents, systemWindows } from "../lib/traits";
 import { closeDrawer } from "../ui/sidebar-layout";
-import { stacked } from "../ui/space";
 
 /** Settings pages, including the harness directory and individual harness details. */
 export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "devices" | "keyboard" | "usage" | "about";
-/** The page Settings shows beside its list of pages (its window, or its page where there is room for both). */
+/** Settings' window selection and the default section when its list opens wide. */
 export const settingsSection = signal<SettingsSection>("general");
 
-/** The app's pages: the shell, then Settings' pages over it where Settings is not a window. `section` names the one
- * page a route shows; without it the route is Settings' list (stacked) or its list beside `settingsSection`. */
+/** The app's pages: the shell, then Settings' list and the selected section where Settings is not a window. */
 export type Route = { name: "home" } | { name: "settings"; section?: SettingsSection };
 
-export const pages = createNavStack<Route>([{ name: "home" }]);
+const home: Route = { name: "home" };
+const settingsList: Route = { name: "settings" };
+const harnessDirectory: Route = { name: "settings", section: "harnesses" };
+export const pages = createNavStack<Route>([home]);
 /** The shell's page is on top: nothing pushed over it. Gestures of the shell's own (the sessions drawer's swipe)
  * apply only then, leaving a pushed page's back swipe to the stack. */
 export const atHome = () => pages.routes().length === 1;
@@ -37,23 +38,26 @@ const settingsShown = () => (systemWindows ? settingsWindow() : pages.routes().s
 /** Opens Settings (a window where the OS opens windows, else its pages pushed over the shell), at `section` when
  * given, else where it was left. */
 export function openSettings(section?: SettingsSection) {
-  if (section) settingsSection.set(section);
-  closeDrawer();
-  if (systemWindows) return settingsWindow.set(true);
-  const list: Route = { name: "settings" };
-  // Stacked, a section is a page over the list; side by side the list shows it beside itself.
-  const routes: Route[] = [{ name: "home" }, list];
-  if (section && untracked(stacked)) {
-    if (isAgent(section)) routes.push({ name: "settings", section: "harnesses" });
-    routes.push({ name: "settings", section });
-  }
-  pages.setRoutes(routes);
+  batch(() => {
+    if (section) settingsSection.set(section);
+    closeDrawer();
+    if (systemWindows) return settingsWindow.set(true);
+    const current = untracked(pages.routes).at(-1);
+    if (current?.name === "settings" && current.section === section) return;
+    const routes = [home, settingsList];
+    if (section === "harnesses") routes.push(harnessDirectory);
+    else if (section) {
+      if (isAgent(section)) routes.push(harnessDirectory);
+      routes.push({ name: "settings", section });
+    }
+    pages.setRoutes(routes);
+  });
 }
 
 /** Closes Settings: its window, or its pages. */
 export function closeSettings() {
   if (systemWindows) return settingsWindow.set(false);
-  if (untracked(settingsShown)) pages.setRoutes([{ name: "home" }]);
+  if (untracked(settingsShown)) pages.setRoutes([home]);
 }
 
 /** Whether Settings shows; `set` opens or closes it. */

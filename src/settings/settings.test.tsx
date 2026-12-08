@@ -56,6 +56,34 @@ test("a phone lists Settings' pages and pushes each over the list", async () => 
   await app.waitFor("label:Devices");
 });
 
+test("a compact Settings detail gains a sidebar when widened and keeps its navigation when narrowed", async () => {
+  const app = await open("./settings.preview.tsx", { platform: "android", width: 390, height: 844 });
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
+  await app.setViewport(844, 390);
+  await app.waitFor("label:Devices");
+  expect(app.shows("text:Accent")).toBe(true);
+  await app.press("label:Harnesses");
+  await app.waitFor("label:Search harnesses");
+  await app.type("label:Search harnesses", "Claude");
+  await app.setViewport(390, 844);
+  await app.waitFor("label:Search harnesses");
+  expect(app.value("label:Search harnesses")).toBe("Claude");
+  expect(app.shows("label:Devices")).toBe(false);
+  await app.press("label:Claude Code");
+  await app.waitFor("text:No machine connected");
+  await app.back();
+  await app.waitFor("label:Search harnesses");
+  expect(app.value("label:Search harnesses")).toBe("Claude");
+  await app.back();
+  await app.waitFor("label:Devices");
+  await app.setViewport(844, 390);
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
+  await app.back();
+  await app.waitFor("label:Devices", { state: "gone" });
+});
+
 test("harness pages show and save their own options", async () => {
   const app = await open("../../app.tsx", desktop.macos);
   await app.press("label:Settings");
