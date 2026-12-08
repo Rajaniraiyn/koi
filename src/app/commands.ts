@@ -15,6 +15,7 @@ import {
   Copy,
   Cpu,
   FileDiff,
+  FoldVertical,
   FolderPlus,
   FolderTree,
   Globe,
@@ -38,7 +39,8 @@ import {
   Trash2,
   X,
 } from "nsh-icon-lucide";
-import { busy, type Host, permissionModesOf, type SessionInfo } from "../host";
+import { agents, busy, type Host, type SessionInfo } from "../host";
+import { permissionModesIn } from "../harness/access";
 import { hosts, pairing } from "./machines";
 import { activeShares, conversationPlace, dockControls, moveConversation, moveToSplit, newPanelId, openInShown, splitShown, toggleDock, toggleTerminal } from "../panels";
 import { stacked } from "../ui/space";
@@ -51,6 +53,9 @@ import { inPage, menuBar } from "../lib/traits";
 import { chooseHarness, chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
 import { atHome, closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
 import { toggleSidebar } from "../ui/sidebar-layout";
+import { notify } from "../ui/toast";
+import { messageOf } from "../lib/errors";
+import { confirm } from "../ui/dialog";
 
 /** macOS's menus that hold commands. */
 export type MenuName = "Koi" | "File" | "View" | "Session" | "Help";
@@ -179,8 +184,18 @@ export const registry: Command[] = [
     keywords: ["approval", "access", "plan"],
     keepsOpen: true,
     menu: { in: "Session", title: "Mode…" },
-    detail: (_, session) => permissionModesOf(session.agent).find((mode) => mode.id === session.permissionMode)?.label,
+    detail: (_, session) => permissionModesIn(agents[session.agent].harness, session.nativeOptions).find((mode) => mode.id === session.permissionMode)?.label,
     run: () => chooseMode(),
+  }),
+  // The agent's own compaction, where its harness declares one (`HarnessContext.compact`), while it is idle.
+  onSession({
+    id: "compact",
+    title: "Compact conversation",
+    icon: FoldVertical,
+    keywords: ["summarize", "context", "tokens", "shrink", "clear"],
+    menu: { in: "Session", title: "Compact" },
+    when: (_, session) => !!agents[session.agent].harness.context?.compact && session.hasMessages !== false && !busy(session.status) && !session.queue.length,
+    run: (host, session) => host.compact(session.id).catch((error) => notify(messageOf(error), { tone: "error" })),
   }),
   onSession({
     id: "choose-harness",
@@ -192,6 +207,26 @@ export const registry: Command[] = [
     run: chooseHarness,
   }),
   onSession({ id: "copy-path", title: "Copy workspace path", icon: Copy, keywords: ["clipboard", "folder"], menu: { in: "Session", title: "Copy Path", separated: true }, detail: (_, session) => session.workspace, when: (host, session) => !isScratch(host, session.workspace), run: (_, session) => copyPath(session.workspace) }),
+  onSession({
+    id: "remove-worktree",
+    title: "Remove isolated checkout",
+    icon: Trash2,
+    keywords: ["worktree", "checkout", "cleanup", "branch"],
+    menu: { in: "Session", title: "Remove Isolated Checkout" },
+    when: (host) => !!(host as Host & { worktrees?: unknown }).worktrees,
+    run: async (host, session) => {
+      const api = (host as Host & { worktrees?: { info(path: string): Promise<{ state: string; summary?: string; path: string } | undefined>; remove(path: string, opts?: { discard?: boolean }): Promise<{ removed: boolean; reason?: string }> } }).worktrees;
+      if (!api) return;
+      const info = await api.info(session.workspace).catch(() => undefined);
+      if (!info) { notify("This session is not in an isolated checkout."); return; }
+      const dirty = info.state === "dirty" || info.state === "kept";
+      const msg = dirty ? `This checkout has ${info.summary ?? "changes"}. Remove it anyway?` : `Remove clean checkout ${info.path}?`;
+      if (!(await confirm("Remove isolated checkout", "Remove", msg, dirty))) return;
+      const res = await api.remove(session.workspace, { discard: dirty });
+      if (!res?.removed) notify(res?.reason ?? "Could not remove checkout", { tone: "error" });
+      else notify("Isolated checkout removed.");
+    },
+  }),
   onSession({ id: "share", title: "Share transcript", icon: Share, keywords: ["export", "markdown", "send"], menu: { in: "Session", title: "Share…" }, run: (host, session, anchor) => void share(host, session, anchor) }),
   onSession({ id: "close", title: "Close session", icon: X, run: (host, session) => closeSession(host, session.id) }),
   onSession({ id: "delete", title: "Delete session…", icon: Trash2, keywords: ["remove"], menu: { in: "Session", title: "Delete…", separated: true }, run: (host, session) => deleteSession(host, session) }),

@@ -14,6 +14,7 @@ import { type Agent, busy, type Host, type SessionInfo } from "../host";
 import { persisted } from "../lib/persisted";
 import { hostsAgents, systemWindows } from "../lib/traits";
 import { closeDrawer } from "../ui/sidebar-layout";
+import type { SessionTarget } from "./intent";
 
 /** Settings pages, including the harness directory and individual harness details. */
 export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "devices" | "keyboard" | "usage" | "about";
@@ -119,6 +120,10 @@ export function closeSession(host: Host, id: string) {
   if (isOpen(host, id)) shown.set(undefined);
 }
 
+/** A session something outside the window asked for (a notification press, a link) that is not open yet: its machine or
+ * its listing may still be on the way. `intent.ts` opens it once they are; a launch's reopening of the last session yields to it. */
+export const requested = signal<SessionTarget>();
+
 /** The session shown last, by its machine's id; reopened where agents run (the desktops). */
 const lastShown = persisted<{ host: string; id: string } | null>("shown", null, z.object({ host: z.string(), id: z.string() }).nullable());
 /** How long a launch waits for the machine of the session shown last to list it. */
@@ -136,7 +141,7 @@ export function reopenLastSession(hostById: (id: string) => Host | undefined) {
     effect(() => {
       const open = shown();
       if (waiting()) {
-        if (open || !last) return waiting.set(false);
+        if (open || !last || requested()) return waiting.set(false);
         const host = hostById(last.host);
         if (host?.sessions().some((session) => session.id === last.id)) untracked(() => (waiting.set(false), openSession(host, last.id)));
         return;

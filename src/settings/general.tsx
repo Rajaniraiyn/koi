@@ -5,7 +5,8 @@ import { messageOf } from "../lib/errors";
 import { keymap, signal, Text, View } from "nsh";
 import { Slider } from "nsh/base";
 import { RotateCw } from "nsh-icon-lucide";
-import { type Agent, agentIcons, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
+import { type Agent, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
+import { harnessIcon } from "../ui/harness-icon";
 import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
 import { hosts } from "../app/machines";
@@ -84,7 +85,7 @@ function MachineDefaults(props: { host: Host }) {
         searchLabel={agentIds.length > 8 ? "Search harnesses" : undefined}
         options={[
           { id: "last", label: `Last used (${current().label})`, icon: RotateCw },
-          ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: agentIcons[agent] })),
+          ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: harnessIcon(agent) })),
         ]}
         value={choice()}
         onChange={(id) => void change({ agent: agentIds.find((agent) => agent === id) ?? null })}

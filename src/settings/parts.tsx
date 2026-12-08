@@ -151,7 +151,7 @@ export function Loaded<T extends {}>(props: { value: T | undefined | false; labe
 
 /** The system's own switch where the OS has one (OS axis, `conventions.systemControls`: it reports its own size and
  * takes the theme's primary for its tint), else Koi's drawn one. */
-export const SwitchRow = (props: { label: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void; reset?: () => void }) => (
+export const SwitchRow = (props: { label: string; accessibilityLabel?: string; detail?: string; checked: boolean; onChange: (checked: boolean) => void; reset?: () => void }) => (
   <Row label={props.label} detail={props.detail}>
     <View class="flex-row items-center gap-2">
       <If when={props.reset}>
@@ -159,7 +159,7 @@ export const SwitchRow = (props: { label: string; detail?: string; checked: bool
           <Text class="text-xs text-muted-foreground">Reset</Text>
         </Button>
       </If>
-      <ToggleSwitch label={props.label} checked={props.checked} onChange={props.onChange} />
+      <ToggleSwitch label={props.accessibilityLabel ?? props.label} checked={props.checked} onChange={props.onChange} />
     </View>
   </Row>
 );

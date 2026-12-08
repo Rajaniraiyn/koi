@@ -3,15 +3,17 @@
 // workspace's last), sends it and opens it. A failed send keeps the text and shows why.
 import { keyboardFrame, resource, safeArea, signal, Text, View } from "nsh";
 import { Folder, FolderPlus, MessageSquareDashed } from "nsh-icon-lucide";
-import { type Agent, agentIds, agents, permissionModesOf } from "../host";
+import { type Agent, agentIds, agents } from "../host";
+import { permissionModesIn } from "../harness/access";
 import { compatibleEffort, withNativeValue, type Effort, type HarnessOptions, type OptionValue } from "../harness/settings";
 import { queries } from "../host/queries";
 import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand, tapPutsKeyboardAway } from "../composer/composer";
 import { promptSender } from "../composer/sender";
-import { setDraft } from "../composer/drafts";
+import { holdDraft, moveDraft, newDraftKey } from "../composer/drafts";
 import { hosts } from "./machines";
-import { addWorkspace, chooseTarget, type Target, targetName, targets } from "../sidebar/model";
+import { carryDraft } from "../panels";
+import { addWorkspace, chooseTarget, draftId, type Target, targetName, targets } from "../sidebar/model";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { cells } from "../lib/traits";
 import { short, stacked } from "../ui/space";
@@ -20,6 +22,15 @@ import { opening, openSession, openSettings } from "./nav";
 import { ComposerNotice } from "../composer/notice";
 import { suggestionsFor } from "../composer/completions";
 import { defaultModelOf, modelCatalog } from "../composer/models";
+
+/** The draft's key in the drafts: this new conversation's, one of the several a workspace can have. */
+const draftKey = () => newDraftKey(draftId());
+
+/** Aims the draft at another workspace; what was typed goes with it, to its machine too. */
+function moveTo(to: Target, from: Target) {
+  moveDraft(from.host, to.host, draftKey(), to.path);
+  chooseTarget(to);
+}
 
 /** Chooses the draft's workspace among every machine's, or adds one. */
 function TargetPicker(props: { target: Target }) {
@@ -36,7 +47,7 @@ function TargetPicker(props: { target: Target }) {
   return (
     <Menu
       items={items()}
-      onSelect={(id) => (id === "add" ? addWorkspace() : chooseTarget(targets()[Number(id)]))}
+      onSelect={(id) => (id === "add" ? addWorkspace() : moveTo(targets()[Number(id)], props.target))}
       // Add workspace… leaves the focus to the folder picker.
       refocus={(id) => id !== "add"}
       accessibilityLabel="Workspace"
@@ -51,9 +62,6 @@ function TargetPicker(props: { target: Target }) {
   );
 }
 
-/** The draft's key in the drafts, per workspace. */
-const draftKey = (target: Target) => `new\n${target.path}`;
-
 export function Draft(props: { target: Target }) {
   const host = () => props.target.host;
   const defaults = resource(() => ({ host: host(), path: props.target.path }), ({ host, path }) => host.workspaceDefaults(path));
@@ -61,7 +69,13 @@ export function Draft(props: { target: Target }) {
   const agent = (): Agent => picked().agent ?? defaults()?.agent ?? agentIds[0];
   const catalog = modelCatalog(host, agent);
   const model = () => picked().models[agent()] ?? defaults()?.agents[agent()]?.model ?? defaultModelOf(catalog()?.[agent()]);
-  const mode = () => picked().modes[agent()] ?? defaults()?.agents[agent()]?.permissionMode;
+  /** The agent's own session modes once discovered, else the harness's fixed list. */
+  const modes = () => permissionModesIn(agents[agent()].harness, nativeOptions());
+  /** The mode chosen, if the agent offers it: an agent's modes are its own, so a saved id may not be among them. */
+  const mode = () => {
+    const chosen = picked().modes[agent()] ?? defaults()?.agents[agent()]?.permissionMode;
+    return modes().some((each) => each.id === chosen) ? chosen : undefined;
+  };
   const nativePicked = signal<Record<string, HarnessOptions>>({});
   const nativeKey = () => JSON.stringify([host().id, props.target.path, agent(), model()]);
   const discovered = queries.composerOptions(() => {
@@ -84,7 +98,8 @@ export function Draft(props: { target: Target }) {
   };
   const sender = promptSender({
     host,
-    key: () => draftKey(props.target),
+    key: draftKey,
+    place: () => props.target.path,
     issue: () => {
       const issue = catalog.issues()[agent()];
       return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: () => catalog.check() }, { label: "Open Settings", onPress: () => openSettings(agent()) }] } : undefined;
@@ -94,14 +109,18 @@ export function Draft(props: { target: Target }) {
   /** Makes the session in the chosen workspace and starts it; one that fails to start is removed. */
   const send = async () => {
     const target = props.target;
+    const key = draftKey();
     const active = agent();
     const chosen = model();
     const permissionMode = mode();
     const chosenEffort = picked().efforts[active] !== undefined ? effort() : undefined;
     const nativeOverrides = nativePicked()[nativeKey()];
     let made: string | undefined;
+    let release: (() => void) | undefined;
     const sent = await sender.submit(async ({ text, files }) => {
       const id = await (target.scratch ? target.host.createScratchSession() : target.host.createSession(target.path));
+      // The draft row hands over to the session's own, listed now, in one frame.
+      release = holdDraft(target.host, key);
       opening.set({ host: target.host, id });
       try {
         await target.host.setAgent(id, active);
@@ -118,9 +137,12 @@ export function Draft(props: { target: Target }) {
         throw error;
       }
     });
-    if (!sent || !made) return;
+    if (!sent || !made) return release?.();
     keepComposerFocus();
+    // The panels set up beside the draft go on beside the session.
+    carryDraft(target.host, target.path, draftId(), made);
     openSession(target.host, made);
+    release?.();
   };
 
   return (
@@ -153,7 +175,7 @@ export function Draft(props: { target: Target }) {
         <If when={sender.notice()}>{(notice) => <ComposerNotice notice={notice()} />}</If>
         <Composer
           draft={sender.draft()}
-          onDraft={(value) => setDraft(host(), draftKey(props.target), value)}
+          onDraft={sender.setDraft}
           onSend={() => void send()}
           busy={false}
           disabled={sender.blocked()}
@@ -166,7 +188,7 @@ export function Draft(props: { target: Target }) {
             agentIssues: catalog.picker(),
             loadModels: catalog.load,
           }}
-          permission={{ modes: permissionModesOf(agent()), value: mode() ?? "", onChange: (chosen) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: chosen } })) }}
+          permission={{ modes: modes(), native: agents[agent()].harness.nativeModes, value: mode() ?? "", onChange: (chosen) => picked.update((was) => ({ ...was, modes: { ...was.modes, [agent()]: chosen } })) }}
           effort={agents[agent()].harness.supportsEffort ? { value: effort(), onChange: (effort) => picked.update((was) => ({ ...was, efforts: { ...was.efforts, [agent()]: effort } })) } : undefined}
           nativeOptions={nativeOptions()}
           onNativeOption={chooseNative}

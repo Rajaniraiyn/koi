@@ -6,15 +6,18 @@ import { HoverCard, Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { ChartNoAxesColumn, Ellipsis, Folder, FolderOpen, FolderPlus, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Plus, SquarePen } from "nsh-icon-lucide";
 import type { Host } from "../host";
+import type { SessionInfo } from "../host/sessions";
 import { hosts } from "./machines";
 import { Conversation } from "../conversation/conversation";
 import { SessionUsageDialog, UsageCounts } from "../conversation/usage";
 import { queries } from "../host/queries";
 import { PanelDock } from "../panels/dock";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
-import { addWorkspace, draftTarget, isScratch, newSession, startScratch, stateOf, type Target, targetName } from "../sidebar/model";
+import { addWorkspace, draftId, draftTarget, isScratch, newSession, startScratch, stateLabels, stateOf, type SessionState, type Target, targetName } from "../sidebar/model";
 import { kindOf, kinds } from "../sidebar/machine";
 import { StateMark } from "../sidebar/state-mark";
+import { Reveal } from "../ui/reveal";
+import { ago, fullTime } from "../ui/age";
 import { Button, IconButton } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
 import { iconSize } from "../ui/scale";
@@ -43,7 +46,7 @@ function Leading() {
   );
 }
 
-function SessionDetails(props: { target: Target; title: string; id: string }) {
+function SessionDetails(props: { target: Target; title: string; id: string; state: SessionState; updated: number }) {
   const usage = queries.usage(() => props.target.host.usage ? [props.target.host, props.id] : undefined);
   const kind = () => kindOf(props.target.host);
   const inputShare = () => {
@@ -54,6 +57,11 @@ function SessionDetails(props: { target: Target; title: string; id: string }) {
   return (
     <View accessibilityLabel="Session details" class="gap-2.5">
       <Text class="text-sm font-semibold text-foreground">{props.title}</Text>
+      {/* What the row's mark and age only hint at (a hover's tooltip there): the state in words and the exact time. */}
+      <If when={props.state !== "idle" ? stateLabels[props.state] : undefined}>{(label) => <Text class="text-xs text-foreground">{label()}</Text>}</If>
+      <If when={ago(props.updated)}>
+        <Text class="text-xs text-muted-foreground">{`Updated ${fullTime(props.updated)}`}</Text>
+      </If>
       <View class="flex-row items-start gap-2">
         <Icon icon={props.target.scratch ? MessageSquareDashed : Folder} size={iconSize.inline} class="text-muted-foreground" />
         <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{props.target.scratch ? targetName(props.target) : props.target.path}</Text>
@@ -80,10 +88,32 @@ function SessionDetails(props: { target: Target; title: string; id: string }) {
   );
 }
 
-function SessionPreview(props: { host: Host; id: string; workspace: string; title: string; trigger: JSX.Element }) {
+const SessionDetailsOf = (props: { host: Host; session: SessionInfo; title: string }) => (
+  <SessionDetails
+    title={props.title}
+    id={props.session.id}
+    state={stateOf(props.host, props.session)}
+    updated={props.session.updated}
+    target={{ host: props.host, path: props.session.workspace, scratch: isScratch(props.host, props.session.workspace) }}
+  />
+);
+
+/** The session's facts behind its title: a press (or resting pointer) opens them, as on the usage line (`Reveal`). */
+function SessionPreview(props: { host: Host; session: SessionInfo; title: string; trigger: JSX.Element }) {
+  return (
+    <Reveal label={props.title} class="shrink" trigger={props.trigger}>
+      {() => <SessionDetailsOf host={props.host} session={props.session} title={props.title} />}
+    </Reveal>
+  );
+}
+
+/** The same facts for a pointer resting on the conversation's tab, where a press selects the tab and cannot also open them (nsh opens a hover card for a hovering pointer). */
+function SessionHover(props: { host: Host; id: string; title: string; trigger: JSX.Element }) {
   return (
     <HoverCard class="min-w-0 shrink" align="start" offset={6} popupClass="w-72 max-w-full rounded-(--radius) border-(length:--hairline) border-border bg-popover p-3 shadow-md" trigger={props.trigger}>
-      <SessionDetails title={props.title} id={props.id} target={{ host: props.host, path: props.workspace, scratch: isScratch(props.host, props.workspace) }} />
+      <If when={props.host.sessions().find((info) => info.id === props.id)}>
+        {(info) => <SessionDetailsOf host={props.host} session={info()} title={props.title} />}
+      </If>
     </HoverCard>
   );
 }
@@ -100,7 +130,7 @@ function SessionHeader(props: { host: Host; id?: string }) {
   const label = () => (
     <View testID="session-title" class="min-w-0 shrink flex-row items-center gap-2">
       <If when={state() !== "idle" && state() !== "unread"}>
-        <StateMark state={state()} />
+        <StateMark state={state()} hint={false} />
       </If>
       <Text class={`line-clamp-1 min-w-0 shrink text-sm font-semibold text-foreground ${dim()}`}>{title()}</Text>
     </View>
@@ -108,7 +138,7 @@ function SessionHeader(props: { host: Host; id?: string }) {
   return (
     <View ref={shareAnchor()} class="min-w-0 shrink flex-row">
       <If when={info()} else={label()}>
-        {(session) => <SessionPreview host={props.host} id={session().id} workspace={session().workspace} title={title()} trigger={label()} />}
+        {(session) => <SessionPreview host={props.host} session={session()} title={title()} trigger={label()} />}
       </If>
     </View>
   );
@@ -179,7 +209,7 @@ function Welcome() {
 }
 
 /** The dock on screen: the session shown or the draft, with its workspace. */
-type Place = { host: Host; workspace: string; session?: string; target?: Target };
+type Place = { host: Host; workspace: string; session?: string; draft?: string; target?: Target };
 
 function place(): Place | undefined {
   const open = shown();
@@ -188,38 +218,41 @@ function place(): Place | undefined {
     return workspace === undefined ? undefined : { host: open.host, workspace, session: open.id };
   }
   const target = draftTarget();
-  return target && { host: target.host, workspace: target.path, target };
+  return target && { host: target.host, workspace: target.path, draft: draftId(), target };
 }
 
-function WorkspaceDock(props: { host: Host; workspace: string }) {
-  // Keeps this workspace's last place while another workspace's dock replaces it.
-  let last = untracked(place);
-  const here = computed(() => {
-    const at = place();
-    if (at?.host === props.host && at.workspace === props.workspace) last = at;
-    return last;
-  });
-  // `here` is a new place whenever any session changes (its mode, model, state); the session and the draft's target
-  // change only when another is shown, so the conversation and the draft are built again only then.
-  const session = computed(() => here()?.session);
-  const target = computed(() => here()?.target);
-  const title = () => session() ? (props.host.sessions().find((info) => info.id === session())?.title ?? "Session") : "New session";
+/** The dock of the conversation shown, which stays as another is shown: each has its panels (`panels/slot.ts`), and a
+ * page of one parks while another shows. */
+function WorkspaceDock(props: { first: Place }) {
+  let last = props.first;
+  const here = computed(() => (last = place() ?? last));
+  // `here` is a new place whenever any session changes (its mode, model, state); the machine, the workspace, the session
+  // and the draft's target change only when another is shown, so the conversation and the draft are built again only then.
+  const host = computed(() => here().host);
+  const workspace = computed(() => here().workspace);
+  const session = computed(() => here().session);
+  const draft = computed(() => here().draft);
+  const target = computed(() => here().target);
+  const title = () => session() ? (host().sessions().find((info) => info.id === session())?.title ?? "Session") : "New session";
   return (
     <PanelDock
-      host={props.host}
-      workspace={props.workspace}
+      host={host()}
+      workspace={workspace()}
       session={session()}
+      draft={draft()}
       title={title()}
-      header={() => <SessionHeader host={props.host} id={session()} />}
+      header={() => <SessionHeader host={host()} id={session()} />}
+      // A tab's press selects it, so its details are a pointer's hover card; the header's `Reveal` serves every input.
+      // A tab's press selects it, so its details are a pointer's hover card; the header's `Reveal` serves every input.
       sessionPreview={(trigger) => <If when={session()} else={trigger}>
-        {(id) => <SessionPreview host={props.host} id={id()} workspace={props.workspace} title={title()} trigger={trigger} />}
+        {(id) => <SessionHover host={host()} id={id()} title={title()} trigger={trigger} />}
       </If>}
-      actions={() => <If when={session()}>{(id) => <SessionActions host={props.host} id={id()} />}</If>}
+      actions={() => <If when={session()}>{(id) => <SessionActions host={host()} id={id()} />}</If>}
       // The sidebar docked, the row starts with the header: no empty controls before it.
       leading={sidebarDocked() ? undefined : () => <Leading />}
       conversation={() => (
         <View class="flex-1 bg-background" style={{ backgroundImage: conversationBackground() }}>
-          {session() ? <Conversation host={props.host} id={untracked(session) ?? ""} /> : null}
+          {session() ? <Conversation host={untracked(host)} id={untracked(session) ?? ""} /> : null}
           <If when={session() ? undefined : target()}>{(draft) => <Draft target={draft()} />}</If>
         </View>
       )}
@@ -228,28 +261,17 @@ function WorkspaceDock(props: { host: Host; workspace: string }) {
 }
 
 export function Workspace() {
-  /** The dock's workspace by machine id and path; another workspace is another dock. */
-  const where = computed(() => {
-    const at = place();
-    return at && `${at.host.id}\n${at.workspace}`;
-  });
+  const placed = computed(() => place() !== undefined);
   return (
     <View class="flex-1">
-      <If
-        when={where()}
-        else={
-          <Welcome />
-        }
-      >
-        {(key) => (
-          <View class="flex-1">
-            {key() && untracked(() => {
-              const at = place();
-              return at ? <WorkspaceDock host={at.host} workspace={at.workspace} /> : null;
-            })}
-            <View ref={shareAnchor("workspace")} accessibilityElementsHidden class="pointer-events-none absolute right-2 top-2 h-(--control-sm) w-(--control-sm)" />
-          </View>
-        )}
+      <If when={placed()} else={<Welcome />}>
+        <View class="flex-1">
+          {untracked(() => {
+            const first = place();
+            return first ? <WorkspaceDock first={first} /> : null;
+          })}
+          <View ref={shareAnchor("workspace")} accessibilityElementsHidden class="pointer-events-none absolute right-2 top-2 h-(--control-sm) w-(--control-sm)" />
+        </View>
       </If>
     </View>
   );

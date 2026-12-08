@@ -1,6 +1,8 @@
 // Test app: Settings open over one echo machine, as the shell shows it: its window's content where the OS opens
 // windows, else its pages on the app's stack (at Appearance where a page shows beside the list).
 import { previewHost } from "../preview";
+// The app loads the conversation first: its modules import each other in that order.
+import "../conversation/conversation";
 import { host, mount, View } from "nsh";
 import { SessionStore } from "koi-store";
 import { NavStack } from "nsh/base";

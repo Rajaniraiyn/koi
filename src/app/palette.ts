@@ -2,7 +2,9 @@ import { selectRun } from "../composer/selection";
 // The command palette's state: open or not, its query, and the list it shows (the root, the commands alone, or a choice).
 import { signal } from "nsh";
 import { Cpu, ShieldAlert, ShieldCheck } from "nsh-icon-lucide";
-import { agentIcons, agentIds, agents, permissionModesOf } from "../host";
+import { agentIds, agents } from "../host";
+import { harnessIcon } from "../ui/harness-icon";
+import { permissionModesIn } from "../harness/access";
 import { queries } from "../host/queries";
 import type { SessionState } from "../sidebar/model";
 import { shownSession } from "./nav";
@@ -56,7 +58,7 @@ export function chooseHarness() {
     entries: () => agentIds.filter((agent) => agent !== session.agent).map((agent) => ({
       id: `agent-${agent}`,
       title: agents[agent].label,
-      icon: agentIcons[agent],
+      icon: harnessIcon(agent),
       group: "Harnesses",
       keywords: [agent],
       run: () => selectRun(host, session.id, agent),
@@ -88,7 +90,7 @@ export function chooseMode() {
     title: "Permission mode",
     placeholder: `Permission mode for “${session.title}”`,
     entries: () =>
-      permissionModesOf(session.agent).map((mode) => ({
+      permissionModesIn(agents[session.agent].harness, session.nativeOptions).map((mode) => ({
         id: `mode\n${mode.id}`,
         title: mode.label,
         detail: [session.permissionMode === mode.id ? "Current" : undefined, mode.description].filter(Boolean).join(" · "),

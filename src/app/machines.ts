@@ -3,6 +3,7 @@ import { LanServer } from "../native/lan";
 import { effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } from "nsh";
 import { homedir } from "os";
 import { pairingDialog } from "./nav";
+import { useRemoteHosts } from "../conversation/remotes";
 import { createHost, type Host } from "../host";
 import { parsePairingLink } from "../host/pairing";
 import { thisHost } from "../host/storage";
@@ -22,7 +23,8 @@ const thisName = () => `${homedir().split("/").pop()} on ${deviceName}`;
 
 const anotherHere = hostsAgents && LanServer.running(process.dataDir) !== null;
 
-export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName(), undefined, undefined, availableSessionStore(thisHost)) : undefined;
+// Its agents may delegate to the other machines this app pairs with (`hosts`), once the user enables each.
+export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName(), undefined, undefined, availableSessionStore(thisHost), { hosts: () => hosts() }) : undefined;
 
 const own = local ? listen(local) : undefined;
 
@@ -87,6 +89,8 @@ export const restored = () => registry.restored();
 
 export const hosts = (): Host[] => machineList().flatMap(({ state }) => (state.host ? [state.host] : []));
 export const hostById = (id: string) => hosts().find((host) => host.id === id);
+// A delegated task's card and panel reach its machine through these.
+useRemoteHosts(hostById);
 
 /** The current pairing: this desktop's, else that of the Koi it drives. */
 export const pairing = () => own?.pairing() ?? hosts().map((host) => host.pairing?.()).find(Boolean);

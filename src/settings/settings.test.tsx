@@ -1,3 +1,4 @@
+import type { TouchPointer } from "nsh/test";
 import { expect, open, test } from "nsh/test";
 import { echoHarnesses } from "../harness/echo";
 import { createHost } from "../host";
@@ -445,4 +446,33 @@ test("a page row of the list takes the keyboard's focus and opens on Enter and S
   await app.waitFor("label:Devices");
   await app.keyboard.press("space");
   await app.waitFor("text:Send with");
+});
+
+// A page's name beside its icon: a pointer's narrow rail is icons with tooltips; a finger has none, so it keeps the names.
+const touched = (target: string): TouchPointer[] => [{ id: 1, actions: [{ type: "down", target }, { type: "up" }] }];
+
+test("a narrow pane's rail is icons with a pointer, and keeps the page names under a finger", async () => {
+  const pointer = await open("./settings.preview.tsx", { platform: "linux", width: 600, height: 800 });
+  await pointer.waitFor("label:Appearance");
+  expect(pointer.layout("label:Appearance >> nth=0")?.width ?? 0).toBeLessThan(60);
+
+  const finger = await open("./settings.preview.tsx", { platform: "linux", width: 600, height: 800 });
+  await finger.waitFor("label:Appearance");
+  await finger.touch(touched("label:Appearance"));
+  await finger.waitUntil(() => (finger.layout("label:Appearance >> nth=0")?.width ?? 0) > 150);
+});
+
+test("the Harnesses page offers the stale-conversation suggestion, on by default at 200k tokens, and keeps what is chosen", async () => {
+  const app = await open(preview, { platform: "linux", width: 1100, height: 760 });
+  const saved = () => JSON.parse(app.storage().preferences ?? "{}").staleCache;
+  await app.press("label:Harnesses");
+  await app.waitFor("text:Suggest compacting a stale conversation");
+  expect(app.shows("text:200k tokens")).toBe(true);
+  await app.press("label:Only above");
+  await app.press("role:option[400k tokens]");
+  await app.waitUntil(() => saved()?.tokens === 400_000);
+  await app.press("label:Suggest compacting a stale conversation");
+  await app.waitUntil(() => saved()?.suggest === false);
+  // Off, its threshold has no meaning and is not offered.
+  expect(app.shows("label:Only above")).toBe(false);
 });

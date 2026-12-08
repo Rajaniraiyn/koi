@@ -7,10 +7,10 @@ import { Button } from "nsh/base";
 import { isAvailable as hasWindow, Window } from "nsh/desktop";
 import { inputListeners } from "../lib/input";
 import { groundClass, windowBackdrop } from "../lib/traits";
-import { newPanelId, openPanelIn } from "../panels";
+import { newPanelId, openInShown, openPanelIn } from "../panels";
 import { MachineSection } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
-import { startIn } from "../sidebar/model";
+import { draftId, startIn } from "../sidebar/model";
 import { Sidebar } from "../sidebar/sidebar";
 import { list } from "../ui/row";
 import { hiddenTitleBar, islands } from "../ui/title-bar";
@@ -23,7 +23,7 @@ const host = previewHost();
 host.addWorkspace("/work");
 // It opens on the draft with a panel in the right dock, the state the title bar has most to lay out in.
 startIn({ host, path: "/work" });
-openPanelIn(host, "/work", { kind: "changes" }, "right");
+openPanelIn({ host, workspace: "/work", draft: draftId() }, { kind: "changes" }, "right");
 
 const Action = (props: { label: string; onPress: () => void }) => (
   <Button accessibilityLabel={props.label} class="px-2 py-1" onPress={props.onPress}>
@@ -34,8 +34,8 @@ const Action = (props: { label: string; onPress: () => void }) => (
 const actions = [
   { label: "Show draft", run: () => startIn({ host, path: "/work" }) },
   { label: "Show session", run: async () => openSession(host, await host.createSession("/work")) },
-  { label: "Open right panel", run: () => openPanelIn(host, "/work", { kind: "changes" }, "right") },
-  { label: "Open bottom panel", run: () => openPanelIn(host, "/work", { kind: "terminal", id: newPanelId() }, "bottom") },
+  { label: "Open right panel", run: () => openInShown({ kind: "changes" }, "right") },
+  { label: "Open bottom panel", run: () => openInShown({ kind: "terminal", id: newPanelId() }, "bottom") },
 ];
 
 function Split() {

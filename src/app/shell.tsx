@@ -20,6 +20,7 @@ import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
 import { closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shownSession, watchUnread } from "./nav";
 import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
+import { serveIntents } from "./intent";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
 import { conventions, groundClass, inPage, os, systemWindows, windowBackdrop } from "../lib/traits";
@@ -214,6 +215,7 @@ function tabTitle() {
 
 export function App() {
   reopenLastSession(hostById);
+  serveIntents(hostById);
   return (
     // The window's base. It hears every press, mouse move and key, so sizes, hover and hints follow the input in use
     // (lib/input).

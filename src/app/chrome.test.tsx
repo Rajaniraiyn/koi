@@ -35,7 +35,9 @@ async function docked(width: number, height: number, platform: "linux" | "macos"
   const app = await open(preview, { platform, width, height });
   await app.setViewport(width, height);
   await app.waitFor("label:Prompt");
+  // A session has panels of its own: the right one and the bottom one are set up in it.
   await app.press("label:Show session");
+  await app.press("label:Open right panel");
   await app.press("label:Open bottom panel");
   await app.waitFor("text:Terminal");
   return app;
@@ -77,8 +79,10 @@ for (const platform of ["linux", "macos", "windows"] as const)
 test("every bar's icon buttons are one size, centered on its middle line", async () => {
   const app = await docked(1400, 800);
   const sizes = new Set<string>();
+  // The session's title is a button too (it opens its details), a text one, not an icon.
+  const title = app.layout("id:session-title");
   for (const box of all(app, "id:title-bar")) {
-    const buttons = all(app, "role:button").filter((each) => each.x >= box.x && each.x + each.width <= box.x + box.width + 0.5 && each.y >= box.y && each.y + each.height <= box.y + box.height + 0.5);
+    const buttons = all(app, "role:button").filter((each) => !(title && each.x <= title.x && each.x + each.width >= title.x + title.width && each.y <= title.y && each.y + each.height >= title.y + title.height)).filter((each) => each.x >= box.x && each.x + each.width <= box.x + box.width + 0.5 && each.y >= box.y && each.y + each.height <= box.y + box.height + 0.5);
     for (const button of buttons) {
       sizes.add(`${button.width}x${button.height}`);
       expect(close(button.y + button.height / 2, box.y + box.height / 2)).toBe(true);
@@ -146,8 +150,8 @@ for (const [shape, make] of shapes)
   test(`${shape}: every rail is one bar, its tabs with the same room over and under them, whatever is above it`, async () => {
     const app = await open(preview, { platform: "linux", width: 1400, height: 800 });
     await app.waitFor("label:Prompt");
+    // A session has no panels of its own yet: its conversation alone.
     await app.press("label:Show session");
-    await app.press("id:tab >> label:Close Changes");
     await make(app);
     await app.wait(200);
     const bar = barOf(app);
@@ -319,6 +323,7 @@ for (const density of ["comfortable", "compact"] as const)
           const app = await open(preview, { platform: "linux", width: 1400, height: 800, storage, reducedMotion });
           await app.waitFor("label:Prompt");
           await app.press("label:Show session");
+          await app.press("label:Open right panel");
           await app.press("label:Open bottom panel");
           await app.waitFor("text:Terminal");
           const bar = barOf(app);

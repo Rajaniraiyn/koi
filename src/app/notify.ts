@@ -3,8 +3,8 @@
 // flash, a sound) is `feedback.ts`'s to decide: this module says what happened.
 import { effect, lifecycle, Notifications } from "nsh";
 import type { Host, SessionInfo } from "../host";
-import { hostById } from "./machines";
-import { inView, openSession } from "./nav";
+import { targetId, targetOf, openRequested } from "./intent";
+import { inView } from "./nav";
 import { mainOnScreen, showMain } from "./presence";
 import { notifyOn } from "../theme/preferences";
 import { feedback } from "../ui/feedback";
@@ -18,12 +18,12 @@ export async function askToNotify() {
   if ((finished || approval) && (await Notifications.permission()) === "default") await Notifications.requestPermission();
 }
 
-/** Shows the main window and opens the session that notification `id` ("machine\nsession") names. */
+/** Brings the main window forward and opens the session that notification `id` (`targetId`) names, as soon as it can be
+ * (`intent.ts`); one this app did not write only brings the window forward. */
 export function openNotified(id: string) {
-  const [machine, session] = id.split("\n");
-  const host = hostById(machine);
-  showMain();
-  if (host && session) openSession(host, session);
+  const target = targetOf(id);
+  if (target) openRequested(target);
+  else showMain();
 }
 Notifications.on("press", ({ id }) => openNotified(id));
 
@@ -58,5 +58,5 @@ export function watchSessions(host: Host) {
 async function notify(host: Host, session: SessionInfo, what: string, wanted: boolean, watching: boolean) {
   if (!wanted || watching) return;
   if ((await Notifications.permission()) !== "granted") return;
-  await Notifications.show({ id: `${host.id}\n${session.id}`, title: session.title, body: `${what} · ${host.name}` });
+  await Notifications.show({ id: targetId({ host: host.id, session: session.id, workspace: session.workspace }), title: session.title, body: `${what} · ${host.name}` });
 }

@@ -6,10 +6,12 @@
 import { Clipboard, openUrl } from "nsh";
 import { run } from "process";
 import type { Host } from "../host";
-import { newPanelId, openPanelIn, panelsIn } from "../panels";
+import { newPanelId, openInShown, shownPanels } from "../panels";
 import { notify } from "../ui/toast";
 import { folderOf, isAbsolute, nameOf, normalize } from "../lib/path";
 import { fileManager } from "../lib/traits";
+import { targetFrom, targetOfLink } from "../lib/session-link";
+import { openRequested } from "./intent";
 
 type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
 
@@ -139,16 +141,24 @@ export async function openExternally(host: Host, path: string) {
   await openFile(path, host.home);
 }
 
-/** Follows `url`, pressed in a reply in `workspace` on `host`; relative links start from `folder` when given (a link in a file). */
+/** Opens the session a `koi://session` link names, in the app (never the OS), as the viewing `host` means its machine. */
+function openKoiLink(host: Host, url: string) {
+  const target = targetOfLink(url);
+  if (!target) return notify("That Koi link doesn't name a session", { tone: "error" });
+  openRequested(targetFrom(target, host));
+}
+
+/** Follows `url`, pressed in a reply in `workspace` on `host` (so in the conversation shown: it opens in its panels); relative links start from `folder` when given (a link in a file). */
 export async function followLink(host: Host, workspace: string, url: string, folder?: string) {
+  if (url.toLowerCase().startsWith("koi:")) return openKoiLink(host, url);
   const target = linkTarget(url, folder ?? workspace, host.home);
   if (target.kind === "anchor") return;
-  if (target.kind === "file") return openPanelIn(host, workspace, { kind: "file", path: target.path, line: target.line });
+  if (target.kind === "file") return openInShown({ kind: "file", path: target.path, line: target.line });
   if (isLocalPage(url)) {
     const page = pageUrl(host, url);
     // Reuse the page's panel if it has one.
-    const open = Object.values(panelsIn(host, workspace).panels).find((panel) => panel.kind === "browser" && panel.url === page);
-    return openPanelIn(host, workspace, open ?? { kind: "browser", url: page, id: newPanelId() });
+    const open = Object.values(shownPanels()).find((panel) => panel.kind === "browser" && panel.url === page);
+    return openInShown(open ?? { kind: "browser", url: page, id: newPanelId() });
   }
   await openInBrowser(url);
 }

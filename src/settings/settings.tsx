@@ -9,10 +9,11 @@ import { Icon } from "../ui/glyph";
 import { ArrowLeft, Bot, ChartNoAxesColumn, Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { closeSettings, openSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
-import { agentIcons, agentIds, agents } from "../host";
+import { agentIds, agents } from "../host";
+import { harnessIcon } from "../ui/harness-icon";
 import { isAgent } from "../host/agents";
 import { SearchField } from "../ui/input";
-import { hardwareKeyboard } from "../lib/input";
+import { hardwareKeyboard, hover as hovers } from "../lib/input";
 import { conventions, groundClass } from "../lib/traits";
 import { Button, Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
@@ -23,7 +24,9 @@ import { ownWidths, Region, short, stacked } from "../ui/space";
 import { inactive, TitleBar } from "../ui/title-bar";
 import { Appearance } from "./appearance";
 import { General, HarnessSettings } from "./general";
-import { LinkRow, pageClass, pageEdge, pageContent, pageLead, Section } from "./parts";
+import { LinkRow, MenuRow, pageClass, pageEdge, pageContent, pageLead, Section, SwitchRow } from "./parts";
+import { compact as tokens } from "../lib/tokens";
+import { setStaleCache, staleCache, staleTokenChoices } from "../theme/preferences";
 import { About, Devices, Shortcuts } from "./system";
 import { Usage } from "./usage";
 
@@ -36,12 +39,12 @@ const harnesses: Page = { id: "harnesses", label: "Harnesses", icon: Bot, about:
 const harnessPages: Page[] = agentIds.map((agent) => ({
   id: agent,
   label: agents[agent].label,
-  icon: agentIcons[agent],
+  icon: harnessIcon(agent),
   about: "",
   body: () => <HarnessSettings agent={agent} />,
 }));
 const system: Page[] = [
-  { id: "usage", label: "Usage", icon: ChartNoAxesColumn, about: "", body: Usage },
+  { id: "usage", label: "Usage", icon: ChartNoAxesColumn, about: "", body: () => <Usage /> },
   { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
   { id: "about", label: "About", icon: Info, about: "", body: About },
 ];
@@ -66,6 +69,23 @@ function HarnessDirectory(props: { onOpen: (id: SettingsSection) => void }) {
   };
   return (
     <>
+      <Section title="Context" detail="For harnesses whose provider says how long it caches a prompt (Claude Code does; Codex does not).">
+        <SwitchRow
+          label="Suggest compacting a stale conversation"
+          detail="When you return after the provider's prompt cache expired, offer to compact before the next prompt re-sends the whole conversation."
+          checked={staleCache().suggest}
+          onChange={(suggest) => setStaleCache({ suggest })}
+        />
+        <If when={staleCache().suggest}>
+          <MenuRow
+            label="Only above"
+            detail="Tokens in the conversation."
+            options={[...new Set([...staleTokenChoices, staleCache().tokens])].sort((a, b) => a - b).map((count) => ({ id: String(count), label: `${tokens(count)} tokens` }))}
+            value={String(staleCache().tokens)}
+            onChange={(count) => setStaleCache({ tokens: Number(count) })}
+          />
+        </If>
+      </Section>
       <SearchField value={query()} onChange={query.set} placeholder="Search harnesses" />
       <Section>
         <Each of={listed()} key={(page) => page.id}>
@@ -143,7 +163,9 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
   const width = signal(1000);
   const compact = () => !props.window && stacked();
   // Space: the panes' own width (a tablet's pane, a small window), with its own threshold (`ownWidths`).
-  const iconsOnly = () => width() < ownWidths.settingsList;
+  // Names are a pointer's tooltip when the rail is only icons, and a finger has no tooltip: it keeps the names in a
+  // narrow pane (Input), where the page measures its own room.
+  const iconsOnly = () => width() < ownWidths.settingsList && hovers();
   const selectedPage = () => isAgent(props.section) ? "harnesses" : props.section;
   const pageRows = new Map<SettingsSection, ViewRef>();
   if (props.window) {
