@@ -1,10 +1,8 @@
 // Seconds into the agent's turn, counted from the prompt's `createdAt` so every device agrees.
 import { effect, signal } from "nsh";
 import type { AgentMessage } from "../host/messages";
-import { ticker } from "../ui/ticker";
+import { second } from "../ui/ticker";
 import { lastPrompt } from "./turns";
-
-const second = ticker(1000);
 
 export function turnClock(messages: () => readonly AgentMessage[], busy: () => boolean) {
   // Fallback start for a prompt without `createdAt`.

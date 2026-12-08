@@ -9,6 +9,7 @@ export function ticker(period: number): Accessor<number> {
   const now = signal(Date.now());
   let readers = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let stopping = false;
   return () => {
     readers++;
     if (timer === undefined) {
@@ -16,8 +17,10 @@ export function ticker(period: number): Accessor<number> {
       timer = setInterval(() => now.set(Date.now()), period);
     }
     cleanup(() => {
-      readers--;
+      if (--readers > 0 || stopping) return;
+      stopping = true;
       setTimeout(() => {
+        stopping = false;
         if (readers > 0 || timer === undefined) return;
         clearInterval(timer);
         timer = undefined;
@@ -26,3 +29,5 @@ export function ticker(period: number): Accessor<number> {
     return now();
   };
 }
+
+export const second = ticker(1000);

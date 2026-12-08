@@ -1,7 +1,7 @@
 import { isTextUIPart, isToolUIPart } from "ai";
 import { busy, type Host } from "../host";
 import { type AgentPart, type SubagentRun, type SubagentStatus, statusOf, stepCalls } from "../host/messages";
-import { ticker } from "../ui/ticker";
+import { second } from "../ui/ticker";
 import { look } from "./tool-views";
 
 /** "8s", "1m 05s", "1h 15m". */
@@ -11,8 +11,6 @@ export const elapsed = (seconds: number) =>
     : seconds < 3600
       ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
       : `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-
-const second = ticker(1000);
 
 /** The time, refreshed each second while `active` holds, and the time it is read at otherwise. */
 export const ticking = (active: () => boolean) => () => (active() ? second() : Date.now());
