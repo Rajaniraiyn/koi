@@ -331,14 +331,16 @@ test("a mirror that loses a chunk replays the turn", async () => {
 test("a mirror that reconnects mid-turn resumes its chats and catches up", async () => {
   const host = createHost("desk", "desk", slowHarnesses(40, 10));
   const [here, there] = loopback();
-  serve(host, here, admit);
+  let disconnected = false;
+  serve(host, { ...here, send: (text) => { if (!disconnected) here.send(text); } }, admit);
   const remote = await connect(there, "424242");
   const id = await remote.createSession("/work");
   const chat = remote.chat(id);
   await remote.send(id, "go");
   await until(() => words(chat.messages).includes("w5"));
+  disconnected = true;
   remote.close();
-  await until(() => !remote.connected());
+  await until(() => !remote.connected() && chat.status === "ready");
   await until(() => words(host.chat(id).messages).includes("w15")); // the turn goes on while it is away
   const [again, back] = loopback();
   serve(host, again, admit);

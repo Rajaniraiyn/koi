@@ -56,7 +56,7 @@ export type Mirror = Host & {
 };
 
 type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number };
-type IncomingStream = { session: string; stream: ReadableStreamDefaultController<AgentChunk>; sequence: number; end(): void };
+type IncomingStream = { channel: Channel; session: string; stream: ReadableStreamDefaultController<AgentChunk>; sequence: number; end(): void };
 
 /** Mirrors the paired host on `channel`. After a close, calls wait for `reconnect` until `setRetrying(false)` makes it offline; `retry` backs its Reconnect action. */
 export async function connect(channel: Channel, secret: string, options: { retry?: () => void } = {}): Promise<Mirror> {
@@ -122,6 +122,9 @@ export async function connect(channel: Channel, secret: string, options: { retry
     if (frame.sequence !== ++request.sequence) return (resume(request.session), request.end()); // a chunk was lost: replay the turn
     request.stream.enqueue(frame.chunk);
   };
+  const endStreams = (channel: Channel) => {
+    for (const request of requests.values()) if (request.channel === channel) request.end();
+  };
 
   const heard = (event: Event) => {
     switch (event.event) {
@@ -142,6 +145,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     resumeStreamIsReplay: true,
     sendMessages: () => Promise.reject(new Error("A mirror's turns start on its host: use `send`")),
     async reconnectToStream({ chatId, abortSignal }) {
+      const link = current;
       const requestId = generateId();
       let stream!: ReadableStreamDefaultController<AgentChunk>;
       const deleteRequest = () => {
@@ -152,13 +156,12 @@ export async function connect(channel: Channel, secret: string, options: { retry
         if (deleteRequest()) stream.close();
       };
       const chunks = new ReadableStream<AgentChunk>({ start: (opened) => void (stream = opened), cancel: () => void deleteRequest() });
-      requests.set(requestId, { session: chatId, stream, sequence: -1, end });
+      requests.set(requestId, { channel: link.channel, session: chatId, stream, sequence: -1, end });
       abortSignal?.addEventListener("abort", end, { once: true });
-      const link = current;
       try {
         const { messages, streaming, error, before } = await link.call("resume", [chatId, requestId], abortSignal);
         const entry = chats.get(chatId);
-        if (abortSignal?.aborted || current !== link || entry?.chat !== chat()) {
+        if (abortSignal?.aborted || current !== link || untracked(connection) !== "connected" || entry?.chat !== chat()) {
           end();
           return null;
         }
@@ -193,6 +196,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     }, lost);
     channel.onClose(() => {
       ended = true;
+      endStreams(channel);
       if (current?.channel !== channel || closed) return;
       if (connection() === "connected") settle("reconnecting");
       closeListeners.forEach((listener) => listener());
@@ -206,7 +210,12 @@ export async function connect(channel: Channel, secret: string, options: { retry
       channel.close();
       throw new Error(`${hello.name} answered in place of ${name}`);
     }
+    const previous = current?.channel;
     current = { channel, ...rpc };
+    if (previous && previous !== channel) {
+      endStreams(previous);
+      previous.close();
+    }
     closed = false;
     historyPages = !!hello.historyPages;
     chatLeases = !!hello.chatLeases;
@@ -291,6 +300,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
       closeCount++;
       closed = true;
       settle("offline");
+      endStreams(current.channel);
       current.channel.close();
     },
     onClose: (listener) => void closeListeners.add(listener),
