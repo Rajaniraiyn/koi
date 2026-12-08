@@ -5,37 +5,34 @@ use std::path::{Path, PathBuf};
 
 use nsh_core::prelude::*;
 
-/// The variables every child gets from the host, as `process.spawn`'s do
-/// (with `LC_*`); the rest need `capabilities.process.env`.
-///
-/// On Windows that includes where the system and the profile's folders are: without `APPDATA` and `LOCALAPPDATA` an npm
-/// CLI (Claude Code's, Codex's) finds neither its install nor its sign-in, and without `PATHEXT` and `ComSpec` a
-/// `.cmd` shim cannot start what it wraps. They name folders, not the user's session.
-const CHILD_ENV: &[&str] = &[
-    "PATH",
-    "HOME",
-    "USERPROFILE",
-    "SystemRoot",
-    "TEMP",
-    "TMP",
-    "TMPDIR",
-    "LANG",
-    "ComSpec",
-    "PATHEXT",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "ProgramData",
-    "ProgramFiles",
-    "ProgramFiles(x86)",
-    "CommonProgramFiles",
-    "SystemDrive",
-    "windir",
-    "HOMEDRIVE",
-    "HOMEPATH",
-];
+/// What a child does not inherit from Koi's own environment when it is not the user's session (the login shell, `ssh`):
+/// their SSH agent, a credential path an agent or `git` should be granted deliberately, not by accident, and their login
+/// shell (Claude Code runs its commands through `SHELL`, and only knows bash and zsh).
+const SESSION_ONLY_ENV: &[&str] = &["SSH_AUTH_SOCK", "SHELL"];
 
-/// The user's session: identity, login shell, SSH agent. Only the login shell and `ssh` get it.
-const SHELL_ENV: &[&str] = &["USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "USERNAME", "PSModulePath"];
+/// What no child inherits: it names the supervisor of Koi itself (systemd's service-notification socket), so a child
+/// that used it would speak for Koi's own unit.
+const NEVER_INHERITED_ENV: &[&str] = &["NOTIFY_SOCKET"];
+
+/// The graphical session's variables: where the display, the compositor and the session bus are. A tool that looks at or
+/// drives the desktop (`hyprctl`, `wl-copy`, `omarchy agent look`, `xdg-open`) fails without them, and says the display
+/// is off. Recovered (when Koi was launched without them) only from the session manager that holds them.
+#[cfg(any(target_os = "linux", test))]
+const SESSION_BUS_ENV: &[&str] = &[
+    "WAYLAND_DISPLAY",
+    "DISPLAY",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_SESSION_TYPE",
+    "XDG_SESSION_DESKTOP",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_ID",
+    "HYPRLAND_INSTANCE_SIGNATURE",
+    "SWAYSOCK",
+    "NIRI_SOCKET",
+    "I3SOCK",
+];
 
 /// The extensions of the files Windows starts as programs (`CreateProcess` runs `.exe` and `.com`; the standard
 /// library runs `.cmd` and `.bat` through `cmd.exe`, escaping their arguments), in `PATHEXT`'s order when it has them.
@@ -104,16 +101,58 @@ fn same_name(known: &str, name: &str) -> bool {
     if cfg!(windows) { known.eq_ignore_ascii_case(name) } else { known == name }
 }
 
-/// The environment a program gets out of the host's `vars`: `CHILD_ENV`, `LC_*`, the names `capabilities.process.env` grants, and `SHELL_ENV` when `session`.
-pub fn environment(sys: &System, session: bool, vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
-    vars.filter(|(name, _)| {
-        let Some(text) = name.to_str() else { return false };
-        CHILD_ENV.iter().any(|known| same_name(known, text))
-            || text.get(..3).is_some_and(|prefix| same_name(prefix, "LC_"))
-            || (session && SHELL_ENV.iter().any(|known| same_name(known, text)))
-            || sys.access.allows_env(text)
-    })
-    .collect()
+/// The environment a program gets: everything Koi was started with (a program of the user's runs as it would from
+/// their shell, so a desktop tool finds the display and the compositor), except `NEVER_INHERITED_ENV` and, unless
+/// `session`, `SESSION_ONLY_ENV`. On Linux the graphical session's variables Koi lacks (a launcher that did not pass
+/// them) are filled from `recovered`, asked only when some are missing; what Koi has is never replaced.
+pub fn environment(
+    session: bool,
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    recovered: impl FnOnce() -> Vec<(OsString, OsString)>,
+) -> Vec<(OsString, OsString)> {
+    let is = |list: &[&str], name: &std::ffi::OsStr| name.to_str().is_some_and(|text| list.iter().any(|known| same_name(known, text)));
+    let mut env: Vec<_> = vars.filter(|(name, _)| !is(NEVER_INHERITED_ENV, name) && (session || !is(SESSION_ONLY_ENV, name))).collect();
+    #[cfg(any(target_os = "linux", test))]
+    if SESSION_BUS_ENV.iter().any(|name| !env.iter().any(|(set, _)| set == name)) {
+        let missing: Vec<_> = recovered()
+            .into_iter()
+            .filter(|(name, value)| is(SESSION_BUS_ENV, name) && !value.is_empty() && !env.iter().any(|(set, _)| set == name))
+            .collect();
+        env.extend(missing);
+    }
+    #[cfg(not(any(target_os = "linux", test)))]
+    let _ = recovered;
+    env
+}
+
+/// The graphical session's variables the systemd user manager holds (what the compositor or its session starter,
+/// `uwsm`, imported into it): `systemctl --user show-environment`, once. Nothing when there is no systemd user manager.
+#[cfg(target_os = "linux")]
+pub fn session_environment() -> Vec<(OsString, OsString)> {
+    static MANAGER: std::sync::OnceLock<Vec<(OsString, OsString)>> = std::sync::OnceLock::new();
+    MANAGER
+        .get_or_init(|| {
+            let output = std::process::Command::new("systemctl")
+                .args(["--user", "show-environment"])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output();
+            output.map(|output| parse_show_environment(&String::from_utf8_lossy(&output.stdout))).unwrap_or_default()
+        })
+        .clone()
+}
+
+/// No other platform has a session manager that holds the display's variables: the app is launched with them.
+#[cfg(not(target_os = "linux"))]
+pub fn session_environment() -> Vec<(OsString, OsString)> {
+    Vec::new()
+}
+
+/// The `NAME=value` lines of `systemctl show-environment`, without the values it shell-quotes (`$'…'`: none of the
+/// session's names has one).
+#[cfg(any(target_os = "linux", test))]
+fn parse_show_environment(output: &str) -> Vec<(OsString, OsString)> {
+    output.lines().filter_map(|line| line.split_once('=')).filter(|(name, value)| !value.starts_with("$'") && SESSION_BUS_ENV.contains(name)).map(|(name, value)| (name.into(), value.into())).collect()
 }
 
 /// UTF-8 locales to offer a program that has none, best first.
@@ -227,7 +266,7 @@ mod tests {
     use super::*;
 
     fn vars() -> Vec<(OsString, OsString)> {
-        ["PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "SECRET", "GRANTED"]
+        ["PATH", "HOME", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SHELL", "NOTIFY_SOCKET", "USER", "ANY_OTHER"]
             .iter()
             .map(|name| (name.into(), "x".into()))
             .collect()
@@ -237,13 +276,42 @@ mod tests {
         env.into_iter().map(|(name, _)| name.to_string_lossy().into_owned()).collect()
     }
 
+    fn nothing() -> Vec<(OsString, OsString)> {
+        Vec::new()
+    }
+
     #[test]
-    fn the_session_reaches_the_login_shell_and_ssh_only() {
-        let sys = system(r#"{ "process": { "env": ["GRANTED"] } }"#);
-        let child = names(environment(&sys, false, vars().into_iter()));
-        assert_eq!(child, ["PATH", "HOME", "LANG", "LC_ALL", "GRANTED"]);
-        let session = names(environment(&sys, true, vars().into_iter()));
-        assert_eq!(session, ["PATH", "HOME", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "GRANTED"]);
+    fn a_child_inherits_the_environment_but_not_the_agent_or_the_supervisor() {
+        let child = names(environment(false, vars().into_iter(), nothing));
+        assert_eq!(child, ["PATH", "HOME", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR", "USER", "ANY_OTHER"]);
+        // The user's own session (login shell, ssh) also has the SSH agent and login shell.
+        let session = names(environment(true, vars().into_iter(), nothing));
+        assert_eq!(session, ["PATH", "HOME", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK", "SHELL", "USER", "ANY_OTHER"]);
+    }
+
+    fn manager() -> Vec<(OsString, OsString)> {
+        parse_show_environment("WAYLAND_DISPLAY=wayland-9\nHYPRLAND_INSTANCE_SIGNATURE=sig\nHYPRLAND_CMD=$'a b'\nSECRET=x\nDISPLAY=\nXDG_SESSION_TYPE=$'q'\nXDG_RUNTIME_DIR=/run/user/1")
+    }
+
+    #[test]
+    fn a_launcher_without_the_session_gets_it_from_the_session_manager() {
+        let launched: Vec<(OsString, OsString)> = vec![("PATH".into(), "/bin".into()), ("XDG_RUNTIME_DIR".into(), "/run/user/2".into())];
+        let env = environment(false, launched.into_iter(), manager);
+        let get = |name: &str| env.iter().find(|(set, _)| set == name).map(|(_, value)| value.to_str().unwrap().to_owned());
+        assert_eq!(get("WAYLAND_DISPLAY").as_deref(), Some("wayland-9"));
+        assert_eq!(get("HYPRLAND_INSTANCE_SIGNATURE").as_deref(), Some("sig"));
+        // What Koi has wins; quoted, empty and unrelated names are not taken.
+        assert_eq!(get("XDG_RUNTIME_DIR").as_deref(), Some("/run/user/2"));
+        for absent in ["HYPRLAND_CMD", "SECRET", "DISPLAY", "XDG_SESSION_TYPE"] {
+            assert_eq!(get(absent), None, "{absent}");
+        }
+    }
+
+    #[test]
+    fn the_session_manager_is_not_asked_when_nothing_is_missing() {
+        let all: Vec<(OsString, OsString)> = SESSION_BUS_ENV.iter().map(|name| ((*name).into(), "x".into())).collect();
+        let env = environment(false, all.clone().into_iter(), || panic!("asked"));
+        assert_eq!(env, all);
     }
 
     fn locale_after(vars: &[(&str, &str)], installed: &[&str]) -> Vec<(String, String)> {

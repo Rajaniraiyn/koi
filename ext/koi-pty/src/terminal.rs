@@ -116,7 +116,7 @@ impl Terminal {
         let cwd: PathBuf = launch::grant_folder(sys, cwd)?;
         command.cwd(&cwd);
         command.env_clear();
-        let mut environment = launch::environment(sys, session, std::env::vars_os());
+        let mut environment = launch::environment(session, std::env::vars_os(), launch::session_environment);
         // A GUI launch (macOS's) may have no locale, and a program in a non-UTF-8 one garbles what it prints.
         #[cfg(unix)]
         launch::ensure_utf8(&mut environment, launch::installed_locales);

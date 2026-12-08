@@ -38,7 +38,7 @@ impl Process {
         #[cfg(not(windows))]
         let mut command = Command::new(program);
         command.args(args).current_dir(cwd).env_clear();
-        command.envs(launch::environment(sys, launch::is_ssh(program), std::env::vars_os()));
+        command.envs(launch::environment(launch::is_ssh(program), std::env::vars_os(), launch::session_environment));
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         isolate(&mut command);
         let mut child = command.spawn().map_err(failed)?;

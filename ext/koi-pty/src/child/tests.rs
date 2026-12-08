@@ -137,7 +137,7 @@ fn environment_of(name: &str) -> (Vec<String>, Vec<String>) {
 
 /// The session's variables the test process has.
 fn session() -> Vec<String> {
-    ["USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK"].iter().filter(|name| std::env::var_os(name).is_some()).map(ToString::to_string).collect()
+    ["SHELL", "SSH_AUTH_SOCK"].iter().filter(|name| std::env::var_os(name).is_some()).map(ToString::to_string).collect()
 }
 
 fn has(env: &[String], name: &str) -> bool {
@@ -155,6 +155,9 @@ fn only_ssh_and_the_login_shell_get_the_session() {
         let shell = other_terminal.iter().find_map(|line| line.strip_prefix("SHELL="));
         assert!(if name == "SHELL" { shell == Some("/bin/sh") } else { !has(&other_terminal, &name) }, "another program got {name}");
     }
-    // What every child gets, both.
+    // What every child gets, both: the rest of Koi's environment, such as the user and the graphical session.
+    for name in ["USER", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "DISPLAY", "XDG_RUNTIME_DIR"].into_iter().filter(|name| std::env::var_os(name).is_some()) {
+        assert!(has(&other_piped, name) && has(&other_terminal, name), "another program lacks {name}");
+    }
     assert!(has(&ssh_piped, "PATH") && has(&other_piped, "PATH") && has(&other_terminal, "PATH"));
 }
