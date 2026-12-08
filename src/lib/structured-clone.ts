@@ -1,8 +1,11 @@
+import structuredClone from "@ungap/structured-clone";
+
 /**
- * nsh does not provide `structuredClone`, which the AI SDK (`readUIMessageStream`) and the ACP SDK clone with. What they
- * clone is JSON, so a JSON round trip is the clone. Where one is already provided, it stays.
+ * nsh does not provide `structuredClone` (and will not: longbridge/nsh#5060), which the AI SDK (`readUIMessageStream`) and
+ * the ACP SDK clone with. `@ungap/structured-clone` follows the spec (`Date`, `Map`, `Set`, typed arrays, cycles). Where
+ * one is already provided, it stays.
  */
 export function provideStructuredClone() {
   if (Reflect.has(globalThis, "structuredClone")) return;
-  Reflect.set(globalThis, "structuredClone", <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value))));
+  Reflect.set(globalThis, "structuredClone", structuredClone);
 }
