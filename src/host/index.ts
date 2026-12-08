@@ -110,7 +110,9 @@ export type Actions = {
   slashCommands(agent: Agent, workspace: string): Promise<SlashCommand[]>;
 };
 
-export type Host = Actions & {
+export type Host = Omit<Actions, "changes"> & {
+  /** Cancels a superseded inspection where the host or transport supports it. */
+  changes(workspace: string, signal?: AbortSignal): Promise<Changes>;
   scopedHarnessOptions?: true;
   /** Which machine it is, whatever it is called: what this device keys what it keeps of the host by. */
   id: string;
@@ -185,7 +187,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     if (session) system.filesChanged(session.workspace);
   });
 
-  const actions: Actions = {
+  const actions: Pick<Host, keyof Actions> = {
     folders: (path, hidden) => folders(sandbox, path, hidden),
     async addWorkspace(path) {
       await workspaces.loaded;
@@ -282,7 +284,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     },
     health: catalog.health,
     readFile: (path) => readFileContent(sandbox, path),
-    changes: (workspace) => workspaceChanges(system, workspace),
+    changes: (workspace, signal) => workspaceChanges(system, workspace, signal),
     openTerminal: shells.open,
     async writeTerminal(id, data) {
       shells.write(id, data);

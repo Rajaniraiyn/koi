@@ -65,58 +65,82 @@ const diffArgs = [
   "-c", "core.quotePath=false",
   "diff", "--relative", "--find-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/",
 ];
-const untrackedLimits = { files: 300, bytes: 256 * 1024 };
+const untrackedLimits = { files: 300, bytes: 256 * 1024, concurrent: 8 };
 
 const gitLimits = { bytes: 8 * 1024 * 1024, timeoutMs: 20_000 };
 
 type GitResult = { code: number; stdout: string; stderr: string };
 
 /** Runs git in `workspace`, from the machine's home folder (a sandbox runs programs only where the app may write). */
-async function git({ sandbox, home }: Pick<System, "sandbox" | "home">, workspace: string, args: string[]): Promise<GitResult> {
+async function git({ sandbox, home }: Pick<System, "sandbox" | "home">, workspace: string, args: string[], signal?: AbortSignal): Promise<GitResult> {
+  signal?.throwIfAborted();
   const missing = new Error("Git isn't installed on this machine");
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), gitLimits.timeoutMs);
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => controller.abort(), gitLimits.timeoutMs);
   try {
-    const result = await sandbox
-      .run({ command: joinCommand(["git", "-C", workspace, ...args]), workingDirectory: home, abortSignal: timeout.signal, maxOutputLength: gitLimits.bytes })
-      .then(undefined, (error: unknown) => {
-        // A local sandbox cannot start a program that is not there; a remote shell answers 127 (below).
-        throw typeof error === "object" && error && "code" in error && error.code === "ENOENT" ? missing : error;
-      });
-    if (timeout.signal.aborted) throw new Error("Git took too long");
+    const result = await sandbox.run({
+      command: joinCommand(["git", "-C", workspace, ...args]), workingDirectory: home, abortSignal: controller.signal, maxOutputLength: gitLimits.bytes,
+    });
+    signal?.throwIfAborted();
+    if (controller.signal.aborted) throw new Error("Git took too long");
     if (result.exitCode === 127) throw missing;
     if ((result.stdoutLength ?? result.stdout.length) > gitLimits.bytes) throw new Error("The changes are too large to show");
     return { code: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+  } catch (error) {
+    signal?.throwIfAborted();
+    // A local sandbox cannot start a program that is not there; a remote shell answers 127 (above).
+    throw typeof error === "object" && error && "code" in error && error.code === "ENOENT" ? missing : error;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
-export async function workspaceChanges(system: Pick<System, "sandbox" | "home">, workspace: string): Promise<Changes> {
-  const inside = await git(system, workspace, ["rev-parse", "--is-inside-work-tree"]);
+export async function workspaceChanges(system: Pick<System, "sandbox" | "home">, workspace: string, signal?: AbortSignal): Promise<Changes> {
+  const inside = await git(system, workspace, ["rev-parse", "--is-inside-work-tree"], signal);
   if (inside.code !== 0 || inside.stdout.trim() !== "true") return { repo: false };
-  const head = await git(system, workspace, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+  const head = await git(system, workspace, ["rev-parse", "--verify", "--quiet", "HEAD"], signal);
   const [tracked, untracked] = await Promise.all([
-    git(system, workspace, [...diffArgs, head.code === 0 ? "HEAD" : emptyTree]),
-    git(system, workspace, ["ls-files", "--others", "--exclude-standard", "-z"]),
+    git(system, workspace, [...diffArgs, head.code === 0 ? "HEAD" : emptyTree], signal),
+    git(system, workspace, ["ls-files", "--others", "--exclude-standard", "-z"], signal),
   ]);
   if (tracked.code !== 0) throw new Error(tracked.stderr.trim() || "git diff failed");
   // `-z` ends every path with a NUL, so the last split piece is empty.
   const paths = untracked.code === 0 ? untracked.stdout.split("\0").slice(0, -1).filter((path) => path && !path.endsWith("/")) : [];
   const shown = paths.slice(0, untrackedLimits.files);
-  const added = await Promise.all(shown.map((path) => untrackedPatch(system.sandbox, workspace, path)));
+  // Each file can cost two filesystem requests (or SSH channels). Keep the work bounded and write results in Git order.
+  const added: string[] = new Array(shown.length);
+  let next = 0;
+  const worker = async () => {
+    try {
+      while (next < shown.length) {
+        const index = next++;
+        added[index] = await untrackedPatch(system.sandbox, workspace, shown[index], signal);
+      }
+    } catch (error) {
+      next = shown.length;
+      throw error;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(shown.length, untrackedLimits.concurrent) }, worker));
+  signal?.throwIfAborted();
   const patch = tracked.stdout + added.join("");
   return { repo: true, patch, files: patchFiles(patch), omitted: paths.length - shown.length || undefined };
 }
 
 /** An untracked file as `git diff` shows a new one: every line added, or binary (too large to show is said so too). */
-async function untrackedPatch(sandbox: SandboxSession, workspace: string, path: string) {
+async function untrackedPatch(sandbox: SandboxSession, workspace: string, path: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const header = `diff --git a/${path} b/${path}\nnew file mode 100644\n`;
   const binary = `${header}Binary files /dev/null and b/${path} differ\n`;
   const file = `${workspace}/${path}`;
   const info = await sandbox.stat({ path: file });
+  signal?.throwIfAborted();
   if (info && info.size > untrackedLimits.bytes) return binary;
   const bytes = (await sandbox.readBinaryFile({ path: file })) ?? new Uint8Array();
+  signal?.throwIfAborted();
   if (isBinary(bytes)) return binary;
   const text = new TextDecoder().decode(bytes);
   if (!text) return header;

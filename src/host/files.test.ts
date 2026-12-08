@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { type Answer, fakeSystem, type Script } from "./testing";
 import { fileLimits, imageType, patchFiles, readFileContent, workspaceChanges } from "./files";
+import { deferred } from "../lib/deferred";
 import { isWithin } from "../lib/path";
 import { folders } from "./workspaces";
 
@@ -118,6 +119,120 @@ test("changes are git's diff against HEAD, run from the home folder, with the un
   expect(changes.repo && changes.patch).toContain("+two\n\\ No newline at end of file\n");
   expect(ran.every(({ argv, cwd }) => argv.slice(0, 3).join(" ") === "git -C /w" && cwd === system.home)).toBe(true);
   expect(ran.find(({ argv }) => argv.includes("diff"))?.argv.at(-1)).toBe("HEAD");
+});
+
+test("changes inspect at most eight untracked files at once and keep Git order and limits", async () => {
+  const paths = Array.from({ length: 301 }, (_, i) => `file-${i}.txt`);
+  const large = `/w/${paths[0]}`;
+  const { system } = fakeSystem({
+    files: Object.fromEntries(paths.map((path) => [`/w/${path}`, path === paths[0] ? new Uint8Array(256 * 1024 + 1) : path])),
+    script: gitScript({ untracked: { stdout: paths.join("\0") + "\0" } }),
+  });
+  const firstStat = deferred<void>();
+  const allowStat = deferred<void>();
+  const secondRead = deferred<void>();
+  const { stat, readBinaryFile } = system.sandbox;
+  let active = 0;
+  let peak = 0;
+  const read: string[] = [];
+  const changes = workspaceChanges({
+    ...system,
+    sandbox: {
+      ...system.sandbox,
+      async stat(options) {
+        peak = Math.max(++active, peak);
+        firstStat.resolve();
+        await allowStat.promise;
+        try {
+          // Deliberately complete the first file after a later one.
+          if (options.path === large) await secondRead.promise;
+          return await stat(options);
+        } finally {
+          active--;
+        }
+      },
+      async readBinaryFile(options) {
+        peak = Math.max(++active, peak);
+        try {
+          read.push(options.path);
+          return await readBinaryFile(options);
+        } finally {
+          active--;
+          secondRead.resolve();
+        }
+      },
+    },
+  }, "/w");
+  await firstStat.promise;
+  allowStat.resolve();
+  const result = await changes;
+  expect(peak).toBe(8);
+  expect(result.repo && result.files.map(({ path }) => path)).toEqual(paths.slice(0, 300));
+  expect(result.repo && result.omitted).toBe(1);
+  expect(result.repo && result.files[0].binary).toBe(true);
+  expect(read.length).toBe(299);
+  expect(read).not.toContain(large);
+  expect(read).not.toContain(`/w/${paths[300]}`);
+});
+
+test("superseded changes stop their Git command and skip further commands", async () => {
+  const { system } = fakeSystem();
+  const started = deferred<AbortSignal>();
+  const controller = new AbortController();
+  let commands = 0;
+  const source = {
+    ...system,
+    sandbox: {
+      ...system.sandbox,
+      run({ abortSignal }: Parameters<typeof system.sandbox.run>[0]) {
+        commands++;
+        return new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
+          if (!abortSignal) throw new Error("Git is missing an abort signal");
+          abortSignal.addEventListener("abort", () => resolve({ exitCode: 1, stdout: "", stderr: "" }), { once: true });
+          started.resolve(abortSignal);
+        });
+      },
+    },
+  };
+  const changes = workspaceChanges(source, "/w", controller.signal);
+  const gitSignal = await started.promise;
+  controller.abort(new Error("Superseded"));
+  await expect(changes).rejects.toThrow("Superseded");
+  await expect(workspaceChanges(source, "/w", controller.signal)).rejects.toThrow("Superseded");
+  expect(gitSignal.aborted).toBe(true);
+  expect(commands).toBe(1);
+});
+
+test("superseded changes stop scheduling untracked reads", async () => {
+  const paths = Array.from({ length: 20 }, (_, i) => `file-${i}.txt`);
+  const { system } = fakeSystem({ script: gitScript({ untracked: { stdout: paths.join("\0") + "\0" } }) });
+  const firstStat = deferred<void>();
+  const allowStat = deferred<void>();
+  const controller = new AbortController();
+  let stats = 0;
+  let reads = 0;
+  const changes = workspaceChanges({
+    ...system,
+    sandbox: {
+      ...system.sandbox,
+      async stat() {
+        stats++;
+        firstStat.resolve();
+        await allowStat.promise;
+        return { type: "file", size: 1 };
+      },
+      async readBinaryFile() {
+        reads++;
+        return new Uint8Array([97]);
+      },
+    },
+  }, "/w", controller.signal);
+  await firstStat.promise;
+  controller.abort(new Error("Superseded"));
+  allowStat.resolve();
+  await expect(changes).rejects.toThrow("Superseded");
+  expect(stats).toBe(8);
+  expect(reads).toBe(0);
 });
 
 test("a repository with no commit compares with the empty tree; a folder that is no repository has no changes", async () => {

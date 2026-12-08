@@ -25,9 +25,15 @@ export function sshSandbox(link: SshLink, home: string) {
   function spawn(options: SpawnWithoutStdin): Promise<SandboxProcess>;
   function spawn(options: SpawnOptions): Promise<SandboxProcess | WritableProcess>;
   async function spawn({ command, workingDirectory, env, stdin, abortSignal }: SpawnOptions): Promise<SandboxProcess | WritableProcess> {
+    abortSignal?.throwIfAborted();
     const child = await link.exec(["sh", "-c", script(stdin ? command : tiedToChannel(command), { env })], { cwd: at(workingDirectory ?? home) });
     const process = sandboxProcess(child);
-    abortSignal?.addEventListener("abort", () => void process.kill(), { once: true });
+    if (abortSignal?.aborted) void process.kill();
+    else if (abortSignal) {
+      const kill = () => void process.kill();
+      abortSignal.addEventListener("abort", kill, { once: true });
+      child.onExit(() => abortSignal.removeEventListener("abort", kill));
+    }
     if (!stdin) return process;
     const input = new TextDecoderStream();
     input.readable.pipeTo(new WritableStream({ write: (text) => child.write(text), close: () => child.end() }));

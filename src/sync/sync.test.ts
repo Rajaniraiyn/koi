@@ -5,6 +5,7 @@ import { defineHarness, finishTurn, noHostTools, startTurn } from "../harness/de
 import { slowHarnesses } from "../harness/echo";
 import { createHost, type SessionInfo } from "../host";
 import type { AgentMessage } from "../host/messages";
+import { deferred } from "../lib/deferred";
 import { type Admit, type Channel, connect, serve } from ".";
 import { echoHarnesses, failingOnce, until } from "./testing";
 import { loopback } from "./loopback";
@@ -38,6 +39,39 @@ test("a paired device drives a host's session and mirrors its chat", async () =>
   else throw new Error(`expected a finished tool-bash part, got ${bash?.type}`);
   // The host's own view is the same chat.
   expect(JSON.stringify(host.chat(id).messages)).toBe(JSON.stringify(chat.messages));
+});
+
+test("a mirror cancels a superseded Changes reply and sends only the workspace to its host", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const [here, there] = loopback();
+  const started = deferred<void>();
+  const finish = deferred<void>();
+  const received: unknown[][] = [];
+  serve({
+    ...host,
+    async changes(...args) {
+      received.push(args);
+      if (received.length === 1) {
+        started.resolve();
+        await finish.promise;
+      }
+      return { repo: false };
+    },
+  }, here, admit);
+
+  const remote = await connect(there, "424242");
+  try {
+    const controller = new AbortController();
+    const superseded = remote.changes("/work", controller.signal);
+    await started.promise;
+    controller.abort();
+    await expect(superseded).rejects.toThrow("Call cancelled");
+    expect(await remote.changes("/work")).toEqual({ repo: false });
+    expect(received).toEqual([["/work"], ["/work"]]);
+  } finally {
+    finish.resolve();
+    remote.close();
+  }
 });
 
 test("a device without the pairing code is refused", async () => {

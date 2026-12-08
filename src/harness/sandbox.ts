@@ -29,6 +29,7 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
   function spawn(options: SpawnWithoutStdin): Promise<SandboxProcess>;
   function spawn(options: SpawnOptions): Promise<SandboxProcess | WritableProcess>;
   async function spawn({ command, workingDirectory, stdin, abortSignal }: SpawnOptions): Promise<SandboxProcess | WritableProcess> {
+    abortSignal?.throwIfAborted();
     const [program, ...args] = splitCommand(command);
     // Started a job later, owned by no view, so a shared server (Codex's app-server) outlives the first one.
     const child = await spawnChild(program, args, at(workingDirectory ?? workDir));
@@ -48,7 +49,11 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
       });
     };
     const kill = async () => void (exited || child.kill());
-    abortSignal?.addEventListener("abort", kill, { once: true });
+    if (abortSignal?.aborted) void kill();
+    else if (abortSignal && !exited) {
+      abortSignal.addEventListener("abort", kill, { once: true });
+      void exit.then(() => abortSignal.removeEventListener("abort", kill));
+    }
     const process: SandboxProcess = { stdout: output("stdout"), stderr: output("stderr"), wait: () => exit, kill };
     if (!stdin) return process;
     const input = new TextDecoderStream();

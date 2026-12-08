@@ -19,7 +19,7 @@ export const queries = defineQueries({
   /** A file's content, read again for each new reader. */
   file: query((_, host: Host, path: string) => host.readFile(path)),
   /** `workspace`'s uncommitted changes. */
-  changes: query((_, host: Host, workspace: string) => host.changes(workspace)),
+  changes: query(({ signal }, host: Host, workspace: string) => host.changes(workspace, signal)),
   /** Per-session totals fetched only while the usage dialog is open. */
   usage: query(async (_, host: Host, session: string) => host.usage?.(session), { keepFor: 0 }),
   usageOverview: query(async (_, host: Host, fromDay: number, toDay: number, harness: string, model: string) =>

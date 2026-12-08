@@ -265,6 +265,11 @@ export async function connect(channel: Channel, secret: string, options: { retry
 
   return {
     ...methods<Actions>(actionNames, request),
+    async changes(workspace, signal) {
+      signal?.throwIfAborted();
+      await ready();
+      return current.call("changes", [workspace], signal);
+    },
     get scopedHarnessOptions() { return scopedHarnessOptions; },
     id: hello.id,
     name: hello.name,
