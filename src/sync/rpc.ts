@@ -36,7 +36,7 @@ function decode<E>(text: string): Decoded<E> | undefined {
 
 /**
  * Answers `channel`'s calls with the `handlers` that `names` lists. `guard` may refuse a call by throwing; `failed`
- * hears of a failed call after its reply is sent. Returns the function that sends an event; a failed send loses only that event.
+ * hears of a failed call after its reply is sent. The returned event writer reports whether the channel accepted the write.
  */
 export function answer<C extends Calls, E>(
   channel: Channel,
@@ -73,7 +73,7 @@ export function answer<C extends Calls, E>(
     if (!sent) channel.close(); // The peer is waiting for this reply.
     else if (response.error !== undefined) failed?.(name);
   });
-  return (event: E) => void send(event);
+  return (event: E) => send(event);
 }
 
 /**

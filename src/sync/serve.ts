@@ -25,6 +25,12 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
   const following = new Map<string, FollowedChat>();
   const terminals = new Map<string, () => void>();
   let paired = false;
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    channel.close();
+  };
   const unfollow = (session: string) => {
     const entry = following.get(session);
     if (!entry) return;
@@ -43,6 +49,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
       const token = admit(secret, local);
       if (!token) throw new Error(refusal);
       await host.ready;
+      if (closed) throw new Error("The connection is closed");
       paired = true;
       stops.add(
         host.observe((event) => {
@@ -115,26 +122,43 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
 
   const tell = answer<Remote, Event>(channel, remote, remoteNames, {
     guard: (name) => {
+      if (closed) throw new Error("The connection is closed");
       if (!paired && name !== "hello") throw new Error("Not paired");
     },
     // A refused device is dropped.
-    failed: (name) => name === "hello" && channel.close(),
+    failed: (name) => name === "hello" && close(),
   });
 
   async function forward(entry: FollowedChat, reader: ReadableStreamDefaultReader<AgentChunk>, requestId: string) {
     let sequence = 0;
+    let sent = true;
     try {
-      for (let next; !(next = await reader.read()).done; ) tell({ event: "stream", type: "chunk", requestId, sequence: sequence++, chunk: next.value });
+      for (let next; !closed && !(next = await reader.read()).done; ) {
+        if (closed || entry.reader !== reader) break;
+        const writing = tell({ event: "stream", type: "chunk", requestId, sequence: sequence++, chunk: next.value });
+        sent = typeof writing === "boolean" ? writing : await writing;
+        if (!sent) {
+          // A missing frame can leave a peer waiting indefinitely for the remainder of this turn.
+          if (entry.reader === reader) close();
+          break;
+        }
+      }
     } catch {
       // The host may discard a reader when the underlying turn or connection closes.
     } finally {
-      if (entry.reader === reader) entry.reader = undefined;
+      const current = entry.reader === reader;
+      if (current) entry.reader = undefined;
+      if (!sent || closed) await reader.cancel().catch(() => {});
       reader.releaseLock();
-      tell({ event: "stream", type: "end", requestId });
+      if (sent && !closed) {
+        const writing = tell({ event: "stream", type: "end", requestId });
+        if (!(typeof writing === "boolean" ? writing : await writing) && current && entry.request === requestId) close();
+      }
     }
   }
 
   channel.onClose(() => {
+    closed = true;
     stops.forEach((stop) => stop());
     stops.clear();
     following.forEach((_, session) => unfollow(session));
