@@ -151,6 +151,10 @@ test("a confirmed harness change keeps the transcript and gives the next runtime
   await remote.send(id, "another turn");
   await until(() => words(chat.messages) === "echo: another turn");
   await remote.approve(id, "a", false);
+  await until(() => chat.status === "ready");
+  await remote.send(id, "/rename Renamed by the new agent");
+  await until(() => remote.sessions().find((session) => session.id === id)?.title === "Renamed by the new agent");
+  await remote.approve(id, "a", false);
 });
 
 test("paired devices discover native harness controls and can override them for a session", async () => {

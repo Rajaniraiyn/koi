@@ -95,6 +95,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
           return preparePrompt((handoff ? input : undefined) ?? promptOf(prompt), hooks.attachments);
         },
         onFinish: (opened) => {
+          if (handoff) stopTitle = opened?.observeTitle(hooks.onTitle);
           handoff = false;
           hooks.onAuthentication?.();
           const state = opened?.resumeState?.();
