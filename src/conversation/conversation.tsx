@@ -61,14 +61,14 @@ const between = 32;
 const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((text, index) => text === b[index]);
 const sameMessages = (a: readonly AgentMessage[], b: readonly AgentMessage[]) => a.length === b.length && a.every((message, index) => message === b[index]);
 
+type HistoryScope = { host: Host; id: string; before: number };
+
 export function Conversation(props: { host: Host; id: string }) {
   useChatLease(() => props.host, () => props.id);
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
   const earlier = signal<{ messages: AgentMessage[]; before?: number }>();
   const indexed = signal<{ prompts: { id: string; recall: RecallPrompt }[]; before?: number }>();
-  const loadingEarlier = signal(false);
-  const earlierError = signal<string>();
   const recentBefore = () => props.host.historyBefore?.(props.id);
   const beforeEarlier = () => {
     const loaded = earlier();
@@ -76,35 +76,59 @@ export function Conversation(props: { host: Host; id: string }) {
   };
   // A paired host's recent window can move forward when a turn starts. Keep any already-viewed
   // older pages continuous across overlapping windows and reset them if reconnect skips a gap.
-  let previous: { messages: AgentMessage[]; before?: number } | undefined;
+  let previous: { host: Host; id: string; messages: AgentMessage[]; before?: number } | undefined;
   effect(() => {
-    const next = { messages: messages(), before: recentBefore() };
+    const next = { host: props.host, id: props.id, messages: messages(), before: recentBefore() };
     const was = previous;
     previous = next;
-    if (was && was.before !== next.before) indexed.set(undefined);
+    if (!was) return;
+    if (was.host !== next.host || was.id !== next.id) {
+      earlier.set(undefined);
+      indexed.set(undefined);
+      return;
+    }
+    if (was.before === next.before) return;
+    indexed.set(undefined);
     const loaded = untracked(earlier);
-    if (!loaded || !was || was.before === next.before) return;
+    if (!loaded) return;
     const overlap = was.messages.findIndex((message) => message.id === next.messages[0]?.id);
     if (overlap < 0 || next.before === undefined) earlier.set(undefined);
     else if (overlap > 0) earlier.set({ ...loaded, messages: [...loaded.messages, ...was.messages.slice(0, overlap)] });
   });
+  // An overlapping mirror window can advance without changing the cursor of an already loaded page.
+  function scopeBefore(readBefore: () => number | undefined) {
+    const cursor = computed(readBefore);
+    return computed<HistoryScope | undefined>(() => {
+      const before = cursor();
+      if (before !== undefined) return { host: props.host, id: props.id, before };
+    });
+  }
+  const pageScope = scopeBefore(beforeEarlier);
+  const pageRead = signal<{ scope: HistoryScope; error?: string }>();
+  const activeRead = () => {
+    const read = pageRead();
+    return read?.scope === pageScope() ? read : undefined;
+  };
+  const loadingEarlier = () => {
+    const read = activeRead();
+    return !!read && read.error === undefined;
+  };
+  const earlierError = () => activeRead()?.error;
   let disposed = false;
   cleanup(() => { disposed = true; });
   async function loadEarlier() {
-    const before = beforeEarlier();
-    const host = props.host;
-    const id = props.id;
-    if (before === undefined || !host.history || loadingEarlier()) return;
-    loadingEarlier.set(true);
-    earlierError.set(undefined);
+    const scope = pageScope();
+    if (!scope || !scope.host.history || loadingEarlier()) return;
+    const read = { scope };
+    const current = () => !disposed && pageRead() === read && pageScope() === scope;
+    pageRead.set(read);
     try {
-      const page = await host.history(id, before);
-      if (disposed || props.host !== host || props.id !== id || beforeEarlier() !== before) return;
-      earlier.set({ messages: [...page.messages, ...(earlier()?.messages ?? [])], before: page.before });
+      const page = await scope.host.history(scope.id, scope.before);
+      if (current()) earlier.set({ messages: [...page.messages, ...(earlier()?.messages ?? [])], before: page.before });
     } catch (error) {
-      if (!disposed) earlierError.set(messageOf(error));
+      if (current()) pageRead.set({ scope, error: messageOf(error) });
     } finally {
-      if (!disposed) loadingEarlier.set(false);
+      if (!disposed && pageRead() === read) pageRead.set(undefined);
     }
   }
   // Keep fetched pages in the viewport only. The live SDK chat sees its own recent messages.
@@ -130,23 +154,31 @@ export function Conversation(props: { host: Host; id: string }) {
   const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
   const heads = computed(() => turns().map(({ messages }) => messages[0]), { equals: sameMessages });
   const prompts = computed(() => heads().map(textOf), { equals: sameStrings });
-  let readingPrompts: Promise<void> | undefined;
   const promptBefore = () => {
     const window = beforeEarlier();
     const page = indexed();
     if (window === undefined || (page && page.before === undefined)) return;
     return page?.before === undefined ? window : Math.min(window, page.before);
   };
+  const promptScope = scopeBefore(promptBefore);
+  let readingPrompts: { scope: HistoryScope; promise: Promise<void> } | undefined;
   function loadEarlierPrompts() {
-    const host = props.host;
-    const id = props.id;
-    const before = promptBefore();
-    if (!host.prompts || !host.prompt || before === undefined) return Promise.resolve();
-    return readingPrompts ??= host.prompts(id, before).then((page) => {
-      if (disposed || props.host !== host || props.id !== id || promptBefore() !== before) return;
-      const prompts = [...page.rows].reverse().map(({ id: message }) => ({ id: message, recall: { text: () => host.prompt!(id, message) } }));
+    const scope = promptScope();
+    if (!scope) return Promise.resolve();
+    const { host, id, before } = scope;
+    const prompt = host.prompt;
+    if (!host.prompts || !prompt) return Promise.resolve();
+    if (readingPrompts?.scope === scope) return readingPrompts.promise;
+    const promise = host.prompts(id, before).then((page) => {
+      if (disposed || readingPrompts !== read || promptScope() !== scope) return;
+      const prompts = [...page.rows].reverse().map(({ id: message }) => ({ id: message, recall: { text: () => prompt.call(host, id, message) } }));
       indexed.set({ prompts: [...prompts, ...(indexed()?.prompts ?? [])], before: page.before });
-    }).finally(() => { readingPrompts = undefined; });
+    }).finally(() => {
+      if (readingPrompts === read) readingPrompts = undefined;
+    });
+    const read = { scope, promise };
+    readingPrompts = read;
+    return promise;
   }
   const history = computed<RecallPrompt[]>(() => {
     const users = heads().filter((message) => message.role === "user");
@@ -343,7 +375,7 @@ export function Conversation(props: { host: Host; id: string }) {
             busy={busy()}
             disabled={sender.blocked()}
             history={history()}
-            loadEarlierPrompts={props.host.prompts && props.host.prompt && promptBefore() !== undefined ? loadEarlierPrompts : undefined}
+            loadEarlierPrompts={props.host.prompts && props.host.prompt && promptScope() ? loadEarlierPrompts : undefined}
             model={{ catalog: catalog(), agent: agent(), model: info()?.model, lockedAgent: busy() ? agent() : undefined, onChange: choose, agentIssues: catalog.picker(), loadModels: catalog.load }}
             effort={agents[agent()].harness.supportsEffort ? {
               value: info()?.effort ?? "provider-default",
