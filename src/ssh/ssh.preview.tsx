@@ -55,6 +55,9 @@ const scenarios: Record<string, () => Promise<void>> = {
     const sandbox = sshSandbox(link, farHome);
     const run = await sandbox.run({ command: `printf '%s|' "$KOI_X" "$PWD"`, env: { KOI_X: "x y $z" }, workingDirectory: "/" });
     say(`run ${run.exitCode} ${run.stdout}`);
+    const command = "printf 'é1\\n222\\n'; printf '🙂ab\\nc\\n' >&2; exit 7";
+    say(`capped ${JSON.stringify(await sandbox.run({ command, maxOutputLength: 3 }))}`);
+    say(`uncapped ${JSON.stringify(await sandbox.run({ command }))}`);
     link.close();
   },
 

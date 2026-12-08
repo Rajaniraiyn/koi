@@ -70,6 +70,10 @@ test("arguments survive the remote shell: quotes, $, newlines, globs, unicode, s
   expect(lines).toContain("cwd /tmp");
   // Output arrives a line at a time, each with its `\n`, as from the local sandbox.
   expect(lines).toContain("run 0 x y $z|/|\n");
+  expect(JSON.parse(line(lines, "capped") ?? "null")).toEqual({
+    exitCode: 7, stdout: "é1\n", stderr: "🙂a", stdoutLength: 7, stderrLength: 7,
+  });
+  expect(JSON.parse(line(lines, "uncapped") ?? "null")).toEqual({ exitCode: 7, stdout: "é1\n222\n", stderr: "🙂ab\nc\n" });
   expect(lines).toContain("done");
 });
 

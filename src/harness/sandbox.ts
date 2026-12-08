@@ -81,12 +81,16 @@ export function createNshSandbox({ workDir }: { workDir: string }) {
     deleteFile: ({ path }) => fs.unlink(at(path)).then(() => true, () => false),
     spawn,
     async run({ maxOutputLength, ...options }) {
-      const child = await spawn(options);
-      const [stdout, stderr, { exitCode }] = await Promise.all([collect(child.stdout, maxOutputLength), collect(child.stderr, maxOutputLength), child.wait()]);
-      if (maxOutputLength === undefined) return { exitCode, stdout: stdout.text, stderr: stderr.text };
-      return { exitCode, stdout: stdout.text, stderr: stderr.text, stdoutLength: stdout.length, stderrLength: stderr.length };
+      return collectProcessOutput(await spawn(options), maxOutputLength);
     },
   } satisfies SandboxSession;
+}
+
+/** Drains both streams while the process runs, optionally retaining only a prefix of each. */
+export async function collectProcessOutput(child: SandboxProcess, maxOutputLength?: number) {
+  const [stdout, stderr, { exitCode }] = await Promise.all([collect(child.stdout, maxOutputLength), collect(child.stderr, maxOutputLength), child.wait()]);
+  if (maxOutputLength === undefined) return { exitCode, stdout: stdout.text, stderr: stderr.text };
+  return { exitCode, stdout: stdout.text, stderr: stderr.text, stdoutLength: stdout.length, stderrLength: stderr.length };
 }
 
 /** A process's output as text, the first `max` UTF-16 units of it (all, with none); the rest is read and dropped, and `length` is all of it. */
