@@ -5,9 +5,10 @@
 // - Messages are published at most once per `streamThrottle` while a reply streams (`publisher`).
 // - What waits is published before anything that ends or starts a stretch of streaming, so a turn never ends short of its last words.
 // - A view that throws while it updates is logged (`isolated`), never breaking the turn it streams.
-import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport } from "ai";
+import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport, readUIMessageStream } from "ai";
 import { signal } from "nsh";
-import { type AgentMessage, dataSchemas, metadataSchema } from "./messages";
+import { provideStructuredClone } from "../lib/structured-clone";
+import { type AgentChunk, type AgentMessage, dataSchemas, metadataSchema, subagentRun } from "./messages";
 
 /** Ms a streaming reply's changes wait at most before its views see them (the AI SDK React binding's `experimental_throttle`). */
 const streamThrottle = 50;
@@ -102,6 +103,9 @@ function signalState(changed: () => void, throttle: number): ChatState<AgentMess
 }
 
 export class Chat extends AbstractChat<AgentMessage> {
+  /** Patches apply one at a time, in the order they came. */
+  private patching: Promise<unknown> = Promise.resolve();
+
   constructor(id: string, transport: ChatTransport<AgentMessage>, changed: () => void = () => {}, throttle = streamThrottle) {
     super({ id, transport, state: signalState(changed, throttle), messageMetadataSchema: metadataSchema, dataPartSchemas: dataSchemas });
   }
@@ -110,6 +114,32 @@ export class Chat extends AbstractChat<AgentMessage> {
     this.state.messages = messages;
     this.state.error = error;
     this.state.status = error ? "error" : "ready";
+  }
+
+  /**
+   * Applies `chunks` to the reply that holds the subagent run `run`, which outlived the turn that wrote that reply: its
+   * steps and records go on it as if the stream had gone on. Resolves with the reply as patched; none when no reply holds the run.
+   */
+  patch(run: string, chunks: AgentChunk[]) {
+    const patched = this.patching.then(async () => {
+      provideStructuredClone();
+      const found = subagentRun(this.state.messages, run)?.message;
+      if (!found) return undefined;
+      const stream = new ReadableStream<AgentChunk>({ start: (controller) => (chunks.forEach((chunk) => controller.enqueue(chunk)), controller.close()) });
+      let message: AgentMessage | undefined;
+      for await (const next of readUIMessageStream<AgentMessage>({ message: this.state.snapshot(found), stream })) message = next;
+      return message && this.replace(message);
+    });
+    this.patching = patched.catch(() => {});
+    return patched;
+  }
+
+  /** Puts `message` in place of the reply with its id, if the chat has it; the reply as it is now. */
+  replace(message: AgentMessage) {
+    const index = this.state.messages.findLastIndex(({ id }) => id === message.id);
+    if (index < 0) return undefined;
+    this.state.replaceMessage(index, message);
+    return this.state.messages[index];
   }
 }
 

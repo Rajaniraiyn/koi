@@ -6,15 +6,16 @@ import { type ChatTransport, generateId, type Tool, type ToolSet } from "ai";
 import { createToolModelOutput } from "ai/internal";
 import { executeTool, isExecutableTool, type ToolResultOutput } from "@ai-sdk/provider-utils";
 import { approvalOf, type Approval } from "../harness/approval";
-import { type ApprovalDecision, type Harness, HarnessSignInError, isSubagentEvent, type PromptControl, type PromptTurnOptions, type Session } from "../harness/define";
+import { type ApprovalDecision, type Harness, HarnessSignInError, isSubagentEvent, nestedParent, type PromptControl, type PromptTurnOptions, type Session, type Unprompted } from "../harness/define";
 import type { NativeOption } from "../harness/settings";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 import { handoffPrompt, promptFile } from "./history";
 import type { sessionAttachments } from "./attachments";
-import { finishOf, harnessChunks, known, repairOrder, subagentRuns } from "./chunks";
+import { type EndedRun, finishOf, harnessChunks, known, outsideSteps, repairOrder, subagentRuns, type Writer } from "./chunks";
 import { toolDisplayValue, toolSpecs, toolValue } from "./tools";
-import type { AgentChunk, AgentMessage, AgentMetadata } from "./messages";
+import type { AgentChunk, AgentMessage, AgentMetadata, Wake } from "./messages";
+import { wakeFor, wakePrompt, wakeWith } from "./wake";
 
 type TurnSettings = Pick<AgentMetadata, "model" | "permissionMode"> & Pick<PromptTurnOptions, "effort" | "options"> & { harnessId?: string; optionRevision?: number };
 type OptionContext = { requestedModel?: string; nativeModel?: string; optionRevision?: number };
@@ -23,9 +24,17 @@ type SessionHooks = {
   tools?: ToolSet;
   attachments?: ReturnType<typeof sessionAttachments>;
   settings(): TurnSettings;
+  /** Whether the session has nothing running and nothing queued: no turn, and no prompt about to start one. */
+  idle?(): boolean;
   onTitle(title: string): void;
   onOptions?(options: NativeOption[], context: OptionContext): void;
   onTurn(): void;
+  /** The agent started a turn nobody prompted: the chat follows it (`reconnectToStream`). */
+  onUnprompted?(): void;
+  /** Chunks for the reply that holds the subagent run `run`, which outlived its turn: patch them in. */
+  onRun?(run: string, chunks: AgentChunk[]): void;
+  /** Whether a subagent run is going on in the background (told when it changes). */
+  onBackground?(live: boolean): void;
   beforeSend?(): Promise<void>;
   olderHistory?(signal: AbortSignal): AsyncIterable<readonly AgentMessage[]>;
   onResumeState?(state: NonNullable<HarnessV1StartOptions["resumeFrom"]>): void;
@@ -42,11 +51,50 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   let stopOptions: (() => void) | undefined;
   let requestedOptions: Omit<OptionContext, "nativeModel"> = {};
   let stopTitle: (() => void) | undefined;
+  let stopUnprompted: (() => void) | undefined;
+  /** The turn the agent started by itself, for the chat to follow (`reconnectToStream`). */
+  let followed: ReadableStream<AgentChunk> | undefined;
   let idleRelease: ReturnType<typeof setTimeout> | undefined;
+  let sessionId: string | undefined;
+  /** Background runs that ended with no turn to tell the agent: the next autonomous turn is theirs (`Wake`). */
+  const ended = new Map<string, EndedRun>();
+  let waking: ReturnType<typeof setTimeout> | undefined;
+  // The session's subagent runs, whichever turn started them: a run that outlives its turn goes on in the background.
+  let live = false;
+  const runs = subagentRuns((run, chunks) => void (chunks.length && hooks.onRun?.(run, chunks)), () => {
+    const now = runs.live();
+    if (now === live) return;
+    live = now;
+    hooks.onBackground?.(now);
+    if (!now) releaseWhenIdle();
+  }, (run) => {
+    // A prompted turn is told by its agent. The agent's own autonomous turn names it in its marker; with no turn, or one the
+    // host started for earlier runs, it waits for the next wake.
+    const waker = turn?.running ? turn.waker : undefined;
+    if (turn?.running && !waker) return;
+    if (waker === "agent") return turn?.amend(run);
+    ended.set(run.toolCallId, run);
+    wakeSoon();
+  });
+  const steps = outsideSteps((toolName) => !Object.hasOwn(harness.builtinTools, toolName));
   const keepWarm = () => {
     clearTimeout(idleRelease);
     idleRelease = undefined;
   };
+  /** Ms the host waits after a run ends for others to end with it: they wake the agent once. */
+  const wakeDelay = 25;
+  /** Whether the host wakes the agent itself when a run ends: its runtime does not (`wakeOption`) and the user allowed it. */
+  const wakes = () => !!harness.wakeOption && hooks.settings().options?.[harness.wakeOption] === true;
+  function wakeSoon() {
+    clearTimeout(waking);
+    waking = ended.size && wakes() ? setTimeout(wake, wakeDelay) : undefined;
+  }
+  /** The runs that ended since the last wake or prompt, taken. */
+  function takeEnded() {
+    const taken = [...ended.values()];
+    ended.clear();
+    return taken;
+  }
   function closeSession() {
     keepWarm();
     const closing = session;
@@ -55,15 +103,31 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     stopTitle = undefined;
     stopOptions?.();
     stopOptions = undefined;
+    stopUnprompted?.();
+    stopUnprompted = undefined;
+    clearTimeout(waking);
+    waking = undefined;
+    ended.clear();
+    // What it ran in the background ends with it.
+    runs.stopAll("The session closed");
     requestedOptions = {};
     void closing?.then((opened) => opened.doDestroy(), () => {}).catch(() => {});
   }
-  const open = (sessionId: string) => {
+  const open = (id: string) => {
+    sessionId = id;
     if (session) return session;
-    const opening = Promise.resolve(harness.doStart({ ...start, sessionId, resumeFrom })).then(
+    const opening = Promise.resolve(harness.doStart({ ...start, sessionId: id, resumeFrom })).then(
       (opened) => {
         if (session === opening) {
           if (!handoff) stopTitle = opened.observeTitle(hooks.onTitle);
+          stopUnprompted = opened.observeUnprompted({
+            part(part) {
+              if (part.type === "raw" && isSubagentEvent(part.rawValue)) return runs.news(part.rawValue);
+              const parent = nestedParent(part);
+              if (parent) runs.home(parent)?.(steps(part));
+            },
+            turn: () => unprompted(opened),
+          });
           if (hooks.onOptions) stopOptions = opened.observeOptions?.((options, nativeModel) => {
             hooks.onOptions?.(options, { ...requestedOptions, nativeModel });
           });
@@ -79,10 +143,73 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   };
   const running = () => turn?.running === true;
   const replay = () => (turn?.running ? turn.read() : null);
+  /** A resumable session's runtime is released once it has been idle a while, unless something still runs in it. */
+  function releaseWhenIdle() {
+    if (!turn?.running && !live && !ended.size && harness.idleReleaseMs !== undefined && resumeFrom && session && idleRelease === undefined) {
+      idleRelease = setTimeout(closeSession, harness.idleReleaseMs);
+    }
+  }
+  /** What every turn takes, whoever starts it. */
+  const shared = () => ({
+    harness, runs, steps,
+    onFinish(opened: Session | undefined) {
+      if (handoff) stopTitle = opened?.observeTitle(hooks.onTitle);
+      handoff = false;
+      hooks.onAuthentication?.();
+      const state = opened?.resumeState?.();
+      if (state) {
+        resumeFrom = state;
+        hooks.onResumeState?.(state);
+      }
+    },
+    onAuthenticationFailure: (message: string) => hooks.onAuthentication?.(message),
+  });
+  /** The turn `opened`'s agent starts by itself (Claude's reply to a finished background task): none while another runs. */
+  function unprompted(opened: Session): ReturnType<Unprompted["turn"]> | undefined {
+    if (turn?.running) return undefined;
+    keepWarm();
+    const { optionRevision: _, ...settings } = hooks.settings();
+    clearTimeout(waking);
+    const current = (turn = createTurn({ ...shared(), ...settings, source: { session: opened }, wake: wakeFor(takeEnded()), onPrompt: () => {}, startedAt: Date.now() }));
+    follow(current);
+    return { emit: current.emit, abortSignal: current.signal, drive: current.drive };
+  }
+  /** The chat follows `current`, a turn nobody prompted. Read from its start now: its agent may be through before the chat has loaded and attached. */
+  function follow(current: Turn) {
+    followed = current.read();
+    hooks.onTurn();
+    hooks.onUnprompted?.();
+  }
+  /**
+   * Starts the turn that tells the agent which background runs ended, for a runtime that would not wake itself. It waits
+   * while anything runs or is queued (a prompt of the user's takes its place, and the runs with it): one turn at a time,
+   * the runs that end meanwhile are the next wake's.
+   */
+  function wake() {
+    waking = undefined;
+    if (turn?.running || !sessionId || !ended.size || !wakes() || hooks.idle?.() === false) return;
+    keepWarm();
+    const id = sessionId;
+    const woken = takeEnded();
+    const { optionRevision, ...settings } = hooks.settings();
+    const current = (turn = createTurn({
+      ...shared(),
+      tools: harness.supportsHostTools ? hooks.tools : undefined,
+      source: { open: () => open(id), prompt: async () => wakePrompt(woken) },
+      onPrompt: (requestedModel) => { requestedOptions = { requestedModel, optionRevision }; },
+      ...settings,
+      wake: wakeFor(woken),
+      startedAt: Date.now(),
+    }));
+    follow(current);
+  }
   return {
     resumeStreamIsReplay: true,
     async sendMessages({ chatId, messages, abortSignal }) {
       keepWarm();
+      // The user's prompt wins: what ended meanwhile is no wake of its own now.
+      clearTimeout(waking);
+      ended.clear();
       const prompt = messages.at(-1);
       turn?.stop();
       const previous = handoff ? messages.slice(0, -1) : undefined;
@@ -90,28 +217,19 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       attempted = handoff;
       const { optionRevision, ...settings } = hooks.settings();
       const current = (turn = createTurn({
-        harness,
+        ...shared(),
         tools: harness.supportsHostTools ? hooks.tools : undefined,
-        open: () => open(chatId),
-        prompt: async (signal) => {
-          if (hooks.beforeSend) await hooks.beforeSend();
-          signal.throwIfAborted();
-          const next = promptOf(prompt);
-          const input = previous ? await handoffPrompt(previous, next, hooks.olderHistory?.(signal)) : next;
-          signal.throwIfAborted();
-          return preparePrompt(input, hooks.attachments);
+        source: {
+          open: () => open(chatId),
+          prompt: async (signal) => {
+            if (hooks.beforeSend) await hooks.beforeSend();
+            signal.throwIfAborted();
+            const next = promptOf(prompt);
+            const input = previous ? await handoffPrompt(previous, next, hooks.olderHistory?.(signal)) : next;
+            signal.throwIfAborted();
+            return preparePrompt(input, hooks.attachments);
+          },
         },
-        onFinish: (opened) => {
-          if (handoff) stopTitle = opened?.observeTitle(hooks.onTitle);
-          handoff = false;
-          hooks.onAuthentication?.();
-          const state = opened?.resumeState?.();
-          if (state) {
-            resumeFrom = state;
-            hooks.onResumeState?.(state);
-          }
-        },
-        onAuthenticationFailure: (message) => hooks.onAuthentication?.(message),
         onPrompt: (requestedModel) => { requestedOptions = { requestedModel, optionRevision }; },
         ...settings,
         startedAt: prompt?.metadata?.createdAt ?? Date.now(),
@@ -120,15 +238,23 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       hooks.onTurn();
       return current.read();
     },
-    reconnectToStream: async () => replay(),
+    // The host's own chat resumes only the turn its agent started by itself: stopping the chat stops that turn.
+    reconnectToStream: async ({ abortSignal }) => {
+      const stream = followed ?? replay();
+      followed = undefined;
+      if (stream) abortSignal?.addEventListener("abort", () => turn?.stop(), { once: true });
+      return stream;
+    },
     replay,
     running,
+    /** Whether a subagent run goes on in the background: the session's runtime must stay. */
+    background: () => live,
     releaseTurn() {
       if (turn?.running) return;
       turn = undefined;
-      if (harness.idleReleaseMs !== undefined && resumeFrom && session && idleRelease === undefined) {
-        idleRelease = setTimeout(closeSession, harness.idleReleaseMs);
-      }
+      // Runs that ended while a turn ran its own way wake the agent once it is through.
+      wakeSoon();
+      releaseWhenIdle();
     },
     approve: async (approvalId: string, decision: ApprovalDecision) => turn?.approve(approvalId, decision),
     /**
@@ -157,12 +283,16 @@ type Turn = ReturnType<typeof createTurn>;
 type TurnOptions = TurnSettings & {
   harness: Harness;
   tools?: ToolSet;
-  open(): Promise<Session>;
-  prompt(signal: AbortSignal): Promise<HarnessV1Prompt>;
+  /** Prompted: the host opens the session and sends the prompt. Unprompted: the agent started the turn in this `session`. */
+  source: { open(): Promise<Session>; prompt(signal: AbortSignal): Promise<HarnessV1Prompt> } | { session: Session };
+  runs: ReturnType<typeof subagentRuns>;
+  steps: ReturnType<typeof outsideSteps>;
   onFinish(session: Session | undefined): void;
   onAuthenticationFailure(message: string): void;
   onPrompt(model?: string): void;
   startedAt: number;
+  /** An autonomous turn's marker, the first part of its reply. */
+  wake?: Wake;
 };
 
 /**
@@ -170,10 +300,11 @@ type TurnOptions = TurnSettings & {
  * or the harness returning without a finish): the harness is told to stop if it still runs, subagent runs are settled,
  * readers' streams close, and later parts are dropped.
  */
-function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, prompt, model, permissionMode, effort, options, onFinish, onAuthenticationFailure, onPrompt, startedAt }: TurnOptions) {
+function createTurn({ harness, harnessId = harness.harnessId, tools = {}, source, runs: allRuns, steps, model, permissionMode, effort, options, onFinish, onAuthenticationFailure, onPrompt, startedAt, wake }: TurnOptions) {
   const log = replayLog();
   const stopping = new AbortController();
-  const runs = subagentRuns(log.push);
+  const write: Writer = (chunks) => chunks.forEach(log.push);
+  const runs = allRuns.turn(write);
   const repair = repairOrder();
   const chunks = harnessChunks((toolName) => !Object.hasOwn(harness.builtinTools, toolName));
   // A denied call's error result becomes the SDK's `tool-output-denied`.
@@ -183,7 +314,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, 
   /** The harness is through with the turn, so it needs no telling to stop. */
   let done = false;
   let reported: string | undefined;
-  let opened: Session | undefined;
+  let opened = "session" in source ? source.session : undefined;
 
   function fail(error: unknown) {
     if (!log.ended && error instanceof HarnessSignInError) onAuthenticationFailure(error.message);
@@ -223,6 +354,10 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, 
         const completedAt = Date.now();
         return end(finishOf(part, { model: reported ?? model, reportedModel: reported, completedAt, durationMs: completedAt - startedAt }), part.finishReason.unified === "stop");
     }
+    // A step of a run that outlived its own turn goes on its reply, not this one's.
+    const parent = nestedParent(part);
+    const home = parent && allRuns.home(parent, write);
+    if (home) return home(steps(part));
     const mapped = chunks.map(part);
     mapped.forEach(log.push);
     if (part.type === "tool-call" && part.providerExecuted === false && !doing.has(part.toolCallId)) {
@@ -291,15 +426,21 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, 
 
   // One message id for every reader, replaying or live.
   log.push({ type: "start", messageId: generateId(), messageMetadata: known({ harness: harnessId, model, requestedModel: model, effort, permissionMode }) });
-  const control: Promise<PromptControl | undefined> = (async () => {
-    const input = await prompt(stopping.signal);
+  // The marker leads the reply; the same id replaces it in place as more runs end during an autonomous turn.
+  let marker = wake;
+  if (marker) log.push({ type: "data-wake", id: "wake", data: marker });
+  const emit = (part: HarnessV1StreamPart) => repair(part).forEach(take);
+  // An unprompted turn is driven by its agent, which hands over its control (`drive`) as a prompt's turn returns it.
+  const driven = deferred<PromptControl>();
+  const control: Promise<PromptControl | undefined> = "session" in source ? driven.promise : (async () => {
+    const input = await source.prompt(stopping.signal);
     const specs = await toolSpecs(tools);
     if (stopping.signal.aborted) return undefined;
-    const session = opened = await open();
+    const session = opened = await source.open();
     if (permissionMode) await session.setPermissionMode(permissionMode);
     if (stopping.signal.aborted) return undefined;
     onPrompt(model);
-    return session.doPromptTurn({ prompt: input, model, effort, options, tools: specs, skills: [], abortSignal: stopping.signal, emit: (part) => repair(part).forEach(take) });
+    return session.doPromptTurn({ prompt: input, model, effort, options, tools: specs, skills: [], abortSignal: stopping.signal, emit });
   })();
   control
     .then((started) => started?.done)
@@ -315,6 +456,18 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, 
       return !log.ended;
     },
     read: log.read,
+    /** Where an unprompted turn's agent reports, and its abort signal. */
+    emit,
+    /** Who woke the agent: itself (its own turn), or the host (a turn it started); none: a prompted turn. */
+    waker: wake ? ("session" in source ? "agent" : "host") : undefined,
+    /** A background run ended while the agent's own turn ran: its marker names it too. */
+    amend(run: EndedRun) {
+      if (!marker || log.ended) return;
+      marker = wakeWith(marker, run);
+      log.push({ type: "data-wake", id: "wake", data: marker });
+    },
+    signal: stopping.signal,
+    drive: driven.resolve,
     stop: () => end({ type: "abort" }),
     async approve(approvalId: string, decision: ApprovalDecision) {
       const request = asked.get(approvalId);

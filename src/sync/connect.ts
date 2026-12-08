@@ -155,6 +155,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
         return pairing.set(event.pairing);
       case "turn":
         return resume(event.session);
+      // Events and replies share one ordered link, and the host tells a patched reply only once it has it itself, the
+      // latest of a burst: an event never holds an older state than a resume's snapshot sent before it, so replacing wins.
+      case "message":
+        return void untracked(() => chats.get(event.session)?.chat.replace(event.message));
       case "terminal":
         return terminalEvent(event.id, "data" in event ? { data: event.data, end: event.end } : "folder" in event ? { folder: event.folder } : { exit: event.exit });
       case "stream":

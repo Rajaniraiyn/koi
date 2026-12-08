@@ -1,6 +1,9 @@
-// A turn is a prompt and the agent's reply. Unchanged turns are returned as in `before`, so only the streaming row changes.
+// A turn is a prompt and the agent's reply, or an autonomous reply (one that begins with a wake marker) on its own. Unchanged turns are returned as in `before`, so only the streaming row changes.
 import type { AgentMessage } from "../host/messages";
-import { parentOf } from "../host/messages";
+import { parentOf, wakeOf } from "../host/messages";
+
+/** A prompt, or an autonomous reply the agent began unprompted: each starts a turn. */
+const startsTurn = (message: AgentMessage) => message.role === "user" || wakeOf(message) !== undefined;
 
 export type Turn = { key: string; messages: AgentMessage[] };
 
@@ -17,7 +20,7 @@ export function turnsOf(messages: readonly AgentMessage[], before: readonly Turn
   for (const turn of before) {
     const end = start + turn.messages.length;
     // A newly appended assistant message can extend the previous last turn.
-    if (end > messages.length || (end < messages.length && messages[end].role !== "user") || !matchesAt(turn, messages, start)) break;
+    if (end > messages.length || (end < messages.length && !startsTurn(messages[end])) || !matchesAt(turn, messages, start)) break;
     turns.push(turn);
     start = end;
   }
@@ -26,7 +29,7 @@ export function turnsOf(messages: readonly AgentMessage[], before: readonly Turn
   let last: Turn | undefined;
   for (let index = start; index < messages.length; index++) {
     const message = messages[index];
-    if (last && message.role !== "user") last.messages.push(message);
+    if (last && !startsTurn(message)) last.messages.push(message);
     else {
       last = { key: message.id, messages: [message] };
       turns.push(last);

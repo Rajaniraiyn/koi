@@ -33,8 +33,8 @@ function pinned(step: Step, message: AgentMessage, live: boolean) {
   if (step.type === "tool-AskUserQuestion") return !step.state.startsWith("output-");
   if (!startsSubagent(step)) return false;
   const run = subagentRun([message], step.toolCallId);
-  const status = run ? statusOf(run, live) : "done";
-  return status === "running" || status === "background";
+  // A background run goes on after its turn; the host settles one it no longer drives.
+  return !!run && statusOf(run, live || run.info?.background === true) === "running";
 }
 
 type Entry = { item: Item; message: AgentMessage };

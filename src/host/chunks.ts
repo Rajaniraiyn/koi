@@ -131,22 +131,99 @@ export function errorText(result: unknown) {
   return "The tool failed";
 }
 
-/** A turn's subagent runs: each change merged and written whole as a `data-subagent` part. `settle` stops runs still going, except background ones (Claude's) when the turn finished normally. */
-export function subagentRuns(write: (chunk: AgentChunk) => void) {
-  const runs = new Map<string, Subagent>();
-  const put = (id: string, run: Subagent) => (runs.set(id, run), write({ type: "data-subagent", id, data: run }));
+/** Where chunks go: a turn's reply as it streams, or (for a run that outlived its turn) patched onto the reply that holds it. */
+export type Writer = (chunks: AgentChunk[]) => void;
+
+/** A background run that ended while no turn held it, and what it reported: what wakes the agent (`Wake`). */
+export type EndedRun = { toolCallId: string; name: string; status: "done" | "failed" | "stopped"; report?: string };
+
+/** What a run is called: its description, else its task's first line, else its type. */
+export const runName = ({ description, prompt, agentType }: Subagent) => description ?? prompt?.split("\n", 1)[0] ?? agentType ?? "Subagent";
+
+/**
+ * The subagent runs of a session, whichever turn started them: each change merged and written whole as a `data-subagent`
+ * part to where the run's reply is (its `Writer`): its turn's while that runs, after it `outside` (a patch). A turn's
+ * `settle` stops the runs it still holds, except background ones (Claude's, Codex's agents running on) when it finished
+ * normally, which go on out of turn. `ended` hears of a background run its agent ended (not one the host stopped).
+ */
+export function subagentRuns(outside: (run: string, chunks: AgentChunk[]) => void, changed: () => void = () => {}, ended: (run: EndedRun) => void = () => {}) {
+  const runs = new Map<string, { run: Subagent; write: Writer }>();
+  const change = ({ type: _, toolCallId, ...patch }: SubagentEvent, home?: Writer, byHost = false) => {
+    const before = runs.get(toolCallId);
+    const write = before?.write ?? home;
+    if (!write) return;
+    const run: Subagent = { status: "running", startedAt: Date.now(), ...before?.run, ...known(patch) };
+    const over = run.status !== "running" && before?.run.status === "running";
+    if (over) run.endedAt = Date.now();
+    runs.set(toolCallId, { run, write });
+    write([{ type: "data-subagent", id: toolCallId, data: run }]);
+    if (over && run.background && !byHost && run.status !== "running") ended({ toolCallId, name: runName(run), status: run.status, report: run.result ?? run.error });
+    changed();
+  };
+  const live = () => [...runs.values()].some(({ run }) => run.status === "running" && run.background);
   return {
-    change({ type: _, toolCallId, ...change }: SubagentEvent) {
-      const before = runs.get(toolCallId);
-      const run: Subagent = { status: "running", startedAt: Date.now(), ...before, ...known(change) };
-      if (run.status !== "running" && before?.status === "running") run.endedAt = Date.now();
-      put(toolCallId, run);
+    /** A turn's runs, written to `write`. */
+    turn(write: Writer) {
+      return {
+        change: (event: SubagentEvent) => change(event, write),
+        /** The turn ended: its runs that do not go on stop, and the rest are written out of turn from now on. */
+        settle(finished: boolean) {
+          for (const [id, entry] of [...runs]) {
+            if (entry.write !== write) continue;
+            const goes = entry.run.status === "running" && finished && entry.run.background;
+            if (entry.run.status === "running" && !goes) change({ type: "koi-subagent", toolCallId: id, status: "stopped" }, undefined, true);
+            const kept = runs.get(id);
+            if (kept) runs.set(id, { ...kept, write: (chunks) => outside(id, chunks) });
+          }
+        },
+      };
     },
-    settle(finished: boolean) {
-      for (const [id, run] of runs)
-        if (run.status === "running" && !(finished && run.background)) put(id, { ...run, status: "stopped", endedAt: Date.now() });
+    /** A change to a run of an earlier turn; none to a run not known. */
+    news: (event: SubagentEvent) => change(event),
+    /** Where `run`'s steps go, unless that is `except` (the reply being written): none then, or when the run is not known. */
+    home(run: string, except?: Writer) {
+      const { write } = runs.get(run) ?? {};
+      return write !== except ? write : undefined;
+    },
+    /** Whether a run goes on in the background. */
+    live,
+    /** Every run still going stops, with `error`. */
+    stopAll(error: string) {
+      for (const [toolCallId, { run }] of [...runs]) if (run.status === "running") change({ type: "koi-subagent", toolCallId, status: "stopped", error }, undefined, true);
     },
   };
+}
+
+/**
+ * What the runs that outlived their turn report: a step (a part nested under its run) as chunks written where its run's
+ * reply is. Steps come whole (`atomic`): each patch stands alone, with no stream held open between them.
+ */
+export function outsideSteps(isDynamic: (toolName: string) => boolean) {
+  const chunks = harnessChunks(isDynamic);
+  const repair = repairOrder();
+  const words = new Map<string, { start: AgentChunk; delta: string }>();
+  return (part: HarnessV1StreamPart): AgentChunk[] =>
+    repair(part).flatMap(chunks.map).flatMap((chunk): AgentChunk[] => {
+      switch (chunk.type) {
+        case "text-start": case "reasoning-start":
+          words.set(chunk.id, { start: chunk, delta: "" });
+          return [];
+        case "text-delta": case "reasoning-delta": {
+          const held = words.get(chunk.id);
+          if (held) held.delta += chunk.delta;
+          return [];
+        }
+        case "text-end": case "reasoning-end": {
+          const held = words.get(chunk.id);
+          words.delete(chunk.id);
+          return held ? [held.start, { type: chunk.type === "text-end" ? "text-delta" : "reasoning-delta", id: chunk.id, delta: held.delta }, chunk] : [];
+        }
+        case "tool-input-start": case "tool-input-delta":
+          return [];
+        default:
+          return [chunk];
+      }
+    });
 }
 
 /** A turn's `finish` with usage, cost and the harness's metadata as message metadata; `turn` adds what the transport knows. */

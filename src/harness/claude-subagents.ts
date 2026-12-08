@@ -2,7 +2,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk/browser";
 import { type ToolResultPart, toolResults, type ToolResultsMessage } from "./claude-content";
 import { nameTool } from "./claude-tools";
-import { type Emit, nestUnder, subagentPart } from "./define";
+import { type Emit, nestUnder, type SubagentEvent, subagentPart } from "./define";
 
 /**
  * What a headless CLI (2.1.x) sends when the session's custom title is set or
@@ -46,6 +46,14 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
   const tasks = new Map<string, string>();
   /** Subagents' calls already sent, so a call that asked first is not sent again. */
   const sent = new Set<string>();
+  /** Runs that go on in the background and have not ended: what `abandon` stops. */
+  const going = new Set<string>();
+  /** A change to a run, kept track of: whether it goes on in the background. */
+  const run = (id: string, change: Omit<SubagentEvent, "type" | "toolCallId">) => {
+    if (change.background) going.add(id);
+    if (change.background === false || (change.status && change.status !== "running")) going.delete(id);
+    emit(subagentPart(id, change));
+  };
   /** A subagent's call, under its parent; none: among the main agent's calls. */
   const call = (parent: string | undefined, id: string, name: string, input: unknown) => {
     if (sent.has(id)) return;
@@ -59,7 +67,7 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
     if (!agentTools.includes(name)) return;
     calls.add(id);
     const subagentType = text(field(input, "subagent_type"));
-    emit(subagentPart(id, { status: "running", description: text(field(input, "description")), agentType: subagentType, prompt: text(field(input, "prompt")), model: text(field(input, "model")) }));
+    run(id, { status: "running", description: text(field(input, "description")), agentType: subagentType, prompt: text(field(input, "prompt")), model: text(field(input, "model")) });
   }
   /** A task's news, for the run of the Agent call it belongs to. */
   function task(news: TaskNews) {
@@ -70,16 +78,16 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
       reported && { totalTokens: reported.total_tokens, toolUses: reported.tool_uses, durationMs: reported.duration_ms };
     switch (news.subtype) {
       case "task_started":
-        return emit(subagentPart(id, { description: news.description || undefined, agentType: news.subagent_type, prompt: news.prompt, background: news.is_backgrounded }));
+        return run(id, { description: news.description || undefined, agentType: news.subagent_type, prompt: news.prompt, background: news.is_backgrounded });
       case "task_progress":
-        return emit(subagentPart(id, { usage: usage(news.usage), summary: news.summary }));
+        return run(id, { usage: usage(news.usage), summary: news.summary });
       case "task_updated": {
         const { status, is_backgrounded, error } = news.patch;
         const ended = status && patchEnding[status];
-        return emit(subagentPart(id, { status: ended, background: is_backgrounded, error }));
+        return run(id, { status: ended, background: is_backgrounded, error });
       }
       case "task_notification":
-        return emit(subagentPart(id, { status: news.status === "completed" ? "done" : news.status, result: text(news.summary), usage: usage(news.usage) }));
+        return run(id, { status: news.status === "completed" ? "done" : news.status, result: text(news.summary), usage: usage(news.usage) });
     }
   }
   /** What a subagent said (its message `uuid`): its words and thoughts, and its calls. */
@@ -122,16 +130,20 @@ export function subagentSteps(emit: Emit, toolNames: Map<string, string>) {
       if (agentID) call(tasks.get(agentID), id, name, input);
     },
     returned,
+    /** The CLI that ran them is gone: every background run still going stopped with it. */
+    abandon(error: string) {
+      for (const id of going) run(id, { status: "stopped", error });
+    },
   };
   /** An Agent call returned: its report and totals (a foreground run's end), that it runs on in the background, or its error. */
   function returned({ toolCallId: id, result, isError }: ToolResultPart) {
     if (!calls.has(id)) return;
-    if (isError) return emit(subagentPart(id, { status: "failed", error: text(result) ?? "The agent failed" }));
+    if (isError) return run(id, { status: "failed", error: text(result) ?? "The agent failed" });
     const status = field(result, "status");
-    if (status === "async_launched" || status === "remote_launched") return emit(subagentPart(id, { background: true }));
+    if (status === "async_launched" || status === "remote_launched") return run(id, { background: true });
     const content = field(result, "content");
     const report = Array.isArray(content) ? content.flatMap((block) => (typeof field(block, "text") === "string" ? [String(field(block, "text"))] : [])).join("\n\n") : text(result);
     const number = (key: string) => (typeof field(result, key) === "number" ? Number(field(result, key)) : undefined);
-    emit(subagentPart(id, { status: "done", result: report || undefined, usage: { totalTokens: number("totalTokens"), toolUses: number("totalToolUseCount"), durationMs: number("totalDurationMs") } }));
+    run(id, { status: "done", result: report || undefined, usage: { totalTokens: number("totalTokens"), toolUses: number("totalToolUseCount"), durationMs: number("totalDurationMs") } });
   }
 }

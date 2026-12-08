@@ -76,9 +76,29 @@ export type Session = Omit<HarnessV1Session, "doPromptTurn"> & {
   /** Calls `listener` with the agent's title for the session when it names or renames it (the latest at once); returns the unsubscribe. */
   observeOptions?(listener: (options: NativeOption[], model?: string) => void): () => void;
   observeTitle(listener: (title: string) => void): () => void;
+  /** Takes the news the agent has with no turn open (`Unprompted`); one observer at a time. Returns the unsubscribe. */
+  observeUnprompted(observer: Unprompted): () => void;
 };
 
+/**
+ * What an agent reports on its own, with no turn open: a run that outlived its turn (a background subagent) going on,
+ * and the turn the agent starts by itself (Claude's reply to a finished background task). The host takes both.
+ */
+export type Unprompted = {
+  /** A part of a run that goes on after its turn: kept on that run's reply. Other parts are dropped. */
+  part: Emit;
+  /**
+   * The agent started a turn nobody prompted: the host opens it as a turn of its own. Its parts go to `emit`, `abortSignal`
+   * aborts when the host stops it, and `drive` hands the host the turn's control, as a prompted turn returns it. None
+   * when the host takes no such turn (none observes, or another turn is running): the agent drops what it says.
+   */
+  turn(): UnpromptedTurn | undefined;
+};
+export type UnpromptedTurn = Pick<HarnessV1PromptTurnOptions, "emit" | "abortSignal"> & { drive(control: PromptControl): void };
+
 type SessionEvents = {
+  /** Where the agent reports with no turn open; its parts and turns are dropped while no host observes. */
+  unprompted: Unprompted;
   /** The runtime model, where known, identifies which selection these controls are for. */
   options(options: NativeOption[], model?: string): void;
   /** The agent's own title for the session (e.g. Codex's `thread/name/updated`). */
@@ -105,6 +125,11 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   readonly supportsSessionApprovals?: boolean;
   /** How long a resumable native session may keep its runtime warm after a turn. */
   readonly idleReleaseMs?: number;
+  /**
+   * The id of the switch option that has the host start a turn when a background run ends: the runtime does not wake its
+   * agent itself (Codex), so this costs a turn the user did not ask for. None: the runtime wakes itself or has no such runs.
+   */
+  readonly wakeOption?: string;
   discoverOptions?(sandbox: SandboxSession, workDir: string, model?: string): Promise<NativeOption[]>;
   models(sandbox: SandboxSession, workDir?: string, options?: HarnessOptions): Promise<HarnessModel[]>;
   /** The agent's own permission modes; none: it has no modes to pick. */
@@ -120,6 +145,7 @@ type Features<MODE extends string, STATE extends JSONObject> = Pick<HarnessV1, "
   supportsHostTools?: boolean;
   supportsSessionApprovals?: boolean;
   idleReleaseMs?: number;
+  wakeOption?: Harness["wakeOption"];
   /** Validates the resume state's `data` that `state()` wrote. */
   lifecycleStateSchema?: z.ZodType<STATE>;
   models?: Harness["models"];
@@ -157,6 +183,7 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     supportsHostTools: features.supportsHostTools,
     supportsSessionApprovals: features.supportsSessionApprovals,
     idleReleaseMs: features.idleReleaseMs,
+    wakeOption: features.wakeOption,
     discoverOptions: features.discoverOptions,
     models: features.models ?? (async () => []),
     permissionModes: features.permissionModes ?? [],
@@ -171,7 +198,9 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
       const titleListeners = new Set<(title: string) => void>();
       let nativeOptions: { options: NativeOption[]; model?: string } | undefined;
       const optionListeners = new Set<(options: NativeOption[], model?: string) => void>();
+      let observer: Unprompted | undefined;
       const events: SessionEvents = {
+        unprompted: { part: (part) => observer?.part(part), turn: () => observer?.turn() },
         options(options, model) {
           nativeOptions = { options, model };
           optionListeners.forEach((listener) => listener(options, model));
@@ -204,6 +233,10 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
           if (nativeOptions) listener(nativeOptions.options, nativeOptions.model);
           return () => void optionListeners.delete(listener);
         },
+        observeUnprompted(next) {
+          observer = next;
+          return () => void (observer === next && (observer = undefined));
+        },
         observeTitle(listener) {
           titleListeners.add(listener);
           if (title) listener(title);
@@ -227,7 +260,7 @@ export const unsupportedSetting = (setting: string, details?: string) =>
   ({ type: "unsupported-setting", setting, details }) satisfies HarnessV1CallWarning;
 
 /** Opens a turn's stream; host tools and skills are not run by these adapters yet. */
-export function startTurn({ emit, tools, skills }: HarnessV1PromptTurnOptions, modelId: string | undefined, warnings: HarnessV1CallWarning[] = []) {
+export function startTurn({ emit, tools, skills }: Pick<HarnessV1PromptTurnOptions, "emit" | "tools" | "skills">, modelId: string | undefined, warnings: HarnessV1CallWarning[] = []) {
   emit({
     type: "stream-start",
     modelId,
@@ -253,7 +286,7 @@ export function finishTurn(
  * An adapter's running turn, which ends once: the agent's finish, its failure, or the host's abort (ends at once as
  * `interrupted` and runs `onStop`). Once ended, later parts are dropped, `done` resolves, and unread steers are refused.
  */
-export function adapterTurn({ emit, abortSignal }: HarnessV1PromptTurnOptions) {
+export function adapterTurn<Sink extends Pick<HarnessV1PromptTurnOptions, "emit" | "abortSignal">>({ emit, abortSignal }: Sink) {
   let ended = false;
   const { promise: done, resolve } = deferred<void>();
   let stopAgent = (_unread: string[]) => {};
@@ -393,4 +426,18 @@ export function nestUnder(part: HarnessV1StreamPart, parent: string): HarnessV1S
     default:
       return part;
   }
+}
+
+/** The subagent run `part` is a step of (`nestUnder`); none for the main agent's own. */
+export function nestedParent(part: HarnessV1StreamPart): string | undefined {
+  let id: JSONValue | undefined;
+  switch (part.type) {
+    case "text-start": case "text-delta": case "text-end": case "reasoning-start": case "reasoning-delta": case "reasoning-end":
+      id = part.harnessMetadata?.koi?.parentToolCallId;
+      break;
+    case "tool-input-start": case "tool-call": case "tool-result":
+      id = part.providerMetadata?.koi?.parentToolCallId;
+      break;
+  }
+  return typeof id === "string" ? id : undefined;
 }

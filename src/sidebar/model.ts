@@ -7,17 +7,18 @@ import { isUnread, picking, search, settingsOpen, shown, shownSession } from "..
 import { closeDrawer } from "../ui/sidebar-layout";
 
 
-export type SessionState = "approval" | "working" | "failed" | "unread" | "idle";
+export type SessionState = "approval" | "working" | "failed" | "background" | "unread" | "idle";
 export function stateOf(host: Host, session: SessionInfo): SessionState {
   if (session.waiting) return "approval";
   if (busy(session.status)) return "working";
   if (session.status === "error") return "failed";
+  if (session.background) return "background";
   if (isUnread(host, session.id)) return "unread";
   return "idle";
 }
-export const stateLabels: Record<SessionState, string> = { approval: "Needs approval", working: "Working", failed: "Failed", unread: "Finished", idle: "" };
+export const stateLabels: Record<SessionState, string> = { approval: "Needs approval", working: "Working", failed: "Failed", background: "Working in the background", unread: "Finished", idle: "" };
 /** Most urgent first: what a folded workspace shows of its sessions. */
-export const urgency: readonly SessionState[] = ["approval", "working", "failed", "unread"];
+export const urgency: readonly SessionState[] = ["approval", "working", "failed", "background", "unread"];
 
 /** Where a new session goes: a machine's workspace, or its scratch folder (no workspace). */
 export type Target = { host: Host; path: string; scratch?: boolean };

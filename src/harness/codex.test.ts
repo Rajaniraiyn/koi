@@ -6,6 +6,7 @@ import { expect, test } from "nsh/test";
 import { createCodex } from "./codex";
 import { completed, started, toolResult } from "./codex-items";
 import { codexExited } from "./codex-server";
+import { isSubagentEvent } from "./define";
 import { harnessTransport } from "../host/transport";
 
 type Message = { id?: number; method?: string; params?: any; result?: any; error?: { message: string } };
@@ -578,5 +579,84 @@ test("a thread the server no longer has loaded is resumed for the turn, which no
   expect(parts.map((part) => part.type)).toEqual(["stream-start", "finish-step", "finish"]);
   expect(server.spawned).toBe(1);
   expect(server.received.filter((message) => message.method === "thread/resume").length).toBe(1);
+  await session.doDestroy();
+});
+
+test("an agent Codex spawned that outlives the turn goes on in the background: its run says so, and its news after it go out of turn", async () => {
+  const at = { threadId: "th1", turnId: "tu1" };
+  const child = { threadId: "th2", turnId: "tu2" };
+  const spawn = { type: "collabAgentToolCall", id: "sp1", tool: "spawnAgent", senderThreadId: "th1", prompt: "Check the tests", model: "gpt-x", reasoningEffort: null, agentsStates: {} };
+  let tell!: (message: Message) => void;
+  const { sandbox } = fakeAppServer((message, send) => {
+    tell = send;
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1", name: null }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "item/completed", params: { ...at, item: { ...spawn, status: "completed", receiverThreadIds: ["th2"] } } });
+      send({ method: "thread/started", params: { thread: { id: "th2", parentThreadId: "th1", agentNickname: "tester", agentRole: null } } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed", error: null } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  const outside: HarnessV1StreamPart[] = [];
+  session.observeUnprompted({ part: (part) => void outside.push(part), turn: () => undefined });
+  const parts: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn({ prompt: "spawn", tools: [], skills: [], emit: (part) => parts.push(part) })).done;
+  const runs = (from: HarnessV1StreamPart[]) => from.flatMap((part) => (part.type === "raw" && isSubagentEvent(part.rawValue) ? [part.rawValue] : []));
+  expect(runs(parts).at(-1)).toEqual({ type: "koi-subagent", toolCallId: "sp1", background: true });
+  expect(outside).toEqual([]);
+
+  // After the turn ended: its words and its end.
+  tell({ method: "item/completed", params: { ...child, item: { type: "agentMessage", id: "m2", text: "All pass." } } });
+  tell({ method: "turn/completed", params: { threadId: "th2", turn: { id: "tu2", status: "completed", error: null } } });
+  while (!runs(outside).some((run) => run.status === "done")) await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(outside.some((part) => part.type === "text-delta" && part.delta === "All pass.")).toBe(true);
+  expect(runs(outside).at(-1)).toMatchObject({ toolCallId: "sp1", status: "done", result: "All pass." });
+  await session.doDestroy();
+});
+
+test("a turn Codex starts on the main thread by itself is an autonomous turn of the host's; with no host to take it, it is dropped", async () => {
+  const at = { threadId: "th1", turnId: "tu9" };
+  let tell!: (message: Message) => void;
+  const { sandbox, received } = fakeAppServer((message, send) => {
+    tell = send;
+    if (message.method === "initialize") send({ id: message.id, result: { userAgent: "codex_cli_rs/1.2.3" } });
+    if (message.method === "thread/start") send({ id: message.id, result: { thread: { id: "th1", name: null }, model: "gpt-x" } });
+    if (message.method === "turn/start") {
+      send({ id: message.id, result: { turn: { id: "tu1" } } });
+      send({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed", error: null } } });
+    }
+  });
+  const session = await createCodex().doStart(start(sandbox));
+  await (await session.doPromptTurn({ prompt: "hi", tools: [], skills: [], emit: () => {} })).done;
+  const says = (id: string, text: string) => {
+    tell({ method: "item/agentMessage/delta", params: { ...at, itemId: id, delta: text } });
+    tell({ method: "item/completed", params: { ...at, item: { type: "agentMessage", id, text } } });
+  };
+
+  // Nobody observes: dropped, and nothing breaks.
+  tell({ method: "turn/started", params: { threadId: "th1", turn: { id: "tu8", status: "inProgress", error: null } } });
+  says("m0", "unseen");
+  tell({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu8", status: "completed", error: null } } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const parts: HarnessV1StreamPart[] = [];
+  let driven = 0;
+  let aborted: AbortSignal | undefined;
+  session.observeUnprompted({
+    part: () => {},
+    turn: () => ({ emit: (part) => void parts.push(part), abortSignal: (aborted = new AbortController().signal), drive: () => void driven++ }),
+  });
+  tell({ method: "turn/started", params: { threadId: "th1", turn: { id: "tu9", status: "inProgress", error: null } } });
+  says("m1", "I have news.");
+  tell({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu9", status: "completed", error: null } } });
+  while (!parts.some((part) => part.type === "finish")) await new Promise((resolve) => setTimeout(resolve, 1));
+  expect(driven).toBe(1);
+  expect(aborted?.aborted).toBe(false);
+  expect(parts.some((part) => part.type === "text-delta" && part.delta === "unseen")).toBe(false);
+  expect(parts.filter((part) => part.type === "text-delta").map((part) => part.type === "text-delta" ? part.delta : "")).toEqual(["I have news."]);
+  expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  expect(received.filter(({ method }) => method === "turn/start").length).toBe(1);
   await session.doDestroy();
 });

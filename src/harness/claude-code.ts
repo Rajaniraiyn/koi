@@ -17,7 +17,7 @@ import { claudeFeatureOptions, claudeLaunchOptions, launchSettings as claudeLaun
 import { apiBaseURLOption } from "./settings";
 import { type SessionTitleChanged, subagentSteps } from "./claude-subagents";
 import { claudeCodeTools, nameTool } from "./claude-tools";
-import { type AdapterTurn, adapterTurn, defineHarness, type Emit, HarnessSignInError, noHostTools, type PermissionMode, type PromptTurnOptions, startTurn } from "./define";
+import { type AdapterTurn, adapterTurn, defineHarness, type Emit, HarnessSignInError, noHostTools, type PermissionMode, type PromptControl, type PromptTurnOptions, startTurn } from "./define";
 import { withSandboxSocket } from "./socket";
 import { deferred } from "../lib/deferred";
 
@@ -82,7 +82,8 @@ export const createClaudeCode = (settings: Options = {}) =>
       let warnings: HarnessV1CallWarning[] = [];
       const approvals = new Map<string, (answer: { approved: boolean; reason?: string; session?: boolean }) => void>();
       const toolNames = new Map<string, string>(); // native names by tool call id
-      const subagents = subagentSteps((part) => turn?.emit(part), toolNames);
+      // News of a subagent goes to the open turn, else out of turn: a background run outlives its turn.
+      const subagents = subagentSteps((part) => (turn ? turn.emit(part) : events.unprompted.part(part)), toolNames);
       const blocks = new Map<number, { kind: "text" | "reasoning" | "tool"; id: string }>();
       let messageId = "";
 
@@ -91,6 +92,9 @@ export const createClaudeCode = (settings: Options = {}) =>
 
       const askHost: CanUseTool = (tool, input, { toolUseID, suggestions, agentID }) => {
         if (tool === "AskUserQuestion") return Promise.resolve({ behavior: "deny", message: "Ask the user in the conversation and end this turn so they can reply." });
+        // With no turn open there is no one to ask: a background subagent's call is denied, and says why.
+        const asking = turn;
+        if (!asking) return Promise.resolve({ behavior: "deny", message: "No conversation turn is open to ask the user: ask again once it is." });
         return new Promise((resolve) => {
           approvals.set(toolUseID, ({ approved, reason, session }) =>
             resolve(
@@ -101,7 +105,7 @@ export const createClaudeCode = (settings: Options = {}) =>
           );
           // A subagent's call may ask before its message comes: its part comes first, for the approval to stand on.
           subagents.asking(tool, input, toolUseID, agentID);
-          turn?.emit({ type: "tool-approval-request", approvalId: toolUseID, toolCallId: toolUseID });
+          asking.emit({ type: "tool-approval-request", approvalId: toolUseID, toolCallId: toolUseID });
         });
       };
 
@@ -161,6 +165,8 @@ export const createClaudeCode = (settings: Options = {}) =>
         if (cli !== current) return;
         cli = undefined;
         if (turn || owed) totals = undefined;
+        // What it ran in the background ends with it.
+        subagents.abandon("Claude Code exited");
         turn?.fail(failure);
         turn = undefined;
       }
@@ -168,6 +174,7 @@ export const createClaudeCode = (settings: Options = {}) =>
       /** Ends the CLI, and with it every message it holds; the next turn starts another, resuming the session. */
       function quit() {
         if (owed) totals = undefined;
+        if (cli) subagents.abandon("Claude Code was closed");
         cli?.query.close();
         cli = undefined;
       }
@@ -205,6 +212,8 @@ export const createClaudeCode = (settings: Options = {}) =>
           return;
         }
         if (subagents.message(message)) return;
+        // The CLI answers a finished background task by itself: its reply is a turn nobody prompted.
+        if (!turn && startsReply(message)) turn = unpromptedTurn();
         const emit: Emit = (part) => turn?.emit(part);
         if (message.type === "system" && message.subtype === "compact_boundary") {
           const { trigger, pre_tokens, post_tokens } = message.compact_metadata;
@@ -289,6 +298,54 @@ export const createClaudeCode = (settings: Options = {}) =>
         }
       }
 
+      /** Makes `sink`'s the running turn: stopping it interrupts the CLI. */
+      function begin(sink: Pick<PromptTurnOptions, "emit" | "abortSignal">) {
+        const current = (turn = adapterTurn(sink));
+        reportedModel = undefined;
+        current.onStop((unread) => {
+          if (turn === current) turn = undefined;
+          // Steers the CLI holds unread would start a turn of their own once this one stops (an interrupt leaves them
+          // queued): the CLI goes, and they with it (the turn gave them back to the user).
+          if (unread.length) return quit();
+          // Else it is interrupted, and still owes the turn's result.
+          owed++;
+          void cli?.query.interrupt().catch(() => {}); // best effort: a CLI that is gone ends the turn through `listen`
+        });
+        return current;
+      }
+
+      /** Whether `message` is the start of the CLI's own reply: the first words of the main agent, outside any subagent. */
+      const startsReply = (message: SDKMessage) =>
+        (message.type === "stream_event" && message.parent_tool_use_id === null && message.event.type === "message_start")
+        || (message.type === "assistant" && message.parent_tool_use_id === null);
+
+      /** What the host steers `current` with. */
+      const controlOf = (current: AdapterTurn): PromptControl => ({
+        done: current.done,
+        submitToolApproval: async ({ approvalId, approved, reason, session }: { approvalId: string; approved: boolean; reason?: string; session?: boolean }) => {
+          approvals.get(approvalId)?.({ approved, reason, session });
+          approvals.delete(approvalId);
+        },
+        // Steering: Claude reads a message sent mid-turn at its next step, and echoes it then.
+        submitUserMessage(text: string) {
+          const uuid = crypto.randomUUID();
+          const taken = current.steer(uuid);
+          if (!current.ended) send(text, uuid);
+          return taken;
+        },
+        submitToolResult: noHostTools,
+      });
+
+      /** A turn the CLI starts by itself, opened with the host; none when no host takes it (its messages are dropped). */
+      function unpromptedTurn() {
+        const sink = events.unprompted.turn();
+        if (!sink) return undefined;
+        const current = begin(sink);
+        startTurn({ ...sink, tools: [], skills: [] }, model, []);
+        sink.drive(controlOf(current));
+        return current;
+      }
+
       async function promptTurn(options: PromptTurnOptions) {
         const launch = claudeLaunchOptions(options.options);
         const config = JSON.stringify([options.effort ?? "provider-default", options.options?.maxTurns, options.options?.fallbackModel, launch]);
@@ -301,37 +358,12 @@ export const createClaudeCode = (settings: Options = {}) =>
         selectedModel = options.model;
         launchSettings = config;
         launchOptions = { effort: options.effort, options: options.options };
-        const current = (turn = adapterTurn(options));
-        reportedModel = undefined;
+        const current = begin(options);
         startTurn(options, model, warnings);
         warnings = [];
-        current.onStop((unread) => {
-          if (turn === current) turn = undefined;
-          // Steers the CLI holds unread would start a turn of their own once this one stops (an interrupt leaves them
-          // queued): the CLI goes, and they with it (the turn gave them back to the user).
-          if (unread.length) return quit();
-          // Else it is interrupted, and still owes the turn's result.
-          owed++;
-          void cli?.query.interrupt().catch(() => {}); // best effort: a CLI that is gone ends the turn through `listen`
-        });
         send(toContent(options.prompt));
-        return {
-          done: current.done,
-          submitToolApproval: async ({ approvalId, approved, reason, session }: { approvalId: string; approved: boolean; reason?: string; session?: boolean }) => {
-            approvals.get(approvalId)?.({ approved, reason, session });
-            approvals.delete(approvalId);
-          },
-          // Steering: Claude reads a message sent mid-turn at its next step, and echoes it then.
-          submitUserMessage(text: string) {
-            const uuid = crypto.randomUUID();
-            const taken = current.steer(uuid);
-            if (!current.ended) send(text, uuid);
-            return taken;
-          },
-          submitToolResult: noHostTools,
-        };
+        return controlOf(current);
       }
-
       return {
         promptTurn,
         async setPermissionMode(next) {

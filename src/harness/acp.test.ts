@@ -212,3 +212,192 @@ for (const version of [1, 2] as const) {
     expect(requests.some(({ method }) => method === "session/prompt")).toBe(false);
   });
 }
+
+/** A session with one prompted turn done (so the agent's connection is open), and an observer of what it says unprompted. */
+async function observed(version: 1 | 2, options: { quietMs?: number; replay?: object[]; onPrompt?: (send: (message: Rpc) => void, id?: number) => void; resume?: boolean } = {}) {
+  let push = (_update: object) => {};
+  const { sandbox, requests } = acpSandbox((request, send) => {
+    const reply = (result: unknown) => send({ id: request.id, result });
+    const update = (change: object) => send({ method: "session/update", params: { sessionId: "native", update: change } });
+    push = update;
+    if (request.method === "initialize") reply(version === 1 ? { protocolVersion: 1, agentInfo: title } : { protocolVersion: 2, info: title });
+    if (request.method === "session/new") reply({ sessionId: "native" });
+    if (request.method === "session/load" || request.method === "session/resume") {
+      options.replay?.forEach(update);
+      reply({});
+    }
+    if (request.method === "session/prompt") {
+      if (options.onPrompt) options.onPrompt(send, request.id);
+      else if (version === 1) reply({ stopReason: "end_turn" });
+      else {
+        update({ sessionUpdate: "user_message_chunk", messageId: "user-1", content: { type: "text", text: "Hi" } });
+        reply({ messageId: "user-1" });
+        update({ sessionUpdate: "state_update", state: "running" });
+        update({ sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
+      }
+    }
+  });
+  const harness = createAcpHarness({ ...profile, protocol: version, quietMs: options.quietMs });
+  const session = await harness.doStart({
+    ...start(sandbox),
+    resumeFrom: options.resume ? { type: "resume-session", harnessId: "fixture", specificationVersion: "harness-v1", data: { sessionId: "native" } } : undefined,
+  });
+  type Seen = { parts: HarnessV1StreamPart[]; aborted: AbortController; done: PromiseLike<void>; driven: boolean };
+  const turns: Seen[] = [];
+  const observe = () => session.observeUnprompted({
+    part: () => {},
+    turn() {
+      const aborted = new AbortController();
+      const record: Seen = { parts: [], aborted, done: Promise.resolve(), driven: false };
+      turns.push(record);
+      return {
+        emit: (part) => record.parts.push(part), abortSignal: aborted.signal,
+        drive(control) { record.driven = true; record.done = control.done; },
+      };
+    },
+  });
+  const prompted: HarnessV1StreamPart[] = [];
+  const prompt = async () => {
+    const control = await session.doPromptTurn({ prompt: { role: "user", content: [{ type: "text", text: "Hi" }] }, tools: [], skills: [], emit: (part) => prompted.push(part) });
+    await control.done;
+  };
+  return { session, requests, turns, observe, prompt, prompted, push: (change: object) => push(change) };
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function until(condition: () => boolean) {
+  for (let i = 0; i < 500 && !condition(); i++) await sleep(2);
+}
+const say = (text: string) => ({ sessionUpdate: "agent_message_chunk", messageId: "agent-1", content: { type: "text", text } });
+const state = (value: string, stopReason?: string) => ({ sessionUpdate: "state_update", state: value, stopReason });
+const texts = (parts: HarnessV1StreamPart[]) => parts.flatMap((part) => part.type === "text-delta" ? [part.delta] : []).join("");
+
+test("ACP v2 streams agent-initiated foreground work into the host's unprompted turn", async () => {
+  const world = await observed(2);
+  world.observe();
+  await world.prompt();
+  world.push(state("running"));
+  world.push(say("Following up"));
+  world.push(state("idle", "end_turn"));
+  await until(() => world.turns[0]?.parts.some((part) => part.type === "finish") ?? false);
+  expect(world.turns).toHaveLength(1);
+  expect(texts(world.turns[0].parts)).toBe("Following up");
+  expect(world.turns[0].parts[0]).toMatchObject({ type: "stream-start" });
+  expect(world.turns[0].parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  await world.turns[0].done;
+  expect(world.turns[0].driven).toBe(true);
+  expect(texts(world.prompted)).toBe("");
+  // A later prompt still works: the autonomous turn left nothing behind.
+  await world.prompt();
+  expect(world.turns).toHaveLength(1);
+  await world.session.doDestroy();
+});
+
+test("ACP v2 turns started by the agent fail on an error stop reason and cancel when the host aborts them", async () => {
+  const world = await observed(2);
+  world.observe();
+  await world.prompt();
+  world.push(state("running"));
+  world.push(state("idle", "error"));
+  await until(() => world.turns[0]?.parts.some((part) => part.type === "finish") ?? false);
+  expect(world.turns[0].parts.some((part) => part.type === "error")).toBe(true);
+  expect(world.turns[0].parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "error" } });
+  world.push(state("running"));
+  await until(() => world.turns.length === 2);
+  world.turns[1].aborted.abort();
+  await until(() => world.requests.some(({ method }) => method === "session/cancel"));
+  expect(world.requests.filter(({ method }) => method === "session/cancel")).toHaveLength(1);
+  expect(world.turns[1].parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "interrupted" } });
+  world.push(state("idle", "cancelled"));
+  await world.session.doDestroy();
+});
+
+test("ACP v2 never opens a turn for an idle or repeated snapshot, or for content with no running state", async () => {
+  const world = await observed(2);
+  world.observe();
+  await world.prompt();
+  world.push(state("idle", "end_turn"));
+  world.push(state("idle", "end_turn"));
+  world.push(state("unknown"));
+  world.push(say("Nobody asked"));
+  world.push({ sessionUpdate: "tool_call", toolCallId: "t", title: "Run", kind: "execute" });
+  world.push({ sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed" });
+  world.push(state("idle"));
+  await sleep(40);
+  expect(world.turns).toHaveLength(0);
+  await world.session.doDestroy();
+});
+
+test("ACP v2 resume replay and a missing observer open nothing", async () => {
+  const replayed = await observed(2, { resume: true, replay: [state("running"), say("Earlier"), state("idle", "end_turn"), state("running")] });
+  replayed.observe();
+  await replayed.prompt();
+  expect(replayed.turns).toHaveLength(0);
+  await replayed.session.doDestroy();
+  const unobserved = await observed(2);
+  await unobserved.prompt();
+  unobserved.push(state("running"));
+  unobserved.push(say("Alone"));
+  unobserved.push(state("idle", "end_turn"));
+  await sleep(40);
+  expect(unobserved.turns).toHaveLength(0);
+  await unobserved.session.doDestroy();
+});
+
+test("ACP v1 streams out-of-prompt content into an unprompted turn that ends after the quiet period", async () => {
+  const world = await observed(1, { quietMs: 40 });
+  world.observe();
+  await world.prompt();
+  await sleep(60);
+  world.push(say("Back"));
+  world.push({ sessionUpdate: "tool_call", toolCallId: "t", title: "Sleep", kind: "execute", status: "in_progress" });
+  await until(() => world.turns.length === 1);
+  await sleep(120);
+  // The unfinished tool call keeps the turn open past the quiet period.
+  expect(world.turns[0].parts.some((part) => part.type === "finish")).toBe(false);
+  world.push({ sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed", rawOutput: "done" });
+  await until(() => world.turns[0].parts.some((part) => part.type === "finish"));
+  expect(world.turns).toHaveLength(1);
+  expect(texts(world.turns[0].parts)).toBe("Back");
+  expect(world.turns[0].parts.some((part) => part.type === "tool-call")).toBe(true);
+  expect(world.turns[0].parts.some((part) => part.type === "tool-result")).toBe(true);
+  expect(world.turns[0].parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  // Not a start: a lone tool update.
+  world.push({ sessionUpdate: "tool_call_update", toolCallId: "old", status: "completed" });
+  await sleep(60);
+  expect(world.turns).toHaveLength(1);
+  await world.session.doDestroy();
+});
+
+test("ACP v1 swallows the late chunks of a cancelled prompt and the replay of a loaded session", async () => {
+  const cancelled = await observed(1, {
+    quietMs: 80,
+    onPrompt: (send, id) => send({ id, result: { stopReason: "cancelled" } }),
+  });
+  cancelled.observe();
+  await cancelled.prompt();
+  cancelled.push(say("late tail"));
+  await sleep(50);
+  expect(cancelled.turns).toHaveLength(0);
+  await cancelled.session.doDestroy();
+  const loaded = await observed(1, { quietMs: 20, resume: true, replay: [
+    { sessionUpdate: "user_message_chunk", content: { type: "text", text: "Earlier question" } },
+    say("Earlier answer"),
+  ] });
+  loaded.observe();
+  await loaded.prompt();
+  await sleep(60);
+  expect(loaded.turns).toHaveLength(0);
+  expect(texts(loaded.prompted)).toBe("");
+  await loaded.session.doDestroy();
+});
+
+test("ACP v1 content with no observer is dropped without error", async () => {
+  const world = await observed(1, { quietMs: 10 });
+  await world.prompt();
+  await sleep(20);
+  world.push(say("Alone"));
+  await sleep(40);
+  expect(world.turns).toHaveLength(0);
+  await world.session.doDestroy();
+});

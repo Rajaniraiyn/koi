@@ -62,9 +62,22 @@ export const metadataSchema = z.object({
   providerMetadata: providerMetadataSchema.optional(),
 });
 
+/**
+ * Why an autonomous (unprompted) reply began, the first part of that reply: `subagent`, the background runs whose
+ * completion woke the agent (several that landed before or during the wake are one marker); `agent`, an autonomous turn
+ * whose cause is unknown (an adapter's own). `name` is the run's name when it ended; its status is read live from the run.
+ */
+export const wakeSchema = z.object({
+  cause: z.enum(["subagent", "agent"]),
+  runs: z.array(z.object({ toolCallId: z.string(), name: z.string(), status: z.enum(["done", "failed", "stopped"]) })),
+  at: z.number(),
+});
+export type Wake = z.infer<typeof wakeSchema>;
+
 export const dataSchemas = {
   "file-change": z.object({ event: z.enum(["create", "modify", "delete"]), path: z.string() }),
   subagent: subagentSchema,
+  wake: wakeSchema,
   /** A mid-turn message the agent has not taken in yet; a `steering-message` part with its id follows once it has. */
   steer: z.object({ text: z.string() }),
 };
@@ -76,8 +89,14 @@ export type AgentChunk = UIMessageChunk<AgentMetadata, AgentData>;
 export type AgentPart = AgentMessage["parts"][number];
 export type ToolPart = ToolUIPart<AgentTools> | DynamicToolUIPart;
 export type { Subagent };
-/** A run whose turn ended while it ran is `background` (it may go on) or `stopped`. */
-export type SubagentStatus = Subagent["status"] | "background";
+/** A run the host no longer drives while its record says it runs is `stopped`, or `lost` (a background run whose channel is gone). */
+export type SubagentStatus = Subagent["status"] | "lost";
+
+/** Why `message` is an autonomous reply (its first part), if it is one. */
+export function wakeOf(message: AgentMessage): Wake | undefined {
+  const first = message.parts[0];
+  return first?.type === "data-wake" ? first.data : undefined;
+}
 
 /** The tool call of the subagent `part` is a step of; none for the main agent's own. */
 export function parentOf(part: AgentPart): string | undefined {
@@ -115,9 +134,9 @@ export const stepCalls = (run: SubagentRun) => run.steps.filter(isToolPart);
 /** What a finished call says of its run; a call still in flight says nothing. */
 const callStatus: Partial<Record<DynamicToolUIPart["state"], Subagent["status"]>> = { "output-error": "failed", "output-denied": "failed", "output-available": "done" };
 
-/** A run's record's status, else its call's; one still running after its turn ended is `background` or `stopped`. */
+/** A run's record's status, else its call's; one that runs on record but that nothing on the host drives (`live`) is `lost` (background) or `stopped`. */
 export function statusOf(run: SubagentRun, live: boolean): SubagentStatus {
   const status: Subagent["status"] = run.info?.status ?? (run.call ? callStatus[run.call.state] : undefined) ?? "running";
   if (status !== "running" || live) return status;
-  return run.info?.background ? "background" : "stopped";
+  return run.info?.background ? "lost" : "stopped";
 }

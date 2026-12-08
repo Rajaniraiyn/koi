@@ -63,6 +63,27 @@ T3 uses one shared MCP toolkit with session-scoped access and provider-specific 
 | `preview_*`, `device_*` | Operate on T3's preview tabs and configured device hosts. Preview actions use tab identifiers, URLs, snapshots and action inputs. Device actions use host, target and session identifiers. |
 | Project, issue, PR, CI, scheduling and attachment tools | Work against T3's saved project metadata, issue tracker, source-control integration, queues and uploaded files. The catalog links the exact fields for each tool. |
 
+## Background work and wakes
+
+Background work outlives the turn that started it. Who wakes the parent agent when it ends, and what Koi shows, differs by runtime.
+
+| Runtime | Background work | Who wakes the parent | Koi |
+| --- | --- | --- | --- |
+| Claude Code | `Agent` calls with `run_in_background`; the CLI reports them as `task_started`, `task_progress` and `task_notification` messages (`claude-subagents.ts`). | The CLI. Main-agent output that arrives with no turn open opens a host turn (`startsReply` in `claude-code.ts`). | Run progress is kept on the run's reply; the autonomous reply is a turn of its own with a `data-wake` marker. |
+| Codex | `spawnAgent` children that keep running after the parent's turn; a finished child shows as a `subAgentActivity` item. Codex 0.174 does not start a new parent turn when a child finishes. | Nobody. Koi's opt-in setting "Wake the agent when a background agent finishes" (Codex only, default off; it spends a turn the user did not ask for) has the host start a turn when the session is idle. These turns are host-initiated, serialized, and skipped when the user prompts meanwhile. | A `data-wake` marker with the runs that finished. |
+| ACP v2 | The `background` snapshot of `state_update` (terminal, tool_call, subagent), `subagent_update`, and agent-initiated foreground work (`schema/v2/schema.json`, `StateUpdate`, `BackgroundWork`). | The agent: it MUST report `state_update` `running` when foreground work starts, with no prompt request or synthetic user message, and `idle` when it ends. Koi opens a host turn on `running` (or `requires_action`) with no prompt in flight and ends it on `idle` (its `stopReason` maps as in a prompted turn; `error` fails the turn). | A `data-wake` marker with cause "agent". |
+| ACP v1 | Nothing standard for the main session. `state_update` and `subagent_update` exist in `schema/v1/schema.json` only for child sessions, and only after the client advertises `subagents`, which Koi does not. | Nobody defined. Koi's own rule: the first agent message, thought or tool call that arrives with no prompt running opens a host turn; it ends after a quiet period (2 s) with no update and no unfinished tool call or approval. The same period after a prompt settles swallows its late chunks. | A `data-wake` marker with cause "agent". |
+
+ACP adapter rules (`acp.ts`):
+
+- Nothing opens a turn before `setup()` returned: `session/load` (v1) and `session/resume` (v2) replay history as `session/update` before their response.
+- v2: an `idle` snapshot, a repeated snapshot, `unknown`, or content with no `running` before it opens nothing. The spec requires `running` first, so such content is dropped.
+- Updates of other sessions (a v2 child's own `session/update`) are dropped, and `subagent_update` and `background` snapshots are not rendered.
+- The host never prompts while an autonomous turn runs. A new user prompt aborts it, and the adapter sends `session/cancel` as for a prompted turn.
+- With no host observer, or while another turn runs, autonomous updates are dropped.
+
+The host, not the adapter, marks every autonomous reply with a `data-wake` part as its first part. It is shown as a divider ("Audit finished", "3 agents finished: a, b, c"; "The agent continued on its own" for cause "agent") that opens the subagent panel. Runs that finished are coalesced into one marker. Cause "agent" carries no runs: it is used when the cause is unknown, as for every ACP autonomous turn (`wakeFor` in `src/host/wake.ts`).
+
 ## T3 toolkit catalog
 
 Question marks mark fields declared optional directly in the schema. Some schemas derive optionality, defaults or shape from shared types. The definition and input links are authoritative for nested fields, constraints, return types, exact tool descriptions and availability.

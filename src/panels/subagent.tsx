@@ -1,7 +1,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { Button as Pressable } from "nsh/base";
-import { Bot, Check, ChevronDown, ChevronRight, Square, X } from "nsh-icon-lucide";
+import { Bot, Check, ChevronDown, ChevronRight, Square, Unplug, X } from "nsh-icon-lucide";
 import { useChatLease } from "../conversation/scope";
 import type { Host } from "../host";
 import { type AgentMessage, subagentRun, subagentsIn, type SubagentStatus } from "../host/messages";
@@ -30,7 +30,7 @@ const ends: Record<Exclude<SubagentStatus, "running">, { icon: string; tone: str
   done: { icon: Check, tone: "text-up" },
   failed: { icon: X, tone: "text-destructive" },
   stopped: { icon: Square, tone: "text-muted-foreground" },
-  background: { icon: Bot, tone: "text-muted-foreground" },
+  lost: { icon: Unplug, tone: "text-warn" },
 };
 
 function StatusMark(props: { status: SubagentStatus }) {

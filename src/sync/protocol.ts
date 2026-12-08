@@ -87,6 +87,8 @@ export type Event =
   | ({ event: "lists" } & Lists)
   | { event: "pairing"; pairing?: Pairing }
   | { event: "turn"; session: string }
+  /** A reply changed outside any turn (a background run went on): its new state, for the mirror to put in its place. */
+  | { event: "message"; session: string; message: AgentMessage }
   | ({ event: "terminal"; id: string } & TerminalEvent)
   | ({ event: "stream" } & StreamFrame);
 

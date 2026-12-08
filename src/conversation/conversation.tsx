@@ -16,7 +16,7 @@ import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
 import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host, permissionModesOf, type SessionInfo } from "../host";
 import { isAgent } from "../host/agents";
-import type { AgentMessage } from "../host/messages";
+import { type AgentMessage, wakeOf } from "../host/messages";
 import { queries } from "../host/queries";
 import { followLink } from "../app/links";
 import { display, followUp } from "../theme/preferences";
@@ -36,6 +36,7 @@ import { TodoCard } from "./todos";
 import { TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
+import { WakeDivider, wakeLabel } from "./wake";
 import { type SendIntent } from "../composer/send-controls";
 import type { RecallPrompt } from "../composer/recall";
 import { type ModelCatalog, modelCatalog } from "../composer/models";
@@ -150,7 +151,8 @@ export function Conversation(props: { host: Host; id: string }) {
   const turns = computed<Turn[]>((before) => turnsOf(transcript(), before), { equals: sameTurns });
   const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
   const heads = computed(() => turns().map(({ messages }) => messages[0]), { equals: sameMessages });
-  const prompts = computed(() => heads().map(textOf), { equals: sameStrings });
+  // A wake turn has no prompt: its rail tick says what woke the agent.
+  const prompts = computed(() => heads().map(wakeLabel), { equals: sameStrings });
   const promptBefore = () => {
     const window = beforeEarlier();
     const page = indexed();
@@ -305,6 +307,7 @@ export function Conversation(props: { host: Host; id: string }) {
                 <ToolScope.Provider value={rowScope}>
                   <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
                     <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
+                    <If when={wakeOf(turn().messages[0])}>{(wake) => <WakeDivider wake={wake()} />}</If>
                     <TurnReply
                       turn={turn()}
                       live={busy() && last()}

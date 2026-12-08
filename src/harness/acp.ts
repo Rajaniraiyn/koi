@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { approvalMetadata } from "./approval";
 import { adapterTurn, defineHarness, emptyUsage, noHostTools, promptContent, startTurn, type AdapterTurn, type Emit, type HarnessModel, type SlashCommand } from "./define";
-import { choicesOf, connectAcp, isSelect, optionId, type AcpOption, type AcpPermission, type AcpProfile, type AcpSession, type AcpTool, type AcpUpdate, type AcpVersion } from "./acp-connection";
+import { choicesOf, connectAcp, isSelect, optionId, type AcpOption, type AcpPermission, type AcpProfile, type AcpSession, type AcpTool, type AcpUpdate, type AcpVersion, type AcpConnection } from "./acp-connection";
 import { isModelNativeOption, type HarnessOption, type NativeOption } from "./settings";
 import type { SandboxSession } from "./sandbox";
 import { deferred } from "../lib/deferred";
@@ -9,7 +9,15 @@ import { messageOf } from "../lib/errors";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const lifecycleStateSchema = z.object({ sessionId: z.string().optional() });
-type Profile = AcpProfile & { options?: readonly HarnessOption[]; modelOption?: string };
+/** `quietMs` overrides `defaultQuietMs` (ACP v1's autonomous turns end on silence), for tests. */
+type Profile = AcpProfile & { options?: readonly HarnessOption[]; modelOption?: string; quietMs?: number };
+/**
+ * ACP v1 has no foreground start/idle signal for the main session (its `state_update` describes child sessions, sent only
+ * to clients that advertise `subagents`, which Koi does not). Koi's own rule for a v1 turn nobody prompted: it starts at
+ * the first agent message, thought or tool call that arrives with no prompt running, and ends after this long without any
+ * update while no tool call or approval is unfinished. The same time after a prompt's turn settles swallows its late tail.
+ */
+const defaultQuietMs = 2_000;
 type ApprovalOutcome = { outcome: { outcome: "cancelled" } | { outcome: "selected"; optionId: string } };
 const cancelled: ApprovalOutcome = { outcome: { outcome: "cancelled" } };
 
@@ -179,8 +187,13 @@ export function createAcpHarness(profile: Profile) {
     let modelOverridden = false;
     let legacyMode: ModeOption | undefined;
     let closed = false;
+    /** Set once `setup()` returned: v1 `session/load` and v2 `session/resume` replay history as updates before that. */
+    let ready = false;
     let active: ReturnType<typeof turn> | undefined;
     let settling: Promise<void> | undefined;
+    let endedAt = 0;
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
+    const quietMs = profile.quietMs ?? defaultQuietMs;
     const originalValues = new Map<string, string | boolean>();
     const applied = new Set<string>();
 
@@ -199,7 +212,78 @@ export function createAcpHarness(profile: Profile) {
       } else if (part.sessionUpdate === "current_mode_update" && legacyMode) {
         legacyMode = { ...legacyMode, value: part.currentModeId };
         publish();
-      } else active?.update(part);
+      } else route(part);
+    }
+
+    /**
+     * What arrives for the session's work. Updates belong to the running turn; with none running, the ones that
+     * announce agent-initiated work open a turn of the host's (`events.unprompted`) and the rest are dropped.
+     * Updates of other sessions (v2 children announced by `subagent_update`) are dropped by `update`, and
+     * `subagent_update` and `background` snapshots are not rendered.
+     */
+    function route(part: AcpUpdate) {
+      const working = active?.open ? active : startsWork(part) ? wake() : undefined;
+      working?.update(part);
+      if (working?.wakes && connection?.version === 1) settleQuietly(working);
+    }
+
+    /**
+     * v2: `state_update` `running` (or `requires_action`) is how the agent announces foreground work, prompted or not;
+     * `idle` and repeated snapshots never start any, and content with no state before it breaks the protocol: dropped.
+     * v1: see `defaultQuietMs`; a tool call's update alone cannot start one (it may finish an earlier turn's call).
+     */
+    function startsWork(part: AcpUpdate) {
+      if (!ready || closed) return false;
+      if (connection?.version === 2) return part.sessionUpdate === "state_update" && (part.state === "running" || part.state === "requires_action");
+      return !active && Date.now() - endedAt >= quietMs
+        && (part.sessionUpdate === "agent_message_chunk" || part.sessionUpdate === "agent_thought_chunk" || part.sessionUpdate === "tool_call");
+    }
+
+    /** The host's turn for work the agent started by itself; none when no host takes it (its updates are dropped). */
+    function wake() {
+      const sink = events.unprompted.turn();
+      const current = connection;
+      const sessionId = nativeId;
+      if (!sink || !current || !sessionId) return;
+      const run = adapterTurn(sink);
+      const working = active = turn(run, current.version, profile, true);
+      startTurn({ ...sink, tools: [], skills: [] }, modelOf(config, profile)?.currentValue ?? legacyModel);
+      stopWith(run, working, current, sessionId, track(working, working.settled));
+      sink.drive({ done: run.done, submitToolApproval: working.approve, submitToolResult: noHostTools });
+      return working;
+    }
+
+    function settleQuietly(working: NonNullable<typeof active>) {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => {
+        if (!working.open) return;
+        if (working.busy) settleQuietly(working);
+        else working.end("end_turn");
+      }, quietMs);
+    }
+
+    /** `working` is the session's turn until `work` settles. */
+    function track(working: NonNullable<typeof active>, work: Promise<void>) {
+      const tracked = work.finally(() => {
+        if (active === working) {
+          active = undefined;
+          clearTimeout(quietTimer);
+        }
+        if (settling === tracked) settling = undefined;
+        endedAt = Date.now();
+      });
+      settling = tracked;
+      return tracked;
+    }
+
+    /** When the host stops the turn: cancel it in the agent; a peer that never settles a cancelled turn cannot receive another safely. */
+    function stopWith(run: AdapterTurn, working: NonNullable<typeof active>, current: AcpConnection, sessionId: string, settled: Promise<void>) {
+      run.onStop(() => {
+        working.cancelApprovals();
+        void current.cancel(sessionId).catch(working.fail);
+        const timer = setTimeout(current.close, 5_000);
+        void settled.finally(() => clearTimeout(timer));
+      });
     }
 
     async function open() {
@@ -220,10 +304,12 @@ export function createAcpHarness(profile: Profile) {
         for (const { id, value } of controls(config)) if (!originalValues.has(id)) originalValues.set(id, value);
         if (legacyMode && !originalValues.has(legacyMode.id)) originalValues.set(legacyMode.id, legacyMode.value);
         publish();
+        ready = true;
         void current.closed.then(() => {
           if (connection !== current) return;
           connection = undefined;
           opened = undefined;
+          ready = false;
           active?.fail(new Error("The ACP agent disconnected."));
         });
         return current;
@@ -306,28 +392,19 @@ export function createAcpHarness(profile: Profile) {
         }
         const working = active = turn(run, current.version, profile);
         startTurn(options, modelOf(config, profile)?.currentValue ?? legacyModel);
-        const completed = (async () => {
+        const completed = track(working, (async () => {
           const response = await current.prompt(sessionId, prompt, profile.promptMeta?.(options));
           if ("stopReason" in response) working.end(response.stopReason);
           else working.acknowledge(response.messageId);
           await working.settled;
-        })().catch(working.fail).finally(() => {
-          if (active === working) active = undefined;
-          if (settling === completed) settling = undefined;
-        });
-        settling = completed;
-        run.onStop(() => {
-          working.cancelApprovals();
-          void current.cancel(sessionId).catch(working.fail);
-          // A peer that never settles a cancelled prompt cannot receive another turn safely.
-          const timer = setTimeout(current.close, 5_000);
-          void completed.finally(() => clearTimeout(timer));
-        });
+        })().catch(working.fail));
+        stopWith(run, working, current, sessionId, completed);
         return { done: run.done, submitToolApproval: working.approve, submitToolResult: noHostTools };
       },
       state: () => ({ sessionId: nativeId }),
       close() {
         closed = true;
+        clearTimeout(quietTimer);
         active?.fail(new Error("ACP session closed."));
         connection?.close();
       },
@@ -354,7 +431,11 @@ export function createAcpHarness(profile: Profile) {
   });
 }
 
-function turn(run: AdapterTurn, version: AcpVersion, profile: Profile) {
+/**
+ * One turn's updates. `wakes`: the agent started it (nobody prompted), so it has no accepted message to wait for and
+ * v2 ends it at the `idle` snapshot that follows its `running` one.
+ */
+function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = false) {
   const { promise: settled, resolve: settle } = deferred<void>();
   const tools = new Map<string, AcpTool>();
   const sentTools = new Map<string, string>();
@@ -363,6 +444,7 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile) {
   const accepted = new Set<string>();
   let messageId: string | undefined;
   let foreground = false;
+  let over = false;
   let idle: { ids: Set<string>; reason: string; error?: string } | undefined;
 
   function stream(type: "text" | "reasoning", id: string, text: string, replace = false) {
@@ -380,10 +462,11 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile) {
     chunks.forEach(({ type }, id) => run.emit({ type: `${type}-end`, id }));
     if (reason === "error") run.fail(new Error(error ?? "The ACP agent reported a failed turn."));
     else run.finish(finishReason(reason), emptyUsage);
+    over = true;
     settle();
   };
   const complete = () => {
-    if (messageId && idle?.ids.has(messageId)) end(idle.reason, idle.error);
+    if (idle && (wakes || (messageId && idle.ids.has(messageId)))) end(idle.reason, idle.error);
   };
   const call = (update: AcpTool, render = true) => {
     const id = update.toolCallId;
@@ -405,9 +488,14 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile) {
   };
   return {
     settled,
+    wakes,
+    /** Not settled yet: it takes the session's updates. */
+    get open() { return !over; },
+    /** A tool call or an approval has not finished. */
+    get busy() { return pending.size > 0 || [...tools.values()].some(({ status }) => !isFinal(status)); },
     end,
     acknowledge(id: string) { messageId = id; complete(); },
-    fail(error: unknown) { cancelApprovals(); run.fail(error); settle(); },
+    fail(error: unknown) { cancelApprovals(); run.fail(error); over = true; settle(); },
     cancelApprovals,
     update(part: AcpUpdate) {
       if (profile.update?.(part, run.emit)) return;

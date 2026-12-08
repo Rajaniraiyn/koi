@@ -8,7 +8,7 @@ import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
 import { type Attachment, attachmentParts, inlineImage, sessionAttachments } from "./attachments";
-import type { AgentMessage } from "./messages";
+import { type AgentChunk, type AgentMessage, subagentRun } from "./messages";
 import { plainLine, titleOf } from "./title";
 import { harnessTransport } from "./transport";
 import { sessionTools } from "./tools";
@@ -24,6 +24,8 @@ export type SessionInfo = {
   title: string;
   status: ChatStatus;
   waiting: boolean;
+  /** A subagent run goes on in the background, whether or not a turn runs: told apart from `status`, which is the turn's. */
+  background?: boolean;
   /** Allows session actions to check for a transcript without loading it. */
   hasMessages?: boolean;
   /** The model its turns use; none: the agent's default. */
@@ -76,16 +78,24 @@ type Entry = {
 const checkpointDelay = 350;
 const recentMessages = 48;
 
-/** Native tools from an interrupted process can't accept another approval. */
-function settleApprovals(message: AgentMessage): AgentMessage {
-  const pending = message.parts.some((part) => "state" in part && (part.state === "approval-requested" || part.state === "approval-responded"));
-  if (!pending) return message;
+/**
+ * What a process that stopped left running can no longer finish: native tools cannot accept another approval, and
+ * subagent runs lost their agent (nothing resumes them yet), so both end as the host's stopping.
+ */
+function settleInterrupted(message: AgentMessage): AgentMessage {
+  const approving = (part: AgentMessage["parts"][number]) => "state" in part && (part.state === "approval-requested" || part.state === "approval-responded");
+  const stale = message.parts.some((part) => (part.type === "data-subagent" ? part.data.status === "running" : approving(part)));
+  if (!stale) return message;
   return { ...message, parts: message.parts.map((part) => {
+    if (part.type === "data-subagent") return part.data.status === "running" ? { ...part, data: { ...part.data, status: "stopped" as const, error: "Host restarted" } } : part;
     if (!("state" in part) || (part.state !== "approval-requested" && part.state !== "approval-responded")) return part;
     const { approval: _approval, ...tool } = part;
     return { ...tool, state: "output-error", errorText: "The host stopped before this tool finished." };
   }) };
 }
+
+/** Ms a reply's patch waits at most before mirrors are told; patches that come meanwhile are one. */
+const patchDelay = 150;
 
 export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">) {
   const { sandbox } = system;
@@ -101,6 +111,13 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   const resumes = new Map<string, NativeResume>();
   const removing = new Set<string>();
   const ends = new Set<(id: string, status: ChatStatus) => void>();
+  /** Chunks for the replies that hold subagent runs (`Chat.patch`), by session, in the order they came. */
+  const patches = new Map<string, { run: string; chunks: AgentChunk[] }[]>();
+  const applying = new Set<string>();
+  /** Sessions whose agent started a turn by itself, which the chat has not finished: mirrors that missed its stream are told once it has. */
+  const unprompted = new Set<string>();
+  /** The replies patched and not yet told to mirrors, by session. */
+  const patched = new Map<string, { replies: Map<string, AgentMessage>; timer: ReturnType<typeof setTimeout> }>();
   const info = (id: string) => list().find((session) => session.id === id);
   const sessionOptions = async (session: SessionInfo) => {
     if (session.nativeOptions) return session.nativeOptions;
@@ -140,7 +157,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     if (entry.hydrated) return Promise.resolve();
     return entry.loading ??= storage!.page(id).then(({ start, messages, before }) => {
       const error = restored.get(id);
-      const shown = messages.map(settleApprovals);
+      const shown = messages.map(settleInterrupted);
       entry.start = start;
       entry.saved = shown;
       entry.chat.restore(shown, error ? new Error(error) : undefined);
@@ -158,12 +175,12 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
 
   async function evict(id: string) {
     const entry = chats.get(id);
-    if (!storage || !managed.has(id) || readers.has(id) || !entry || entry.evicting || busy(entry.chat.status) || entry.transport.running() || removing.has(id)) return;
+    if (!storage || !managed.has(id) || readers.has(id) || !entry || entry.evicting || busy(entry.chat.status) || entry.transport.running() || entry.transport.background() || removing.has(id)) return;
     entry.evicting = true;
     try {
       await entry.loading;
       if (entry.hydrated) await flush(id);
-      if (readers.has(id) || chats.get(id) !== entry || busy(entry.chat.status) || entry.transport.running() || removing.has(id)) return;
+      if (readers.has(id) || chats.get(id) !== entry || busy(entry.chat.status) || entry.transport.running() || entry.transport.background() || removing.has(id)) return;
       if (entry.hydrated && (entry.chat.messages !== entry.saved || entry.timer !== undefined)) return;
       // Retain the native runtime's continuation and cache while freeing the SDK chat and transcript.
       entry.transport.releaseTurn();
@@ -215,9 +232,9 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       const options = overrides.get(id);
       const error = entry.chat.error?.message;
       if (messages === entry.saved && session === entry.descriptor && resume === entry.savedResume && options === entry.savedOverrides && error === entry.savedError) return;
-      let first = Math.min(messages.length, entry.saved.length);
-      // The SDK only edits a trailing reply or truncates to the last user prompt on retry.
-      while (first > 0 && messages[first - 1] !== entry.saved[first - 1]) first--;
+      // The SDK edits a trailing reply or truncates to the last user prompt on retry; a patch edits the reply that holds its run.
+      let first = 0;
+      while (first < Math.min(messages.length, entry.saved.length) && messages[first] === entry.saved[first]) first++;
       const truncateFrom = messages.length < entry.saved.length ? entry.start + messages.length : undefined;
       await storage.save(session, resume, options, error, messages.slice(first), entry.start + first, truncateFrom);
       entry.saved = messages;
@@ -251,6 +268,10 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
           optionRevision,
         };
       },
+      idle: () => {
+        const entry = chats.get(id);
+        return !(entry && busy(entry.chat.status)) && !info(id)?.queue.length;
+      },
       onOptions: (observed, { requestedModel, nativeModel, optionRevision: requestedRevision }) => {
         const session = info(id);
         if (!session || session.model !== requestedModel || (session.model && nativeModel && session.model !== nativeModel)) return;
@@ -264,6 +285,16 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       },
       onTitle: (title) => set(id, { title: plainLine(title) || title }),
       onTurn: () => events.tell({ type: "turn", session: id }),
+      // The chat follows a turn its agent started by itself, which may have been unloaded meanwhile.
+      onUnprompted: () => {
+        unprompted.add(id);
+        void withSession(id, () => open(id).chat.resumeStream()).catch((error) => console.error("Could not follow the agent's own turn:", error));
+      },
+      onRun: (run, chunks) => {
+        patches.set(id, [...(patches.get(id) ?? []), { run, chunks }]);
+        void drain(id);
+      },
+      onBackground: (background) => set(id, { background }),
       onAuthentication: (failure) => {
         const session = info(id);
         if (session) catalog.authentication(session.agent, failure);
@@ -276,7 +307,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
           signal.throwIfAborted();
           const page = await storage.page(id, before);
           signal.throwIfAborted();
-          yield page.messages.map(settleApprovals);
+          yield page.messages.map(settleInterrupted);
           before = page.before;
         }
       }),
@@ -284,6 +315,42 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     }, restored.has(id));
     runtimes.set(id, transport);
     return transport;
+  }
+
+  /**
+   * Patches the replies that hold runs which outlived their turns, in order. A reply a turn still streams waits: the
+   * stream's own copy would overwrite the patch, so it goes on once that turn is through with the reply.
+   */
+  async function drain(id: string) {
+    if (applying.has(id)) return;
+    applying.add(id);
+    try {
+      for (let next = patches.get(id)?.[0]; next; next = patches.get(id)?.[0]) {
+        if (removing.has(id) || !info(id)) return void patches.delete(id);
+        await prepare(id);
+        const { chat } = open(id);
+        const holder = subagentRun(chat.messages, next.run)?.message;
+        if (holder && busy(chat.status) && holder.id === chat.messages.at(-1)?.id) return;
+        patches.get(id)?.shift();
+        const reply = holder && await chat.patch(next.run, next.chunks);
+        if (reply) announce(id, reply);
+      }
+    } catch (error) {
+      console.error("Could not patch a background run into its reply:", error);
+      patches.delete(id);
+    } finally {
+      applying.delete(id);
+    }
+  }
+
+  /** Tells mirrors of a patched reply, the latest of a burst. */
+  function announce(id: string, reply: AgentMessage) {
+    const waiting = patched.get(id) ?? { replies: new Map<string, AgentMessage>(), timer: setTimeout(() => {
+      patched.delete(id);
+      waiting.replies.forEach((message) => events.tell({ type: "message", session: id, message }));
+    }, patchDelay) };
+    waiting.replies.set(reply.id, reply);
+    patched.set(id, waiting);
   }
 
   function start(id: string, workspace: string, agent: Agent): Entry {
@@ -297,11 +364,13 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         if (busy(session.status) && !busy(chat.status)) {
           transport.releaseTurn();
           ends.forEach((listener) => listener(id, chat.status));
+          if (unprompted.delete(id)) events.tell({ type: "turn", session: id });
           void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save the finished turn:", error));
         }
       }
       const waiting = waitingIn(chat.messages);
       if (waiting !== session.waiting) set(id, { waiting });
+      if (patches.get(id)?.length) void drain(id);
       checkpoint(id);
     });
     const entry: Entry = { chat, transport, start: 0, before: signal<number>(), saved: [], writes: Promise.resolve(), hydrated: !restored.has(id) };
@@ -399,6 +468,9 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         await storage?.remove(id);
         runtimes.get(id)?.close();
         runtimes.delete(id);
+        patches.delete(id);
+        clearTimeout(patched.get(id)?.timer);
+        patched.delete(id);
         chats.delete(id);
         managed.delete(id);
         restored.delete(id);
@@ -485,7 +557,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         const older = await storage.page(id, entry.before());
         if (busy(chat.status) || removing.has(id) || !info(id)) throw new Error("The session changed while finding the last prompt");
         entry.start = older.start;
-        const messages = older.messages.map(settleApprovals);
+        const messages = older.messages.map(settleInterrupted);
         entry.saved = [...messages, ...entry.saved];
         chat.messages = [...messages, ...chat.messages];
         entry.before.set(older.before);
@@ -518,7 +590,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (!info(id) || removing.has(id)) throw new Error(`No session ${id}`);
       if (!storage) return { messages: [] };
       const page = await storage.page(id, before);
-      return { messages: page.messages.map(settleApprovals), before: page.before };
+      return { messages: page.messages.map(settleInterrupted), before: page.before };
     },
     /** The messages, the running turn's chunks from its start, and why the last turn failed, for a mirror to resume from. */
     async resume(id: string) {

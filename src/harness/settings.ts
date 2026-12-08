@@ -34,6 +34,12 @@ export const apiBaseURLOption = {
   detail: "Changes the endpoint this harness sends prompts and authentication to. Leave blank to use its configured endpoint.",
 } as const;
 
+/** The switch of a harness whose runtime does not wake its agent itself (`Harness.wakeOption`). */
+export const wakeOption = {
+  id: "wakeOnBackground", label: "Wake the agent when a background agent finishes", kind: "switch", default: false,
+  detail: "Codex does not continue on its own when an agent it started finishes. This starts a turn without you asking, which spends tokens or plan usage, when the session is idle.",
+} as const;
+
 export type HarnessOption = Field & (
   | { kind: "switch"; default?: boolean }
   | { kind: "choice"; choices: readonly { id: string; label: string }[] }

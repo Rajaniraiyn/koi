@@ -2,6 +2,7 @@ import * as v1 from "@agentclientprotocol/sdk";
 import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import type { JSONValue } from "@ai-sdk/provider";
 import type { SandboxSession } from "./sandbox";
+import { provideStructuredClone } from "../lib/structured-clone";
 
 export type AcpVersion = 1 | 2;
 type KnownUpdate<T> = T extends { sessionUpdate: infer U extends string }
@@ -73,9 +74,8 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
     };
     try {
       if (version === 2) {
-        // ACP v2 clones JSON-RPC initialization records. NSH does not provide structuredClone yet.
-        const runtime = globalThis as typeof globalThis & { structuredClone?: <T>(value: T) => T };
-        runtime.structuredClone ??= (value) => value === undefined ? value : JSON.parse(JSON.stringify(value));
+        // ACP v2 clones JSON-RPC initialization records.
+        provideStructuredClone();
         const connection = new v2.ClientApp()
           .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
           .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))

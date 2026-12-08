@@ -6,6 +6,7 @@ import { localSystem } from "../host/system";
 import { echoHarnesses, until as waitFor } from "../sync/testing";
 import { allowForSession, createClaudeCode } from "./claude-code";
 import { toolResult } from "./claude-content";
+import { isSubagentEvent } from "./define";
 import { subagentSteps } from "./claude-subagents";
 import { createNshSandbox, splitCommand } from "./sandbox";
 
@@ -371,5 +372,64 @@ test("a CLI that exits mid-turn fails the turn with why, refuses its steers, and
   expect(runs.length).toBe(2);
   expect(runs[1].command).toContain("--resume c1");
   expect(words(second)).toBe("Two");
+  await session.doDestroy();
+});
+
+const launched = (uuid: string) => [
+  { type: "assistant", uuid: `${uuid}a`, session_id: "c1", parent_tool_use_id: null, message: { id: `${uuid}m`, role: "assistant", content: [{ type: "tool_use", id: "a1", name: "Agent", input: { description: "Look", subagent_type: "Explore", prompt: "Look around", run_in_background: true } }] } },
+  { type: "system", subtype: "task_started", uuid: `${uuid}t`, session_id: "c1", task_id: "k1", tool_use_id: "a1", description: "Look", is_backgrounded: true },
+  { type: "user", uuid: `${uuid}u`, session_id: "c1", parent_tool_use_id: null, tool_use_result: { status: "async_launched", agentId: "k1" },
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: "a1", content: "launched" }] } },
+  result(`${uuid}r`),
+];
+const runOf = (parts: HarnessV1StreamPart[]) => parts.flatMap((part) => (part.type === "raw" && isSubagentEvent(part.rawValue) ? [part.rawValue] : []));
+
+test("a background agent's news after its turn goes out of turn, and the CLI's own reply is a turn the host opens", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => [init, ...saying("m1", "Launching"), ...launched("x")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const outside: HarnessV1StreamPart[] = [];
+  const own: HarnessV1StreamPart[] = [];
+  const ownSignal = new AbortController();
+  let driven = false;
+  session.observeUnprompted({
+    part: (part) => void outside.push(part),
+    turn: () => ({ emit: (part) => void own.push(part), abortSignal: ownSignal.signal, drive: () => void (driven = true) }),
+  });
+  const first: HarnessV1StreamPart[] = [];
+  await (await session.doPromptTurn(turnOf("go", first))).done;
+  expect(first.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  // Its run was left going: running, in the background.
+  expect(runOf(first).at(-1)).toMatchObject({ toolCallId: "a1", background: true });
+  expect(outside).toEqual([]);
+
+  // After the turn: the task's news, a step of the subagent, its end.
+  runs[0].send({ type: "system", subtype: "task_progress", uuid: "p1", session_id: "c1", task_id: "k1", tool_use_id: "a1", description: "Look", usage: { total_tokens: 10, tool_uses: 1, duration_ms: 5 }, summary: "Reading" });
+  runs[0].send({ type: "assistant", uuid: "s1", session_id: "c1", parent_tool_use_id: "a1", message: { id: "sm", role: "assistant", content: [{ type: "text", text: "Found it" }] } });
+  runs[0].send({ type: "system", subtype: "task_notification", uuid: "n1", session_id: "c1", task_id: "k1", tool_use_id: "a1", status: "completed", summary: "Done looking", output_file: "" });
+  await until(() => runOf(outside).some((run) => run.status === "done"));
+  expect(runOf(outside).map(({ toolCallId, summary, status }) => [toolCallId, summary, status])).toEqual([["a1", "Reading", undefined], ["a1", undefined, "done"]]);
+  expect(outside.some((part) => part.type === "text-delta" && part.delta === "Found it")).toBe(true);
+
+  // The CLI's reply to it, with no prompt: a turn of its own, with its usage.
+  [...saying("m2", "It found it"), result("r2")].forEach(runs[0].send);
+  await until(() => own.some((part) => part.type === "finish"));
+  expect(driven).toBe(true);
+  expect(own[0]).toMatchObject({ type: "stream-start" });
+  expect(words(own)).toBe("It found it");
+  expect(own.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+  expect(runs.length).toBe(1);
+  await session.doDestroy();
+});
+
+test("when no host takes the CLI's own reply it is dropped, and the CLI exiting stops a background run still going", async () => {
+  const { sandbox, runs } = fakeClaude((_frame, run) => [init, ...launched("x")].forEach(run.send));
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const outside: HarnessV1StreamPart[] = [];
+  session.observeUnprompted({ part: (part) => void outside.push(part), turn: () => undefined });
+  await (await session.doPromptTurn(turnOf("go", []))).done;
+  [...saying("m2", "unseen"), result("r2")].forEach(runs[0].send);
+  runs[0].exit(1, "claude: killed");
+  await until(() => runOf(outside).some((run) => run.status === "stopped"));
+  expect(runOf(outside)).toEqual([{ type: "koi-subagent", toolCallId: "a1", status: "stopped", error: "Claude Code exited" }]);
   await session.doDestroy();
 });

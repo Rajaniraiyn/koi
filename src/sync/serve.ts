@@ -54,7 +54,9 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
       stops.add(
         host.observe((event) => {
           if (event.type === "lists") publish({ event: "lists", ...lists() });
-          else if (following.has(event.session)) publish({ event: "turn", session: event.session });
+          else if (!following.has(event.session)) return;
+          else if (event.type === "message") publish({ event: "message", session: event.session, message: event.message });
+          else publish({ event: "turn", session: event.session });
         }),
       );
       if (pairing) {

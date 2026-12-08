@@ -25,7 +25,7 @@ type Responses = {
 };
 type Method = keyof Responses & ClientRequest["method"];
 export const turnIdOf = (message: Incoming) =>
-  message.method === "turn/completed" ? message.params.turn.id : message.params && "turnId" in message.params ? message.params.turnId : undefined;
+  message.method === "turn/completed" || message.method === "turn/started" ? message.params.turn.id : message.params && "turnId" in message.params ? message.params.turnId : undefined;
 
 const features = [
   { id: "appConnectors", key: "apps", label: "App connectors", detail: "Allow Codex to use supported ChatGPT apps and connectors." },

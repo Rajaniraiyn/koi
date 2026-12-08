@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { CircleAlert, CircleX } from "nsh-icon-lucide";
+import { Bot, CircleAlert, CircleX } from "nsh-icon-lucide";
 import { Tip } from "../ui/button";
 import { Dot, Glyph } from "../ui/glyph";
 import { Spinner } from "../ui/spinner";
@@ -10,6 +10,7 @@ import { type SessionState, stateLabels } from "./model";
 const marks: Partial<Record<SessionState, { tone: string; icon?: string }>> = {
   approval: { tone: "warn", icon: CircleAlert },
   failed: { tone: "destructive", icon: CircleX },
+  background: { tone: "muted-foreground", icon: Bot },
   unread: { tone: "primary" },
 };
 

@@ -22,7 +22,7 @@ export function stepTitle(part: AgentPart, workspace?: string) {
   return "";
 }
 
-export const subagentStates: Record<SubagentStatus, string> = { running: "Running…", done: "Done", failed: "Failed", stopped: "Stopped", background: "In the background" };
+export const subagentStates: Record<SubagentStatus, string> = { running: "Running…", done: "Done", failed: "Failed", stopped: "Stopped", lost: "Connection lost" };
 
 export function runFacts(run: SubagentRun, live: boolean, now: () => number, workspace?: string) {
   const info = run.info;
@@ -57,5 +57,7 @@ export function runFacts(run: SubagentRun, live: boolean, now: () => number, wor
 export const stepsSaid = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
 export const runLive = (scope: { host: Host; session: string }, run: SubagentRun) => {
   const chat = scope.host.chat(scope.session);
-  return busy(chat.status) && chat.messages.at(-1)?.id === run.message.id;
+  if (busy(chat.status) && chat.messages.at(-1)?.id === run.message.id) return true;
+  // A background run goes on after its turn: the host says whether it still drives it.
+  return run.info?.background === true && run.info.status === "running" && scope.host.sessions().some((session) => session.id === scope.session && session.background === true);
 };

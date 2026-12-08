@@ -4,6 +4,7 @@
 //   tool-*, dynamic-tool,    -> `step`s; in segments consecutive steps fold into one `work` group
 //   reasoning
 //   data-steer               -> `untaken` until a `steering-message` answers it
+//   data-wake                -> not drawn here: the turn's divider (`wake.tsx`) draws it
 //   data-subagent, data-file-change, file, source, step-start -> not drawn here
 // Keys come from the part (call id, else position), so views stay stable while the reply grows. A turn's fold
 // (`fold.ts`) reads the atoms; the subagent panel reads the segments.

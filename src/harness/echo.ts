@@ -1,6 +1,7 @@
 // A harness that bills nothing, for tests and previews: echoes the prompt, then calls a bash tool that waits for approval.
 // A steer is taken in once the tool is answered. Commands: `/rename <title>`, `/fail`, `/exit` (non-zero exits), `/tools`
-// (one call of every other kind), `/agents` (a Claude and a Codex subagent), `/plan` (a to-do list). Results go through the real adapters' mapping.
+// (one call of every other kind), `/agents` (a Claude and a Codex subagent), `/background` (a Claude agent that goes on after
+// the turn, then the agent's own reply; `/background 3 together quiet fail` varies it), `/plan` (a to-do list). Results go through the real adapters' mapping.
 import { deferred } from "../lib/deferred";
 import { sleep } from "../lib/sleep";
 import { claudePermissionModes } from "./claude-code";
@@ -12,7 +13,8 @@ import type { JSONValue, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { ClaudeCodeFinishMetadata } from "./claude-code";
 import { toolResult as codexResult } from "./codex-items";
 import { codexTools } from "./codex-tools";
-import { defineHarness, type Emit, finishTurn, type HarnessModel, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
+import { wakeOption } from "./settings";
+import { defineHarness, type Emit, finishTurn, type HarnessModel, nestUnder, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart, type Unprompted } from "./define";
 
 /** What every echo turn reports it used: 12,400 tokens (2,000 of them read from the cache, 300 reasoning), for 8 cents. */
 const echoUsage: LanguageModelV4Usage = {
@@ -40,6 +42,8 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
         return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
       }
       if (text === "/agents") return agents(options.emit, start.sessionId);
+      const flags = typeof text === "string" ? /^\/background(?: (.*))?$/.exec(text) : null;
+      if (flags) return background(options.emit, events.unprompted, start.sessionId, flags[1]?.split(" ") ?? []);
       if (text === "/exit" || text === "/tools") {
         (text === "/exit" ? exits : tools).forEach((part) => emit(part));
         finishTurn(emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(start.sessionId));
@@ -150,7 +154,12 @@ const tools: HarnessV1StreamPart[] = [
 ];
 
 /** Each agent's echo, listing models shaped like the real ones (an older version of a family among them). */
-const listing = (models: HarnessModel[]): typeof echo => ({ ...echo, models: async () => models });
+const listing = (models: HarnessModel[], waking = false): typeof echo => ({
+  ...echo,
+  models: async () => models,
+  // Codex does not wake its agent when a child ends, so the host can, when asked.
+  ...(waking ? { wakeOption: wakeOption.id, options: [wakeOption] } : {}),
+});
 export const echoHarnesses = {
   "claude-code": { harness: listing([
     { id: "default", label: "Default (recommended)" },
@@ -158,7 +167,7 @@ export const echoHarnesses = {
     { id: "sonnet", label: "Sonnet 5.5", effortLevels: ["low"] },
     { id: "claude-opus-4-7", label: "Opus 4.7" },
   ]) },
-  codex: { harness: listing([{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true }, { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" }, { id: "gpt-6-sol", label: "GPT-6-Sol" }]) },
+  codex: { harness: listing([{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol", isDefault: true }, { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" }, { id: "gpt-6-sol", label: "GPT-6-Sol" }], true) },
 };
 
 /** Streams `words` words of text, one every `pace` ms, then a finished bash call: a long turn to open, watch and reconnect mid-stream. */
@@ -248,6 +257,84 @@ function agents(emit: Emit, sessionId: string) {
     finishTurn(emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(sessionId));
   })();
   return { done, submitToolApproval: async ({ approved }: Answer) => decide(approved), submitUserMessage: async () => {}, submitToolResult: noHostTools };
+}
+
+/** The agents `/background` launches, in order: each reads a file, reports, and the agent's own reply names its finding. */
+const backgroundAgents = [
+  { id: "bg1", task: "kb", description: "Audit the migrations", prompt: "List the migrations that touch users.", file: "/work/db/001.sql", content: "create table users", result: "One migration touches users.", reply: "The audit found one migration that touches users." },
+  { id: "bg2", task: "kc", description: "Review the tests", prompt: "List the tests that miss a case.", file: "/work/test/users.test.ts", content: "test('creates a user')", result: "Two tests miss a case.", reply: "The review found two tests that miss a case." },
+  { id: "bg3", task: "kd", description: "Check the docs", prompt: "List the docs that are stale.", file: "/work/docs/users.md", content: "# Users", result: "One page is stale.", reply: "The check found one stale page." },
+];
+
+/**
+ * `/background [count] [together] [quiet] [fail]`: Claude's Agent calls "bg1".. (Explore agents, up to three) launched in
+ * the background, so the turn ends with them running. Then, with no turn open, each one's progress, a step (a Read) and its
+ * notification (`fail`: the first one fails), a little apart, and the agent's own reply to each (a turn nobody prompted).
+ * `together`: the notifications come at once, and one reply names them all. `quiet`: the agent does not reply by itself,
+ * as Codex does not when a child it spawned ends.
+ */
+function background(emit: Emit, unprompted: Unprompted, sessionId: string, flags: readonly string[]) {
+  let open = true;
+  const outside: Emit = (part) => (open ? emit(part) : unprompted.part(part));
+  const steps = subagentSteps(outside, new Map());
+  const count = Math.min(backgroundAgents.length, Number(flags.find((flag) => /^\d+$/.test(flag))) || 1);
+  const agents = backgroundAgents.slice(0, count);
+  const together = flags.includes("together");
+  const quiet = flags.includes("quiet");
+  const input = (agent: (typeof agents)[number]) => ({ description: agent.description, subagent_type: "Explore", prompt: agent.prompt, run_in_background: true });
+  emit({ type: "text-start", id: "t" });
+  emit({ type: "text-delta", id: "t", delta: `${count === 1 ? "An agent audits" : `${count} agents audit`} them in the background.` });
+  emit({ type: "text-end", id: "t" });
+  for (const agent of agents) {
+    emit({ type: "tool-call", toolCallId: agent.id, toolName: "Agent", input: JSON.stringify(input(agent)), providerExecuted: true });
+    steps.started(agent.id, "Agent", input(agent));
+    steps.task({ subtype: "task_started", task_id: agent.task, tool_use_id: agent.id, description: agent.description, subagent_type: "Explore", prompt: agent.prompt, is_backgrounded: true });
+    const launched = { type: "tool-result", toolCallId: agent.id, toolName: "Agent", ...claudeResult("Agent", { type: "tool_result", tool_use_id: agent.id, content: "", is_error: false }, { status: "async_launched", agentId: agent.task, description: agent.description, prompt: agent.prompt }) } as const;
+    emit(launched);
+    steps.returned(launched);
+  }
+  finishTurn(emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(sessionId));
+  open = false;
+  const reply = async (words: string) => {
+    const sink = unprompted.turn();
+    if (!sink) return;
+    const finished = deferred<void>();
+    startTurn({ ...sink, tools: [], skills: [] }, "echo");
+    sink.drive({ done: finished.promise, submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools });
+    sink.emit({ type: "text-start", id: "r" });
+    sink.emit({ type: "text-delta", id: "r", delta: words });
+    sink.emit({ type: "text-end", id: "r" });
+    finishTurn(sink.emit, { unified: "stop", raw: "stop" }, echoUsage, echoMetadata(sessionId));
+    finished.resolve();
+  };
+  const work = async (agent: (typeof agents)[number]) => {
+    steps.task({ subtype: "task_progress", task_id: agent.task, tool_use_id: agent.id, description: agent.description, usage: { total_tokens: 1200, tool_uses: 1, duration_ms: 400 }, summary: "Reading the files" });
+    steps.said(agent.id, `${agent.id}:u`, [{ type: "tool_use", id: `${agent.id}:r`, name: "Read", input: { file_path: agent.file } }]);
+    steps.answered(agent.id, { message: { role: "user", content: [{ type: "tool_result", tool_use_id: `${agent.id}:r`, content: agent.content }] } });
+  };
+  const finish = (agent: (typeof agents)[number]) =>
+    steps.task({ subtype: "task_notification", task_id: agent.task, tool_use_id: agent.id, status: flags.includes("fail") && agent === agents[0] ? "failed" : "completed", summary: agent.result, output_file: "", usage: { total_tokens: 2000, tool_uses: 2, duration_ms: 900 } });
+  void (async () => {
+    // As each agent's own turn, a little apart: the one after its reply is not begun until the reply is through.
+    await sleep(30);
+    if (together) {
+      for (const agent of agents) await work(agent);
+      await sleep(30);
+      agents.forEach(finish);
+      await sleep(30);
+      if (!quiet) await reply(agents.map((agent) => agent.reply).join(" "));
+      return;
+    }
+    for (const agent of agents) {
+      await work(agent);
+      await sleep(30);
+      finish(agent);
+      await sleep(30);
+      if (!quiet) await reply(agent.reply);
+      await sleep(30);
+    }
+  })();
+  return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
 }
 
 /**

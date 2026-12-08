@@ -4,14 +4,14 @@ import type { HarnessV1CallWarning, HarnessV1ToolSpec } from "@ai-sdk/harness";
 import { Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
 import { approvalMetadata } from "./approval";
-import { apiBaseURLOption, effortLevels } from "./settings";
+import { apiBaseURLOption, effortLevels, wakeOption } from "./settings";
 import type { JsonValue } from "./codex-protocol/serde_json/JsonValue";
 import type { ApprovalsReviewer, AskForApproval, CommandExecutionApprovalDecision, FileChangeApprovalDecision, ModelListResponse, SandboxMode, SandboxPolicy, ThreadStartParams, TokenUsageBreakdown, TurnStartParams } from "./codex-protocol/v2";
 import { addUsage, agentStatus, completed, skillsIn, started, toInput, toUsage, turnFinish, turnRun, withSkills } from "./codex-items";
 import { codexHostTools, codexToolSpec } from "./codex-host-tools";
 import { codexExited, codexFeatureOptions, codexLaunchCommand, health, type Incoming, neverSaved, notLoaded, server, type Server, turnIdOf } from "./codex-server";
 import { type Collab, codexTools, type Item, nameTool } from "./codex-tools";
-import { type AdapterTurn, adapterTurn, approvalDecisions, type ApprovalDecision, defineHarness, type Emit, HarnessSignInError, nestUnder, type PermissionMode, type PromptControl, type PromptTurnOptions, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
+import { type AdapterTurn, adapterTurn, approvalDecisions, type ApprovalDecision, defineHarness, type Emit, HarnessSignInError, nestUnder, type PermissionMode, type PromptControl, type PromptTurnOptions, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 
 function codexTurnError(error: { message: string; codexErrorInfo: unknown } | null) {
   const message = error?.message || "The turn failed";
@@ -45,10 +45,10 @@ const lifecycleStateSchema = z.object({ threadId: z.string().optional(), hostToo
 
 type Opened = { codex: Server; threadId: string };
 
-type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; seen?: number; plans: number; tools?: ReturnType<typeof codexHostTools>; server?: Server; approvals: Map<string, (decision: ApprovalDecision) => void> };
+type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; seen?: number; tools?: ReturnType<typeof codexHostTools>; server?: Server; approvals: Map<string, (decision: ApprovalDecision) => void> };
 
-/** A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its last words, its report. */
-type Child = { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string };
+/** A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its last words, its report. `over`: its run has ended. */
+type Child = { parent?: string; early: Incoming[]; stop: () => void; said?: string; nickname?: string; over?: boolean };
 
 /** A JSON schema as the JSON Codex takes; none where it is not JSON. */
 function jsonOf(schema: unknown): JsonValue | undefined {
@@ -94,6 +94,10 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       let stopListening = () => {};
       let compacting = false;
       const streaming = new Set<string>(); // text and reasoning items mid-stream
+      /** Plan updates so far: each is a call of its own. */
+      let plans = 0;
+      /** Where what a run reports goes: the running turn, else out of turn (a spawned agent goes on after its turn). */
+      const report: Emit = (part) => (turn ? turn.run.emit(part) : events.unprompted.part(part));
       /** Spawned agents' threads, by id. */
       const children = new Map<string, Child>();
       /** Spawn calls whose agent's thread is not known yet, oldest first. */
@@ -148,7 +152,11 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       function lost(error: Error) {
         opened = undefined;
         stopListening();
-        children.forEach((child) => child.stop());
+        // Agents it spawned end with it.
+        children.forEach((child) => {
+          child.stop();
+          if (child.parent && !child.over) report(subagentPart(child.parent, { status: "stopped", error: error.message }));
+        });
         children.clear();
         spawning.length = 0;
         streaming.clear();
@@ -180,7 +188,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         entry.parent = parent;
         const waiting = spawning.indexOf(parent);
         if (waiting >= 0) spawning.splice(waiting, 1);
-        if (entry.nickname) turn?.run.emit(subagentPart(parent, { description: entry.nickname }));
+        if (entry.nickname) report(subagentPart(parent, { description: entry.nickname }));
         entry.early.splice(0).forEach((message) => handle(codex, message, parent));
       }
       const parentOf = (child: string) => children.get(child)?.parent;
@@ -202,9 +210,16 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         for (const [child, state] of Object.entries(item.agentsStates)) {
           const parent = parentOf(child);
           if (!parent || !state || state.status === "pendingInit" || state.status === "running") continue;
+          end(child);
           emit(subagentPart(parent, { status: agentStatus[state.status], ...(state.status === "completed" && state.message ? { result: state.message } : state.message ? { error: state.message } : {}) }));
         }
       }
+
+      /** A spawned agent's run has ended. */
+      const end = (child: string) => {
+        const entry = children.get(child);
+        if (entry) entry.over = true;
+      };
 
       function handle(codex: Server, message: Incoming, parent?: string) {
         // Codex names a thread only when a client sets it (`thread/name/set`: its TUI's own title, a /rename), not by itself.
@@ -239,8 +254,11 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         if (message.method === "item/tool/requestUserInput") {
           return codex.reject(message.id, "Ask the user in the conversation and end this turn so they can reply.");
         }
-        if (!turn) return;
-        const main = turn.run.emit;
+        // A turn Codex starts by itself (another client on the thread, a goal it pursues) is opened with the host, as an autonomous one.
+        if (!turn && !parent && message.method === "turn/started") autonomous(codex, message.params.turn.id);
+        // With no turn open, only a spawned agent's thread goes on: the main thread has nothing to say.
+        if (!turn && !parent) return;
+        const main = report;
         // A spawned agent's steps go under its spawn call; what is about its run goes as it is.
         const emit: Emit = parent ? (part) => main(nestUnder(part, parent)) : main;
         if (parent && child(message, parent)) return;
@@ -260,14 +278,14 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             return;
           case "item/started": {
             const { item } = message.params;
-            if (!parent && item.type === "dynamicToolCall" && turn.tools?.owns(item.namespace, item.tool)) return;
+            if (!parent && item.type === "dynamicToolCall" && turn?.tools?.owns(item.namespace, item.tool)) return;
             if (item.type === "userMessage" && item.clientId) turn?.run.took(item.clientId);
             if (item.type === "collabAgentToolCall") return collab(codex, item, false, emit);
             return started(item, emit);
           }
           case "item/completed": {
             const { item } = message.params;
-            if (!parent && item.type === "dynamicToolCall" && turn.tools?.owns(item.namespace, item.tool)) return;
+            if (!parent && item.type === "dynamicToolCall" && turn?.tools?.owns(item.namespace, item.tool)) return;
             // A proposed plan (plan mode) is the agent's words, as its TUI shows it; its deltas are not final, so it comes whole.
             if (item.type === "agentMessage" || item.type === "reasoning" || item.type === "plan") {
               const kind = item.type === "reasoning" ? "reasoning" : "text";
@@ -285,7 +303,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           // Its to-do list (its `update_plan` tool), each update a call of its own, as Claude Code's TodoWrite.
           case "turn/plan/updated": {
             const { explanation, plan, turnId } = message.params;
-            const toolCallId = `plan:${turnId}:${++turn.plans}`;
+            const toolCallId = `plan:${turnId}:${++plans}`;
             emit({ type: "tool-call", toolCallId, ...nameTool("update_plan"), input: JSON.stringify({ explanation, plan }), providerExecuted: true });
             emit({ type: "tool-result", toolCallId, toolName: "update_plan", result: { plan }, isError: false });
             return;
@@ -293,7 +311,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           case "thread/tokenUsage/updated": {
             // Each model call's usage (`last`), summed over the turn; a repeated update leaves `total` unchanged.
             const { total, last } = message.params.tokenUsage;
-            if (total.totalTokens === turn.seen) return;
+            if (!turn || total.totalTokens === turn.seen) return;
             turn.seen = total.totalTokens;
             turn.usage = turn.usage ? addUsage(turn.usage, last) : last;
             return;
@@ -307,9 +325,12 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             if (error || status === "failed") emit({ type: "error", error: codexTurnError(error) });
             const unified = turnFinish[status];
             const metadata: CodexFinishMetadata = { threadId: message.params.threadId, turnId: id };
+            if (!turn) return;
             const { run, usage } = turn;
             turn.tools?.close(codex);
             turn = undefined;
+            // Agents it spawned that are still running go on without it: their runs outlive the turn.
+            for (const { parent, over } of children.values()) if (parent && !over) run.emit(subagentPart(parent, { background: true }));
             const finish = () => run.finish({ unified, raw: status }, usage && toUsage(usage), { codex: metadata });
             // A completed turn took in every steer Codex accepted: one it did not report joins the reply before its end.
             const unreported = status === "completed" ? run.unreadIds() : [];
@@ -320,6 +341,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           }
           case "item/commandExecution/requestApproval":
           case "item/fileChange/requestApproval": {
+            if (!turn) return codex.reject(message.id, "No conversation turn is open to ask the user.");
             const approvalId = String(message.id);
             const available = message.method === "item/commandExecution/requestApproval" ? message.params.availableDecisions : undefined;
             const native: Partial<Record<ApprovalDecision, CommandExecutionApprovalDecision & FileChangeApprovalDecision>> = {
@@ -355,7 +377,10 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           return link(codex, item.agentThreadId, item.id);
         }
         const parent = parentOf(item.agentThreadId);
-        if (parent && item.kind !== "interacted") emit(subagentPart(parent, { status: item.kind === "completed" ? "done" : "stopped" }));
+        if (parent && item.kind !== "interacted") {
+          end(item.agentThreadId);
+          emit(subagentPart(parent, { status: item.kind === "completed" ? "done" : "stopped" }));
+        }
       }
 
       /**
@@ -364,7 +389,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
        * nested (and its own spawns nest under it in turn).
        */
       function child(message: Incoming, parent: string) {
-        const emit = (change: Parameters<typeof subagentPart>[1]) => turn?.run.emit(subagentPart(parent, change));
+        const emit = (change: Parameters<typeof subagentPart>[1]) => report(subagentPart(parent, change));
         const entry = [...children.values()].find((each) => each.parent === parent);
         switch (message.method) {
           case "item/completed":
@@ -381,12 +406,58 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             return true;
           case "turn/completed": {
             const { status, error } = message.params.turn;
-            if (status !== "inProgress") emit({ status: turnRun[status], result: entry?.said, error: error?.message });
+            if (status !== "inProgress") {
+              if (entry) entry.over = true;
+              emit({ status: turnRun[status], result: entry?.said, error: error?.message });
+            }
             return true;
           }
           default:
             return false;
         }
+      }
+
+      /** How the host drives `current`, Codex's turn `turnId` in `threadId`: approvals, steers and, for a host tool's result, its tools. */
+      function controlOf(current: CodexTurn, codex: Server, threadId: string, turnId: string): PromptControl {
+        return {
+          done: current.run.done,
+          submitToolApproval: async ({ approvalId, approved, session }: { approvalId: string; approved: boolean; session?: boolean }) => {
+            if (!current.run.ended) current.approvals.get(approvalId)?.(!approved ? "deny" : session ? "allow-session" : "allow");
+          },
+          // Steering: adds the message to the running turn, which takes it in at its next step (its `userMessage` item).
+          // One Codex refuses was not delivered: it goes back to the user. One the turn's end finds unread is refused too
+          // (Codex drops its pending steers with a stopped turn).
+          submitUserMessage: async (text: string) => {
+            const clientUserMessageId = crypto.randomUUID();
+            const taken = current.run.steer(clientUserMessageId);
+            const sent = current.run.ended
+              ? undefined
+              : codex.request("turn/steer", { threadId, expectedTurnId: turnId, clientUserMessageId, input: toInput(text) }).catch((error) => current.run.refuse(clientUserMessageId, error));
+            await Promise.all([taken, sent]);
+          },
+          submitToolResult: (result) => current.tools ? current.tools.submit(codex, result) : noHostTools(),
+        };
+      }
+
+      /** Stopped, Codex is asked to interrupt `turnId`, and what it still sends of it is dropped. */
+      function interruptOnStop(current: CodexTurn, codex: Server, threadId: string, turnId: string) {
+        current.run.onStop(() => {
+          current.tools?.close(codex);
+          if (turn === current) turn = undefined;
+          stopped.add(turnId);
+          codex.request("turn/interrupt", { threadId, turnId }).catch(() => {}); // best effort: a server that is gone ends the turn itself
+        });
+      }
+
+      /** A turn Codex started on the main thread with none open: the host takes it as a turn of its own (none: its news are dropped). */
+      function autonomous(codex: Server, turnId: string) {
+        const sink = events.unprompted.turn();
+        if (!sink || !threadId) return;
+        startTurn({ ...sink, tools: [], skills: [] }, model);
+        const current: CodexTurn = { run: adapterTurn(sink), id: turnId, server: codex, approvals: new Map() };
+        turn = current;
+        interruptOnStop(current, codex, threadId, turnId);
+        sink.drive(controlOf(current, codex, threadId, turnId));
       }
 
       async function promptTurn(options: PromptTurnOptions): Promise<PromptControl> {
@@ -404,7 +475,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         let { codex, threadId } = await thread(options.instructions, options.tools);
         const isRegistered = (tool: HarnessV1ToolSpec) => hostTools?.[tool.name] === JSON.stringify(codexToolSpec(tool));
         startTurn({ ...options, tools: options.tools.filter((tool) => !isRegistered(tool)) }, options.model ?? model, notices.splice(0));
-        const current: CodexTurn = { run: adapterTurn(options), plans: 0, approvals: new Map() };
+        const current: CodexTurn = { run: adapterTurn(options), approvals: new Map() };
         const input = toInput(promptContent(options.prompt));
         const begin = async () => {
           current.server = codex;
@@ -451,31 +522,8 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             throw error;
           });
         current.id = started.id;
-        // Stopped, Codex is asked to interrupt the turn, and what it still sends of it is dropped.
-        current.run.onStop(() => {
-          current.tools?.close(codex);
-          if (turn === current) turn = undefined;
-          stopped.add(started.id);
-          codex.request("turn/interrupt", { threadId, turnId: started.id }).catch(() => {}); // best effort: a server that is gone ends the turn itself
-        });
-        return {
-          done: current.run.done,
-          submitToolApproval: async ({ approvalId, approved, session }: { approvalId: string; approved: boolean; session?: boolean }) => {
-            if (!current.run.ended) current.approvals.get(approvalId)?.(!approved ? "deny" : session ? "allow-session" : "allow");
-          },
-          // Steering: adds the message to the running turn, which takes it in at its next step (its `userMessage` item).
-          // One Codex refuses was not delivered: it goes back to the user. One the turn's end finds unread is refused too
-          // (Codex drops its pending steers with a stopped turn).
-          submitUserMessage: async (text: string) => {
-            const clientUserMessageId = crypto.randomUUID();
-            const taken = current.run.steer(clientUserMessageId);
-            const sent = current.run.ended
-              ? undefined
-              : codex.request("turn/steer", { threadId, expectedTurnId: started.id, clientUserMessageId, input: toInput(text) }).catch((error) => current.run.refuse(clientUserMessageId, error));
-            await Promise.all([taken, sent]);
-          },
-          submitToolResult: (result) => current.tools!.submit(codex, result),
-        };
+        interruptOnStop(current, codex, threadId, started.id);
+        return controlOf(current, codex, threadId, started.id);
       }
 
       return {
@@ -501,9 +549,11 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       supportsHostTools: true,
       supportsSessionApprovals: true,
       idleReleaseMs: 5 * 60_000,
+      wakeOption: wakeOption.id,
       options: [
         apiBaseURLOption,
         { id: "serviceTier", label: "Service tier", detail: "Fast mode can use more of your plan or cost more per token.", kind: "choice", choices: [{ id: "default", label: "Standard" }, { id: "priority", label: "Fast" }] },
+        wakeOption,
         ...codexFeatureOptions,
       ],
       builtinTools: codexTools,
