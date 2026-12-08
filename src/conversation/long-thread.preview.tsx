@@ -3,9 +3,8 @@
 // chat pipeline at the bottom ("Stream").
 // Storage: `thread` is "history,older,marked,tools": turns shown first, turns paged in 10 at a time, which history
 // turn (from the end; 0: none) is the only one with tool calls, and 1 to give every turn its tool calls. `flood` is the
-// streamed reply ("words,pace,every,fileLines", as `stream.preview.tsx`). "Report" puts in storage `calls`: the
-// longest JS calls since "Reset", by how late a 10 ms beat ran (NSH cuts a call off at 2 s). `reads` counts, by turn,
-// the reads of each turn's reply.
+// streamed reply ("words,pace,every,fileLines", as `stream.preview.tsx`). "Report" stores the ten largest timer
+// delays since "Reset". `reads` counts, by turn, the reads of each turn's reply.
 import { previewHost } from "../preview";
 import { computed, mount, signal, Storage, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -20,20 +19,25 @@ const [historyTurns = 40, olderTurns = 40, marked = 0, everyTool = 0] = await nu
 const [words = 3000, pace = 10, every = 150, fileLines = 400] = await numbers("flood");
 const page = 10;
 
-// The beat: a late tick is the length of the call that held the engine.
 const beat = 10;
-let calls: number[] = [];
-let last = Date.now();
+const sampleLimit = 10;
+const delays: number[] = [];
+let last = performance.now();
 setInterval(() => {
-  const now = Date.now();
-  calls.push(now - last - beat);
+  const now = performance.now();
+  const delay = now - last - beat;
   last = now;
+  if (delays.length < sampleLimit || delay > delays[sampleLimit - 1]) {
+    delays.push(delay);
+    delays.sort((a, b) => b - a);
+    if (delays.length > sampleLimit) delays.pop();
+  }
 }, beat);
 function reset() {
-  calls = [];
-  last = Date.now();
+  delays.length = 0;
+  last = performance.now();
 }
-const report = () => void Storage.setItem("calls", JSON.stringify([...calls].sort((a, b) => b - a).slice(0, 10)));
+const report = () => void Storage.setItem("delays", JSON.stringify(delays));
 // How many times each turn's reply was read, kept in storage: only its row folds it, so a count that grows is a row
 // drawn again.
 const reads: Record<string, number> = {};
