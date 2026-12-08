@@ -340,10 +340,10 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, open, 
 function replayLog() {
   let chunks: AgentChunk[] = [];
   let ended = false;
-  let changed = deferred<void>();
+  const waiting = new Set<() => void>();
   const notify = () => {
-    changed.resolve();
-    changed = deferred<void>();
+    for (const wake of waiting) wake();
+    waiting.clear();
   };
   return {
     get ended() {
@@ -360,14 +360,30 @@ function replayLog() {
       notify();
     },
     read() {
-      const kept = chunks;
+      let kept: AgentChunk[] | undefined = chunks;
       let index = 0;
+      let wake: (() => void) | undefined;
+      const release = () => {
+        kept = undefined;
+        if (wake) {
+          waiting.delete(wake);
+          wake();
+        }
+      };
       return new ReadableStream<AgentChunk>({
         async pull(controller) {
-          while (index >= kept.length && !ended) await changed.promise;
-          while (index < kept.length) controller.enqueue(kept[index++]);
-          if (ended) controller.close();
+          if (kept && index >= kept.length && !ended) {
+            await new Promise<void>((resolve) => { wake = resolve; waiting.add(resolve); });
+            wake = undefined;
+          }
+          if (!kept) return;
+          if (index < kept.length) controller.enqueue(kept[index++]);
+          if (ended && index >= kept.length) {
+            release();
+            controller.close();
+          }
         },
+        cancel: release,
       });
     },
   };

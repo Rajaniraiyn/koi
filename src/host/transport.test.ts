@@ -233,6 +233,48 @@ test("a turn whose harness fails mid-turn ends with its error, as one that errs 
   expect(chat.messages.at(-1)?.parts.find((part) => part.type === "text")).toMatchObject({ text: "working" });
 });
 
+test("cancelling a waiting replay reader preserves another reader's backlog through turn completion", async () => {
+  const pendingTurn = Promise.withResolvers<() => void>();
+  const harness = defineHarness("replay-fixture", () => ({
+    async promptTurn(options) {
+      const { emit } = options;
+      startTurn(options, "replay");
+      emit({ type: "text-start", id: "t" });
+      emit({ type: "text-delta", id: "t", delta: "first" });
+      const done = Promise.withResolvers<void>();
+      pendingTurn.resolve(() => {
+        for (const delta of ["second", "third", "last"]) emit({ type: "text-delta", id: "t", delta });
+        emit({ type: "text-end", id: "t" });
+        finishTurn(emit, { unified: "stop", raw: "stop" });
+        done.resolve();
+      });
+      return { done: done.promise, submitToolApproval: noHostTools, submitToolResult: noHostTools };
+    },
+    state: () => ({}),
+    close() {},
+  }));
+  const transport = harnessTransport(harness, { sandboxSession: createNshSandbox({ workDir: "/" }), sessionWorkDir: "/work" }, hooks);
+  const sent = new Chat("s", transport, () => {}, 0).sendMessage({ text: "go" });
+  const finish = await pendingTurn.promise;
+  const reader = transport.replay()?.getReader();
+  const delayed = transport.replay();
+  if (!reader || !delayed) throw new Error("no turn to replay");
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) throw new Error("replay ended before the first delta");
+    if (next.value.type === "text-delta") break;
+  }
+  const waiting = reader.read();
+  await reader.cancel();
+  expect((await waiting).done).toBe(true);
+
+  finish();
+  await sent;
+  const received: string[] = [];
+  await delayed.pipeTo(new WritableStream({ write: (chunk) => { if (chunk.type === "text-delta") received.push(chunk.delta); } }));
+  expect(received).toEqual(["first", "second", "third", "last"]);
+});
+
 test("after a turn errs, the next message starts a turn of its own rather than steering the dead one", async () => {
   const { harness, turns, steers } = failing((emit) => emit({ type: "error", error: new Error("The agent crashed") }));
   const host = createHost("desk", "desk", { "claude-code": { harness }, codex: { harness } });
