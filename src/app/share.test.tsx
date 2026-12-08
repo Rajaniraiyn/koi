@@ -4,7 +4,7 @@ import { desktop } from "../forms";
 
 const palette = "label:Command palette";
 
-test("every way to share a transcript points the share sheet somewhere: the menu's trigger, the row, else the session's header", async () => {
+test("sharing uses the menu trigger, sidebar row, or a dock anchor that survives sibling tabs", async () => {
   const anchors: unknown[] = [];
   // The system's share sheet (a popover on macOS), recording what it points at.
   const modules = {
@@ -29,7 +29,10 @@ test("every way to share a transcript points the share sheet somewhere: the menu
   await app.chooseMenuItem("Share transcript");
   await until(() => anchors.length === 2);
 
-  // The command palette, which has no place of its own: the session's header.
+  // Adding a sibling tab replaces the session header. The palette can still share the session.
+  await app.press("label:New tab");
+  await app.waitFor("role:tab[New tab]");
+  await app.waitFor("id:session-title", { state: "gone" });
   await app.keyboard.press("mod+k");
   await app.type("label:Search commands", "share transcript");
   await app.keyboard.press("enter");

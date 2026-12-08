@@ -1,6 +1,6 @@
 // Shares a session's transcript as Markdown: through the system share sheet where there is one,
 // else onto the clipboard. The sheet is a popover on macOS and iPad, pointing at the caller's
-// anchor, else at the session's header (`shareAnchor`).
+// anchor, the session header or its workspace's dock.
 import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart } from "ai";
 import { cleanup, Clipboard, type ViewRef } from "nsh";
 import { Share } from "nsh-extra";
@@ -11,25 +11,32 @@ import { notify } from "../ui/toast";
 
 const fileVerb = { create: "created", modify: "changed", delete: "deleted" } as const;
 
-/** The session header's view, while one shows: where a share without an anchor of its own points. */
-let fallback: ViewRef | undefined;
+const anchors: { header?: ViewRef; workspace?: ViewRef } = {};
 
-/** Makes the calling component's view (give it the returned `ref`) where shares without an anchor point, while it lives. */
-export function shareAnchor() {
+/** Registers a fallback view for the lifetime of its owning component. */
+export function shareAnchor(place: keyof typeof anchors = "header") {
   let mine: ViewRef | undefined;
   cleanup(() => {
-    if (fallback === mine) fallback = undefined;
+    if (anchors[place] === mine) delete anchors[place];
   });
   return (ref: ViewRef) => {
     mine = ref;
-    fallback = ref;
+    anchors[place] = ref;
   };
 }
 
-/** Shows the share sheet for `text` (pointing at `anchor`, else the session's header, where it is a popover), or copies it where there is none. */
-export async function share(title: string, text: string, anchor?: ViewRef) {
+async function share(title: string, text: string, candidates: readonly (ViewRef | undefined)[]) {
   if (await Share.available().catch(() => false)) {
-    await Share.show({ title, text, anchor: anchor ?? fallback });
+    let anchor: ViewRef | undefined;
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const frame = await candidate.measure().catch(() => null);
+      if (frame && frame.bounds.size.width > 0 && frame.bounds.size.height > 0) {
+        anchor = candidate;
+        break;
+      }
+    }
+    await Share.show({ title, text, anchor });
     return;
   }
   await Clipboard.writeText(text);
@@ -38,6 +45,8 @@ export async function share(title: string, text: string, anchor?: ViewRef) {
 
 /** Reads older pages for an explicit share without retaining their message objects. */
 export async function shareSession(host: Host, session: SessionInfo, anchor?: ViewRef) {
+  // Capture the originating views before paging. Another workspace can be showing when the export finishes.
+  const candidates = [anchor, anchors.header, anchors.workspace];
   const release = host.retainChat?.(session.id);
   try {
     let { messages } = host.chat(session.id);
@@ -50,7 +59,7 @@ export async function shareSession(host: Host, session: SessionInfo, anchor?: Vi
       pages.push(transcriptBlocks(page.messages));
       before = page.before;
     }
-    await share(session.title, [`# ${session.title}`, ...pages.reverse().flat()].join("\n\n"), anchor);
+    await share(session.title, [`# ${session.title}`, ...pages.reverse().flat()].join("\n\n"), candidates);
   } catch (error) {
     notify(messageOf(error), { tone: "error" });
   } finally {

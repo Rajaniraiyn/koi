@@ -247,6 +247,7 @@ export function Workspace() {
               const at = place();
               return at ? <WorkspaceDock host={at.host} workspace={at.workspace} /> : null;
             })}
+            <View ref={shareAnchor("workspace")} accessibilityElementsHidden class="pointer-events-none absolute right-2 top-2 h-(--control-sm) w-(--control-sm)" />
           </View>
         )}
       </If>
