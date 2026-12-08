@@ -215,13 +215,13 @@ test("Linux model defaults can be searched, chosen, and reset", async () => {
 
 test("Appearance's palette, sizes, line height, code font and density apply at once, and are kept for the next launch", async () => {
   const app = await open(preview, desktop.macos);
-  await app.waitFor("label:Preview");
+  await app.waitFor("label:Text preview");
   const saved = () => JSON.parse(app.storage().appearance ?? "{}");
   expect(app.spanStyle(prompt).fontSize).toBe(14);
   expect(Math.round(app.spanStyle(prompt).lineHeight ?? 0)).toBe(Math.round(14 * 1.625));
   await app.press("label:Slate");
   await app.waitUntil(() => saved().palette === "slate");
-  expect(app.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#ffffff/i);
+  expect(app.viewStyle("label:Text preview")?.backgroundColor).toMatch(/^#ffffff/i);
   await app.press("label:Reply text size");
   await app.press("label:16 pt");
   await app.waitUntil(() => app.spanStyle(prompt).fontSize === 16);
@@ -238,7 +238,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   // The next launch starts with them.
   const again = await open(preview, { ...desktop.macos, storage: app.storage() });
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 16);
-  expect(again.viewStyle("label:Preview")?.backgroundColor).toMatch(/^#ffffff/i);
+  expect(again.viewStyle("label:Text preview")?.backgroundColor).toMatch(/^#ffffff/i);
   // Reset gives back Koi's own.
   await again.press("label:Reset appearance");
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 14);
@@ -249,20 +249,30 @@ test("what the conversation and the sidebar show is kept with the preferences", 
   const app = await open(preview, desktop.macos);
   await app.waitFor("text:Conversation");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
-  await app.press("label:Show steps opened");
+  const conversation = "label:Conversation preview";
+  const group = `${conversation} >> role:button[Ran 1 command and read 1 file]`;
+  await app.waitFor(group);
+  expect(app.accessibility(group)?.expanded).toBe(true);
+  await app.press("label:Expand tool groups");
   await app.waitUntil(() => saved().expandTools === false);
+  expect(app.accessibility(group)?.expanded).toBe(false);
   await app.press("label:Show reasoning");
   await app.waitUntil(() => saved().showReasoning === false);
   await app.press("label:Tool activity");
   await app.press("text:Zen");
   await app.waitUntil(() => saved().activity === "zen");
-  expect(app.shows("label:Show steps opened")).toBe(false);
+  await app.waitFor(`${conversation} >> text:The test now finds its configuration from any folder.`);
+  expect(app.shows(`${conversation} >> text:/I’ll check/`)).toBe(false);
+  expect(app.shows(group)).toBe(false);
+  expect(app.shows("label:Expand tool groups")).toBe(false);
   await app.press("label:Wrap long lines");
   await app.waitUntil(() => saved().wrapLines === true);
   await app.press("label:Diff layout >> text:Split");
   await app.waitUntil(() => saved().diffLayout === "split");
+  expect(app.shows("id:session-preview-time")).toBe(true);
   await app.press("label:Session times >> text:Off");
   await app.waitUntil(() => saved().times === "off");
+  expect(app.shows("id:session-preview-time")).toBe(false);
 });
 
 test("each platform offers only what it can honour", async () => {
@@ -326,7 +336,7 @@ test("kept settings of an older or newer Koi cost only their own unfit fields", 
     preferences: JSON.stringify({ sendKey: "mod+enter", followUp: "never", notifyOn: { finished: false }, times: "off", unknown: 1 }),
   };
   const app = await open(preview, { ...desktop.macos, storage });
-  await app.waitFor("label:Preview");
+  await app.waitFor("label:Text preview");
   await app.waitUntil(() => app.spanStyle(prompt).fontSize === 14);
   // Kept again on the first change, the unfit fields as their defaults.
   await app.press("label:Light");

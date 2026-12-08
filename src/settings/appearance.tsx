@@ -1,7 +1,7 @@
 import { colorScheme, Text, View } from "nsh";
-import { ColorPicker, ColorSwatch, TextView } from "nsh/base";
+import { ColorPicker, ColorSwatch } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { Check, ChevronDown, ChevronRight, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
+import { Check, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
 import base from "../../theme.json";
 import { feedback } from "../ui/feedback";
 import { cells, os } from "../lib/traits";
@@ -11,14 +11,13 @@ import { focusRing } from "../ui/states";
 import { iconSize } from "../ui/scale";
 import { accentOf, accents, type Mode, paletteOf, type Palette, palettes } from "../theme/palettes";
 import { SegmentedRow, MenuRow, Row, Section, SwitchRow, Tiles } from "./parts";
+import { ConversationPreview, DiffPreview, LayoutPreview, SidebarPreview, TextPreview } from "./appearance-previews";
 import {
   codeFonts,
   codeSizes,
-  conversationBackground,
   densityChoices,
   display,
   look,
-  proseLeading,
   proseSizes,
   resetLook,
   type Scheme,
@@ -109,52 +108,6 @@ function PaletteSwatch(props: { palette: Palette }) {
   );
 }
 
-// The class names the conversation's Markdown uses, so the sample is the real thing.
-const sampleProse = () => ({
-  root: `gap-2.5 text-(length:--text-prose) ${proseLeading()} text-foreground`,
-  code: "rounded-sm bg-muted px-1 py-px font-mono text-(length:--text-code)",
-  codeBlock: "overflow-hidden rounded-(--radius) border-(length:--hairline) border-line bg-card",
-  codeBlockCode: "font-mono text-(length:--text-code) leading-normal",
-});
-const sampleShort = "Resolve it from the test's own file:\n\n```ts\nconst config = load(\"config.json\");\n```";
-const sampleReply = [
-  "The test reads `config.json` from the folder it runs in. Resolve it from the test's own file:",
-  "```ts\nconst config = new URL(\"./config.json\", import.meta.url);\nexpect(await read(config)).toMatchObject({ retries: 3 });\n```",
-].join("\n\n");
-
-function Sample() {
-  const isCompact = compact();
-  return (
-    <View accessibilityLabel="Preview" class="gap-2 bg-card px-3 py-2.5">
-      <If when={!isCompact()}>
-        <View class="items-end">
-          <View class="max-w-[85%] rounded-(--radius-pane) bg-secondary px-4 py-2.5">
-            <Text class={`text-(length:--text-prose) ${proseLeading()} text-secondary-foreground`}>Why does the config test fail in CI?</Text>
-          </View>
-        </View>
-      </If>
-      <View class="flex-row items-center gap-1.5">
-        <Icon icon={display().expandTools ? ChevronDown : ChevronRight} size={iconSize.inline} class="text-muted-foreground" />
-        <Text class="text-sm text-muted-foreground">Ran bun test config</Text>
-      </View>
-      <TextView markdown={isCompact() ? sampleShort : sampleReply} classes={sampleProse()} codeBlockScrollbar={false} />
-    </View>
-  );
-}
-
-function AppearancePreview() {
-  return (
-    <View class="relative px-4 py-2">
-      <View class="overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card" style={{ backgroundImage: conversationBackground() }}>
-        <Sample />
-      </View>
-      <View class="absolute top-3 right-5">
-        <Button variant="ghost" icon={RotateCcw} label="Reset" accessibilityLabel="Reset appearance" onPress={resetLook} />
-      </View>
-    </View>
-  );
-}
-
 /** Where each system sets its text size; macOS has none for apps. */
 const systemTextSize: Record<string, string> = {
   ios: "Settings › Display & Brightness › Text Size",
@@ -175,8 +128,11 @@ export function Appearance() {
   const isCompact = compact();
   return (
     <>
-      <AppearancePreview />
-      <Section title="Theme" detail={look().scheme === "system" ? "Follows your system's appearance." : undefined}>
+      <Section
+        title="Theme"
+        detail={look().scheme === "system" ? "Follows your system’s appearance." : undefined}
+        action={<Button variant="ghost" icon={RotateCcw} label="Reset appearance" accessibilityLabel="Reset appearance" onPress={resetLook} />}
+      >
         <View class="p-4">
           <Tiles label="Theme" gap={isCompact() ? "gap-3" : "gap-4"} of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
         </View>
@@ -204,6 +160,7 @@ export function Appearance() {
       </Section>
       <If when={typeChoices}>
         <Section title="Text" detail={systemTextSize[os] ? `Sizes grow with your system's text size (${systemTextSize[os]}).` : undefined}>
+          <TextPreview />
           <MenuRow label="Reply text size" detail="The conversation's text." options={points(proseSizes)} value={String(look().proseSize)} onChange={(size) => setLook({ proseSize: Number(size) })} />
           <SegmentedRow
             label="Line height"
@@ -220,6 +177,7 @@ export function Appearance() {
           </If>
         </Section>
         <Section title="Layout">
+          <LayoutPreview pane={paneChoices()} />
           <If when={densityChoices()}>
             <SegmentedRow
               label="Density"
@@ -270,14 +228,18 @@ export function Appearance() {
         </Section>
       </If>
       <Section title="Conversation">
+        <ConversationPreview />
         <If when={!cells}>
           <SegmentedRow label="Conversation background" options={[{ id: "plain", label: "Plain" }, { id: "gradient", label: "Gradient" }]} value={look().conversationBackground} onChange={(conversationBackground) => setLook({ conversationBackground })} />
         </If>
         <MenuRow label="Tool activity" detail={activityModes.find(({ id }) => id === display().activity)?.detail} options={activityModes} value={display().activity} onChange={(activity) => setDisplay({ activity })} />
         <If when={display().activity === "full"}>
-          <SwitchRow label="Show steps opened" detail="A turn's commands, edits and searches, instead of a summary." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
+          <SwitchRow label="Expand tool groups" detail="Show the steps in each group by default." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
           <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
         </If>
+      </Section>
+      <Section title="Files and diffs">
+        <If when={!cells}><DiffPreview /></If>
         <SwitchRow label="Wrap long lines" detail="In diffs and files, rather than scrolling sideways." checked={display().wrapLines} onChange={(wrapLines) => setDisplay({ wrapLines })} />
         <SegmentedRow
           label="Diff layout"
@@ -291,6 +253,7 @@ export function Appearance() {
         />
       </Section>
       <Section title="Sidebar">
+        <SidebarPreview />
         <SegmentedRow
           label="Session times"
           detail={times[display().times]}

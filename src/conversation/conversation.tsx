@@ -41,7 +41,7 @@ import type { RecallPrompt } from "../composer/recall";
 import { type ModelCatalog, modelCatalog } from "../composer/models";
 import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
-import { compact, short } from "../ui/space";
+import { short } from "../ui/space";
 
 const permissionOf = (host: Host, id: string, session: SessionInfo | undefined) =>
   session && { modes: permissionModesOf(session.agent), value: session.permissionMode, onChange: (mode: string) => host.setPermissionMode(id, mode) };
@@ -146,8 +146,6 @@ export function Conversation(props: { host: Host; id: string }) {
   const busy = computed(() => turnBusy(chat().status));
   // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
   streaming(busy);
-  // Whether the room around the conversation is compact (its Region's, else the window's): summaries say less.
-  const inCompact = compact();
   const started = computed(() => messages().length > 0);
   const turns = computed<Turn[]>((before) => turnsOf(transcript(), before), { equals: sameTurns });
   const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
@@ -240,21 +238,25 @@ export function Conversation(props: { host: Host; id: string }) {
 
   // Rows find their session's open states and file actions through this.
   const scope = { host: props.host, session: props.id };
-  /** The sections with steps of turn `index`. */
-  const stepsOf = (index: number) => {
+  /** The expandable groups in turn `index`. */
+  const groupsOf = (index: number) => {
     const turn = turns()[index];
     const replies = turn?.messages.filter((message) => message.role !== "user") ?? [];
     const live = busy() && index === turns().length - 1;
-    return turn ? foldTurn(turn.key, replies, { live, showReasoning: display().showReasoning }).sections.filter((section) => section.logged > 0) : [];
+    if (!turn) return [];
+    const { activity, showReasoning } = display();
+    return foldTurn(turn.key, replies, { live, activity, showReasoning }).sections.flatMap((section) =>
+      section.blocks.flatMap((block) => block.kind === "log" && block.items.length > 1 ? [block.key] : []),
+    );
   };
   /** Opens the steps of the turn being read (or the nearest one above with steps), or closes them, putting its top in view. */
   onToggleSteps(scope, () => {
     for (let index = Math.min(position.reading(), turns().length - 1); index >= 0; index--) {
-      const sections = stepsOf(index);
-      if (!sections.length) continue;
-      const open = sections.some((section) => stepsOpen(scope, section.key));
+      const groups = groupsOf(index);
+      if (!groups.length) continue;
+      const open = groups.some((key) => stepsOpen(scope, key));
       const choices = disclosure(scope);
-      sections.forEach((section) => choices.choose(section.key, !open));
+      groups.forEach((key) => choices.choose(key, !open));
       if (open) position.reveal(index);
       return;
     }
@@ -309,7 +311,6 @@ export function Conversation(props: { host: Host; id: string }) {
                       waiting={!!info()?.waiting}
                       seconds={last() ? seconds() : 0}
                       modelName={modelName()}
-                      compact={inCompact()}
                       onHide={() => position.reveal(index())}
                       onApprove={approve}
                       onLink={followIn}

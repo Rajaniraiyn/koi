@@ -88,11 +88,11 @@ test("on a narrow phone a turn's summary and its rows' titles stay one line, cut
   await app.waitFor("label:Prompt");
   await app.type("label:Prompt", "/tools");
   await app.press("role:button[Send]");
-  const summary = "role:button[/^Worked/]";
+  const summary = "role:button[/^(Ran|Searched|Used|Read [0-9])/] >> nth=0";
   await app.waitFor(summary);
   await app.waitFor("text:Search the web: nsh terminal");
   // The thread's padding is 16 on each side.
-  for (const title of ["text:/^Worked/", "text:Search the web: nsh terminal", "text:Fetch https://example.com", "text:Search “TODO”"]) {
+  for (const title of [`${summary} >> text:/^(Ran|Searched|Used|Read)/`, "text:Search the web: nsh terminal", "text:Fetch https://example.com", "text:Search “TODO”"]) {
     const box = app.layout(title);
     if (!box) throw new Error(`no ${title}`);
     expect([title, box.x + box.width <= 300 - 16]).toEqual([title, true]);

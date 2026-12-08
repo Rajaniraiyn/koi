@@ -50,6 +50,17 @@ const scripted = defineHarness("scripted", (start) => ({
       finish();
       return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
     }
+    if (promptContent(options.prompt) === "/groups") {
+      read(emit, "g-read-a", "src/config.ts");
+      read(emit, "g-read-b", "src/loader.ts");
+      words(emit, "g-narration", "The config is ready to test.");
+      for (const command of ["bun test config", "bun test loader"]) {
+        call(emit, command, "bash", { command }, { result: { stdout: "1 pass", stderr: "", interrupted: false }, isError: false });
+      }
+      words(emit, "g-answer", "Both tests pass.");
+      finish();
+      return { done: Promise.resolve(), submitToolApproval: async () => {}, submitUserMessage: async () => {}, submitToolResult: noHostTools };
+    }
     if (promptContent(options.prompt) === "/output") {
       call(emit, "long-output", "bash", { command: "print long output" }, { result: {
         stdout: Array.from({ length: 100 }, (_, index) => `Output line ${index + 1}`).join("\n"), stderr: "", interrupted: false,

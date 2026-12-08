@@ -1,6 +1,6 @@
 // What the user opened and closed in a session's conversation: a turn's steps, a row's detail. The conversation's list
 // reuses its cells for other turns and a session's view goes when another session shows, so this lives in data keyed
-// by session, then by id (a turn section's key, a call's id), in memory like the scroll places (`position.ts`). Only
+// by session, then by id (a tool group's key, a call's id), in memory like the scroll places (`position.ts`). Only
 // explicit choices are kept; without one, the caller's default holds.
 import { cleanup, type Signal, signal } from "nsh";
 import { display } from "../theme/preferences";
@@ -27,8 +27,8 @@ export function disclosure(scope: Scope) {
   };
 }
 
-/** Whether a turn section's steps are open: as chosen, else as Settings › Appearance says. */
-export const stepsOpen = (scope: Scope, section: string) => disclosure(scope).opened(section) ?? display().expandTools;
+/** Whether the group's steps are open, as chosen or as Settings › Appearance says. */
+export const stepsOpen = (scope: Scope, group: string) => disclosure(scope).opened(group) ?? display().expandTools;
 
 // The shown conversation of each session flips the steps of the turn being read (`toggleSteps`).
 const togglers = new Map<string, () => void>();

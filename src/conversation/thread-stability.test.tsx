@@ -27,7 +27,7 @@ test("older turns paging in above a streaming reply leave the turn being read in
   await app.press("role:button[Open]");
   await app.waitFor("text:prompt 69");
   await app.press("role:button[Stream]");
-  await app.waitFor("role:button[/^Working for/]");
+  await app.waitFor("text:/^Working for/");
   // Up into the thread, away from the end it follows, to the turn with tool calls.
   await app.scroll("id:conversation", -1200);
   await app.waitFor("text:prompt 67");

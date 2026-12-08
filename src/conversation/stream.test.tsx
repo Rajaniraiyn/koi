@@ -17,9 +17,9 @@ test("a long, fast reply arrives whole, and its last words show once it ends", a
   if (!words || !list) throw new Error("no layout");
   expect(words.y + words.height).toBeLessThanOrEqual(list.y + list.height);
   expect(words.y).toBeGreaterThanOrEqual(list.y);
-  // This device keeps its activity collapsed by preference, while narration stays visible.
-  await app.waitFor("role:button[/^Worked/]");
-  expect(app.count("role:button[/^(Read src|bun test)/]")).toBe(0);
+  // Each isolated call stays in chronological order as a compact row.
+  expect(app.shows("role:button[/^Worked/]")).toBe(false);
+  expect(app.count("role:button[/^(Read src|bun test)/]")).toBeGreaterThan(0);
 });
 
 test("while it streams, a tool row keeps its view: its hover card stays and it opens on a press", async () => {

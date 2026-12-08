@@ -1,30 +1,28 @@
 // Render the turn in time order. Its activity disclosure is keyed by section, so recycled rows keep the user's choice.
 import { computed, Text, View } from "nsh";
-import { Button as Pressable, Collapsible } from "nsh/base";
-import { ChevronDown, ChevronRight, FileDiff, ListChecks, ListTodo } from "nsh-icon-lucide";
+import { Button as Pressable } from "nsh/base";
+import { FileDiff, ListTodo } from "nsh-icon-lucide";
 import type { AgentMessage } from "../host/messages";
 import { openPanel } from "../panels";
 import { display } from "../theme/preferences";
 import { Button } from "../ui/button";
-import { Glyph, Icon } from "../ui/glyph";
+import { Icon } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
 import type { Approve } from "./approval";
-import { disclosure, reveals, stepsOpen } from "./disclosure";
+import { disclosure } from "./disclosure";
 import { Counts } from "./file-changes";
-import { type Block, type Files, type Fold, foldTurn, type Item, type Section, type Summary, summaryLine } from "./fold";
+import { type Block, type Files, type Fold, foldTurn, type Item, type Section } from "./fold";
 import { Bubble, Words } from "./message";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { type Plan, summaryOf, TodoList } from "./todos";
 import type { Turn } from "./turns";
 import { type ModelName, TurnUsage, usageOf } from "./usage";
-import { StepRow } from "./work";
-
-/** Log items from which its end gets a "Hide steps" button too. */
-const longLog = 12;
+import { StepRow, Work } from "./work";
+import { elapsed } from "./runs";
 
 type Handlers = { onApprove: Approve; onLink?: (url: string) => void };
 
@@ -73,106 +71,32 @@ function ItemView(props: { item: Item } & Handlers) {
   );
 }
 
-/**
- * A run of the log (only built once first opened, so closed history makes no rows), or an item shown either way.
- * `after` when something shows above it in its section.
- */
-function BlockView(props: { block: Block; open: boolean; built: boolean; after: boolean } & Handlers) {
-  const log = () => (props.block.kind === "log" ? props.block.items : undefined);
-  const item = () => (props.block.kind === "shown" ? props.block.item : undefined);
+/** Groups and narration retain their place around each steer and reply. */
+function SectionView(props: { section: Section; live: boolean; waiting: boolean; seconds: number; onHide: () => void } & Handlers) {
+  const status = () => props.waiting ? "Waiting for you" : `Working for ${elapsed(props.seconds)}`;
   return (
-    <If when={log()} else={<If when={item()}>{(shown) => <View class={props.after ? "pt-2" : ""}><ItemView item={shown()} onApprove={props.onApprove} onLink={props.onLink} /></View>}</If>}>
-      {(items) => (
-        <Collapsible
-          reveal={reveals()}
-          open={props.open}
-          content={
-            <If when={props.built}>
-              <View class={props.after ? "pt-2" : ""}>
-                <Each of={items()} key={(each) => each.key}>
-                  {(each) => <ItemView item={each()} onApprove={props.onApprove} onLink={props.onLink} />}
-                </Each>
-              </View>
-            </If>
-          }
-        />
-      )}
-    </If>
-  );
-}
-
-/** What the summary row shows: an icon (a spinner while live), the words, the chevron when it opens a log. */
-function SummaryFace(props: { summary: Summary; live: boolean; open: boolean; opens: boolean }) {
-  return (
-    <View class="min-w-0 shrink flex-row items-center gap-2">
-      <If when={props.live} else={<Icon icon={ListChecks} size={iconSize.inline} class="text-muted-foreground" />}>
-        <Spinner size={iconSize.inline} />
-      </If>
-      <Text class={`text-sm text-muted-foreground tabular-nums ${props.opens ? hover("group-hover:text-foreground") : ""}`}>{props.summary.clause}</Text>
-      <If when={props.summary.detail.length ? props.summary.detail.join(" · ") : undefined}>
-        {(detail) => <Text class="line-clamp-1 min-w-0 shrink text-sm text-muted-foreground tabular-nums">{`· ${detail()}`}</Text>}
-      </If>
-      <If when={props.summary.failed}>{(failed) => <Text class="text-sm text-destructive">{`· ${failed()}`}</Text>}</If>
-      <If when={props.opens}>
-        <Glyph icon={props.open ? ChevronDown : ChevronRight} role="mark" class="text-faint" />
-      </If>
-    </View>
-  );
-}
-
-/**
- * One section: its steer, its summary row (with a log to open, or while live as the working line), its blocks, then
- * while open with a long log a "Hide steps" at its end. Keyed by section, so the
- * list reusing the cell for another turn makes a new one. `compact` keeps the summary to what matters most.
- */
-function SectionView(props: { section: Section; live: boolean; waiting: boolean; seconds: number; durationMs?: number; compact: boolean; onHide: () => void } & Handlers) {
-  const scope = ToolScope();
-  const choices = disclosure(scope);
-  const open = () => stepsOpen(scope, props.section.key);
-  // Built once first opened, then kept so it can close with its reveal.
-  const built = computed<boolean>((was) => was === true || open());
-  const opens = () => props.section.logged > 0;
-  const toggle = () => choices.choose(props.section.key, !open());
-  const summary = () =>
-    summaryLine(props.section.facts, { first: props.section.first, live: props.live, waiting: props.waiting, seconds: props.seconds, durationMs: props.durationMs, compact: props.compact });
-  const head = () => opens() || props.live;
-  return (
-    <View>
-      <If when={props.section.steer}>{(steer) => <View class="pt-3 pb-3"><Bubble text={steer().text} /></View>}</If>
-      <If when={head()}>
-        <If
-          when={opens()}
-          else={
-            <View accessibilityLabel={summary().sentence} class={`${smallHeight} flex-row items-center`}>
-              <SummaryFace summary={summary()} live={props.live} open={false} opens={false} />
-            </View>
-          }
-        >
-          {/* Hugs its summary, never past the thread's width. */}
-          <Pressable
-            onPress={toggle}
-            accessibilityLabel={summary().sentence}
-            accessibilityState={{ expanded: open(), busy: props.live }}
-            class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
-          >
-            <SummaryFace summary={summary()} live={props.live} open={open()} opens />
-          </Pressable>
-        </If>
-      </If>
-      <Each of={props.section.blocks} key={(block) => block.key}>
-        {(block, index) => (
-          <BlockView block={block()} open={open()} built={built()} after={head() || index() > 0} onApprove={props.onApprove} onLink={props.onLink} />
-        )}
-      </Each>
-      <If when={open() && props.section.logged > longLog}>
-        <View class="pt-2">
-          <Button label="Hide steps" variant="ghost" onPress={() => {
-              choices.choose(props.section.key, false);
-              props.onHide();
-            }} class="self-start" />
+    <View class="gap-2">
+      <If when={props.section.steer}>{(steer) => <Bubble text={steer().text} />}</If>
+      <If when={props.live}>
+        <View accessibilityLabel={status()} accessibilityState={{ busy: true }} class={`${smallHeight} flex-row items-center gap-2`}>
+          <Spinner size={iconSize.inline} />
+          <Text class="text-sm text-muted-foreground tabular-nums">{status()}</Text>
         </View>
       </If>
+      <Each of={props.section.blocks} key={(block) => block.key}>
+        {(block) => <BlockView block={block()} onHide={props.onHide} onApprove={props.onApprove} onLink={props.onLink} />}
+      </Each>
     </View>
+  );
+}
+
+function BlockView(props: { block: Block; onHide: () => void } & Handlers) {
+  const log = () => props.block.kind === "log" ? props.block : undefined;
+  const shown = () => props.block.kind === "shown" ? props.block.item : undefined;
+  return (
+    <If when={log()} else={<If when={shown()}>{(item) => <ItemView item={item()} onApprove={props.onApprove} onLink={props.onLink} />}</If>}>
+      {(block) => <Work id={block().key} steps={block().items.map(({ step }) => step)} onApprove={props.onApprove} onHide={props.onHide} />}
+    </If>
   );
 }
 
@@ -204,11 +128,9 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
 }
 
 /**
- * The agent's half of a turn. `onHide` puts the
- * turn's top in view as a long log closes from its end. `compact` is for little room: plug the conversation's
- * `compact()` from `src/ui/space.tsx` in here once it lands (regular until then).
+ * The agent’s half of a turn. `onHide` puts the turn’s top in view as a long group closes from its end.
  */
-export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; modelName?: ModelName; onHide: () => void; compact?: boolean } & Handlers) {
+export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; seconds: number; modelName?: ModelName; onHide: () => void } & Handlers) {
   const replies = computed(() => props.turn.messages.filter((message) => message.role !== "user"), {
     equals: (a, b) => a.length === b.length && a.every((message, index) => message === b[index]),
   });
@@ -216,8 +138,6 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
   const metadata = () => replies().findLast((message) => message.metadata)?.metadata;
   const usage = () => !!usageOf(metadata(), props.modelName);
   const footer = () => !props.live && (fold().files.count > 0 || usage());
-  // A turn's time is its whole: it says so only with one section.
-  const durationMs = () => (fold().sections.length === 1 ? metadata()?.durationMs : undefined);
   return (
     <If when={fold().sections.length || footer()}>
       <View class="gap-3">
@@ -228,8 +148,6 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
               live={props.live && index() === fold().sections.length - 1}
               waiting={props.waiting}
               seconds={props.seconds}
-              durationMs={durationMs()}
-              compact={props.compact ?? false}
               onHide={props.onHide}
               onApprove={props.onApprove}
               onLink={props.onLink}

@@ -10,7 +10,7 @@ import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
 import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
-import { disclosure } from "./disclosure";
+import { disclosure, reveals, stepsOpen } from "./disclosure";
 import { running } from "./fold";
 import { replyImage } from "./message";
 import { Row } from "./row";
@@ -18,6 +18,7 @@ import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
 import { Tool } from "./tool";
 import { focusRing, hover, press } from "../ui/states";
+import { Button } from "../ui/button";
 
 
 // Buckets of what a group did, most telling first.
@@ -82,20 +83,31 @@ function Steps(props: { steps: Step[]; group: string; onApprove: Approve }) {
   );
 }
 
-export function Work(props: { steps: Step[]; onApprove: Approve }) {
-  const shown = disclosure(ToolScope());
+export function Work(props: { id?: string; steps: Step[]; onApprove: Approve; onHide?: () => void }) {
+  const scope = ToolScope();
+  const shown = disclosure(scope);
   // Named by its first step, which stays first while the group grows.
-  const group = () => `work:${props.steps[0] ? stepKey(props.steps[0], 0) : ""}`;
-  const open = () => shown.opened(group()) ?? display().expandTools;
+  const group = () => props.id ?? `work:${props.steps[0] ? stepKey(props.steps[0], 0) : ""}`;
+  const open = () => stepsOpen(scope, group());
   const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
   const live = () => steps().findLast((step) => isTool(step) && running(step));
   const label = () => (live() ? "Working…" : summary(steps()));
   return (
     <If when={steps().length > 1} else={<Steps steps={steps()} group={group()} onApprove={props.onApprove} />}>
       <Collapsible
-        reveal
+        reveal={reveals()}
         open={open()}
-        content={<View class="ml-1.5 border-l-(length:--hairline) border-border pl-3"><Steps steps={steps()} group={group()} onApprove={props.onApprove} /></View>}
+        content={
+          <View class="ml-1.5 border-l-(length:--hairline) border-border pl-3">
+            <Steps steps={steps()} group={group()} onApprove={props.onApprove} />
+            <If when={props.onHide && open() && steps().length > 12}>
+              <Button label="Hide steps" variant="ghost" class="self-start" onPress={() => {
+                shown.choose(group(), false);
+                props.onHide?.();
+              }} />
+            </If>
+          </View>
+        }
       >
         {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
         <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}>

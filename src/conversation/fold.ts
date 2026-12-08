@@ -4,17 +4,13 @@ import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import { startsSubagent, statusOf, subagentRun } from "../host/messages";
 import type { Activity } from "../theme/preferences";
 import { changesOf, countsOf } from "./file-changes";
-import { elapsed, stepsSaid } from "./runs";
 import { atoms, isTool, type Step, type Steer, type Words } from "./segments";
 import { type Plan, planIn } from "./todos";
 
-export type Item = Words | { key: string; kind: "step"; step: Step } | { key: string; kind: "plan"; plan: Plan };
-/** A run of folded items, drawn only while the section is open; or an item shown either way. */
-export type Block = { key: string; kind: "log"; items: Item[] } | { key: string; kind: "shown"; item: Item };
-/** What a section's log holds: tool calls (plan writes aside), failed and denied ones, and thoughts. */
-type Facts = { steps: number; failed: number; denied: number; thoughts: number };
-/** `key` is unique in the session (the disclosure store's); `first` is the turn's first section; `logged` counts its log's items. */
-export type Section = { key: string; first: boolean; steer?: Steer; blocks: Block[]; facts: Facts; logged: number };
+type StepItem = { key: string; kind: "step"; step: Step };
+export type Item = Words | StepItem | { key: string; kind: "plan"; plan: Plan };
+export type Block = { key: string; kind: "log"; items: StepItem[] } | { key: string; kind: "shown"; item: Item };
+export type Section = { key: string; steer?: Steer; blocks: Block[] };
 export type Files = { count: number; added: number; removed: number };
 export type Fold = { sections: Section[]; files: Files };
 
@@ -30,10 +26,10 @@ function problem(step: ToolPart) {
   return !!out && typeof out === "object" && (!!out.exitCode || ("output" in out ? out.status === "failed" : out.interrupted));
 }
 
-/** Shown whatever the fold: a call waiting for the user, or a subagent still running. */
+/** Keep approvals, errors, and active subagents outside a tool group. */
 function pinned(step: Step, message: AgentMessage, live: boolean) {
   if (!isTool(step)) return false;
-  if (step.state === "approval-requested") return true;
+  if (step.state === "approval-requested" || step.state === "output-error") return true;
   if (step.type === "tool-AskUserQuestion") return !step.state.startsWith("output-");
   if (!startsSubagent(step)) return false;
   const run = subagentRun([message], step.toolCallId);
@@ -101,7 +97,6 @@ function filesOf(replies: readonly AgentMessage[]): Files {
 const sameItem = (a: Item, b: Item) =>
   a.kind === "text" ? b.kind === "text" && a.part === b.part : a.kind === "step" ? b.kind === "step" && a.step === b.step : b.kind === "plan" && a.plan === b.plan;
 const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((each, index) => each === b[index]);
-const sameFacts = (a: Facts, b: Facts) => a.steps === b.steps && a.failed === b.failed && a.denied === b.denied && a.thoughts === b.thoughts;
 
 /** Reuses what `before` made for the same key while it is the same. */
 function reuser(before: Fold | undefined) {
@@ -121,7 +116,7 @@ function reuser(before: Fold | undefined) {
     },
     section(next: Section) {
       const was = sections.get(next.key);
-      const same = was && was.first === next.first && was.steer?.part === next.steer?.part && was.logged === next.logged && sameFacts(was.facts, next.facts) && sameList(was.blocks, next.blocks);
+      const same = was && was.steer?.part === next.steer?.part && sameList(was.blocks, next.blocks);
       return was && same ? was : next;
     },
   };
@@ -138,8 +133,6 @@ export function foldTurn(turnKey: string, replies: readonly AgentMessage[], opti
   const sections = all.flatMap((raw, index): Section[] => {
     const live = options.live && index === all.length - 1;
     const blocks: Block[] = [];
-    const facts: Facts = { steps: 0, failed: 0, denied: 0, thoughts: 0 };
-    let logged = 0;
     // A steer ends the previous section. Keep its last passage as well as the turn's final one.
     const lastText = activity === "zen" && !live ? raw.entries.findLastIndex(({ item }) => item.kind === "text") : -1;
     const finalReply = raw.entries[lastText]?.message;
@@ -154,52 +147,18 @@ export function foldTurn(turnKey: string, replies: readonly AgentMessage[], opti
         item = { key: plan.key, kind: "plan", plan: plan.plan };
       }
       item = reuse.item(item);
-      if (!full || item.kind === "text" || always) {
+      if (!full || item.kind !== "step" || always) {
         blocks.push({ key: item.key, kind: "shown", item });
         continue;
       }
       const previous = blocks.at(-1);
       if (previous?.kind === "log") previous.items.push(item);
       else blocks.push({ key: `log:${item.key}`, kind: "log", items: [item] });
-      logged++;
-      if (item.kind === "step") {
-        if (!isTool(item.step)) facts.thoughts++;
-        else {
-          facts.steps++;
-          if (item.step.state === "output-error") facts.failed++;
-          if (denied(item.step)) facts.denied++;
-        }
-      }
     }
     if (!live && !raw.steer && !blocks.length) return [];
-    return [reuse.section({ key: raw.key, first: index === 0, steer: raw.steer, blocks: blocks.map(reuse.block), facts, logged })];
+    return [reuse.section({ key: raw.key, steer: raw.steer, blocks: blocks.map(reuse.block) })];
   });
   const files = filesOf(replies);
   const same = before && sameList(before.sections, sections) && before.files.count === files.count && before.files.added === files.added && before.files.removed === files.removed;
   return before && same ? before : { sections, files };
-}
-
-/** What a summary row says: `clause` first, then `detail` (muted) and `failed` (in the destructive tone); `sentence` is all of it. */
-export type Summary = { clause: string; detail: string[]; failed?: string; sentence: string };
-
-/**
- * A section's summary. `live` and `waiting` for the running turn's last section; `seconds` into the turn;
- * `durationMs` the turn's when it is known and has one section; `compact` keeps only what matters most.
- */
-export function summaryLine(facts: Facts, options: { first: boolean; live?: boolean; waiting?: boolean; seconds?: number; durationMs?: number; compact?: boolean }): Summary {
-  // Under a second says nothing worth reading ("for 0s").
-  const seconds = Math.round((options.durationMs ?? 0) / 1000);
-  const took = seconds > 0 ? ` for ${elapsed(seconds)}` : "";
-  const clause = options.live
-    ? options.waiting
-      ? "Waiting for you"
-      : `Working for ${elapsed(options.seconds ?? 0)}`
-    : !options.first
-      ? "Continued"
-      : !facts.steps && facts.thoughts
-        ? `Thought${took}`
-        : `Worked${took}`;
-  const detail = [...(facts.steps ? [stepsSaid(facts.steps)] : []), ...(facts.denied && !options.compact ? [`${facts.denied} denied`] : [])];
-  const failed = facts.failed ? `${facts.failed} failed` : undefined;
-  return { clause, detail, failed, sentence: [clause, ...detail, ...(failed ? [failed] : [])].join(" · ") };
 }

@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 // The scripted turn (`fold.preview.tsx`): words, two reads, a failed edit and one that went through, three plan writes,
 // words before a command that waits for approval, then the answer.
-const summary = "role:button[/^(Worked|Working|Waiting)/]";
+const summary = "role:button[Read 2 files]";
 const answer = "text:/^The loader now reads/";
 
 const start = async (options: { width?: number; platform?: "macos" | "android"; activity?: "zen" } = {}) => {
@@ -36,9 +36,9 @@ test("Zen keeps approvals and failures visible and shows the final reply when wo
 
 test("work and narration stay in order as the turn settles; collapse hides the steps only", async () => {
   const app = await start();
-  await app.waitFor("role:button[/^Waiting for you · 4 steps · 1 failed$/]");
+  await app.waitFor("label:Waiting for you");
   expect(app.accessibility(summary)?.expanded).toBe(true);
-  expect(app.accessibility(summary)?.busy).toBe(true);
+  expect(app.accessibility("label:Waiting for you")?.busy).toBe(true);
   const intro = app.layout("text:I'll look at the config loader first.");
   const read = app.layout("role:button[Read src/config.ts]");
   const explanation = app.layout("text:Now the tests, which need to run a command.");
@@ -51,11 +51,34 @@ test("work and narration stay in order as the turn settles; collapse hides the s
   expect(app.shows("role:button[Allow]")).toBe(true);
   await app.keyboard.press("mod+enter");
   await app.waitFor(answer);
-  await app.waitFor("role:button[/^Worked(?: for \d+s)? · 5 steps · 1 failed$/]");
+  await app.waitFor(summary);
   expect(app.accessibility(summary)?.expanded).toBe(false);
-  expect(app.shows("role:button[bun test config]")).toBe(false);
+  expect(app.shows("role:button[bun test config]")).toBe(true);
   expect(app.shows("text:Now the tests, which need to run a command.")).toBe(true);
   expect(app.shows("text:I'll look at the config loader first.")).toBe(true);
+});
+
+test("main transcript groups open independently on either side of narration", async () => {
+  const app = await open("./fold.preview.tsx", { platform: "android", width: 390, height: 1000 });
+  await app.waitFor("label:Prompt");
+  await app.type("label:Prompt", "/groups");
+  await app.press("role:button[Send]");
+  const reads = "role:button[Read 2 files]";
+  const commands = "role:button[Ran 2 commands]";
+  const narration = "text:The config is ready to test.";
+  await app.waitFor(commands);
+  const y = (selector: string) => app.layout(selector)?.y ?? -1;
+  expect(y(reads)).toBeLessThan(y(narration));
+  expect(y(narration)).toBeLessThan(y(commands));
+  await app.press(reads);
+  await app.waitFor("role:button[Read src/config.ts]", { state: "gone" });
+  expect(app.accessibility(commands)?.expanded).toBe(true);
+  expect(app.shows("role:button[bun test config]")).toBe(true);
+  await app.press(commands);
+  await app.waitFor("role:button[bun test config]", { state: "gone" });
+  await app.press(reads);
+  await app.waitFor("role:button[Read src/config.ts]");
+  expect(app.accessibility(commands)?.expanded).toBe(false);
 });
 
 test("a call's row keeps its place sideways from its approval card to the log it folds into", async () => {
@@ -70,7 +93,7 @@ test("a call's row keeps its place sideways from its approval card to the log it
   if (!asked || !logged || !read) throw new Error("no layout");
   // The card reaches into the margin as far as its padding: only its hairline is left between.
   expect(Math.abs(asked.x - logged.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(asked.x - read.x)).toBeLessThanOrEqual(1);
+  expect(read.x).toBeGreaterThan(logged.x);
 });
 
 test("a finished turn opens into its steps, one plan among them, and closes again; its footer says what it changed and used", async () => {
@@ -137,7 +160,7 @@ test("a long log ends in Hide steps, which closes it", async () => {
   await app.waitFor("role:button[Hide steps]");
   await app.press("role:button[Hide steps]");
   await app.waitFor("role:button[Read src/file0.ts]", { state: "gone" });
-  expect(app.accessibility(summary)?.expanded).toBe(false);
+  expect(app.accessibility("role:button[Read 14 files]")?.expanded).toBe(false);
   expect(app.shows("role:button[Hide steps]")).toBe(false);
 });
 

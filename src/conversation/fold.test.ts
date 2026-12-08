@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { AgentMessage, AgentPart } from "../host/messages";
-import { type Fold, foldTurn, type Section, summaryLine } from "./fold";
+import { type Fold, foldTurn, type Section } from "./fold";
 
 function bash(id: string, state: "output-available" | "input-available" | "approval-requested" = "output-available"): AgentPart {
   const input = { command: "ls" };
@@ -31,30 +31,22 @@ const shape = (section: Section) => section.blocks.map((block) => (block.kind ==
 
 test("a turn of words alone has no summary: nothing folds", () => {
   const [section] = fold([text("Hello.")]).sections;
-  expect(section.logged).toBe(0);
   expect(shape(section)).toEqual(["r:text:0"]);
 });
 
-test("calls fold under one summary, then the reply; the summary says how long and how many steps", () => {
+test("consecutive calls form a group before the reply", () => {
   const [section] = fold([bash("1"), bash("2"), edit("3", "a.ts"), bash("4"), bash("5"), bash("6"), text("Done.")]).sections;
   expect(shape(section)).toEqual([["1", "2", "3", "4", "5", "6"], "r:text:6"]);
-  expect(summaryLine(section.facts, { first: true, durationMs: 130_000 }).sentence).toBe("Worked for 2m 10s · 6 steps");
-  expect(summaryLine(section.facts, { first: true }).sentence).toBe("Worked · 6 steps");
 });
 
 test("interim and final words both stay visible around their original work", () => {
   const [section] = fold([text("Let me look."), bash("1"), text("Found it."), text("It was the cache."), bash("2")]).sections;
   expect(shape(section)).toEqual(["r:text:0", ["1"], "r:text:2", "r:text:3", ["2"]]);
-  expect(section.facts).toEqual({ steps: 2, failed: 0, denied: 0, thoughts: 0 });
-  // Thoughts and words alone: the agent thought.
-  const [mused] = fold([thinking("Hmm"), text("A."), thinking("Yes"), text("B.")]).sections;
-  expect(summaryLine(mused.facts, { first: true, durationMs: 12_000 }).sentence).toBe("Thought for 12s");
 });
 
 test("steps following an answer stay below it", () => {
   const [section] = fold([bash("1"), text("Done."), bash("2"), bash("3")]).sections;
   expect(shape(section)).toEqual([["1"], "r:text:1", ["2", "3"]]);
-  expect(section.logged).toBe(3);
 });
 
 test("a call waiting for approval shows, with the words before it; answered, only the call joins the activity group", () => {
@@ -64,13 +56,12 @@ test("a call waiting for approval shows, with the words before it; answered, onl
   expect(shape(answered)).toEqual([["1"], "r:text:1", ["2"], "r:text:3"]);
 });
 
-test("plan writes are one log item, where the first was, with the latest plan; they are not steps", () => {
+test("the latest plan stays at the first plan's place as its own row", () => {
   const [section] = fold([todo("p1", ["in_progress", "pending"]), bash("1"), todo("p2", ["completed", "in_progress"]), todo("p3", ["completed", "completed"]), text("Done.")]).sections;
-  expect(shape(section)).toEqual([["plan:p1", "1"], "r:text:4"]);
+  expect(shape(section)).toEqual(["plan:p1", ["1"], "r:text:4"]);
   const first = section.blocks[0];
-  const plan = first.kind === "log" ? first.items[0] : undefined;
+  const plan = first.kind === "shown" ? first.item : undefined;
   expect(plan?.kind === "plan" && plan.plan.todos.map((each) => each.status)).toEqual(["completed", "completed"]);
-  expect(section.facts.steps).toBe(1);
 });
 
 test("a steer starts a section of its own, with its own summary and reply", () => {
@@ -78,7 +69,6 @@ test("a steer starts a section of its own, with its own summary and reply", () =
   expect(sections.map((section) => section.key)).toEqual(["t", "t:steer:s"]);
   expect(sections.map(shape)).toEqual([[["1"], "r:text:1"], [["2", "3"], "r:text:5"]]);
   expect(sections[1].steer?.text).toBe("also this");
-  expect(summaryLine(sections[1].facts, { first: sections[1].first }).sentence).toBe("Continued · 2 steps");
 });
 
 test("activity modes keep failures and approvals, and Zen keeps the reply before a steer", () => {
@@ -112,14 +102,6 @@ test("given the fold made before, unchanged items, blocks and sections are the s
   expect(now.blocks[1]).not.toBe(was.blocks[1]);
   // Nothing changed: the same fold.
   expect(fold([call, words], true, before)).toBe(before);
-});
-
-test("the summary keeps failures in every room, and leaves denials out when compact", () => {
-  const facts = { steps: 4, failed: 1, denied: 2, thoughts: 0, said: 0 };
-  expect(summaryLine(facts, { first: true }).sentence).toBe("Worked · 4 steps · 2 denied · 1 failed");
-  expect(summaryLine(facts, { first: true, compact: true }).sentence).toBe("Worked · 4 steps · 1 failed");
-  expect(summaryLine(facts, { first: true, live: true, seconds: 42 }).clause).toBe("Working for 42s");
-  expect(summaryLine(facts, { first: true, live: true, waiting: true }).clause).toBe("Waiting for you");
 });
 
 test("the turn's files count distinct paths of finished edits and sum their lines", () => {
