@@ -46,7 +46,8 @@ test("General keeps what Return does and which notifications show", async () => 
 
 test("a phone lists Settings' pages and pushes each over the list", async () => {
   const app = await open("../../app.tsx", { platform: "ios" });
-  await app.press("label:Sessions >> nth=0");
+  // The desktops' `header` draws over the system header's button headlessly (see shell.test.tsx): press its own.
+  await app.press("label:Sessions >> nth=1");
   await app.press("label:Settings");
   // The drawer gone, the list of pages under its large title.
   await app.waitFor("text:No machines yet", { state: "gone" });

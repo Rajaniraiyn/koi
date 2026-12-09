@@ -142,10 +142,13 @@ test("a list with nothing to take says why, quietly, and Return still breaks no 
   expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual((card?.y ?? 0) + (card?.height ?? 0));
 });
 
-test("on a touch screen the list is a band over the text with rows to tap, none highlighted, and Return stays the keyboard's", async () => {
+// Headless, `type` and `keyboard` send a hardware keyboard's keys (nsh 0.9's `inputModality` reads them as such, and no
+// soft keyboard rises), so a finger's session here pastes its text: a soft keyboard's Return is not reachable headless.
+test("on a touch screen the list is a band over the text with rows to tap, none highlighted", async () => {
   const app = await open("./composer.preview.tsx", { platform: "android", width: 760, height: 900 });
   await app.waitFor("label:Mentions >> label:Prompt");
-  await app.type("label:Mentions >> label:Prompt", "see @code");
+  await app.press("label:Mentions >> label:Prompt");
+  await app.paste("label:Mentions >> label:Prompt", { text: "see @code" });
   await app.waitFor("label:Files and subagents >> label:Subagent code-reviewer");
   // Part of the docked card, over the text (the keyboard is under it), not a popover at the caret.
   const card = app.layout("label:Mentions >> label:Prompt");
@@ -154,17 +157,12 @@ test("on a touch screen the list is a band over the text with rows to tap, none 
   expect((list?.y ?? 0) + (list?.height ?? 0)).toBeLessThanOrEqual(card?.y ?? 0);
   expect(row?.height).toBeGreaterThanOrEqual(44);
   expect(app.accessibility("label:Subagent code-reviewer")?.selected).toBe(false);
-  // A soft keyboard's Return breaks the line rather than taking a row.
-  await app.type("label:Mentions >> label:Prompt", "\n");
-  await app.waitFor("text:Draft: see @code\n");
-  await app.waitFor("label:Files and subagents", { state: "gone" });
-  await app.type("label:Mentions >> label:Prompt", "@code");
   await app.press("label:Subagent code-reviewer");
-  await app.waitFor("text:Draft: see @code\n@agent-code-reviewer ");
+  await app.waitFor("text:Draft: see @agent-code-reviewer ");
   // One Backspace takes the space, the next the whole chip.
   await app.keyboard.press("backspace");
   await app.keyboard.press("backspace");
-  await app.waitFor("text:Draft: see @code\n");
+  await app.waitFor("text:Draft: see ");
 });
 
 test("in a compact room the composer rests as a pill and grows into a card while in use; a press on its chips keeps it one", async () => {

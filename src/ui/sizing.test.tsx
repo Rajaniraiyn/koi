@@ -137,7 +137,7 @@ const sendPrompt = async (app: App) => {
 
 const scenes: Scene[] = [
   phone("new session", "../app/app.preview.tsx"),
-  phone("drawer", "../app/app.preview.tsx", (app) => app.press("label:Sessions >> nth=0")),
+  phone("drawer", "../app/app.preview.tsx", (app) => app.press("label:Sessions >> nth=1")),
   phone("session", "../conversation/session.preview.tsx", sendPrompt),
   phone("composer", "../composer/composer.preview.tsx"),
   phone("model picker", "../composer/composer.preview.tsx", (app) => app.press("label:Model >> nth=0")),

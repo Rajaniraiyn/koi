@@ -301,14 +301,16 @@ test("a narrow pane keeps a split under the conversation in place: only what sit
   expect(app.layout("role:tab[Terminal]")?.y ?? 0).toBeGreaterThan(300);
 });
 
-test("a narrow pane's drawer does not outlast its conversation: another has no panels to show in it, and its first open is the launcher", async () => {
+test("a narrow pane's drawer is modal: Escape takes it away, and another conversation has no panels to show in it, its first open the launcher", async () => {
   const app = await open("../app/shell.preview.tsx", { platform: "linux", width: 820, height: 700 });
   await app.setViewport(820, 700);
   await app.waitFor("label:Prompt");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:tab[Changes]");
-  await app.press("label:Show session");
+  // Its backdrop covers the window (nsh's overlay): the sidebar takes no press until the drawer goes.
+  await app.keyboard.press("escape");
   await app.waitFor("role:tab[Changes]", { state: "gone" });
+  await app.press("label:Show session");
   expect(app.shows("label:Prompt")).toBe(true);
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:tab[New tab]");

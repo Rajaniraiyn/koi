@@ -40,7 +40,7 @@ const catalog: ModelCatalog = {
 
 /** Each placeholder set as the field sets it, in the room a phone's pill leaves it (390 wide: attach, mic and Send take the rest). */
 const Hints = () => (
-  <View class="absolute" style={{ width: 170, opacity: 0 }}>
+  <View class="pointer-events-none absolute" style={{ width: 170, opacity: 0 }}>
     {Object.values(placeholders).map((text) => (
       <Text accessibilityLabel={`Hint ${text}`} class="text-base">{text}</Text>
     ))}

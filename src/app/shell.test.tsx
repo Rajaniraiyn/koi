@@ -10,8 +10,10 @@ type App = Awaited<ReturnType<typeof open>>;
 
 /** The sidebar's foot. */
 const sidebar = "role:button[Settings]";
-/** The stacked header's sessions button (headless Android draws the system header's and the app's). */
-const sessions = "role:button[Sessions] >> nth=0";
+/** The stacked header's sessions button. Headless Android draws both the system header's (`headerLeft`, first) and the
+ * desktops' `header` (second), the latter over the former, so a press on the first is refused as covered (nsh 0.9's
+ * `ERR_NSH_TEST_COVERED`); a phone shows only the system header's. Both open the drawer, so the test presses the second. */
+const sessions = "role:button[Sessions] >> nth=1";
 /** The stacked layout's drawer: laid out shut off-screen and hidden, so a drag moves it from its first move. */
 const drawer = "id:sessions-drawer";
 const drawerOut = (app: App) => app.accessibility(drawer)?.expanded === true;
