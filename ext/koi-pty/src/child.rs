@@ -6,6 +6,7 @@
 use nsh_core::prelude::*;
 
 /// A longer line ends the child with an error, so a program that never prints `\n` cannot fill memory.
+#[cfg(desktop)]
 pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// What the child did: printed `stdout` and `stderr` lines, or ended.

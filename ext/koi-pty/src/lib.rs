@@ -14,6 +14,7 @@ mod osc;
 #[cfg(desktop)]
 mod terminal;
 
+#[cfg(desktop)]
 use std::sync::{Mutex, MutexGuard};
 
 use nsh_core::prelude::*;
@@ -22,7 +23,7 @@ pub use child::{Child, ChildEvent};
 
 /// The `kill` target for the process group `pid` leads (a negative pid). `None` when `pid` is no pid here: signalling
 /// the wrapped negative of it would reach some other group.
-#[cfg(unix)]
+#[cfg(all(unix, desktop))]
 fn group_of(pid: u32) -> Option<libc::pid_t> {
     libc::pid_t::try_from(pid).ok().map(|pid| -pid)
 }
@@ -163,6 +164,7 @@ fn coalesce(first: PtyEvent, events: &async_channel::Receiver<PtyEvent>) -> PtyE
 }
 
 /// Locks `mutex`, ignoring poisoning: a panicked holder leaves no half-done state here.
+#[cfg(desktop)]
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
