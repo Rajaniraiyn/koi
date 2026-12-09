@@ -69,6 +69,9 @@ impl SystemAppearance {
         let look = global::<SystemLook>();
         if !FOLLOWING.replace(true) {
             let mut changes = latest().subscribe();
+            // Android's accent is read, not followed: read it now, so the first answer carries it (the app mounts on it).
+            #[cfg(target_os = "android")]
+            publish(system::read());
             look.set(changes.borrow_and_update().clone());
             #[cfg(target_os = "android")]
             effect(|| {

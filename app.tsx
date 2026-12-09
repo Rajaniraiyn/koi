@@ -19,6 +19,7 @@ import { App } from "./src/app/shell";
 import { hosts } from "./src/app/machines";
 import { closePressed, hidesOnClose, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
+import { systemAnswered } from "./src/theme/system";
 import { menuBar as hasMenuBar, windowBackdrop } from "./src/lib/traits";
 
 showPresence(hosts);
@@ -49,7 +50,9 @@ if (hasMenuBar) effect(() => Menu.setApplicationMenu(menuBar()));
 /** The main window opens at `opens`; it shrinks to a column narrow enough to stack as on a phone. */
 const mainSize = { opens: { width: 1180, height: 760 }, least: { width: 360, height: 420 } };
 
-mount(() => (
+// Mounted once the system told its look (its accent), so the first frame wears it: until then the launch background
+// shows (`src/theme/system.ts`).
+void systemAnswered.then(() => mount(() => (
   <Window
     id="main"
     title="Koi"
@@ -63,4 +66,4 @@ mount(() => (
   >
     {App}
   </Window>
-));
+)));

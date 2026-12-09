@@ -7,7 +7,7 @@ import { cells, family, os } from "../lib/traits";
 import { fit, inkOn } from "../theme/color";
 import { accentOf, type Mode, paletteOf } from "../theme/palettes";
 import { type Corners, type Look, look } from "../theme/preferences";
-import { type SystemLook, systemLook } from "../theme/system";
+import { type SystemLook, systemAnswered, systemLook } from "../theme/system";
 import { asVars, compactTargets, familyTokens, osTokens, roomTokens, targetTokens } from "../theme/tokens";
 import { type Space, windowClass } from "../ui/space";
 
@@ -77,9 +77,12 @@ effect(() => setColorScheme(look().scheme));
 // Once the entry module has mounted the app, which sets the built-in theme and drops one set before it; then again as
 // the look, the input or the system's look changes: a finger's targets after a touch, a pointer's after the mouse
 // moves, the OS's new accent at once.
-queueMicrotask(() =>
-  effect(() => {
-    const theme = themeOf(look(), pointer(), windowClass(), systemLook());
-    setTheme(isOwn(theme) ? null : theme);
-  }),
+// It waits for the system's answer, as the app's mount does (`app.tsx`): queued after it, it runs once the app mounted.
+void systemAnswered.then(() =>
+  queueMicrotask(() =>
+    effect(() => {
+      const theme = themeOf(look(), pointer(), windowClass(), systemLook());
+      setTheme(isOwn(theme) ? null : theme);
+    }),
+  ),
 );
