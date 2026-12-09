@@ -104,6 +104,29 @@ fn kill_ends_a_child_that_ignores_its_input_and_what_it_started() {
 }
 
 #[test]
+fn kill_ends_what_the_child_started_though_the_child_exits_on_the_request() {
+    // The shell dies on SIGTERM at once; the one it started ignores it, so only the kill after the grace ends it.
+    let leader = child(&["sh"], "sh", &["-c", r#"sh -c 'trap "" TERM; echo ready; while :; do sleep 1; done' & echo $!; wait"#]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut printed = Vec::new();
+    while !printed.iter().any(|line| line == "ready") {
+        printed.extend(leader.events.recv_blocking().unwrap().stdout);
+        assert!(Instant::now() < deadline);
+    }
+    let background = printed.iter().find_map(|line| line.parse::<i32>().ok()).unwrap();
+    leader.process.kill();
+    let outcome = finish(&leader, Duration::from_secs(10));
+    assert!(outcome.exited, "{outcome:?}");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while std::path::Path::new(&format!("/proc/{background}")).exists()
+        && !std::fs::read_to_string(format!("/proc/{background}/stat")).is_ok_and(|stat| stat.contains(") Z "))
+    {
+        assert!(Instant::now() < deadline, "what it started still runs after it exited");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn a_line_over_32_mib_is_an_error_and_ends_the_child() {
     let outcome = finish(&child(&["head", "sh"], "sh", &["-c", "head -c 33554433 /dev/zero | tr '\\0' a; sleep 30"]), Duration::from_secs(60));
     assert_eq!(outcome.errors, ["a line is longer than 32 MiB"], "{outcome:?}");

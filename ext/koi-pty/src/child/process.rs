@@ -117,16 +117,17 @@ impl Drop for Process {
     }
 }
 
-/// Ends the child's process group: asked to, then, if it still runs after the grace, killed.
+/// Ends the child's process group: asked to, then killed after the grace. The kill does not wait on the child itself:
+/// it may exit on the request while what it started (a server it spawned, a daemon) ignores it and stays.
 fn terminate(pid: u32, exited: &Arc<AtomicBool>) {
     if exited.load(Relaxed) {
         return;
     }
     signal(pid, false);
-    let exited = exited.clone();
     thread::spawn(move || {
         thread::sleep(GRACE);
-        if !exited.load(Relaxed) {
+        // Windows' `taskkill /T /F` already ended the whole tree at once.
+        if cfg!(unix) {
             signal(pid, true);
         }
     });
