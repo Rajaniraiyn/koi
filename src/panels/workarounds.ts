@@ -1,29 +1,26 @@
-// Workarounds for nsh 0.9.0's `DockArea`. dock.test.tsx has a regression test for each; drop them once nsh fixes these.
-// 1. The area gives ids to nodes of a layout the app passes, and tidies it (a split left with one child goes), but reports
-//    nothing: an app-written layout makes its groups again on the next pass, and the app never hears of the tidying.
-//    `adoptIds` takes the area's own layout, ids, shape and all. (nsh#4809, after 0.9.0, keeps the ids; the tidying
-//    still goes unreported.)
-// 2. Moving the center's last panel out leaves it deaf. `holdCenter` keeps a launcher there so the center keeps a group.
+// A workaround for nsh 0.9.0's `DockArea`; dock.test.tsx has its regression test. Drop it with the release after 0.9.0.
+// A node of a layout the app writes without an id gets a new id on every pass the area takes, so the group is made
+// again each time Koi writes the layout (a zoom on it ends, the ids the area's methods take go stale) (nsh#4808, fixed
+// by nsh#4809, which shipped after 0.9.0). `adoptIds` takes the area's own layout once it has given the ids.
 import type { DockAreaLayout, DockAreaRef } from "nsh/base";
-import { append, keysIn, keysOf } from "./layout";
+import { keysOf, type Side } from "./layout";
 
-/** Once the area has an app-written `layout`, passes the area's own (same panels, with ids, as the area tidied it) to
- * `adopt` when it differs. */
+/** Once the area has an app-written `layout`, passes `adopt` the area's own (the same panels, with ids, tidied as the
+ * area tidies) when it differs. The docks' sizes stay `layout`'s: the area reports the size it fitted to its room,
+ * where the layout keeps the one the user chose. */
 export function adoptIds(area: DockAreaRef | undefined, layout: DockAreaLayout, adopt: (own: DockAreaLayout) => void) {
   if (!area) return;
   // After the turn: the area takes the layout once the dock's props are passed.
   queueMicrotask(() =>
     void area.layout().then((reported) => {
       // Its left dock is where the dock parks other conversations' pages, never the layout's own.
-      const { left: _, ...own } = reported;
+      const { left: _, ...rest } = reported;
+      const sized = (side: Side) => {
+        const dock = rest[side];
+        return dock && { ...dock, size: layout[side]?.size ?? dock.size };
+      };
+      const own: DockAreaLayout = { ...rest, right: sized("right"), bottom: sized("bottom") };
       if (keysOf(own).join("\n") === keysOf(layout).join("\n") && JSON.stringify(own) !== JSON.stringify(layout)) adopt(own);
     }),
   );
-}
-
-/** `state` with the panel `holder` makes in the center when nothing else is left there. */
-export function holdCenter<P, T extends { layout: DockAreaLayout; panels: Record<string, P> }>(state: T, holder: () => [string, P]): T {
-  if (keysIn(state.layout.center).length) return state;
-  const [key, panel] = holder();
-  return { ...state, layout: append(state.layout, key, "center", () => 0), panels: { ...state.panels, [key]: panel } };
 }

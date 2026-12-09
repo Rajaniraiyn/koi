@@ -243,7 +243,6 @@ function WorkspaceDock(props: { first: Place }) {
       title={title()}
       header={() => <SessionHeader host={host()} id={session()} />}
       // A tab's press selects it, so its details are a pointer's hover card; the header's `Reveal` serves every input.
-      // A tab's press selects it, so its details are a pointer's hover card; the header's `Reveal` serves every input.
       sessionPreview={(trigger) => <If when={session()} else={trigger}>
         {(id) => <SessionHover host={host()} id={id()} title={title()} trigger={trigger} />}
       </If>}

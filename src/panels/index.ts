@@ -7,9 +7,8 @@ import type { Host } from "../host";
 import { persistedRecord } from "../lib/persisted";
 import { newPanelId, type Where } from "./kind";
 import { closed, type Panel, sideOf } from "./kinds";
-import { append, appendBeside, dockSideOf, groupOf, groupsIn, keysIn, keysOf, type Placement, regionIn, regionOf, rename, replace, reveal, show, type Side, splitBeside, type SplitSide, without } from "./layout";
+import { append, appendBeside, dockSideOf, frontIn, groupOf, keysIn, keysOf, type Placement, regionIn, regionOf, rename, replace, reveal, show, type Side, splitBeside, type SplitSide, without, withOpen } from "./layout";
 import { conversationKey, emptySlot, isEmpty, keyIn, kept, type Slot, settled, slotId, slotSchema } from "./slot";
-import { holdCenter } from "./workarounds";
 
 export type { Panel } from "./kinds";
 export { keyOf, sideOf } from "./kinds";
@@ -52,16 +51,11 @@ export const workspaceOf = (host: Host, session: string) => host.sessions().find
 
 export const panelsIn = (where: Where): Slot => read(slotId(where)) ?? unopened();
 
-/** Every edit of a conversation's panels: keeps the invariants (`settled`, the center never empty) and tells panels that left for good. */
+/** Every edit of a conversation's panels: keeps the invariants (`settled`) and tells panels that left for good. */
 function update(where: Where, edit: (current: Slot) => Slot) {
   const id = slotId(where);
   const current = untracked(() => read(id)) ?? unopened();
-  const next = settled(
-    holdCenter(edit(current), (): [string, Panel] => {
-      const launcher: Panel = { kind: "launcher", id: newPanelId() };
-      return [keyIn(where, launcher), launcher];
-    }),
-  );
+  const next = settled(edit(current));
   write(id, next, where.session !== undefined);
   for (const [key, panel] of Object.entries(current.panels)) {
     if (next.panels[key]) continue;
@@ -204,15 +198,29 @@ export const panelActions = (where: Accessor<Where>, key: string) => ({
 });
 
 /** The dock on screen (set by `dock.tsx`): the conversation it is of, whether the dock at a side shows and holds panels,
- * and showing or hiding it. A phone's one page of panels is every side. */
-export type DockControls = { where: Accessor<Where>; shown: (side: Side) => boolean; holds: (side: Side) => boolean; toggle: (side: Side) => void };
+ * and showing (one holding panels) or hiding it. A phone's one page of panels is every side. */
+export type DockControls = { where: Accessor<Where>; shown: (side: Side) => boolean; holds: (side: Side) => boolean; show: (side: Side) => void; hide: (side: Side) => void };
 export const dockControls = signal<DockControls>();
 
-/** Shows or hides the dock at `side`; an empty one opens with the launcher: a dock is never shown empty. */
+/** Hides the dock at `side` when it shows, else shows it; an empty one opens with the launcher: a dock is never shown
+ * empty. */
 export function toggleIn(dock: DockControls, side: Side) {
-  if (dock.holds(side)) return dock.toggle(side);
-  openPanelIn(dock.where(), { kind: "launcher", id: newPanelId() }, side);
+  if (untracked(() => dock.shown(side))) return dock.hide(side);
+  if (untracked(() => dock.holds(side))) return dock.show(side);
+  openPanelIn(untracked(dock.where), { kind: "launcher", id: newPanelId() }, side);
 }
+
+/** Shows the dock at `side` of `where`'s conversation as it was left, its shown tab requested as an opened panel is: one
+ * path whatever presents it (the dock in place, a narrow area's drawer or sheet). */
+export function showDockIn(where: Where, side: Side) {
+  const [key] = frontIn(regionIn(untracked(() => panelsIn(where)).layout, side));
+  if (!key) return;
+  update(where, (current) => ({ ...current, layout: withOpen(current.layout, side, true) }));
+  request(where, key);
+}
+
+/** Hides the dock at `side` of `where`'s conversation, its panels kept. */
+export const hideDockIn = (where: Where, side: Side) => update(where, (current) => ({ ...current, layout: withOpen(current.layout, side, false) }));
 
 /** Shows or hides the dock at `side` on screen (Mod+Alt+B, Mod+J). */
 export function toggleDock(side: Side) {
@@ -230,9 +238,9 @@ function toggleTerminalIn(dock: DockControls) {
   const { layout, panels } = untracked(() => panelsIn(where));
   const bottom = regionIn(layout, "bottom");
   const terminals = keysIn(bottom).filter((key) => panels[key]?.kind === "terminal");
-  if (untracked(() => dock.shown("bottom")) && terminals.some((key) => focusedAt === key)) return dock.toggle("bottom");
-  const front = bottom && groupsIn(bottom).flatMap((group) => group.panels[group.activeIndex ?? 0] ?? []);
-  const key = terminals.find((each) => front?.includes(each)) ?? terminals[0];
+  if (untracked(() => dock.shown("bottom")) && terminals.some((key) => focusedAt === key)) return dock.hide("bottom");
+  const front = frontIn(bottom);
+  const key = terminals.find((each) => front.includes(each)) ?? terminals[0];
   const panel: Panel = (key && panels[key]) || { kind: "terminal", id: newPanelId() };
   openPanelIn(where, panel, "bottom", true);
 }

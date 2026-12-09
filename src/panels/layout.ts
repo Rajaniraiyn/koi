@@ -34,6 +34,9 @@ export const groupsIn = (node?: DockNode | null): Group[] => (!node ? [] : node.
 export const groupOf = (layout: DockAreaLayout, key: string) =>
   (["center", ...docks] as const).flatMap((region) => groupsIn(regionIn(layout, region))).find((group) => group.panels.includes(key));
 
+/** The panels a tree shows: each group's shown tab. */
+export const frontIn = (node?: DockNode | null): string[] => groupsIn(node).flatMap((group) => group.panels[group.activeIndex ?? 0] ?? []);
+
 /** The tab groups along the top of a tree, from the left: in the center and the side docks, what carries the title bar's row. */
 export const topGroupsIn = (node?: DockNode | null): Group[] => {
   if (!node) return [];
@@ -78,6 +81,12 @@ export function reveal(layout: DockAreaLayout, key: string): DockAreaLayout | un
   if (region === "center") return { ...layout, center: select(layout.center) };
   const dock = layout[region];
   return dock ? { ...layout, [region]: { ...dock, layout: select(dock.layout), open: true } } : undefined;
+}
+
+/** `layout` with the dock at `side` open or closed, as it is otherwise; a layout without that dock is as it was. */
+export function withOpen(layout: DockAreaLayout, side: Side, open: boolean): DockAreaLayout {
+  const dock = layout[side];
+  return dock ? { ...layout, [side]: { ...dock, open } } : layout;
 }
 
 /** `layout` with `key` after the tabs of the first group at `placement`, shown; a dock missing there is made (`size` across), and opened. */

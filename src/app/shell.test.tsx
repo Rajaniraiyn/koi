@@ -76,6 +76,13 @@ test("the drawer is as wide as the window, opens and closes by drags alike, and 
   await app.waitUntil(() => drawerShut(app));
 });
 
+test("a narrow desktop window's mouse drag selects and scrolls: it never flings the drawer out", async () => {
+  const app = await open(preview, { platform: "linux", width: 390, height: 844 });
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.drag("id:main-pane", { x: 300 });
+  expect(drawerShut(app)).toBe(true);
+});
+
 test("Android Back dismisses a dialog before the drawer and leaves the root to the system", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });

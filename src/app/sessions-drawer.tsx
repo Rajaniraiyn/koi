@@ -17,7 +17,7 @@
 // - The shell's page alone opens it, with a swipe toward the trailing edge from a finger (`swipe`, spread on that
 //   page's content). A page pushed over it keeps its own back swipe (NavStack's), a horizontal scroll inside the page
 //   keeps its own drags, and a mouse drags to select text: the drawer has the sessions button for those.
-// - Open, it closes with a swipe toward the leading edge, Back (Android's predictive back moves it as the finger
+// - Open, it closes with a finger's swipe toward the leading edge, Back (Android's predictive back moves it as the finger
 //   goes), Escape, or choosing a session. A keystroke (Escape, Mod+B) shows or shuts it at once: nothing a key does
 //   waits on motion.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
@@ -36,8 +36,6 @@ import { closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "../ui/sideba
 const reach = 0.42;
 /** How far ahead a flick carries the drawer when it decides open or shut (seconds of its release velocity). */
 const projection = 0.2;
-/** The drawer settles on the app's structural spring (`motion.ts`), as the panels' page does. */
-const drawerSpring = structural;
 
 /**
  * The page's blur, as steps of the progress: each a backdrop blur of `radius` (in full blurs), whole from `to` of the
@@ -61,8 +59,8 @@ const tintAlpha = pageSteps.length > 0 ? 0.72 : 0.95;
 export interface DrawerSwipe {
   readonly pan?: { x: AnimatedValue };
   readonly panActivation: PanActivation;
-  readonly onPanStart: () => void;
-  readonly onPanEnd: (e: PanEvent) => void;
+  readonly onPanStart?: () => void;
+  readonly onPanEnd?: (e: PanEvent) => void;
 }
 
 const swipe = { activeOffsetX: 12, failOffsetY: 12 } as const;
@@ -102,7 +100,8 @@ export function SessionsDrawer(props: {
     if (to > 0) show();
     const settled = () => target === 0 && out.set(false);
     if (atOnce || reduceMotion()) (x.set(to), settled());
-    else void x.spring(to, { ...drawerSpring, velocity }).then(settled);
+    // It settles on the app's structural spring (`motion.ts`), as the panels' page does.
+    else void x.spring(to, { ...structural, velocity }).then(settled);
   };
   effect(() => {
     const to = drawerOpen() ? travel() : 0;
@@ -134,15 +133,21 @@ export function SessionsDrawer(props: {
 
   // One binding object, so the page's pan is the same while the finger moves.
   const bound = { x };
-  // A finger on the page can draw it out.
+  // A finger on the page can draw it out. Its swipe is a finger's alone (Input axis): with a mouse or a pen the page and
+  // the drawer have no pan at all, neither the binding nor its handlers (a release's velocity alone would fling it), so
+  // their drags select and scroll, in a narrow desktop window as anywhere.
   const swipeable = () => stacked() && atHome() && !props.covered() && coarse();
   const opener: DrawerSwipe = {
     get pan() {
       return swipeable() ? bound : undefined;
     },
     panActivation: { ...swipe, direction: "right" },
-    onPanStart: show,
-    onPanEnd: release,
+    get onPanStart() {
+      return swipeable() ? show : undefined;
+    },
+    get onPanEnd() {
+      return swipeable() ? release : undefined;
+    },
   };
 
   // A bar's blur: soft enough that the page still reads as there, under the drawer, not frosted away.
@@ -174,9 +179,10 @@ export function SessionsDrawer(props: {
           accessibilityState={{ expanded: drawerOpen() }}
           accessibilityElementsHidden={!drawerOpen()}
           importantForAccessibility={drawerOpen() ? "yes" : "no-hide-descendants"}
-          pan={bound}
+          // A finger's swipe closes it; a mouse's drag in it selects or scrolls, as on the page (Input axis).
+          pan={coarse() ? bound : undefined}
           panActivation={{ ...swipe, direction: "left" }}
-          onPanEnd={release}
+          onPanEnd={coarse() ? release : undefined}
           class="absolute inset-0"
           style={{
             translate: [place(), 0],

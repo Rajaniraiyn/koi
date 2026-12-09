@@ -4,7 +4,7 @@
 // - side by side, the sidebar beside the main pane, resizable by its edge;
 // - stacked, the main pane alone under a header with the sessions button, the sessions in a drawer over the stack.
 // Settings is a window of its own where the OS opens windows. `app.tsx` owns the window and menus.
-import { Text, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
 import { Window } from "nsh/desktop";
@@ -18,7 +18,7 @@ import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
 import { closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shownSession, watchUnread } from "./nav";
-import { dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
+import { closeDrawer, dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { serveIntents } from "./intent";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
@@ -88,6 +88,20 @@ export function SidebarSide(props: { children: JSX.Element }) {
 
 /** The panels page is up over the conversation (stacked). */
 const panelsUp = () => dockControls()?.shown("right") ?? false;
+
+/**
+ * Stacked, the sessions, the conversation and its panels lie left to right, and one side shows at a time: the drawer
+ * coming out takes the panels' page away, and the page coming up shuts the drawer. Otherwise the one opened last would
+ * open under the other, out of sight (Mod+B over the page), until the window widened.
+ */
+function oneSideAtATime() {
+  effect(() => {
+    if (drawerOpen()) untracked(() => dockControls()?.shown("right") && dockControls()?.hide("right"));
+  });
+  effect(() => {
+    if (panelsUp()) untracked(closeDrawer);
+  });
+}
 
 /**
  * The shell's page. Stacked, it has a header (the system's on iOS and Android) with the sessions drawer, the session's
@@ -216,6 +230,7 @@ function tabTitle() {
 export function App() {
   reopenLastSession(hostById);
   serveIntents(hostById);
+  oneSideAtATime();
   return (
     // The window's base. It hears every press, mouse move and key, so sizes, hover and hints follow the input in use
     // (lib/input).

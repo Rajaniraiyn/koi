@@ -21,6 +21,7 @@ import {
   type DockControls,
   dockControls,
   focusPanel,
+  hideDockIn,
   newPanelId,
   openBeside,
   openPanelIn,
@@ -32,11 +33,13 @@ import {
   panelTitle,
   requested,
   setPanelsIn,
+  showDockIn,
   type Side,
   slotId,
   type Where,
 } from "./index";
-import { iconOf, kindNameOf, PanelContent, titleOf } from "./kinds";
+import { iconOf, kindNameOf, offers, PanelContent, titleOf } from "./kinds";
+import { Launcher } from "./launcher";
 import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topGroupsIn } from "./layout";
 import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
@@ -152,19 +155,15 @@ export function PanelDock(props: {
   const dockOf = (key: string): Side | undefined => dockSideOf(regionOf(layout(), key));
 
   // Stacked, the panels are a page over the conversation; else the area's docks. It follows the room as it changes.
-  const pageControls: DockControls = {
-    where, shown: page.open, holds: () => page.panels().length > 0,
-    // With no panel open the page has nothing to show: the toggle opens a new tab's page (the launcher), never a blank one.
-    toggle: () => (page.open() ? page.setOpen(false) : page.panels().length ? page.setOpen(true) : openPanelIn(untracked(where), { kind: "launcher", id: newPanelId() })),
+  const pageControls: DockControls = { where, shown: page.open, holds: () => page.panels().length > 0, show: () => page.setOpen(true), hide: () => page.setOpen(false) };
+  // Compact, a dock shows and hides as the drawer or sheet it is presented as. Otherwise the layout is Koi's to write: a
+  // dock hides in it, and shows as a requested panel does, opened in the layout and then presented as its drawer if
+  // that made the area compact (a side dock opening in a narrow area), in one press.
+  const areaControls: DockControls = {
+    where, shown, holds,
+    show: (side) => (untracked(compact) ? area?.setDockOpen(side, true) : showDockIn(untracked(where), side)),
+    hide: (side) => (untracked(compact) ? area?.setDockOpen(side, false) : hideDockIn(untracked(where), side)),
   };
-  // A side dock opened in a narrow area makes the area compact (`compact`), where a dock shows only when presented: it
-  // comes in as its drawer once the area is, as a requested panel does.
-  const toggleDock = (side: Side) => {
-    const drawer = side === "right" && untracked(narrow) && !untracked(compact);
-    area?.toggleDock(side);
-    if (drawer) queueMicrotask(() => area?.setDockOpen(side, true));
-  };
-  const areaControls: DockControls = { where, shown, holds, toggle: toggleDock };
   effect(() => dockControls.set(stacked() ? pageControls : areaControls));
   cleanup(() => {
     const now = untracked(dockControls);
@@ -216,16 +215,13 @@ export function PanelDock(props: {
   const first = (tab: DockTab) => inRow(tab) && (tab.zoomed || compact() || !!row().first?.panels.includes(tab.panel));
   const several = () => groupsIn(layout().center).length + groupsIn(!compact() && open("right") ? regionIn(layout(), "right") : undefined).length + (shown("bottom") ? groupsIn(regionIn(layout(), "bottom")).length : 0) > 1;
 
-  const close = (key: string) => {
-    const side = dockOf(key);
-    closePanelIn(untracked(where), key);
-    if (side && compact() && !keysIn(regionIn(untracked(layout), side)).length) area?.setDockOpen(side, false);
-  };
+  // A drawer or sheet whose last panel closes goes with it: the area dismisses it.
+  const close = (key: string) => closePanelIn(untracked(where), key);
   // What a pointer asks of the islands glides: they spring to their new frames as a dock or a tab group comes or goes
   // (`glide`; nothing fades). A new tab moves no island and lands at once, selected. A compact drawer or sheet has its
   // own slide, and a keystroke (Mod+`, the palette, the menu bar) changes the layout at once.
   const pressed = (change: () => void) => (compact() ? change() : glide(change));
-  const closable = (key: string) => key !== conversationKey && !(panelOf(key)?.kind === "launcher" && keysIn(layout().center).join() === key);
+  const closable = (key: string) => key !== conversationKey;
   const newTab = (key: string) => openBeside(untracked(where), key, { kind: "launcher", id: newPanelId() });
   const dockTitle = (side: Side) => {
     const names = new Set(
@@ -295,8 +291,8 @@ export function PanelDock(props: {
   const placed = () => (islands() ? { marginRight: gap() - half(), marginBottom: gap(), marginLeft: -half() } : undefined);
   /** A panel's card: none in a compact drawer or sheet, which is a surface of its own. Flush, its top hairline sets it
    * apart from its rail, inside the pane, so the rail stays a bar tall as it is beside islands. */
-  const island = (key: string) => {
-    if (compact() && dockOf(key)) return "flex-1 bg-background";
+  const island = (key?: string) => {
+    if (key && compact() && dockOf(key)) return "flex-1 bg-background";
     return islands() ? `flex-1 ${islandClass}` : "flex-1 border-t-(length:--hairline) border-line bg-background";
   };
 
@@ -402,6 +398,16 @@ export function PanelDock(props: {
         </If>
       )}
       renderDragPreview={(tab) => <DragPreview title={title(tab.panel)} icon={panelIcon(tab.panel)} />}
+      // The center emptied (its last panel dragged or moved into a dock): a new tab's page holds its place, under a
+      // rail of its own that starts the window's top row as the center's first group does.
+      renderEmpty={() => (
+        <View class="flex-1" style={{ marginHorizontal: half() }}>
+          <TitleBar>{props.leading?.()}</TitleBar>
+          <View testID="island" desktop={{ windowDrag: false }} class={island()}>
+            <Launcher host={props.host} workspace={props.workspace} session={props.session} offers={offers()} onOpen={(panel) => openPanelIn(untracked(where), panel, "center")} />
+          </View>
+        </View>
+      )}
     />
   );
 

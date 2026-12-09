@@ -20,5 +20,5 @@ export function openParent(where: Where, node: Pick<AgentNode, "id">, parent: Ag
   const first = reply && agentIds(reply.parts)[0];
   if (first) disclosure({ host: where.host, session }).choose(`agents:${first}`, true);
   const dock = dockControls();
-  if (dock && stacked() && dock.shown("right")) dock.toggle("right");
+  if (dock && stacked() && dock.shown("right")) dock.hide("right");
 }

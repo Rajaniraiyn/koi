@@ -558,3 +558,89 @@ test("sessions switched by the sidebar's rows: each shows the panels it was left
   await app.waitFor("role:tab[New tab]");
   expect(app.shows("role:tab[Files]")).toBe(false);
 });
+
+test("the right dock shows at the first press of its toggle once a narrow pane presents it as a drawer, and hides at the next", async () => {
+  // Hidden while the pane was wide, then the sidebar narrows the pane: the toggle opens the dock, which makes the pane
+  // compact, and the same press presents the drawer (it once came up hidden, and only the next press showed it).
+  const app = await open("../app/shell.preview.tsx", { platform: "linux", width: 820, height: 700 });
+  await app.setViewport(820, 700);
+  await app.waitFor("label:Prompt");
+  await app.keyboard.press("mod+b");
+  await app.waitFor("role:tab[Changes]");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[Changes]", { state: "gone" });
+  await app.keyboard.press("mod+b");
+  await app.waitFor("role:button[Show session]");
+  for (let press = 0; press < 2; press++) {
+    await app.keyboard.press("mod+alt+b");
+    await app.waitFor("role:tab[Changes]");
+    await app.keyboard.press("mod+alt+b");
+    await app.waitFor("role:tab[Changes]", { state: "gone" });
+  }
+  // Wide again, the dock is where the layout keeps it: open (a drawer's dismissal is the narrow presentation's alone),
+  // beside the conversation, and the toggle hides it in place.
+  await app.keyboard.press("mod+b");
+  await app.waitFor("role:tab[Changes]");
+  expect(app.count("role:tablist")).toBe(2);
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:tab[Changes]", { state: "gone" });
+});
+
+test("a dock keeps the size it was given through a window too narrow for it", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[Open file]");
+  await app.waitFor("role:tab[README.md]");
+  const wide = app.layout("role:tabpanel >> nth=1")?.width ?? 0;
+  // Narrower, the area fits the dock to the room the conversation leaves it.
+  await app.setViewport(800, 760);
+  await app.waitUntil(() => (app.layout("role:tabpanel >> nth=1")?.width ?? 0) < wide);
+  await app.setViewport(1200, 760);
+  await app.waitUntil(() => app.layout("role:tabpanel >> nth=1")?.width === wide);
+});
+
+test("the center emptied by moving the conversation out offers the launcher, which opens into it; every tab there closes", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Search commands", "Move conversation");
+  await app.press("role:option[Move conversation to the side panel]");
+  await app.waitFor("role:button[Terminal]");
+  await app.press("role:button[Terminal]");
+  await app.waitFor("role:tab[Terminal]");
+  expect(app.layout("role:tab[Terminal]")?.x ?? 999).toBeLessThan(600);
+  await app.hover("role:tab[Terminal]");
+  await app.press("label:Close Terminal");
+  await app.waitFor("role:tab[Terminal]", { state: "gone" });
+  await app.waitFor("role:button[Terminal]");
+});
+
+test("in a narrow desktop window a mouse drag neither takes the panels page away nor brings it back", async () => {
+  // Keys and Back only: a headless press is a finger's, which would make the swipes the input in use.
+  const app = await open("./dock.preview.tsx", { platform: "linux", width: 420, height: 860 });
+  await app.waitFor("label:Prompt");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+  await app.drag("role:toolbar[Panel] >> text:New panel", { x: 300, y: 0 });
+  await app.wait(400);
+  expect(app.shows("role:toolbar[Panel]")).toBe(true);
+  await app.back();
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  await app.drag("text:What should we work on?", { x: -300, y: 0 });
+  await app.wait(400);
+  expect(app.shows("role:toolbar[Panel]")).toBe(false);
+});
+
+test("stacked, the sessions drawer and the panels page take turns: Mod+B over the page brings the drawer out, the page gone", async () => {
+  const app = await open("../app/app.preview.tsx", { platform: "linux", width: 590, height: 760 });
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel]");
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => app.accessibility("id:sessions-drawer")?.expanded === true);
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  // And the page coming up shuts the drawer.
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel]");
+  await app.waitUntil(() => app.accessibility("id:sessions-drawer")?.expanded !== true);
+});

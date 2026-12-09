@@ -2,7 +2,9 @@
 // trailing edge over a dimmed conversation and goes back the way phones go back: its back button, Android's back
 // (following the predictive back gesture), or a swipe toward the trailing edge, tracked by the finger and settled
 // with the release's velocity, as the sessions drawer is from the other side. A swipe toward the leading edge over
-// the conversation opens the panels: sessions, conversation and panels lie left to right.
+// the conversation opens the panels: sessions, conversation and panels lie left to right. The swipes are a finger's
+// (the input in use, never the room): in a narrow desktop window a mouse's drag selects and scrolls, and the header's
+// buttons and the Panels toggle are its way.
 // Its header names the panel shown, whose title is the menu of the open panels; every panel stays mounted, so a
 // terminal, a page or a scroll position is as it was left.
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
@@ -66,6 +68,11 @@ export function PhonePanels(props: {
   const width = () => windowSize().width;
   // How far the page is from covering the screen, in points: 0 up, `width()` gone. Drags drive it on the UI thread.
   const x = createAnimatedValue(untracked(width));
+  // One binding. The swipes are a finger's alone: with a mouse or a pen neither the page nor the conversation has a pan
+  // at all, neither the binding nor its handlers (a view pans while it has either, and a release's velocity alone would
+  // fling the page), so their drags select and scroll.
+  const bound = { x };
+  const opens = () => atHome() && page.panels().length > 0 && coarse();
   const offset = () => x.interpolate({ inputRange: [0, width()], outputRange: [0, width()], extrapolate: "clamp" });
   const dim = () => x.interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
 
@@ -121,10 +128,10 @@ export function PhonePanels(props: {
   return (
     <View class="flex-1">
       <View
-        pan={atHome() && page.panels().length && coarse() ? { x } : undefined}
+        pan={opens() ? bound : undefined}
         panActivation={{ ...swipe, direction: "left" }}
-        onPanStart={() => out.set(true)}
-        onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
+        onPanStart={opens() ? () => out.set(true) : undefined}
+        onPanEnd={opens() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
         class="flex-1"
       >
         {props.children}
@@ -135,9 +142,9 @@ export function PhonePanels(props: {
           accessibilityLabel="Panels"
           accessibilityElementsHidden={!visible()}
           importantForAccessibility={visible() ? "yes" : "no-hide-descendants"}
-          pan={{ x }}
+          pan={coarse() ? bound : undefined}
           panActivation={{ ...swipe, direction: "right" }}
-          onPanEnd={(e) => release(e.value?.x, e.velocity.x)}
+          onPanEnd={coarse() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
           class="absolute inset-0 bg-background shadow-2xl"
           // A class has no `max()` of the keyboard and the safe area: the bottom stays here. The top too: in an overlay
           // Android's host resolves `env(safe-area-inset-top)` to nothing, so the header went under the status bar.

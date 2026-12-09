@@ -1,7 +1,7 @@
 // The layout algebra: pure edits of a dock's layout that keep the ids of what they leave.
 import { expect, test } from "nsh/test";
 import type { DockAreaLayout } from "nsh/base";
-import { append, appendBeside, keysOf, regionOf, replace, reveal, show, topGroupsIn, without } from "./layout";
+import { append, appendBeside, frontIn, keysOf, regionOf, replace, reveal, show, topGroupsIn, without, withOpen } from "./layout";
 
 const size = () => 300;
 const layout: DockAreaLayout = {
@@ -45,4 +45,15 @@ test("replace puts a panel in another's place, or shows it where it is open alre
   const elsewhere = replace(layout, "files", "terminal:t");
   expect(keysOf(elsewhere)).toEqual(["conversation", "file:a", "terminal:t"]);
   expect(elsewhere.bottom?.open).toBe(true);
+});
+
+test("a dock opens and closes with its panels and size kept; the panels a tree shows are each group's shown tab", () => {
+  const opened = withOpen(layout, "bottom", true);
+  expect(opened.bottom).toEqual({ ...layout.bottom, open: true });
+  expect(withOpen(opened, "bottom", false).bottom).toEqual({ ...layout.bottom, open: false });
+  // No dock there: nothing to open.
+  expect(withOpen(layout, "right", true)).toBe(layout);
+  expect(frontIn(layout.center)).toEqual(["conversation", "files"]);
+  expect(frontIn(reveal(layout, "file:a")?.center)).toEqual(["file:a", "files"]);
+  expect(frontIn(undefined)).toEqual([]);
 });
