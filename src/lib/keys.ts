@@ -7,7 +7,7 @@
 // NSH fires root bindings only for now (elements do not carry key contexts yet), so every action here is the root's,
 // and keys that belong to one control (a list's, a dialog's) stay `keymap.bind` where that control is.
 import { exists, readFile, writeFile } from "fs/promises";
-import { cleanup, computed, keymap, platform, signal, type KeymapSection } from "nsh";
+import { cleanup, computed, keymap, platform, signal, untracked, type KeymapSection } from "nsh";
 import { z } from "zod";
 import { messageOf } from "./errors";
 import { browserChords } from "./traits";
@@ -89,11 +89,26 @@ export function onAction(action: Action, run: () => void, options?: { menu?: boo
   });
 }
 
-/** Binds each handled action's keys over the focused composer, as its rich editor keeps them otherwise; returns the unbinding. */
+/** The keys over the focused composer, each with the action it runs: every handled action's. A handler that comes or goes
+ * for an action already handled leaves the set as it was. */
+const composerChords = computed(
+  () => {
+    const handled = new Set(handlers().map((handler) => handler.action));
+    return [...handled].flatMap((action) => keysOf(action).map((keystroke) => ({ keystroke, action })));
+  },
+  { equals: (was, now) => was.length === now.length && was.every((chord, n) => chord.keystroke === now[n].keystroke && chord.action === now[n].action) },
+);
+
+/**
+ * Binds the handled actions' keys over the focused composer, as its rich editor keeps them otherwise; returns the
+ * unbinding. One change of the keymap for the whole set, made again only when the set changes: each change rebuilds
+ * the platform's shortcuts whole (GTK's controller of some 300): a key at a time, unbound and bound again as the focus
+ * and the composer's controls came and went, put 60 rebuilds in one frame and held the sidebar's slide nine frames. A
+ * key runs its action's newest handler, read as it is pressed.
+ */
 export function overComposer() {
-  const newest = new Map(handlers().map((handler) => [handler.action, handler.run]));
-  const unbind = [...newest].flatMap(([action, run]) => keysOf(action).map((keystroke) => keymap.bind(keystroke, run, { when: "always", overFocused: true })));
-  return () => unbind.forEach((off) => off());
+  const run = (action: Action) => () => untracked(handlers).findLast((handler) => handler.action === action)?.run();
+  return keymap.bind(Object.fromEntries(composerChords().map((chord) => [chord.keystroke, run(chord.action)])), { when: "always", overFocused: true });
 }
 
 /** The user's keymap file, on the desktops (where the user edits files): NSH's table,

@@ -1,8 +1,8 @@
 // Motion tokens: how long each kind of change takes. A feature names a role here, never a time of its own, so the
 // app's pace is set in one place (`tokens-lint.test.ts` holds the .tsx files to that). Springs time themselves: the one
 // for structure (`structural`), its layout transition (`structuralMove`, which every glide, slide and shared element
-// moves on) and the layout glide on it (`glide`, with `Steady` in `steady.tsx` for the content it narrows) are here too,
-// and so are the shared patterns built on these tokens (`popupMotion`, `shared`; the press is `states.press`). Reduced motion is each transition's own decision: a class
+// moves on) and the layout glide on it (`glide`) are here too, and so are the shared patterns built on these tokens
+// (`popupMotion`, `shared`; the press is `states.press`). Reduced motion is each transition's own decision: a class
 // transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`; nsh's shared elements and motions
 // land at once by themselves.
 import { cleanup, effect, inputModality, LayoutAnimation, type LayoutAnimationAnimation, reduceMotion, signal, untracked } from "nsh";
@@ -79,28 +79,6 @@ export function streaming(live: () => boolean) {
  * keyboard. Read untracked: it decides one change, not a binding. */
 export const glides = () => untracked(() => !reduceMotion() && streams() === 0 && inputModality() !== "keyboard");
 
-/** A glide is moving: from its start until it settles, the content of a pane it narrows keeps its width (`Steady`). Each
- * glide that starts, interrupting another or not, counts one more, so a `Steady` pins again to what it has then. */
-const holds = signal(0);
-/** The glides moving now, counted from the first; 0 while none moves. Read in a binding. */
-export const holding = () => holds();
-let lapsed: ReturnType<typeof setTimeout> | undefined;
-/** Holds for a glide starting now; what it returns lets go once that glide ends, unless another started since. nsh
- * reports the end of the layout animation; should a platform not, the hold lapses on its own well after the spring has
- * settled, so content never stays pinned. */
-function hold() {
-  const mine = untracked(holds) + 1;
-  holds.set(mine);
-  const release = () => {
-    if (untracked(holds) !== mine) return;
-    clearTimeout(lapsed);
-    holds.set(0);
-  };
-  clearTimeout(lapsed);
-  lapsed = setTimeout(release, 4 * settle);
-  return release;
-}
-
 /**
  * Makes `change` a glide: the frames it moves (an island, a dock, the sidebar's) spring to their new places on the UI
  * thread, from one layout of the new state; nothing is laid out again on the way. What it adds shows at once at its
@@ -109,17 +87,12 @@ function hold() {
  * takes the group's place): faded in, those would wash the panes' content out and back, the flash a glide must never
  * make. Only frames move.
  *
- * Text keeps the lines it is set in for the new state while its frame moves. A pane that widens reveals its new, longer
- * lines as its edge goes; one that narrows would show its new, shorter lines at once with an empty strip beside them
- * until its edge caught up, so a pane's content that may narrow is a `Steady`, which keeps the width it had (clipped
- * by the closing frame) and sets its lines once, as the glide settles.
- *
  * For a change the pointer or a finger asked for: a keystroke's (a shortcut, the palette, the menu bar, Return on a
  * focused button) is `change` at once, as is every change under reduced motion and while a conversation streams
  * (`streaming`).
  */
 export function glide(change: () => void) {
-  if (glides()) LayoutAnimation.configureNext({ duration: settle, update: structuralMove }, hold());
+  if (glides()) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
   change();
 }
 

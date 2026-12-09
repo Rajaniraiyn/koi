@@ -217,8 +217,9 @@ export function Composer(props: {
     const unbind: (() => void)[] = [];
     const listing = field.listing();
     if (!approvalPending()) {
-      unbind.push(keymap.bind("mod+enter", () => send(), { when: "always", overFocused: true }));
-      if (props.busy && props.onStop && !listing) unbind.push(keymap.bind("escape", stop, { when: "always", overFocused: true }));
+      // One change of the keymap for both (each change rebuilds the platform's shortcuts whole: `overComposer`).
+      const stops = props.busy && props.onStop && !listing;
+      unbind.push(keymap.bind({ "mod+enter": () => send(), ...(stops ? { escape: stop } : {}) }, { when: "always", overFocused: true }));
     } else {
       // The text area would keep Escape from the approval's binding.
       unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));

@@ -1,10 +1,10 @@
-// Test app: the desktop shell docked (the sidebar beside the main pane, as `App` lays it out) over a session of long
-// wrapping replies, for watching the window's glides frame by frame: the sidebar sliding in and out, the dock's panels
-// opening beside the conversation. Mock messages over the echo machine, never a real agent. "Old slide in" brings the
-// sidebar in as the app did before `Steady` (a bare layout animation over the toggle, the list laid out in its first
-// frame), for comparing the two; the slow ones take four seconds, so a screenshot catches them on the way.
+// Test app: the desktop shell docked (the sidebar beside the main pane, as `App` lays it out, several workspaces'
+// sessions in its list) over a session of long wrapping replies, for watching the window's glides: the sidebar sliding
+// in and out, the dock's panels opening beside the conversation. Mock messages over the echo machine, never a real
+// agent. Record it at real speed (`gpu-screen-recorder`) rather than slowing the glide: a slowed layout animation hides
+// the frames a real one drops.
 import { previewHost } from "../preview";
-import { LayoutAnimation, mount, signal, Text, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { isAvailable as hasWindow, Window } from "nsh/desktop";
 import type { Host } from "../host";
@@ -12,8 +12,6 @@ import type { AgentMessage } from "../host/messages";
 import { inputListeners } from "../lib/input";
 import { groundClass, windowBackdrop } from "../lib/traits";
 import { openInShown } from "../panels";
-import { settle, structuralMove } from "../ui/motion";
-import { pressSidebar, toggleSidebar } from "../ui/sidebar-layout";
 import { Sidebar } from "../sidebar/sidebar";
 import { MachineSection } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
@@ -34,9 +32,15 @@ const messages: AgentMessage[] = Array.from({ length: 6 }, (_, n) => [
 
 const desk = previewHost();
 const host: Host = { ...desk, chat: () => ({ messages, status: "ready", error: undefined }) };
-desk.addWorkspace("/work");
+// Several workspaces of several sessions, so the sidebar's list is as full as a working day's.
+const folders = ["/work", "/api", "/docs", "/site"];
+for (const folder of folders) desk.addWorkspace(folder);
 const ready = signal(false);
-void desk.createSession("/work").then((id) => (openSession(host, id), ready.set(true)));
+void (async () => {
+  for (const folder of folders.slice(1)) for (let n = 0; n < 4; n++) await desk.createSession(folder);
+  openSession(host, await desk.createSession("/work"));
+  ready.set(true);
+})();
 
 const Action = (props: { label: string; onPress: () => void }) => (
   <Button accessibilityLabel={props.label} class="px-2 py-1" onPress={props.onPress}>
@@ -65,37 +69,10 @@ function Split() {
   );
 }
 
-function oldSlideIn() {
-  LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
-  toggleSidebar();
-}
-
-/** Nine glides long (about four seconds), linear: a layout animation slow enough to look at its frames one by one. */
-const stretched = 9 * settle;
-const slow = { duration: stretched, update: { type: "linear", duration: stretched } } as const;
-
-function slowOldSlideIn() {
-  LayoutAnimation.configureNext(slow);
-  toggleSidebar();
-}
-
-/** The app's own slide (`pressSidebar`, its glide and holds), its layout animation slowed as above. */
-const configure = LayoutAnimation.configureNext;
-function slowSlideIn() {
-  LayoutAnimation.configureNext = (_, onEnd) => {
-    LayoutAnimation.configureNext = configure;
-    configure(slow, onEnd);
-  };
-  pressSidebar();
-}
-
 const Shell = () => (
   <View {...inputListeners} class={`flex-1 ${groundClass}`}>
     <Split />
     <View class="absolute bottom-0 left-0 flex-row">
-      <Action label="Old slide in" onPress={oldSlideIn} />
-      <Action label="Slow old slide in" onPress={slowOldSlideIn} />
-      <Action label="Slow slide in" onPress={slowSlideIn} />
       <Action label="Open right panel" onPress={() => openInShown({ kind: "changes" }, "right")} />
     </View>
   </View>

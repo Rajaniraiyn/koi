@@ -76,23 +76,26 @@ animation covers every frame of its commit and would spring the growing rows.
 
 `glide` is `LayoutAnimation.configureNext`: nsh lays the new state out once and springs each frame from where it was to
 where it goes; text is set in its new lines from the first frame and never again on the way. A pane that widens shows
-its longer lines as its edge reveals them, which reads smooth. One that narrowed showed its shorter lines at once, with
-an empty strip at its side and its paragraphs' last lines cut off until the frames caught up: the sidebar's choppy
-expand, and the same in every glide that narrows a pane (a group restored from Maximize, the sidebar's edge snapping
-open). Each glide now holds until its layout animation ends (`holding()`), and each dock island's content is a
-`Steady` (`src/ui/steady.tsx`): through a glide it keeps at least the width it had, clipped by its closing island, and
-takes the island's width once, as the glide settles: one layout under a still frame. A pane that widens takes its new
-width at once, as before. Frames: `~/Pictures/koi-references/koi/motion-2026-12-10/` (before / after, slowed).
+its longer lines as its edge reveals them; one that narrows shows its shorter lines at once, beside a strip its edge
+closes over (nsh cannot reflow per frame: `nsh-upstream.md`). Holding the content at its old width until the glide
+settled (`Steady`) traded that for one reflow of every paragraph as it settled, an end snap, and was removed, as was
+laying the sidebar's list out two frames ahead (it cost a frame of latency and saved none).
+
+A glide's first frame applies its commit, so what a commit carries is what keeps a glide from moving at once. The
+sidebar's expand froze nine frames (recorded at real speed in a 757 pt window, then jumped 85 % of the way) because
+its commit re-bound the composer's chords one key at a time, and each binding rebuilt GTK's whole shortcut table
+(`overComposer`, `src/lib/keys.ts`, now binds them as one set). Keep commits that start a glide free of keymap churn
+and of work that only follows from it. Frames and timelines: `~/Pictures/koi-references/koi/sidebar-jank-2026-12-10/`.
 
 ## Inventory
 
 | Change | Motion | Cost | Reduced motion |
 |---|---|---|---|
-| Sidebar slides in (its button) | Glide on `structuralMove`, islands held (`Steady`). Its list is laid out two frames before the slide, unseen in the closed frame, so the slide's first frames carry no list layout. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames | One layout ahead, one at the start, one as it settles | At once |
+| Sidebar slides in (its button) | Glide on `structuralMove`, from the press's frame; its list is laid out in that commit. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames | One layout at the start | At once |
 | Sidebar slides out; its edge snaps shut or open | Glide; its content keeps its width, clipped, until it settles, then leaves layout, focus and the accessibility tree (a hidden subtree still takes Tab on GTK) | As above | At once |
 | Sidebar by Mod+B, the palette, the menu bar | At once | — | — |
 | Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own | Per move | Same |
-| Dock: Maximize / Restore, closing a group's last tab | Glide; islands held while they narrow | Frames only | At once |
+| Dock: Maximize / Restore, closing a group's last tab | Glide | Frames only | At once |
 | Dock's compact drawer and sheet | nsh's own slide | UI thread | nsh's |
 | Sidebar folds, Show more / less, the search field opening | Glide: the lines below spring; folded or added lines go or show at once where they stand | Frames only | At once |
 | Archived ↔ Sessions | At once. It was a glide that moved no frame (the footer stays put) and laid the other list out under a running animation | — | — |

@@ -70,8 +70,7 @@ function subtitle() {
 /**
  * The sidebar beside the main pane (side by side) and its edge. Its frame stays, as wide as the sidebar or none, so
  * showing and hiding it is one frame changing (`pressSidebar` glides it); its content keeps its own width inside,
- * clipped while the frame moves, as the panes' content beside it does (`Steady`). A terminal's sidebar has no island
- * beside it to set it apart: a divider does.
+ * clipped while the frame moves. A terminal's sidebar has no island beside it to set it apart: a divider does.
  */
 export function SidebarSide(props: { children: JSX.Element }) {
   let drag: ReturnType<typeof dragSidebar> | undefined;
