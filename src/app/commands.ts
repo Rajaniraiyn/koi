@@ -14,6 +14,7 @@ import { activeShares, conversationPlace, dockControls, moveConversation, moveTo
 import { stacked } from "../ui/space";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
+import { canExport, exportSession } from "./share";
 import { type Action, keysOf, onAction } from "../lib/keys";
 import { toggleSteps } from "../conversation/disclosure";
 import { inPage, menuBar } from "../lib/traits";
@@ -196,6 +197,8 @@ export const registry: Command[] = [
       else notify("Isolated checkout removed.");
     },
   }),
+  onSession({ id: "share", title: "Share transcript", icon: icon.share, keywords: ["export", "markdown", "send"], menu: { in: "Session", title: "Share…" }, run: (host, session, anchor) => void share(host, session, anchor) }),
+  onSession({ id: "export", title: "Export transcript…", icon: icon.exportFile, keywords: ["save", "markdown", "file", "download"], menu: { in: "Session", title: "Export…" }, when: canExport, run: (host, session) => exportSession(host, session) }),
   onSession({ id: "close", title: "Close session", icon: icon.close, run: (host, session) => closeSession(host, session.id) }),
   onSession({ id: "delete", title: "Delete session…", icon: icon.remove, keywords: ["remove"], menu: { in: "Session", title: "Delete…", separated: true }, run: (host, session) => deleteSession(host, session) }),
   { id: "pair", title: "Pair a device…", detail: () => "Show this machine's pairing code", icon: icon.qrCode, group: "Machines", keywords: ["qr", "phone", "code"], when: () => !!pairing(), run: () => pairingDialog.set("code") },

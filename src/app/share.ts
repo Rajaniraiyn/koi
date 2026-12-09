@@ -1,12 +1,17 @@
 // Shares a session's transcript as Markdown: through the system share sheet where there is one,
 // else onto the clipboard. The sheet is a popover on macOS and iPad, pointing at the caller's
-// anchor, the session header or its workspace's dock.
+// anchor, the session header or its workspace's dock. On the desktops it also saves as a Markdown file (Export).
 import { type DynamicToolUIPart, getToolName, isToolUIPart, type ToolUIPart } from "ai";
 import { cleanup, Clipboard, type ViewRef } from "nsh";
+import { homedir } from "os";
 import { Share } from "nsh-extra";
 import type { Host, SessionInfo } from "../host";
 import { type AgentMessage, type AgentTools, parentOf } from "../host/messages";
 import { messageOf } from "../lib/errors";
+import { nameOf } from "../lib/path";
+import { cells } from "../lib/traits";
+import { LocalFiles } from "../native/files";
+import { local } from "./machines";
 import { notify } from "../ui/toast";
 
 const fileVerb = { create: "created", modify: "changed", delete: "deleted" } as const;
@@ -43,27 +48,53 @@ async function share(title: string, text: string, candidates: readonly (ViewRef 
   notify("Copied to the clipboard");
 }
 
-/** Reads older pages for an explicit share without retaining their message objects. */
-export async function shareSession(host: Host, session: SessionInfo, anchor?: ViewRef) {
-  // Capture the originating views before paging. Another workspace can be showing when the export finishes.
-  const candidates = [anchor, anchors.header, anchors.workspace];
+/** The whole session as Markdown, its older pages read without retaining their message objects; none while it is empty. */
+async function wholeTranscript(host: Host, session: SessionInfo) {
   const release = host.retainChat?.(session.id);
   try {
     let { messages } = host.chat(session.id);
     let before = host.historyBefore?.(session.id);
     if (!messages.length && host.history) ({ messages, before } = await host.history(session.id));
-    if (!messages.length) return notify("Nothing to share yet", { tone: "error" });
+    if (!messages.length) return undefined;
     const pages = [transcriptBlocks(messages)];
     while (before !== undefined && host.history) {
       const page = await host.history(session.id, before);
       pages.push(transcriptBlocks(page.messages));
       before = page.before;
     }
-    await share(session.title, [`# ${session.title}`, ...pages.reverse().flat()].join("\n\n"), candidates);
-  } catch (error) {
-    notify(messageOf(error), { tone: "error" });
+    return [`# ${session.title}`, ...pages.reverse().flat()].join("\n\n");
   } finally {
     release?.();
+  }
+}
+
+export async function shareSession(host: Host, session: SessionInfo, anchor?: ViewRef) {
+  // Capture the originating views before paging. Another workspace can be showing when the export finishes.
+  const candidates = [anchor, anchors.header, anchors.workspace];
+  try {
+    const text = await wholeTranscript(host, session);
+    if (text === undefined) return notify("Nothing to share yet", { tone: "error" });
+    await share(session.title, text, candidates);
+  } catch (error) {
+    notify(messageOf(error), { tone: "error" });
+  }
+}
+
+/** Whether a transcript can be saved as a file here: where the system has a save dialog (the desktops, not a terminal). */
+export const canExport = () => !cells && LocalFiles.canPickFolder();
+
+/** Saves the session as a Markdown file where the user chooses in the system's save dialog, starting in its workspace
+ * when that is on this machine. */
+export async function exportSession(host: Host, session: SessionInfo) {
+  try {
+    const text = await wholeTranscript(host, session);
+    if (text === undefined) return notify("Nothing to export yet", { tone: "error" });
+    // A title may hold what no file name can.
+    const name = `${session.title.replace(/[\\/:*?"<>|\n]+/g, " ").trim() || "Session"}.md`;
+    const saved = await LocalFiles.saveText("Export transcript", name, "Markdown", "md", host === local ? session.workspace : homedir(), text);
+    if (saved) notify(`Saved ${nameOf(saved)}`);
+  } catch (error) {
+    notify(messageOf(error), { tone: "error" });
   }
 }
 
