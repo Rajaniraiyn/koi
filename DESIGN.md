@@ -10,3 +10,52 @@
 - The token mix's donut and the context ring sweep in over `durations.morph` (ease-out) when they first show; a changed value sweeps to its new angle (`motion.update`). The slice under the pointer lifts 3pt and the others dim on the plot's hover fade (`durations.quick`); the keys' step glides on `structural`.
 - Picking a legend row lights it at once (a state, not a move) and the hole's text swaps with it; hover washes and the press fill are `states.ts`'s.
 - Share bars and figures do not animate: they are read, not watched. nsh shows every plot motion at once under reduced motion.
+
+# Motion
+
+Koi's motion is native: every move below runs on the UI thread (transitions, motions, springs, layout animations,
+shaders) and no JS runs per frame. The tokens are `src/ui/motion.ts`'s: `durations` (`quick` 150, `state` 200, `morph`
+260, `beat` 60) and their `paced` classes, the structural critically damped spring (`structural`, at rest after
+`settle`, 450 ms) and its layout transition `structuralMove`, `popupMotion`, `shared`, and the shimmer's pace. One gate
+decides every layout move (`glides()`): reduced motion lands it at once, so does the keyboard's change (a shortcut, the
+palette, Return on a focused button), and nothing glides while a conversation streams (`streaming`), since a layout
+animation covers every frame of its commit and would spring the growing rows.
+
+## How a glide moves, and the text in it
+
+`glide` is `LayoutAnimation.configureNext`: nsh lays the new state out once and springs each frame from where it was to
+where it goes; text is set in its new lines from the first frame and never again on the way. A pane that widens shows
+its longer lines as its edge reveals them, which reads smooth. One that narrowed showed its shorter lines at once, with
+an empty strip at its side and its paragraphs' last lines cut off until the frames caught up: the sidebar's choppy
+expand, and the same in every glide that narrows a pane (a group restored from Maximize, the sidebar's edge snapping
+open). Each glide now holds until its layout animation ends (`holding()`), and each dock island's content is a
+`Steady` (`src/ui/steady.tsx`): through a glide it keeps at least the width it had, clipped by its closing island, and
+takes the island's width once, as the glide settles: one layout under a still frame. A pane that widens takes its new
+width at once, as before. Frames: `~/Pictures/koi-references/koi/motion-2026-12-10/` (before / after, slowed).
+
+## Inventory
+
+| Change | Motion | Cost | Reduced motion |
+|---|---|---|---|
+| Sidebar slides in (its button) | Glide on `structuralMove`, islands held (`Steady`). Its list is laid out two frames before the slide, unseen in the closed frame, so the slide's first frames carry no list layout. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames | One layout ahead, one at the start, one as it settles | At once |
+| Sidebar slides out; its edge snaps shut or open | Glide; its content keeps its width, clipped, until it settles, then leaves layout, focus and the accessibility tree (a hidden subtree still takes Tab on GTK) | As above | At once |
+| Sidebar by Mod+B, the palette, the menu bar | At once | — | — |
+| Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own | Per move | Same |
+| Dock: Maximize / Restore, closing a group's last tab | Glide; islands held while they narrow | Frames only | At once |
+| Dock's compact drawer and sheet | nsh's own slide | UI thread | nsh's |
+| Sidebar folds, Show more / less, the search field opening | Glide: the lines below spring; folded or added lines go or show at once where they stand | Frames only | At once |
+| Archived ↔ Sessions | At once. It was a glide that moved no frame (the footer stays put) and laid the other list out under a running animation | — | — |
+| Composer pill ↔ card (compact rooms) | Scoped `animateLayout` on its spring, gated as a glide: it carries into the transcript it resizes | Frames only | At once |
+| Composer's controls arriving with the card | Fade in a `beat` after the height starts | UI thread | At once |
+| Send ↔ Stop, mic ↔ Send | Glyph swap: grows in from 60 % and clear over `quick` | UI thread | At once |
+| Attachment added / removed | The thumb comes in from 90 % and clear over `state`; the composer's growth glides (at once from the keyboard) | UI thread | At once |
+| Tray card arrives / leaves | Rises from behind the composer (a transform over `morph`); the stack settles on `structuralMove` where a glide would run (not while streaming, not from the keyboard); a card leaves at once (nsh has no exit motion outside a layout animation) | UI thread | At once |
+| Toast | Slides in from its edge over `morph`, leaves over `state` shrinking to 95 %; the stack's springs are nsh's. A 50 ms JS tick advances its timeouts while one shows (`ToastManager` gives no deadline to wait for) | 20 Hz timer while a toast shows | At once |
+| Popups (menus, popovers, Reveal) | `popupMotion`: from the trigger's corner, 96 % and clear | UI thread | At once |
+| Segmented control's thumb | Shared element on `structuralMove`; none from the keyboard | UI thread | At once |
+| Sessions drawer, the phone's panels page | Animated value; a release springs on `structural` with the finger's velocity, interrupted from where it is | UI thread | At once |
+| Streaming reply | Rows grow at once; the list follows the end with nsh's animated autoscroll | UI thread | No animation |
+| Live labels: "Working for 12s", a running tool's or a thought's title, "Working…" | `Shimmer` (`src/ui/shimmer.tsx`): a band of the foreground's ink sweeps across the text (a `ShaderEffect` over the drawn text, on nsh's clock), never fainter than the text's own color; at most three at once. Plain text where shaders do not draw (a terminal, no GPU) and on Linux, whose GTK host draws a shader effect's text softer than its own | GPU, no JS per frame, no new typesetting | Plain text |
+| Spinners | `spin` motion | UI thread | Still |
+| Surfaces where a shader blurs (Linux, Android < 12) | No motion. An opaque kind (an in-flow card, a draft's composer) draws its tint alone: the blur under it sampled 121 points of a captured backdrop per pixel, every frame, for a fill that hid them | GPU | — |
+| Fades: the band behind the docked composer, its blur layers' masks, the conversation's backdrop | Eased stops (`src/ui/gradient.ts`, smoothstep in eight steps): no line where a fade starts or ends | — | — |

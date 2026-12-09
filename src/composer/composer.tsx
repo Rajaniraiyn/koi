@@ -6,14 +6,14 @@ import { type Effort, type NativeChoice, type NativeOption, type OptionValue } f
 import { ChoiceRow, ChoiceSection, Picker, PickerPanel } from "../ui/picker";
 import { ToggleSwitch } from "../ui/switch";
 import { MenuTrigger } from "../ui/menu";
-import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
+import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { feedback } from "../ui/feedback";
 import { composerFocused, registerComposer } from "../lib/focus";
 import { followUp } from "../theme/preferences";
 import { approvalKeys, approvalPending, denyPending } from "../lib/approval";
 import { overComposer } from "../lib/keys";
 import { Surface } from "../ui/material";
-import { durations, glide, paced, pressReach } from "../ui/motion";
+import { durations, glide, glides, paced, pressReach } from "../ui/motion";
 import { overlay, pill } from "../ui/scale";
 import { SheetHost } from "../ui/sheet";
 import { ComposerTray } from "./tray";
@@ -230,13 +230,15 @@ export function Composer(props: {
     return () => unbind.forEach((off) => off());
   });
 
-  // The growth glides on a spring rather than jumping; less motion asked for, it jumps.
+  // The growth glides on a spring rather than jumping. It is a layout animation of the card, which carries into the
+  // transcript it resizes, so it lands at once where a glide would (`glides`): under reduced motion, while a
+  // conversation streams (the growing rows would spring with it), and for the keyboard's change.
   let shape = untracked(expanded);
   effect(() => {
     const now = expanded();
     if (now === shape) return;
     shape = now;
-    if (!reduceMotion()) card?.animateLayout(grow);
+    if (glides()) card?.animateLayout(grow);
   });
   // One radius for pill and card (`pill.radius`, half a control and the band round it): the pill's ends become the card's
   // corners, and attach, mic and Send keep their places against the bottom edge, so growing is the height alone. A

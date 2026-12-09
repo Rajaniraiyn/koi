@@ -14,6 +14,7 @@ import { material } from "../ui/material";
 import { bar } from "../ui/scale";
 import { Tab, tabGap } from "../ui/tab";
 import { glide } from "../ui/motion";
+import { Steady } from "../ui/steady";
 import { gap, islandClass, islands as islandsShown, TitleBar } from "../ui/title-bar";
 import {
   closePanelIn,
@@ -368,9 +369,11 @@ export function PanelDock(props: {
       sheetClass={`overflow-hidden rounded-t-(--radius-pane) ${material("sheet").class}`}
       sheetStyle={material("sheet").style}
       backdropClass="bg-scrim"
+      // A glide that narrows an island (the sidebar coming in, a group restored from Maximize) keeps its content's
+      // width until it settles, so the text in it is set once, not shown short beside an empty strip (`Steady`).
       renderPanel={(panel) => (
         <View testID="island" desktop={{ windowDrag: false }} class={island(panel.id)}>
-          {panel.id === conversationKey ? props.conversation() : content(panel.id)}
+          <Steady>{panel.id === conversationKey ? props.conversation() : content(panel.id)}</Steady>
         </View>
       )}
       // Each part is one view whatever it shows: the area places a component's root by its first kind.

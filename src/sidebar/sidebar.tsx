@@ -119,12 +119,14 @@ export function Sidebar(props: { children?: JSX.Element }) {
         </If>
       )}
       <View class={`border-t-(length:--hairline) border-sidebar-border ${list.inset} py-2`}>
-        {/* The way into the Archived view is there only while something is archived; the way back always is. */}
+        {/* The way into the Archived view is there only while something is archived; the way back always is. The list
+            above swaps at once: a glide would move no frame there (the footer stays put) and would only lay the other
+            list out under a running layout animation. */}
         <If when={archivedOpen() || archivedByHost().length > 0}>
           <Row
             label={archivedOpen() ? "Sessions" : "Archived"}
             mark={<Icon icon={archivedOpen() ? icon.arrowLeft : icon.archive} size={iconSize.inline} class="text-muted-foreground" />}
-            onPress={() => glide(() => archivedOpen.update((open) => !open))}
+            onPress={() => archivedOpen.update((open) => !open)}
             accessibilityLabel={archivedOpen() ? "Back to sessions" : "Archived sessions"}
           />
         </If>

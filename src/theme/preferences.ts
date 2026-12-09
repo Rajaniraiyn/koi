@@ -6,6 +6,7 @@ import { persisted } from "../lib/persisted";
 import { cells, family, likelyPointer, os } from "../lib/traits";
 import { accentChoices, palettes, systemAccent } from "./palettes";
 import { familyTokens } from "./tokens";
+import { eased } from "../ui/gradient";
 
 const oneOf = <T extends string | number>(allowed: readonly T[], fallback: T) => z.custom<T>((value) => allowed.some((each) => each === value)).catch(fallback);
 
@@ -129,7 +130,7 @@ export const defaultLook = lookSchema.parse({});
 export const look = persisted("appearance", defaultLook, lookSchema);
 
 export const conversationBackground = () => look().conversationBackground === "gradient" && !cells
-  ? `radial-gradient(ellipse at top, ${token("primary").slice(0, 7)}18, transparent 70%)`
+  ? `radial-gradient(ellipse at top, ${eased(token("primary"), 0x18 / 255, 0, 0, 70)})`
   : undefined;
 
 /** A class, not a token: a multiple of the size grows with the system's text size, a length in points would not. */

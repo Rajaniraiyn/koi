@@ -1,11 +1,11 @@
 // Motion tokens: how long each kind of change takes. A feature names a role here, never a time of its own, so the
 // app's pace is set in one place (`tokens-lint.test.ts` holds the .tsx files to that). Springs time themselves: the one
 // for structure (`structural`), its layout transition (`structuralMove`, which every glide, slide and shared element
-// moves on) and the layout glide on it (`glide`) are here too, and so are the shared patterns built on these tokens
-// (`popupMotion`, `shared`; the press is `states.press`). Reduced motion is each transition's own decision: a class
+// moves on) and the layout glide on it (`glide`, with `Steady` in `steady.tsx` for the content it narrows) are here too,
+// and so are the shared patterns built on these tokens (`popupMotion`, `shared`; the press is `states.press`). Reduced motion is each transition's own decision: a class
 // transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`; nsh's shared elements and motions
 // land at once by themselves.
-import { cleanup, effect, inputModality, LayoutAnimation, type LayoutAnimationAnimation, reduceMotion, signal, untracked, type ViewRef } from "nsh";
+import { cleanup, effect, inputModality, LayoutAnimation, type LayoutAnimationAnimation, reduceMotion, signal, untracked } from "nsh";
 
 /** Milliseconds by what moves. */
 export const durations = {
@@ -18,6 +18,9 @@ export const durations = {
   /** What comes in with a shape change waits this long, so it follows the shape rather than racing it. */
   beat: 60,
 };
+
+/** A live label's shimmer (`shimmer.tsx`), in milliseconds: its band crosses the text in `sweep`, once each `period`. */
+export const shimmer = { sweep: 1400, period: 2200 };
 
 /**
  * Waiting: how long before a wait shows, and how it grows (mewla's table), in milliseconds. Under `quiet` nothing is
@@ -35,11 +38,6 @@ export const paced = {
   state: "duration-200",
   morph: "duration-260",
 };
-
-/** Material 3 Expressive's fast spatial spring (stiffness 1400, damping ratio 0.9: `0.9 · 2√1400`) as a transition
- * class, for a small part that moves and grows in place, as Material's switch thumb does. A spring times itself, so it
- * takes no duration. */
-export const expressiveSpring = "ease-spring-[1400,67]";
 
 /** Structural motion: a critically damped spring, which settles without overshoot (from a flick in about 300 ms, as
  * ChatGPT's drawer does). The sessions drawer, the panels' page, the sidebar's slide and every glide of the window's
@@ -72,30 +70,51 @@ export function streaming(live: () => boolean) {
   });
 }
 
-/**
- * Makes `change` a glide: the frames it moves (an island, a dock) spring to their new places on the UI thread. What it
- * adds shows at once at its place and what it removes goes at once: no view fades. A glide covers every frame of its
- * commit, app-wide, and a dock's change rebuilds parts of the area (a split that collapses frames its surviving group
- * anew, a new tab's content takes the group's place): faded in, those would wash the panes' content out and back, the
- * flash a glide must never make. Only frames move. For a change the pointer or a finger asked for: a keystroke's (a
- * shortcut, the palette, the menu bar) is `change` at once, as is every change under reduced motion and while a
- * conversation streams (`streaming`).
- */
-export function glide(change: () => void) {
-  if (!reduceMotion() && untracked(streams) === 0) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
-  change();
+/** Whether a layout change made now glides: not under reduced motion, not while a conversation streams, not from the
+ * keyboard. Read untracked: it decides one change, not a binding. */
+export const glides = () => untracked(() => !reduceMotion() && streams() === 0 && inputModality() !== "keyboard");
+
+/** A glide is moving: from its start until it settles, the content of a pane it narrows keeps its width (`Steady`). Each
+ * glide that starts, interrupting another or not, counts one more, so a `Steady` pins again to what it has then. */
+const holds = signal(0);
+/** The glides moving now, counted from the first; 0 while none moves. Read in a binding. */
+export const holding = () => holds();
+let lapsed: ReturnType<typeof setTimeout> | undefined;
+/** Holds for a glide starting now; what it returns lets go once that glide ends, unless another started since. nsh
+ * reports the end of the layout animation; should a platform not, the hold lapses on its own well after the spring has
+ * settled, so content never stays pinned. */
+function hold() {
+  const mine = untracked(holds) + 1;
+  holds.set(mine);
+  const release = () => {
+    if (untracked(holds) !== mine) return;
+    clearTimeout(lapsed);
+    holds.set(0);
+  };
+  clearTimeout(lapsed);
+  lapsed = setTimeout(release, 4 * settle);
+  return release;
 }
 
 /**
- * Makes `change` a slide of `frame` alone: the frame springs to its new size, and what that pushes along (its siblings,
- * the content of the views it resizes) moves with it, while the rest of the commit lands at once and nothing fades in or
- * out (nsh's `animateLayout`, scoped where `glide` is app-wide). For a part whose size is the whole change, beside a
- * heavy neighbour that must not be animated or faded as a whole: the sidebar opening beside the panes. A pointer's or a
- * finger's change, as `glide`'s: a keystroke's is `change` at once, as is every change under reduced motion and while a
- * conversation streams.
+ * Makes `change` a glide: the frames it moves (an island, a dock, the sidebar's) spring to their new places on the UI
+ * thread, from one layout of the new state; nothing is laid out again on the way. What it adds shows at once at its
+ * place and what it removes goes at once: no view fades. A glide covers every frame of its commit, app-wide, and a
+ * dock's change rebuilds parts of the area (a split that collapses frames its surviving group anew, a new tab's content
+ * takes the group's place): faded in, those would wash the panes' content out and back, the flash a glide must never
+ * make. Only frames move.
+ *
+ * Text keeps the lines it is set in for the new state while its frame moves. A pane that widens reveals its new, longer
+ * lines as its edge goes; one that narrows would show its new, shorter lines at once with an empty strip beside them
+ * until its edge caught up, so a pane's content that may narrow is a `Steady`, which keeps the width it had (clipped
+ * by the closing frame) and sets its lines once, as the glide settles.
+ *
+ * For a change the pointer or a finger asked for: a keystroke's (a shortcut, the palette, the menu bar, Return on a
+ * focused button) is `change` at once, as is every change under reduced motion and while a conversation streams
+ * (`streaming`).
  */
-export function slide(frame: ViewRef | undefined, change: () => void) {
-  if (!reduceMotion() && untracked(streams) === 0) frame?.animateLayout(structuralMove);
+export function glide(change: () => void) {
+  if (glides()) LayoutAnimation.configureNext({ duration: settle, update: structuralMove }, hold());
   change();
 }
 

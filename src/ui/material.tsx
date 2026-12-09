@@ -56,6 +56,16 @@ fn shade(uv: vec2f) -> vec4f {
   return vec4f(mix(blurred.rgb, uniforms.tint.rgb, uniforms.tint.a), strength);
 }`;
 
+/** The solid kinds' shader (an in-flow card's, a composer that is one): the tint alone. It reads no backdrop, so nsh
+ * takes no picture of what is behind it and samples nothing, where the blur under an opaque tint would do both every
+ * frame for a fill that hides them. The same uniforms as `blurShader`, so a surface that changes kind keeps its view. */
+const solidShader = `
+struct Uniforms { tint: vec4f, radius: f32, ramp: f32 }
+
+fn shade(uv: vec2f) -> vec4f {
+  return uniforms.tint;
+}`;
+
 /** The translucent fill over a blur, and the solid one without; `alpha` is checked for contrast in `material.test.ts`. */
 export const fills = {
   card: { color: "card", alpha: 1, translucent: "bg-card", solid: "bg-card" },
@@ -184,7 +194,7 @@ export function Surface(props: {
     return `${token(fill.color).slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
   };
   return (
-    <Shader {...box} source={blurShader} uniforms={{ tint: tint(), radius: radii[props.kind] * token("blur-bar"), ramp: 0 }}>
+    <Shader {...box} source={translucent(props.kind) ? blurShader : solidShader} uniforms={{ tint: tint(), radius: radii[props.kind] * token("blur-bar"), ramp: 0 }}>
       {props.children}
     </Shader>
   );

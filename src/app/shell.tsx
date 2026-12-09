@@ -19,7 +19,7 @@ import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
 import { SessionPreview } from "./session-details";
 import { closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shownSession, watchUnread } from "./nav";
-import { closeDrawer, dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
+import { closeDrawer, dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { serveIntents } from "./intent";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
@@ -69,15 +69,15 @@ function subtitle() {
 
 /**
  * The sidebar beside the main pane (side by side) and its edge. Its frame stays, as wide as the sidebar or none, so
- * showing and hiding it is one frame changing (`pressSidebar` slides it, and nothing else in the window animates or
- * fades); its content keeps its own width inside, clipped while the frame moves. A terminal's sidebar has no island
+ * showing and hiding it is one frame changing (`pressSidebar` glides it); its content keeps its own width inside,
+ * clipped while the frame moves, as the panes' content beside it does (`Steady`). A terminal's sidebar has no island
  * beside it to set it apart: a divider does.
  */
 export function SidebarSide(props: { children: JSX.Element }) {
   let drag: ReturnType<typeof dragSidebar> | undefined;
   return (
     <>
-      <View ref={sidebarFrame} class={`overflow-hidden ${sidebarDocked() ? "terminal:border-r terminal:border-sidebar-border" : ""}`} style={{ width: sidebarDocked() ? sidebarWidth() : 0 }}>
+      <View class={`overflow-hidden ${sidebarDocked() ? "terminal:border-r terminal:border-sidebar-border" : ""}`} style={{ width: sidebarDocked() ? sidebarWidth() : 0 }}>
         <View class={`flex-1 ${sidebarLaidOut() ? "" : "hidden"}`} style={{ width: sidebarWidth() }}>
           {props.children}
         </View>

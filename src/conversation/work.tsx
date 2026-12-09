@@ -7,6 +7,7 @@ import { Button as Pressable, Collapsible, TextView } from "nsh/base";
 import { display } from "../theme/preferences";
 import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
+import { Shimmer } from "../ui/shimmer";
 import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
 import { disclosure, reveals, stepsOpen } from "./disclosure";
@@ -134,7 +135,9 @@ export function Work(props: { id?: string; steps: Step[]; onApprove: Approve; on
         {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
         <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}>
           <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="inline" class="text-muted-foreground" />
-          <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{label()}</Text>
+          <Shimmer live={!!live()} class="min-w-0 shrink">
+            <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{label()}</Text>
+          </Shimmer>
         </Pressable>
       </Collapsible>
     </If>

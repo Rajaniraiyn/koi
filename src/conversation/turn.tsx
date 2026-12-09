@@ -8,6 +8,7 @@ import { ActionRow } from "../ui/action-row";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
+import { Shimmer } from "../ui/shimmer";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
@@ -99,7 +100,9 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
       <If when={props.live}>
         <View accessibilityLabel={status()} accessibilityState={{ busy: true }} class={`${smallHeight} flex-row items-center gap-2`}>
           <Spinner size={iconSize.inline} />
-          <Text class="text-sm text-muted-foreground tabular-nums">{status()}</Text>
+          <Shimmer live={!props.waiting}>
+            <Text class="text-sm text-muted-foreground tabular-nums">{status()}</Text>
+          </Shimmer>
         </View>
       </If>
     </View>

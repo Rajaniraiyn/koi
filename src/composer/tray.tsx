@@ -21,12 +21,13 @@
 //
 // Motion: a card comes up from behind the composer (the tray clips at the composer's top edge, and the composer draws
 // over it), and the cards above make way on the structural spring. A card leaves at once and the stack settles down on
-// the same spring. Reduced motion: each lands at once.
-import { cleanup, context, createMotion, reduceMotion, Text, View, type ViewRef } from "nsh";
+// the same spring. Reduced motion: each lands at once; while a conversation streams, or for a keystroke's change, the
+// stack settles at once and only the card's rise (a transform) plays.
+import { cleanup, context, createMotion, Text, View, type ViewRef } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "../ui/button";
 import { type MaterialKind, Surface } from "../ui/material";
-import { durations, structuralMove } from "../ui/motion";
+import { durations, glides, structuralMove } from "../ui/motion";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { type } from "../ui/type";
@@ -52,8 +53,10 @@ export function ComposerTray(props: { kind: MaterialKind; inset: number; childre
     get kind() {
       return props.kind;
     },
+    // The stack's settle is a layout animation of the tray, which carries into the transcript it resizes: not while a
+    // conversation streams (the growing rows would spring with it) nor for a keystroke's change, as a glide (`glides`).
     moved: () => {
-      if (!reduceMotion()) tray?.animateLayout(structuralMove);
+      if (glides()) tray?.animateLayout(structuralMove);
     },
   };
   return (

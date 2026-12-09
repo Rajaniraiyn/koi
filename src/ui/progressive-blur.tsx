@@ -7,6 +7,7 @@
 // in further along. Windows draws no mask and Linux and older Android no backdrop blur: one shader blurs it
 // progressively there. Without either (a GPU-less machine): the page's color fades in instead.
 import { Shader, token, View, type ViewStyle } from "nsh";
+import { eased } from "./gradient";
 import { blurFilter, blurShader, floats, masksBlur } from "./material";
 
 export { blurs, floats } from "./material";
@@ -16,11 +17,11 @@ const shaded = floats && !masksBlur;
 
 const layers = [0, 1, 2, 3];
 
-/** The page's color, clear at `from` percent of the band and whole at its bottom edge. */
-const fade = (from: number) => {
-  const color = token("background");
-  return `linear-gradient(to bottom, ${color.slice(0, 7)}00 ${from}%, ${color} 100%)`;
-};
+/** The page's color, clear at `from` percent of the band and whole at its bottom edge, eased (`eased`): no line where
+ * it starts. */
+const fade = (from: number) => `linear-gradient(to bottom, ${eased(token("background"), 0, 1, from)})`;
+/** Layer `at` of the blurs comes in, eased, over its share of the band, and stays whole below it. */
+const reach = (at: number) => `linear-gradient(to bottom, ${eased("#000000", 0, 1, (at / layers.length) * 100, ((at + 1) / layers.length) * 100)})`;
 
 export function ProgressiveBlur(props: { class?: string; style?: ViewStyle }) {
   // The strongest layer, at the page's bottom edge, blurs as much as a bar's material.
@@ -34,7 +35,7 @@ export function ProgressiveBlur(props: { class?: string; style?: ViewStyle }) {
               class="absolute inset-0"
               style={{
                 backdropFilter: blurFilter(radius() / 2 ** (layers.length - 1 - layer())),
-                maskImage: `linear-gradient(to bottom, transparent ${(layer() / layers.length) * 100}%, black ${((layer() + 1) / layers.length) * 100}%)`,
+                maskImage: reach(layer()),
               }}
             />
           )}

@@ -4,6 +4,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Glyph, Icon } from "../ui/glyph";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, overlay, smallHeight } from "../ui/scale";
+import { Shimmer } from "../ui/shimmer";
 import { Spinner } from "../ui/spinner";
 import { hover as hovers } from "../lib/input";
 import { material } from "../ui/material";
@@ -48,7 +49,9 @@ export function Row(props: {
       <If when={!props.running} else={<Spinner size={iconSize.inline} />}>
         <Icon icon={props.icon} size={iconSize.inline} class={props.failed ? "text-destructive" : "text-muted-foreground"} />
       </If>
-      <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`}>{props.title}</Text>
+      <Shimmer live={!!props.running} class="min-w-0 shrink">
+        <Text class={`line-clamp-1 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`}>{props.title}</Text>
+      </Shimmer>
       {/* Steady digits: a subagent's status counts its seconds and steps as it runs, and the chevron after it stays put. */}
       <If when={props.status}>{(status) => <Text class={`text-xs tabular-nums ${tone()}`}>{status()}</Text>}</If>
       {props.trailing}

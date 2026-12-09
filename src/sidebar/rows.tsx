@@ -49,7 +49,7 @@ const shownAtFirst = 6;
 export const listed = signal<Host[]>([]);
 
 /** Folds or unfolds a heading's lines; the lines below glide to their new place on the structural spring the window's
- * layout moves on, the folded lines fading where they stood (the user's own change). */
+ * layout moves on, while the folded lines go, or the unfolded ones show, at once where they stand (`glide`). */
 const fold = (key: string) => glide(() => toggleCollapsed(key));
 
 /** The most urgent state among `sessions`, for a folded heading. */
