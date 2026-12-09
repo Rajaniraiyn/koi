@@ -3,9 +3,9 @@
 // terminal). Koi's views draw the tools of Claude Code and Codex (`tool-views.tsx`); a kind that is one of those becomes
 // that tool, its input and output in the shape the view reads, and every other kind is a dynamic tool the view draws with
 // this table's icon and verb. Nothing else in Koi names an ACP kind.
-import { ArrowRight, Brain, Shield, Terminal, Trash2, Wrench } from "nsh-icon-lucide";
 import type { JSONValue } from "@ai-sdk/provider";
 import type { AcpTool } from "./acp-connection";
+import * as icon from "../ui/icon";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 /** `value` as JSON, its undefined members left out; none where it has no JSON form. */
@@ -94,7 +94,7 @@ const search = (call: Call) => first(call.raw, "pattern", "query", "q", "regex")
 /** The one table: every ACP kind, and what a kind this table does not know falls back to (`other`). */
 export const acpKinds: Record<string, Kind> = {
   execute: {
-    icon: Terminal, verb: "Run", subject: (call) => first(call.raw, "command", "cmd") ?? call.title,
+    icon: icon.terminal, verb: "Run", subject: (call) => first(call.raw, "command", "cmd") ?? call.title,
     native: (call) => ({
       name: "bash",
       input: () => ({ command: first(call.raw, "command", "cmd") ?? call.title ?? "" }),
@@ -102,11 +102,11 @@ export const acpKinds: Record<string, Kind> = {
     }),
   },
   read: {
-    icon: Wrench, verb: "Read", subject: (call) => call.path ?? call.title,
+    icon: icon.tool, verb: "Read", subject: (call) => call.path ?? call.title,
     native: (call) => ({ name: "read", input: () => ({ file_path: call.path ?? "" }), output: (done) => resultText(done) }),
   },
   edit: {
-    icon: Wrench, verb: "Edit", subject: (call) => call.path ?? call.title,
+    icon: icon.tool, verb: "Edit", subject: (call) => call.path ?? call.title,
     // A file with no old text is a new one: the Write view, with the whole text as its diff.
     native: (call) => {
       const diff = call.diffs[0];
@@ -121,9 +121,9 @@ export const acpKinds: Record<string, Kind> = {
     },
     waits: (call) => !call.diffs.length && first(call.raw, "oldString", "old_string", "oldText", "newString", "new_string", "newText", "content") === undefined,
   },
-  delete: { icon: Trash2, verb: "Delete", subject: (call) => call.path ?? call.title },
+  delete: { icon: icon.remove, verb: "Delete", subject: (call) => call.path ?? call.title },
   move: {
-    icon: ArrowRight, verb: "Move",
+    icon: icon.arrowRight, verb: "Move",
     subject: (call) => {
       const from = first(call.raw, "from", "source", "oldPath", "old_path");
       const to = first(call.raw, "to", "destination", "newPath", "new_path");
@@ -131,16 +131,16 @@ export const acpKinds: Record<string, Kind> = {
     },
   },
   search: {
-    icon: Wrench, verb: "Search", subject: search,
+    icon: icon.tool, verb: "Search", subject: search,
     native: (call) => ({ name: "grep", input: () => ({ pattern: search(call) ?? "", path: first(call.raw, "path", "directory", "dir") }), output: (done) => resultText(done) }),
   },
   fetch: {
-    icon: Wrench, verb: "Fetch", subject: (call) => first(call.raw, "url", "uri") ?? call.title,
+    icon: icon.tool, verb: "Fetch", subject: (call) => first(call.raw, "url", "uri") ?? call.title,
     native: (call) => ({ name: "WebFetch", input: () => ({ url: first(call.raw, "url", "uri") ?? call.title ?? "" }), output: (done) => resultText(done) }),
   },
-  think: { icon: Brain, verb: "Think", subject: (call) => call.title },
-  switch_mode: { icon: Shield, verb: "Switch mode", subject: (call) => call.title },
-  other: { icon: Wrench, verb: "", subject: (call) => call.title },
+  think: { icon: icon.thinking, verb: "Think", subject: (call) => call.title },
+  switch_mode: { icon: icon.permission, verb: "Switch mode", subject: (call) => call.title },
+  other: { icon: icon.tool, verb: "", subject: (call) => call.title },
 };
 
 /** The prefix of the dynamic tools: `acp:delete`. The unknown kind keeps its own word after it. */

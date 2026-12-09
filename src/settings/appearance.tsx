@@ -1,7 +1,6 @@
 import { colorScheme, Text, View } from "nsh";
 import { ColorPicker, ColorSwatch } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { Check, Moon, RotateCcw, Sun, SunMoon } from "nsh-icon-lucide";
 import base from "../../theme.json";
 import { feedback } from "../ui/feedback";
 import { cells, os } from "../lib/traits";
@@ -25,14 +24,15 @@ import {
   setLook,
   typeChoices,
 } from "../theme/preferences";
+import * as icon from "../ui/icon";
 
 /** The main pane's inset and the conversation's width matter only side by side: a stacked page is the window. */
 const paneChoices = () => !cells && !stacked();
 
 const schemes: { id: Scheme; label: string; icon: string }[] = [
-  { id: "system", label: "System", icon: SunMoon },
-  { id: "light", label: "Light", icon: Sun },
-  { id: "dark", label: "Dark", icon: Moon },
+  { id: "system", label: "System", icon: icon.systemMode },
+  { id: "light", label: "Light", icon: icon.lightMode },
+  { id: "dark", label: "Dark", icon: icon.darkMode },
 ];
 
 const activityModes = [
@@ -131,7 +131,7 @@ export function Appearance() {
       <Section
         title="Theme"
         detail={look().scheme === "system" ? "Follows your system’s appearance." : undefined}
-        action={<Button variant="ghost" icon={RotateCcw} label="Reset appearance" accessibilityLabel="Reset appearance" onPress={resetLook} />}
+        action={<Button variant="ghost" icon={icon.reset} label="Reset appearance" accessibilityLabel="Reset appearance" onPress={resetLook} />}
       >
         <View class="p-4">
           <Tiles label="Theme" gap={isCompact() ? "gap-3" : "gap-4"} of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
@@ -150,7 +150,7 @@ export function Appearance() {
                   class={`group size-(--swatch) items-center justify-center rounded-full border-(length:--hairline) border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
-                    <Icon icon={Check} size={iconSize.inline} class="text-primary-foreground" />
+                    <Icon icon={icon.check} size={iconSize.inline} class="text-primary-foreground" />
                   </View>
                 </ColorSwatch>
               )}

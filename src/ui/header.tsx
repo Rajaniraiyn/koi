@@ -3,11 +3,11 @@
 // drags the window and clears its controls. Either way it is as tall as every header (`--bar`), short in a short room.
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { ArrowLeft, ChevronLeft } from "nsh-icon-lucide";
 import { conventions, glass, systemWindows } from "../lib/traits";
 import { IconButton } from "./button";
 import { bar } from "./scale";
 import { TitleBar } from "./title-bar";
+import * as icon from "./icon";
 
 /**
  * The system header's look (iOS and Android), spread on a `NavPage`: the theme's title and tint, so it follows the app's
@@ -21,7 +21,7 @@ export const systemHeader = glass
 export function Header(props: { title: string; onBack?: () => void; left?: JSX.Element; right?: JSX.Element }) {
   const row = () => (
     <>
-      <If when={props.onBack}>{(back) => <IconButton kind="bar" icon={conventions.backIcon === "chevron" ? ChevronLeft : ArrowLeft} label="Back" onPress={back()} />}</If>
+      <If when={props.onBack}>{(back) => <IconButton kind="bar" icon={icon.back} label="Back" onPress={back()} />}</If>
       {props.left}
       <Text role="header" class={`line-clamp-1 flex-1 font-semibold text-foreground ${conventions.titleAlign === "center" ? "text-center" : ""}`}>{props.title}</Text>
       {props.right}

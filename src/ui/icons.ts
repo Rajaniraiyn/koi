@@ -1,5 +1,5 @@
-// Icons the icon set lacks, as data URIs drawn in currentColor. The brands' paths are Simple Icons' (CC0-1.0); OpenAI's from
-// simple-icons 9.0.0 (since dropped).
+// Koi's own drawings and the brands' marks, as data URIs drawn in currentColor, the same on every OS (the OS's sets
+// are `icon.ts`'s). The brands' paths are Simple Icons' (CC0-1.0); OpenAI's from simple-icons 9.0.0 (since dropped).
 
 /** Phone chat apps' drawer button: two lines, the lower one shorter. */
 export const DrawerMenu: string =

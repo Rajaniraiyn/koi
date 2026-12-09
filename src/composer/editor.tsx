@@ -20,7 +20,6 @@ import {
 } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "../ui/glyph";
-import { Bot, FileText } from "nsh-icon-lucide";
 import { takeFocusOnShow } from "../lib/focus";
 import { attachmentLimits } from "../host";
 import { sendKey } from "../theme/preferences";
@@ -30,6 +29,7 @@ import { type ComposerSuggestions, completions, listKeys } from "./completions";
 import { contentSize, docOf, textOf } from "./mentions";
 import { SuggestionList } from "./suggestions";
 import { Tip } from "../ui/button";
+import * as icon from "../ui/icon";
 
 /** A terminal's field grows from two lines to this, then scrolls. */
 const lines = { min: 48, max: 208 };
@@ -263,7 +263,7 @@ const MentionChip = defineExtension({
         tooltip={<Tip label={path()} detail={agent() ? "Subagent" : undefined} />}
         class={`flex-row items-center gap-1 rounded-xs px-1 ${chip.selected ? "bg-primary/30" : "bg-primary/15"}`}
       >
-        <Icon icon={agent() ? Bot : FileText} size={iconSize.mark} class="text-primary" />
+        <Icon icon={agent() ? icon.agent : icon.file} size={iconSize.mark} class="text-primary" />
         <Text class="text-base text-primary">{agent() ? path() : path().slice(path().lastIndexOf("/") + 1)}</Text>
       </View>
     );

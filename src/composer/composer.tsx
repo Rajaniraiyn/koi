@@ -1,11 +1,10 @@
+// The prompt box. In a compact room it rests as a pill (attach, the placeholder, mic, send) and grows into a card while
+// it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
+// Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no files wait.
 import { type Effort, type NativeChoice, type NativeOption, type OptionValue } from "../harness/settings";
 import { ChoiceRow, ChoiceSection, Picker, PickerPanel } from "../ui/picker";
 import { ToggleSwitch } from "../ui/switch";
 import { MenuTrigger } from "../ui/menu";
-import { SlidersHorizontal } from "nsh-icon-lucide";
-// The prompt box. In a compact room it rests as a pill (attach, the placeholder, mic, send) and grows into a card while
-// it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
-// Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no files wait.
 import { cleanup, computed, createMotion, effect, Keyboard, keyboardFrame, keymap, Overlay, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { feedback } from "../ui/feedback";
 import { composerFocused, registerComposer } from "../lib/focus";
@@ -29,6 +28,7 @@ import { promptRecall, type RecallPrompt } from "./recall";
 import { Face, holdStop, otherIntent, RoundSlot, SendControls, type SendIntent } from "./send-controls";
 import type { ComposerSuggestions } from "./completions";
 import type { JSX } from "nsh/jsx-runtime";
+import * as icon from "../ui/icon";
 
 /** Browsers keep Mod+L for the address bar. */
 const focusKey = browserChords ? "alt+l" : "mod+l";
@@ -402,7 +402,7 @@ function NativeOptions(props: { options: readonly NativeOption[]; compact: boole
       open={open()}
       onOpenChange={open.set}
       onClose={props.onClose}
-      trigger={(show) => <MenuTrigger onPress={show} label={props.compact ? undefined : props.options.length === 1 ? title() : "Controls"} icon={props.compact ? SlidersHorizontal : undefined} accessibilityLabel={title()} chevron={!props.compact} />}
+      trigger={(show) => <MenuTrigger onPress={show} label={props.compact ? undefined : props.options.length === 1 ? title() : "Controls"} icon={props.compact ? icon.options : undefined} accessibilityLabel={title()} chevron={!props.compact} />}
       accessibilityLabel={title()}
       title={title()}
       placement={props.placement}

@@ -8,7 +8,6 @@ import { effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { picking } from "./nav";
 import { Toggle, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { AlertCircle, ChevronRight, Eye, EyeOff, Folder, FolderOpen } from "nsh-icon-lucide";
 import { LocalFiles } from "../native/files";
 import { notify } from "../ui/toast";
 import type { Host } from "../host";
@@ -25,6 +24,7 @@ import { folderOf, nameOf } from "../lib/path";
 import { cells } from "../lib/traits";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
+import * as icon from "../ui/icon";
 
 const hasSystemDialog = (host: Host) => host === local && !cells && LocalFiles.canPickFolder();
 
@@ -175,16 +175,16 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     const kind = noteKind(entry.id);
     return (
       <View class={`${controlHeight} min-w-0 flex-1 flex-row items-center gap-1 pr-2`} style={{ paddingLeft: 4 + entry.depth * token("indent") }}>
-        <View class={slot}>{kind ? null : <Icon icon={ChevronRight} size={iconSize.inline} class="text-faint group-aria-expanded:rotate-90" />}</View>
+        <View class={slot}>{kind ? null : <Icon icon={icon.chevronRight} size={iconSize.inline} class="text-faint group-aria-expanded:rotate-90" />}</View>
         <View class={slot}>
           {kind === "loading" ? (
             <Spinner size={iconSize.inline} />
           ) : kind === "failed" ? (
-            <Icon icon={AlertCircle} size={iconSize.inline} class="text-destructive" />
+            <Icon icon={icon.alert} size={iconSize.inline} class="text-destructive" />
           ) : kind ? null : (
             <>
-              <View class="group-aria-expanded:hidden"><Icon icon={Folder} size={iconSize.inline} class="text-muted-foreground" /></View>
-              <View class="hidden group-aria-expanded:flex"><Icon icon={FolderOpen} size={iconSize.inline} class="text-muted-foreground" /></View>
+              <View class="group-aria-expanded:hidden"><Icon icon={icon.folder} size={iconSize.inline} class="text-muted-foreground" /></View>
+              <View class="hidden group-aria-expanded:flex"><Icon icon={icon.folderOpen} size={iconSize.inline} class="text-muted-foreground" /></View>
             </>
           )}
         </View>
@@ -205,8 +205,8 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
       tooltip={<Tip label="Hidden folders" />}
       class={`group ${controlHeight} min-w-(--control) items-center justify-center rounded-(--radius-control) border-(length:--hairline) border-border ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-pressed:bg-selected ${focusRing}`}
     >
-      <View class="group-aria-pressed:hidden"><Icon icon={EyeOff} size={iconSize.inline} class="text-muted-foreground" /></View>
-      <View class="hidden group-aria-pressed:flex"><Icon icon={Eye} size={iconSize.inline} class="text-foreground" /></View>
+      <View class="group-aria-pressed:hidden"><Icon icon={icon.hide} size={iconSize.inline} class="text-muted-foreground" /></View>
+      <View class="hidden group-aria-pressed:flex"><Icon icon={icon.show} size={iconSize.inline} class="text-foreground" /></View>
     </Toggle>
   );
   const add = <Button variant="primary" label="Add" accessibilityLabel={`Add ${nameOf(chosen())}`} onPress={() => choose()} />;

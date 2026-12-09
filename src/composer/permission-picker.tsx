@@ -1,12 +1,12 @@
 // The composer's permission mode: a short flat choice (`Picker`), so the model picker's surface: a sheet for a finger
 // in a compact room, an anchored popover otherwise. Each mode shows its icon, name and what it allows; a mode that
 // gives up the agent's safeguards is tagged "Risky", its icon and tag in the destructive color, its name plain.
-import { Shield } from "nsh-icon-lucide";
 import type { PermissionMode } from "../host";
 import { focusComposer } from "../lib/focus";
 import { MenuTrigger } from "../ui/menu";
 import { Picker } from "../ui/picker";
 import { Tip } from "../ui/button";
+import * as icon from "../ui/icon";
 
 export function PermissionPicker(props: {
   modes: readonly PermissionMode[];
@@ -26,7 +26,7 @@ export function PermissionPicker(props: {
       <Picker
         placement={props.placement}
         value={chosen()?.id}
-        choices={props.modes.map((mode) => ({ id: mode.id, label: mode.label, detail: mode.description, icon: mode.icon ?? Shield, destructive: mode.dangerous, badge: mode.dangerous ? "Risky" : undefined }))}
+        choices={props.modes.map((mode) => ({ id: mode.id, label: mode.label, detail: mode.description, icon: mode.icon ?? icon.permission, destructive: mode.dangerous, badge: mode.dangerous ? "Risky" : undefined }))}
         onChange={props.onChange}
         onClose={() => props.refocus !== false && focusComposer()}
         accessibilityLabel={`Permission mode: ${label()}`}
@@ -34,7 +34,7 @@ export function PermissionPicker(props: {
         trigger={(open) => (
           <MenuTrigger
             onPress={open}
-            icon={chosen()?.icon ?? Shield}
+            icon={chosen()?.icon ?? icon.permission}
             iconClass={chosen()?.dangerous ? "text-destructive" : undefined}
             accessibilityLabel={`Permission mode: ${label()}`}
             tooltip={<Tip label={`Permission mode: ${label()}`} detail={chosen()?.description} />}

@@ -3,7 +3,6 @@
 // claude and codex. Only devices that run agents (`hostsAgents`) reach SSH machines.
 import { batch, computed, effect, resource, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Radio, RadioGroup } from "nsh/base";
-import { Fish, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { parsePairingLink } from "../host/pairing";
 import { messageOf } from "../lib/errors";
@@ -20,6 +19,7 @@ import { BottomSheet } from "../ui/sheet";
 import { focusRing, hover, press } from "../ui/states";
 import { pairingDialog } from "./nav";
 import { defaultPort } from "../sync/pairing-server";
+import * as icon from "../ui/icon";
 
 /** What the dialog asks of the app's machines; previews and tests give their own. */
 export type MachineCalls = {
@@ -33,8 +33,8 @@ const pairingLinkPrefix = /^koi:\/\//i;
 
 type Way = "koi" | "ssh";
 const ways = [
-  { id: "koi", label: "Koi", icon: Fish },
-  { id: "ssh", label: "SSH", icon: Terminal },
+  { id: "koi", label: "Koi", icon: icon.koi },
+  { id: "ssh", label: "SSH", icon: icon.terminal },
 ] satisfies { id: Way; label: string; icon: string }[];
 
 type Choice<Id extends string> = { id: Id; label: string; detail?: string };

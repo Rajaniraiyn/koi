@@ -3,7 +3,6 @@
 // drawer, and rows sit on either. Hover (a pointer's only), press and selection fill the row's own rounded shape.
 import { Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph } from "./glyph";
 import { corners, row } from "./scale";
@@ -11,6 +10,7 @@ import { focusRing, hover, press } from "./states";
 import { type } from "./type";
 import { cells } from "../lib/traits";
 import { windowActive } from "./title-bar";
+import * as icon from "./icon";
 
 /** The list's geometry. The gaps follow the input (the `row-gap` token): a finger's taller rows get a little more air
  * between them. */
@@ -88,7 +88,7 @@ export function Row(props: RowProps) {
         <If when={props.lead}>{(lead) => <Text class={`shrink-0 select-none ${type.meta} text-faint`}>{lead()}</Text>}</If>
         <Text class={`line-clamp-1 shrink select-none ${labelClass(props)}`}>{props.label}</Text>
         <If when={props.expanded !== undefined}>
-          <Glyph icon={props.expanded ? ChevronDown : ChevronRight} role="mark" class="text-faint" />
+          <Glyph icon={props.expanded ? icon.chevronDown : icon.chevronRight} role="mark" class="text-faint" />
         </If>
       </View>
       {props.trailing}

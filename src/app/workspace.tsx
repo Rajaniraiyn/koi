@@ -4,7 +4,6 @@ import { computed, keymap, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { HoverCard, Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ChartNoAxesColumn, Ellipsis, Folder, FolderOpen, FolderPlus, MessageSquareDashed, MonitorSmartphone, PanelLeftOpen, Plus, SquarePen } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import type { SessionInfo } from "../host/sessions";
 import { hosts } from "./machines";
@@ -32,14 +31,15 @@ import { pairingDialog, shown } from "./nav";
 import { pressSidebar, sidebarDocked } from "../ui/sidebar-layout";
 import { shareAnchor } from "./share";
 import { conversationBackground } from "../theme/preferences";
+import * as icon from "../ui/icon";
 
 /** The title bar's leading controls while the sidebar is not docked. */
 function Leading() {
   return (
     <If when={!sidebarDocked()}>
       <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
-        <IconButton kind="bar" icon={PanelLeftOpen} label="Show sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
-        <IconButton kind="bar" icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
+        <IconButton kind="bar" icon={icon.showSidebar} label="Show sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
+        <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keys.newSession} onPress={newSession} />
         <ToolbarSeparator class="h-(--icon-bar) w-px bg-line" />
       </Toolbar>
     </If>
@@ -63,7 +63,7 @@ function SessionDetails(props: { target: Target; title: string; id: string; stat
         <Text class="text-xs text-muted-foreground">{`Updated ${fullTime(props.updated)}`}</Text>
       </If>
       <View class="flex-row items-start gap-2">
-        <Icon icon={props.target.scratch ? MessageSquareDashed : Folder} size={iconSize.inline} class="text-muted-foreground" />
+        <Icon icon={props.target.scratch ? icon.scratch : icon.folder} size={iconSize.inline} class="text-muted-foreground" />
         <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{props.target.scratch ? targetName(props.target) : props.target.path}</Text>
       </View>
       <View class="flex-row items-center gap-2">
@@ -146,7 +146,7 @@ function SessionHeader(props: { host: Host; id?: string }) {
 
 function SessionActions(props: { host: Host; id: string }) {
   const usage = signal(false);
-  const usageAction = { id: "usage", label: "Session usage", icon: ChartNoAxesColumn, symbol: "chart.bar" } as const;
+  const usageAction = { id: "usage", label: "Session usage", icon: icon.usage } as const;
   return (
     <>
       <Menu
@@ -158,7 +158,7 @@ function SessionActions(props: { host: Host; id: string }) {
           if (session) void runSessionAction(props.host, session, id, anchor);
         }}
         accessibilityLabel="Session actions"
-        trigger={<MenuTrigger kind="bar" icon={Ellipsis} accessibilityLabel="Session actions" />}
+        trigger={<MenuTrigger kind="bar" icon={icon.more} accessibilityLabel="Session actions" />}
       />
       <If when={usage()}><SessionUsageDialog host={props.host} session={props.id} onClose={() => usage.set(false)} /></If>
     </>
@@ -195,14 +195,14 @@ function Welcome() {
     <If
       when={hosts().length}
       else={
-        <WelcomePane icon={MonitorSmartphone} title="Add a machine" detail="Claude Code and Codex run on a desktop with Koi. Add one to drive its agents from this device.">
-          <Button variant="primary" icon={Plus} label="Add a machine…" onPress={() => pairingDialog.set("connect")} />
+        <WelcomePane icon={icon.devices} title="Add a machine" detail="Claude Code and Codex run on a desktop with Koi. Add one to drive its agents from this device.">
+          <Button variant="primary" icon={icon.add} label="Add a machine…" onPress={() => pairingDialog.set("connect")} />
         </WelcomePane>
       }
     >
-      <WelcomePane icon={FolderOpen} title="What should we work on?" detail="Add a project folder to run Claude Code and Codex in it, or start a session without one.">
-        <Button variant="primary" icon={FolderPlus} label="Add workspace…" accessibilityLabel="Add workspace" onPress={addWorkspace} />
-        <Button icon={MessageSquareDashed} label="Start without a workspace" onPress={() => void startScratch()} />
+      <WelcomePane icon={icon.folderOpen} title="What should we work on?" detail="Add a project folder to run Claude Code and Codex in it, or start a session without one.">
+        <Button variant="primary" icon={icon.addFolder} label="Add workspace…" accessibilityLabel="Add workspace" onPress={addWorkspace} />
+        <Button icon={icon.scratch} label="Start without a workspace" onPress={() => void startScratch()} />
       </WelcomePane>
     </If>
   );

@@ -1,7 +1,6 @@
 // Render the turn in time order. Its activity disclosure is keyed by section, so recycled rows keep the user's choice.
 import { computed, Text, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
-import { FileDiff, ListTodo } from "nsh-icon-lucide";
 import type { AgentMessage } from "../host/messages";
 import { openPanel } from "../panels";
 import { display } from "../theme/preferences";
@@ -25,6 +24,7 @@ import type { Turn } from "./turns";
 import { type DelegatedUsage, delegatedUsage, type ModelName, TurnUsage, usageOf } from "./usage";
 import { StepRow, Work } from "./work";
 import { elapsed } from "./runs";
+import * as icon from "../ui/icon";
 
 type Handlers = { onApprove: Approve; onLink?: (url: string) => void };
 
@@ -34,7 +34,7 @@ function PlanRow(props: { plan: Plan; id: string }) {
   const open = () => choices.opened(props.id) ?? false;
   return (
     <Row
-      icon={ListTodo}
+      icon={icon.plan}
       title="Plan"
       status={summaryOf(props.plan.todos)}
       detail={
@@ -131,7 +131,7 @@ function TurnFooter(props: { turnKey: string; files: Files; usage: boolean; meta
             accessibilityLabel={`${said()}, ${props.files.added} lines added, ${props.files.removed} removed`}
             class={`group ${footerItem} -mx-1.5 gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
           >
-            <Icon icon={FileDiff} size={iconSize.inline} class="text-muted-foreground" />
+            <Icon icon={icon.diff} size={iconSize.inline} class="text-muted-foreground" />
             <Text class={`text-xs text-foreground/80 ${hover("group-hover:text-foreground")}`}>{said()}</Text>
             <Counts added={props.files.added} removed={props.files.removed} />
           </Pressable>

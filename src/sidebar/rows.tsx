@@ -15,7 +15,6 @@
 //   take a held finger, not a swipe, for their actions. Delete asks first.
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { Icon } from "../ui/glyph";
-import { FolderPlus, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { type Host, scratchPath, type SessionInfo } from "../host";
 import { draftOf, type NewDraft } from "../composer/drafts";
@@ -37,6 +36,7 @@ import { nameOf } from "../lib/path";
 import { act, actionFor, connected, kinds } from "./machine";
 import { StateMark } from "./state-mark";
 import { DraftMark, DraftRow } from "./draft-row";
+import * as icon from "../ui/icon";
 
 /** A session's actions: a right click's menu, a long press's sheet. Each `Actions` sits in a view of its own: it lays
  * out its sheet beside its item, which would take a second gap of the list's. */
@@ -126,7 +126,7 @@ export function MachineSection(props: { machine: MachineEntry; named?: boolean }
               }
               action={
                 <If when={machine().state.host}>
-                  {(host) => <IconButton kind="chip" icon={FolderPlus} label={`Add a workspace on ${host().name}`} onPress={() => addWorkspaceOn(host())} class={reveal()} />}
+                  {(host) => <IconButton kind="chip" icon={icon.addFolder} label={`Add a workspace on ${host().name}`} onPress={() => addWorkspaceOn(host())} class={reveal()} />}
                 </If>
               }
             />
@@ -161,11 +161,11 @@ function Workspaces(props: { host: Host }) {
       </If>
       <If when={!offline() && !host.workspaces().length && !hasScratch() && !search().trim()}>
         <SideEmpty
-          icon={FolderPlus}
+          icon={icon.addFolder}
           title="No workspaces yet"
           text={`Add a folder${severalMachines() ? ` on ${host.name}` : ""} to start sessions in it.`}
           // With one machine the main pane's welcome already offers this.
-          action={severalMachines() ? <Button variant="secondary" icon={FolderPlus} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} /> : undefined}
+          action={severalMachines() ? <Button variant="secondary" icon={icon.addFolder} label="Add workspace…" accessibilityLabel={`Add workspace on ${host.name}`} onPress={() => addWorkspaceOn(host)} /> : undefined}
         />
       </If>
     </>
@@ -198,7 +198,7 @@ function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo
                   <Folded state={mostUrgent(host, sessions())} count={sessions().length + props.drafts.length} drafts={props.drafts.length} />
                 </If>
               }
-              action={<IconButton kind="chip" icon={SquarePen} label={props.scratch ? "New session without a workspace" : `New session in ${name}`} onPress={start} class={reveal()} />}
+              action={<IconButton kind="chip" icon={icon.newChat} label={props.scratch ? "New session without a workspace" : `New session in ${name}`} onPress={start} class={reveal()} />}
             />
           </Actions>
         </View>

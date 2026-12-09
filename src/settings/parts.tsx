@@ -6,7 +6,6 @@
 import { type Accessor, Text, View } from "nsh";
 import { Button, Radio, RadioGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import { conventions } from "../lib/traits";
@@ -22,6 +21,7 @@ import { type } from "../ui/type";
 import { compact } from "../ui/space";
 import { type SegmentOption, Segmented } from "../ui/segmented";
 import { focusRing, hover, press } from "../ui/states";
+import * as icon from "../ui/icon";
 
 /** How the OS's settings group their rows (OS axis): `inset` cards (iOS), a `plain` full-bleed list (Android), Koi's
  * boxed groups with a fill for an edge (`plates`, macOS) or a hairline border (`boxed`). */
@@ -119,7 +119,7 @@ export function LinkRow(props: { label: string; icon: string; onPress: () => voi
       </If>
       <Text class={`flex-1 ${type.body} text-foreground`}>{props.label}</Text>
       <If when={grouping !== "plain"}>
-        <Icon icon={ChevronRight} size={iconSize.inline} class="text-faint" />
+        <Icon icon={icon.chevronRight} size={iconSize.inline} class="text-faint" />
       </If>
     </Button>
   );

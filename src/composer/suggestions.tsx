@@ -2,11 +2,11 @@
 import { effect, Scroll, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { Bot, FileText, SquareSlash, Sparkles, SquareTerminal } from "nsh-icon-lucide";
 import type { SlashCommand } from "../host";
 import { Surface } from "../ui/material";
 import { iconSize, row } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
+import * as icon from "../ui/icon";
 
 /** A row; `labelIndices` and `detailIndices` are the matched characters (UTF-16 offsets). */
 export type Suggestion = {
@@ -21,7 +21,7 @@ export type Suggestion = {
   hint?: string;
 };
 
-const icons: Record<Suggestion["kind"], string> = { file: FileText, agent: Bot, skill: Sparkles, command: SquareSlash, builtin: SquareTerminal };
+const icons: Record<Suggestion["kind"], string> = { file: icon.file, agent: icon.agent, skill: icon.skill, command: icon.slashCommand, builtin: icon.terminal };
 const kinds: Record<Suggestion["kind"], string> = { file: "File", agent: "Subagent", skill: "Skill", command: "Command", builtin: "Command" };
 
 export function SuggestionList(props: { items: Suggestion[]; note?: string; highlighted: number; onChoose: (index: number) => void; label: string; floating: boolean }) {

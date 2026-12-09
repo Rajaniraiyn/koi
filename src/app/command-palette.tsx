@@ -4,7 +4,6 @@ import { press } from "../ui/states";
 import { computed, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { Folder, FolderPlus, MessageSquare, MessageSquareDashed, Search } from "nsh-icon-lucide";
 import { z } from "zod";
 import { agents } from "../host";
 import { nameOf } from "../lib/path";
@@ -21,6 +20,7 @@ import { cells } from "../lib/traits";
 import { allSessions, applies, type Command as AppCommand, registry, run } from "./commands";
 import { openSession } from "./nav";
 import { close, commandsPage, type Entry, open, page, query, show } from "./palette";
+import * as icon from "../ui/icon";
 
 const entryOf = (command: AppCommand): Entry => ({ ...command, detail: command.detail?.(), command: true, run: () => run(command) });
 /** The palette's groups of commands, in order. */
@@ -36,7 +36,7 @@ const used = (id: string) => recent.set([id, ...recent().filter((other) => other
 const otherMachines = (): Entry[] =>
   hosts()
     .slice(1)
-    .map((host) => ({ id: `workspace\n${host.id}`, title: `Add a workspace on ${host.name}…`, icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], run: () => addWorkspaceOn(host) }));
+    .map((host) => ({ id: `workspace\n${host.id}`, title: `Add a workspace on ${host.name}…`, icon: icon.addFolder, group: "Machines", keywords: ["folder", "project", "open"], run: () => addWorkspaceOn(host) }));
 
 /** The root list: sessions, workspaces, then commands; with no query, recent commands first and only the latest sessions. */
 function rootEntries(): Entry[] {
@@ -51,7 +51,7 @@ function rootEntries(): Entry[] {
         id: `open\n${host.id}\n${session.id}`,
         title: session.title,
         detail: [scratch ? "No workspace" : nameOf(session.workspace), several ? host.name : undefined].filter(Boolean).join(" · "),
-        icon: scratch ? MessageSquareDashed : MessageSquare,
+        icon: scratch ? icon.scratch : icon.chat,
         group: "Sessions",
         keywords: [host.name, agents[session.agent].label, nameOf(session.workspace)],
         age: session.updated,
@@ -64,7 +64,7 @@ function rootEntries(): Entry[] {
       id: `new\n${host.id}\n${path}`,
       title: `New session in ${nameOf(path)}`,
       detail: [path.replace(host.home, "~"), several ? host.name : undefined].filter(Boolean).join(" · "),
-      icon: Folder,
+      icon: icon.folder,
       group: "Workspaces",
       keywords: [path, host.name, "workspace", "project"],
       run: () => startIn({ host, path }),
@@ -101,7 +101,7 @@ export function CommandPalette() {
         accessibilityLabel="Commands"
         searchAccessibilityLabel="Search commands"
         separator={false}
-        searchPrefix={<Icon icon={Search} size={iconSize.inline} class="text-muted-foreground" />}
+        searchPrefix={<Icon icon={icon.search} size={iconSize.inline} class="text-muted-foreground" />}
         searchSuffix={<If when={page()}>{(at) => <Text class="rounded-(--radius-control) bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{at().title}</Text>}</If>}
         searchBarClass="flex-row items-center gap-2 border-b-(length:--hairline) border-border px-4"
         searchClass={`${fieldHeight} flex-1 text-base text-foreground`}
@@ -115,7 +115,7 @@ export function CommandPalette() {
           return (
             <View class="w-full min-w-0 flex-row items-center gap-3">
               <View class="w-4 items-center">
-                <Icon icon={row()?.icon ?? MessageSquare} size={iconSize.inline} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
+                <Icon icon={row()?.icon ?? icon.chat} size={iconSize.inline} class={row()?.danger ? "text-destructive" : "text-muted-foreground group-focus:text-accent-foreground"} />
               </View>
               <View class="min-w-0 flex-1 flex-row items-baseline gap-2 overflow-hidden">
                 <Text class={`min-w-0 shrink line-clamp-1 text-sm ${row()?.danger ? "text-destructive" : "text-popover-foreground"}`}>{entry.label}</Text>

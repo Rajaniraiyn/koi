@@ -122,6 +122,10 @@ interface Conventions {
    * pre-Material 3; Material 3 Expressive's live in the Material Components library), macOS, Windows, Linux, the web and
    * terminals. */
   systemControls: { switch: boolean; segmented: boolean };
+  /** Which drawings Koi's icons take (`ui/icon.ts`): the OS's own design language where its icons are open, Material
+   * Symbols on Android and Fluent System Icons on Windows; Lucide elsewhere (Apple's SF Symbols may only be drawn by
+   * Apple's frameworks, which name them on the surfaces they draw). */
+  icons: "material" | "fluent" | "lucide";
 }
 
 const common: Conventions = {
@@ -140,13 +144,14 @@ const common: Conventions = {
   inactiveWindow: "none",
   settingsGroups: "boxed",
   systemControls: { switch: false, segmented: false },
+  icons: "lucide",
 };
 
 export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
     ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true } },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain" },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", icons: "material" },
     macos: {
       backIcon: "chevron",
       trayIcon: "template",
@@ -161,6 +166,7 @@ export const conventions: Conventions = {
       contextMenu: systemWindows ? "system" : "drawn",
       revealLabel: "Show in Explorer",
       inactiveWindow: systemWindows ? "title" : "none",
+      icons: "fluent",
     },
     linux: { overflowIcon: "vertical", inactiveWindow: systemWindows ? "chrome" : "none" },
     default: {},

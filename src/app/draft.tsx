@@ -2,7 +2,6 @@
 // goes to. The first prompt makes the session there (with the chosen agent, model and mode, else the
 // workspace's last), sends it and opens it. A failed send keeps the text and shows why.
 import { keyboardFrame, resource, safeArea, signal, Text, View } from "nsh";
-import { Folder, FolderPlus, MessageSquareDashed } from "nsh-icon-lucide";
 import { type Agent, agentIds, agents } from "../host";
 import { permissionModesIn } from "../harness/access";
 import { compatibleEffort, withNativeValue, type Effort, type HarnessOptions, type OptionValue } from "../harness/settings";
@@ -22,6 +21,7 @@ import { opening, openSession, openSettings } from "./nav";
 import { ComposerNotice } from "../composer/notice";
 import { suggestionsFor } from "../composer/completions";
 import { defaultModelOf, modelCatalog } from "../composer/models";
+import * as icon from "../ui/icon";
 
 /** The draft's key in the drafts: this new conversation's, one of the several a workspace can have. */
 const draftKey = () => newDraftKey(draftId());
@@ -39,10 +39,10 @@ function TargetPicker(props: { target: Target }) {
     ...targets().map((target, index) => ({
       id: String(index),
       label: many() ? `${targetName(target)} · ${target.host.name}` : targetName(target),
-      icon: target.scratch ? MessageSquareDashed : Folder,
+      icon: target.scratch ? icon.scratch : icon.folder,
       checked: target.host === props.target.host && target.path === props.target.path,
     })),
-    { id: "add", label: "Add workspace…", icon: FolderPlus, separated: true },
+    { id: "add", label: "Add workspace…", icon: icon.addFolder, separated: true },
   ];
   return (
     <Menu
@@ -52,7 +52,7 @@ function TargetPicker(props: { target: Target }) {
       refocus={(id) => id !== "add"}
       accessibilityLabel="Workspace"
       trigger={
-        <MenuTrigger icon={props.target.scratch ? MessageSquareDashed : Folder} label={targetName(props.target)} accessibilityLabel="Workspace" chevron>
+        <MenuTrigger icon={props.target.scratch ? icon.scratch : icon.folder} label={targetName(props.target)} accessibilityLabel="Workspace" chevron>
           <If when={many()}>
             <Text class="line-clamp-1 shrink text-sm text-faint">{props.target.host.name}</Text>
           </If>

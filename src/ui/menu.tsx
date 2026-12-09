@@ -3,7 +3,6 @@
 // `Picker` (`picker.tsx`).
 import { Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { ChevronDown } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { focusComposer } from "../lib/focus";
 import { type Action, type ActionGroup, ActionAnchor, Actions, ActionsMenu, systemItems } from "./actions";
@@ -11,6 +10,7 @@ import { Glyph, Icon } from "./glyph";
 import { control, iconSize } from "./scale";
 import { focusRing, hover, press } from "./states";
 import { type } from "./type";
+import * as icon from "./icon";
 
 export type MenuAction<Id extends string = string> = Action<Id> & {
   /** A line above it: it starts a group. */
@@ -87,7 +87,7 @@ export function MenuTrigger(props: { label?: string; icon?: string; iconClass?: 
       <If when={props.label}>{(label) => <Text class={`line-clamp-1 shrink select-none ${type.label} font-medium text-foreground`}>{label()}</Text>}</If>
       {props.children}
       <If when={props.chevron}>
-        <Glyph icon={ChevronDown} role="mark" class="text-faint" />
+        <Glyph icon={icon.chevronDown} role="mark" class="text-faint" />
       </If>
     </>
   );

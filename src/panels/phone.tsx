@@ -8,7 +8,6 @@
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { BackHandler } from "nsh/mobile";
-import { ArrowLeft, ChevronLeft, Plus, X } from "nsh-icon-lucide";
 import { atHome } from "../app/nav";
 import { coarse } from "../lib/input";
 import { conventions } from "../lib/traits";
@@ -16,6 +15,7 @@ import { IconButton } from "../ui/button";
 import { structural } from "../ui/motion";
 import { bar } from "../ui/scale";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
+import * as icon from "../ui/icon";
 
 /** How far ahead a flick carries the page when it decides open or shut (seconds of its release velocity). */
 const projection = 0.2;
@@ -186,8 +186,8 @@ function Header(props: {
   const fresh = () => !!props.shown && props.fresh(props.shown);
   const items = (): MenuAction<Choice>[] => [
     ...props.panels.map((key): MenuAction<Choice> => ({ id: `show:${key}`, label: props.title(key), icon: props.icon(key), checked: key === props.shown })),
-    { id: "new", label: "New panel", icon: Plus, symbol: "plus", separated: true },
-    { id: "close", label: `Close ${title()}`, icon: X, symbol: "xmark", destructive: true },
+    { id: "new", label: "New panel", icon: icon.add, separated: true },
+    { id: "close", label: `Close ${title()}`, icon: icon.close, destructive: true },
   ];
   const choose = (id: Choice) => {
     if (id === "new") return props.onNew();
@@ -198,7 +198,7 @@ function Header(props: {
     // As tall as every header (`--bar`), the system's over the conversation among them: Material's top app bar,
     // UIKit's navigation bar. The page under it already starts below the status bar.
     <View role="toolbar" accessibilityLabel="Panel" class={`${bar} flex-row items-center gap-(--bar-gap) border-b-(length:--hairline) border-line px-(--bar-inset)`}>
-      <IconButton icon={conventions.backIcon === "chevron" ? ChevronLeft : ArrowLeft} label="Back" onPress={props.onBack} />
+      <IconButton icon={icon.back} label="Back" onPress={props.onBack} />
       <View class={`min-w-0 flex-1 flex-row ${conventions.titleAlign === "center" ? "justify-center" : ""}`}>
         <If when={!fresh() || props.panels.length > 1} else={<Text role="header" class="line-clamp-1 shrink self-center text-base font-semibold text-foreground">{title()}</Text>}>
           <Menu
@@ -215,7 +215,7 @@ function Header(props: {
         </If>
       </View>
       <If when={!fresh()}>
-        <IconButton icon={Plus} label="New panel" onPress={props.onNew} />
+        <IconButton icon={icon.add} label="New panel" onPress={props.onNew} />
       </If>
     </View>
   );

@@ -1,5 +1,4 @@
 // One `views` entry per tool; a new builtin tool fails `bun check` until it has one.
-import { Bot, FilePen, FileSearch, FileText, Globe, Image, ListTodo, MessageCircleQuestion, Plug, Terminal as TerminalIcon, Wrench } from "nsh-icon-lucide";
 import { View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import type { ToolPart } from "../host/messages";
@@ -8,6 +7,7 @@ import { commandCard, command, diffs, fields, fileCard, files, hits, hitsOf, lin
 import { resolvePath, shortPath } from "../lib/path";
 import { type Todo, TodoList } from "./todos";
 import { acpKindOf } from "../harness/acp-tools";
+import * as icon from "../ui/icon";
 
 /** A call's row. `status` is news about a finished call (an exit code); `open` shows it expanded; `file` is its file; `card` its hover preview. */
 export type Look = { icon: string; title: string; status?: string; detail?: JSX.Element; open?: boolean; file?: { path: string; changed?: boolean }; card?: JSX.Element };
@@ -42,84 +42,84 @@ const views: Views = {
     const title = part.input?.command || "Run command";
     const card = title.length > 60 || title.includes("\n") ? commandCard(title) : undefined;
     // Show the whole command so it is read before it is allowed; a short one is the title already.
-    if (part.state === "approval-requested") return { icon: TerminalIcon, title, detail: title.length > 40 || title.includes("\n") ? command(title) : undefined };
-    if (part.state !== "output-available") return { icon: TerminalIcon, title, card };
+    if (part.state === "approval-requested") return { icon: icon.terminal, title, detail: title.length > 40 || title.includes("\n") ? command(title) : undefined };
+    if (part.state !== "output-available") return { icon: icon.terminal, title, card };
     // A non-zero exit still ran: show its output, with the exit code as status.
     const { text, status } = ran(part.output);
-    return { icon: TerminalIcon, title, status, card, detail: text.trim() ? shell(text) : undefined };
+    return { icon: icon.terminal, title, status, card, detail: text.trim() ? shell(text) : undefined };
   },
   "tool-read"(part, workspace) {
     const out = part.state === "output-available" ? part.output : undefined;
     const text = typeof out === "string" ? out : out?.type === "text" ? out.file?.content : undefined;
-    return fileLook(FileText, "Read", part.input?.file_path ?? "", workspace, undefined, text?.trim() ? command(text.trimEnd(), "File contents", "line-clamp-8") : undefined);
+    return fileLook(icon.file, "Read", part.input?.file_path ?? "", workspace, undefined, text?.trim() ? command(text.trimEnd(), "File contents", "line-clamp-8") : undefined);
   },
-  "tool-write": (part, workspace) => fileLook(FilePen, "Write", part.input?.file_path ?? "", workspace, part, diffs(part)),
-  "tool-edit": (part, workspace) => fileLook(FilePen, "Edit", part.input?.file_path ?? "", workspace, part, diffs(part)),
+  "tool-write": (part, workspace) => fileLook(icon.fileEdit, "Write", part.input?.file_path ?? "", workspace, part, diffs(part)),
+  "tool-edit": (part, workspace) => fileLook(icon.fileEdit, "Edit", part.input?.file_path ?? "", workspace, part, diffs(part)),
   "tool-grep"(part) {
     const title = `Search “${part.input?.pattern ?? ""}”${part.input?.path ? ` in ${part.input.path}` : ""}`;
-    if (part.state !== "output-available") return { icon: FileSearch, title };
+    if (part.state !== "output-available") return { icon: icon.fileSearch, title };
     const out = part.output;
-    if (typeof out === "string") return { icon: FileSearch, title, detail: returned(out) };
-    if (!out.numFiles && !out.content) return { icon: FileSearch, title, status: "No matches" };
-    return { icon: FileSearch, title, detail: out.content ? shell(out.content) : files(out.filenames ?? []) };
+    if (typeof out === "string") return { icon: icon.fileSearch, title, detail: returned(out) };
+    if (!out.numFiles && !out.content) return { icon: icon.fileSearch, title, status: "No matches" };
+    return { icon: icon.fileSearch, title, detail: out.content ? shell(out.content) : files(out.filenames ?? []) };
   },
   "tool-glob"(part) {
     const title = `Find ${part.input?.pattern ?? ""}`;
-    if (part.state !== "output-available") return { icon: FileSearch, title };
+    if (part.state !== "output-available") return { icon: icon.fileSearch, title };
     const out = part.output;
-    if (typeof out === "string") return { icon: FileSearch, title, detail: returned(out) };
-    return { icon: FileSearch, title, status: out.numFiles ? undefined : "No matches", detail: files(out.filenames ?? []) };
+    if (typeof out === "string") return { icon: icon.fileSearch, title, detail: returned(out) };
+    return { icon: icon.fileSearch, title, status: out.numFiles ? undefined : "No matches", detail: files(out.filenames ?? []) };
   },
   "tool-webSearch"(part) {
     const input = part.input;
     const action = input && typeof input === "object" && "action" in input ? input.action : undefined;
     const page = action && typeof action === "object" && "url" in action ? action.url : undefined;
     const title = input?.query ? `Search the web: ${input.query}` : page ? `Open ${page}` : "Search the web";
-    if (part.state !== "output-available") return { icon: Globe, title };
+    if (part.state !== "output-available") return { icon: icon.web, title };
     const out = part.output;
-    if (typeof out === "string") return { icon: Globe, title, detail: returned(out) };
+    if (typeof out === "string") return { icon: icon.web, title, detail: returned(out) };
     const results = Array.isArray(out.results) ? out.results : [];
     const found = hitsOf(results);
     // Claude Code's results also hold prose.
     const said = "action" in out ? [] : results.flatMap((result) => (typeof result === "string" ? [result] : []));
-    return { icon: Globe, title, detail: found.length || said.length ? <View class="gap-2">{hits(found)}{said.length ? words(said.join("\n\n")) : undefined}</View> : undefined };
+    return { icon: icon.web, title, detail: found.length || said.length ? <View class="gap-2">{hits(found)}{said.length ? words(said.join("\n\n")) : undefined}</View> : undefined };
   },
   "tool-WebFetch"(part) {
     const title = `Fetch ${part.input?.url ?? ""}`;
-    if (part.state !== "output-available") return { icon: Globe, title };
+    if (part.state !== "output-available") return { icon: icon.web, title };
     const out = part.output;
-    if (typeof out === "string") return { icon: Globe, title, detail: returned(out) };
+    if (typeof out === "string") return { icon: icon.web, title, detail: returned(out) };
     const { code, codeText, result } = out;
-    return { icon: Globe, title, status: code >= 400 ? `${code} ${codeText}` : undefined, detail: result ? words(result) : undefined };
+    return { icon: icon.web, title, status: code >= 400 ? `${code} ${codeText}` : undefined, detail: result ? words(result) : undefined };
   },
-  "tool-imageView": (part, workspace) => fileLook(Image, "View image", part.input?.path ?? "", workspace, undefined),
+  "tool-imageView": (part, workspace) => fileLook(icon.image, "View image", part.input?.path ?? "", workspace, undefined),
   "tool-imageGeneration"(part, workspace) {
-    if (part.state !== "output-available") return { icon: Image, title: "Generate image" };
+    if (part.state !== "output-available") return { icon: icon.image, title: "Generate image" };
     const { savedPath, revisedPrompt } = part.output;
     const detail = revisedPrompt ? lines([revisedPrompt]) : savedPath ? files([shortPath(savedPath, workspace)]) : undefined;
-    return savedPath ? fileLook(Image, "Generated image", savedPath, workspace, undefined, detail) : { icon: Image, title: "Generated image", detail };
+    return savedPath ? fileLook(icon.image, "Generated image", savedPath, workspace, undefined, detail) : { icon: icon.image, title: "Generated image", detail };
   },
   "tool-Agent"(part) {
     const title = `Agent: ${part.input?.description ?? ""}`;
-    if (part.state !== "output-available") return { icon: Bot, title };
+    if (part.state !== "output-available") return { icon: icon.agent, title };
     const out = part.output;
-    if (typeof out === "string") return { icon: Bot, title, detail: returned(out) };
-    if (out.status !== "completed") return { icon: Bot, title, status: "In the background" };
+    if (typeof out === "string") return { icon: icon.agent, title, detail: returned(out) };
+    if (out.status !== "completed") return { icon: icon.agent, title, status: "In the background" };
     const report = Array.isArray(out.content) ? out.content.map((block) => block?.text).join("\n\n") : undefined;
-    return { icon: Bot, title, detail: report ? words(report) : undefined };
+    return { icon: icon.agent, title, detail: report ? words(report) : undefined };
   },
   "tool-TodoWrite": (part) => ({
-    icon: ListTodo,
+    icon: icon.plan,
     title: "Plan",
     detail: <TodoList todos={(part.input?.todos ?? []).map((todo) => ({ text: (todo?.status === "in_progress" && todo.activeForm) || (todo?.content ?? ""), status: todo?.status ?? "pending" }))} />,
   }),
   "tool-update_plan"(part) {
     const steps = (part.input?.plan ?? []).map((step): Todo => ({ text: step?.step ?? "", status: step?.status === "inProgress" ? "in_progress" : (step?.status ?? "pending") }));
     const explanation = part.input?.explanation;
-    return { icon: ListTodo, title: "Plan", detail: <View class="gap-2">{explanation ? words(explanation) : undefined}<TodoList todos={steps} /></View> };
+    return { icon: icon.plan, title: "Plan", detail: <View class="gap-2">{explanation ? words(explanation) : undefined}<TodoList todos={steps} /></View> };
   },
   "tool-AskUserQuestion": (part) => ({
-    icon: MessageCircleQuestion,
+    icon: icon.question,
     // The reply's question card shows it (`atoms`); this row is for a call that was never asked.
     open: true,
     detail: lines((part.input?.questions?.[0]?.options ?? []).map((option) => option?.label ?? "")),
@@ -127,13 +127,13 @@ const views: Views = {
   }),
   "tool-fileChange"(part, workspace) {
     const paths = (part.input?.changes ?? []).map((change) => change?.path ?? "");
-    if (paths.length === 1) return fileLook(FilePen, "Edit", paths[0], workspace, part, diffs(part));
+    if (paths.length === 1) return fileLook(icon.fileEdit, "Edit", paths[0], workspace, part, diffs(part));
     const full = paths.map((path) => resolvePath(path, workspace));
-    return { icon: FilePen, title: `Edit ${full.map((path) => shortPath(path, workspace)).join(", ")}`, detail: diffs(part), card: fileCard(full.join("\n"), succeeded(part) && countsOf(part)) };
+    return { icon: icon.fileEdit, title: `Edit ${full.map((path) => shortPath(path, workspace)).join(", ")}`, detail: diffs(part), card: fileCard(full.join("\n"), succeeded(part) && countsOf(part)) };
   },
   "tool-spawnAgent"(part) {
     const said = part.input?.agentPath || part.input?.prompt?.split("\n", 1)[0] || "";
-    return { icon: Bot, title: said ? `Agent: ${said}` : "Agent", detail: part.input?.prompt ? words(part.input.prompt) : undefined };
+    return { icon: icon.agent, title: said ? `Agent: ${said}` : "Agent", detail: part.input?.prompt ? words(part.input.prompt) : undefined };
   },
   "dynamic-tool"(part) {
     const acp = acpKindOf(part.toolName);
@@ -144,7 +144,7 @@ const views: Views = {
     const detail = args?.length || hasOutput
       ? () => <View class="gap-2">{args?.length ? fields(args) : undefined}{returned(output)}</View>
       : undefined;
-    return { icon: part.toolName.startsWith("mcp__") ? Plug : Wrench, title: toolTitle(part.toolName), detail };
+    return { icon: part.toolName.startsWith("mcp__") ? icon.plugin : icon.tool, title: toolTitle(part.toolName), detail };
   },
 };
 

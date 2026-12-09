@@ -3,25 +3,25 @@
 import "../app/theme";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Copy, Pencil, Pin, Share, Shield, ShieldAlert, Trash2 } from "nsh-icon-lucide";
 import { inputListeners, notePointer, pointer } from "../lib/input";
 import { type ActionGroup, Actions, ActionsMenu, sheeted } from "./actions";
 import { MenuTrigger } from "./menu";
 import { Picker } from "./picker";
+import * as icon from "./icon";
 
 type Id = "pin" | "copy" | "share" | "rename" | "delete";
 const quick = [
-  { id: "pin", label: "Pin", icon: Pin },
-  { id: "copy", label: "Copy", icon: Copy, shortcut: "mod+c" },
-  { id: "share", label: "Share", icon: Share },
+  { id: "pin", label: "Pin", icon: icon.pin },
+  { id: "copy", label: "Copy", icon: icon.copy, shortcut: "mod+c" },
+  { id: "share", label: "Share", icon: icon.share },
 ] as const;
 const groups: ActionGroup<Id>[] = [
-  { actions: [{ id: "rename", label: "Rename", icon: Pencil, shortcut: "f2" }] },
-  { actions: [{ id: "delete", label: "Delete", icon: Trash2, destructive: true }] },
+  { actions: [{ id: "rename", label: "Rename", icon: icon.edit, shortcut: "f2" }] },
+  { actions: [{ id: "delete", label: "Delete", icon: icon.remove, destructive: true }] },
 ];
 const modes = [
-  { id: "ask", label: "Ask first", detail: "Prompts before each edit.", icon: Shield },
-  { id: "auto", label: "Accept edits", detail: "Edits files without asking.", icon: ShieldAlert, destructive: true, badge: "Risky" },
+  { id: "ask", label: "Ask first", detail: "Prompts before each edit.", icon: icon.permission },
+  { id: "auto", label: "Accept edits", detail: "Edits files without asking.", icon: icon.permissionRisky, destructive: true, badge: "Risky" },
 ];
 
 const chose = signal("none");
@@ -34,7 +34,7 @@ mount(() => (
         <Text class="text-foreground">Fix the build</Text>
       </View>
     </Actions>
-    <ActionsMenu quick={quick} groups={groups} onSelect={(id) => chose.set(id)} accessibilityLabel="More" trigger={<MenuTrigger icon={Pencil} accessibilityLabel="More" />} />
+    <ActionsMenu quick={quick} groups={groups} onSelect={(id) => chose.set(id)} accessibilityLabel="More" trigger={<MenuTrigger icon={icon.edit} accessibilityLabel="More" />} />
     <Picker
       value={mode()}
       choices={modes}

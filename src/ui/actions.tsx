@@ -27,6 +27,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { coarse } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
 import { feedback } from "./feedback";
+import { symbolOf } from "./icon-sets/draw";
 import { material } from "./material";
 import { controlHeight, iconSize, overlay, row } from "./scale";
 import { BottomSheet } from "./sheet";
@@ -37,10 +38,9 @@ import { popupMotion, type PopupSide } from "./motion";
 export type Action<Id extends string = string> = {
   id: Id;
   label: string;
-  /** Lucide's icon: the drawn menus', the sheets', the desktops' and Android's. */
+  /** Its icon (`ui/icon.ts`): the drawn menus', the sheets', the desktops' and Android's, and its SF Symbol iOS's
+   * system menus show. */
   icon?: string;
-  /** An SF Symbol, for iOS's system menus. */
-  symbol?: string;
   /** What it does, under its label (drawn menus and sheets). */
   detail?: string;
   destructive?: boolean;
@@ -117,7 +117,7 @@ export const systemItems = <Id extends string>(groups: readonly ActionGroup<Id>[
       ...group.actions.map((action): SystemMenuItem => ({
         label: action.label,
         icon: action.icon,
-        symbol: action.symbol,
+        symbol: symbolOf(action.icon),
         shortcut: action.shortcut,
         checked: action.checked,
         disabled: action.disabled,
@@ -137,7 +137,7 @@ export const buttonItems = <Id extends string>(groups: readonly ActionGroup<Id>[
     label: group.label ?? "",
     inline: true,
     singleSelection: group.actions.length > 0 && group.actions.every((action) => action.checked !== undefined),
-    items: group.actions.map((action) => ({ id: action.id, label: action.label, icon: action.symbol, svg: svgOf(action.icon), checked: action.checked, disabled: action.disabled, destructive: action.destructive })),
+    items: group.actions.map((action) => ({ id: action.id, label: action.label, icon: symbolOf(action.icon), svg: svgOf(action.icon), checked: action.checked, disabled: action.disabled, destructive: action.destructive })),
   }));
 
 /** The drawn menu's rows (in a `Menu` or `ContextMenu` of nsh), kept by id so a new list updates them in place. */

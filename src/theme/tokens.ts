@@ -273,8 +273,8 @@ const touchSizes: Record<Family, { target: number; button: number; bar: number; 
 
 /** A finger: full targets for what has no drawn frame (icon buttons, fields, rows), smaller drawings for what has one
  * (a button, a segment, a chip), which keep their look and take the rest as hit slop. Icons are drawn a step under
- * Material's 24dp box (Lucide's lines fill more of it than Material Symbols do, measured as ink): ChatGPT's, Claude's
- * and Gemini's bar icons ink 17-19dp, Lucide's at 22 inks 18-20. */
+ * Material's 24dp box, as measured ink: ChatGPT's, Claude's and Gemini's bar icons ink 17-19dp, and Koi's sets
+ * (`ui/icon.ts`: a circle's ink 19.2-19.6 of 24) ink about 18 at 22. */
 const touchTargets = (family: Family): TargetTokens => {
   const { target, button, bar, short } = touchSizes[family];
   const chip = 32;

@@ -1,6 +1,5 @@
 import { appInfo, keymap, Text, View } from "nsh";
 import { Icon } from "../ui/glyph";
-import { Monitor, Plus } from "nsh-icon-lucide";
 import { shortcuts } from "../app/commands";
 import { pairingDialog } from "../app/nav";
 import { QrCode, qrSizes } from "../app/qr-code";
@@ -22,6 +21,7 @@ import { sendKey } from "../theme/preferences";
 import { askForget } from "../sidebar/actions";
 import { confirm } from "../ui/dialog";
 import { notify } from "../ui/toast";
+import * as icon from "../ui/icon";
 
 export function Devices() {
   const isCompact = compact();
@@ -51,13 +51,13 @@ export function Devices() {
       <Section
         title="Machines"
         detail={web ? undefined : runsAgents ? "Other desktops running Koi, and machines reached over SSH, whose agents this device drives." : "Desktops running Koi, whose agents this device drives."}
-        action={web ? undefined : <Button variant="ghost" icon={Plus} label="Add machine…" onPress={() => pairingDialog.set("connect")} />}
+        action={web ? undefined : <Button variant="ghost" icon={icon.add} label="Add machine…" onPress={() => pairingDialog.set("connect")} />}
       >
         <Each of={machineList()} key={(machine) => machine.id}>
           {(machine) => <MachineRow machine={machine()} delegation={local?.delegation} />}
         </Each>
         <If when={!machineList().length}>
-          <Row icon={Monitor} label="No machines yet" detail={runsAgents ? "Add another desktop running Koi." : "Add a desktop running Koi to drive its agents."} />
+          <Row icon={icon.desktop} label="No machines yet" detail={runsAgents ? "Add another desktop running Koi." : "Add a desktop running Koi to drive its agents."} />
         </If>
       </Section>
     </>

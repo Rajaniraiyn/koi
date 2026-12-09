@@ -4,11 +4,10 @@ import { Empty } from "../ui/empty";
 import { Input } from "nsh/base";
 import { effect, type InputRef, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "../ui/glyph";
-import { ArrowLeft, ArrowRight, Ellipsis, EllipsisVertical, ExternalLink, Globe, Lock, RotateCw, TriangleAlert, X } from "nsh-icon-lucide";
 import { isLocalPage, pageUrl, unreachable } from "../app/links";
 import { Button, IconButton } from "../ui/button";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
-import { cells, conventions } from "../lib/traits";
+import { cells } from "../lib/traits";
 import { compact, Region } from "../ui/space";
 import { iconSize } from "../ui/scale";
 import { z } from "zod";
@@ -17,6 +16,7 @@ import { definePanel, newPanelId, type PanelProps } from "./kind";
 import { BarField, barInput } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { paced } from "../ui/motion";
+import * as icon from "../ui/icon";
 
 export type BrowserData = { kind: "browser"; url: string; id: string };
 
@@ -120,8 +120,8 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   // Narrow is the panel's own room (`Region`), not the window's.
   const reload = () => (failure.set(undefined), view?.reload());
   const more = (): MenuAction<"forward" | "open">[] => [
-    { id: "forward", label: "Forward", icon: ArrowRight, symbol: "chevron.forward", disabled: !nav()?.canGoForward },
-    { id: "open", label: "Open in browser", icon: ExternalLink, symbol: "safari" },
+    { id: "forward", label: "Forward", icon: icon.arrowRight, disabled: !nav()?.canGoForward },
+    { id: "open", label: "Open in browser", icon: icon.openExternal },
   ];
 
   function Toolbar() {
@@ -129,16 +129,16 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
     return (
       <View class="flex-row items-center gap-1 border-b-(length:--hairline) border-border p-1">
         <If when={!inCompact() || nav()?.canGoBack}>
-          <IconButton kind="chip" icon={ArrowLeft} label="Back" onPress={() => view?.goBack()} disabled={!nav()?.canGoBack} />
+          <IconButton kind="chip" icon={icon.arrowLeft} label="Back" onPress={() => view?.goBack()} disabled={!nav()?.canGoBack} />
         </If>
         <If when={!inCompact()}>
-          <IconButton kind="chip" icon={ArrowRight} label="Forward" onPress={() => view?.goForward()} disabled={!nav()?.canGoForward} />
+          <IconButton kind="chip" icon={icon.arrowRight} label="Forward" onPress={() => view?.goForward()} disabled={!nav()?.canGoForward} />
         </If>
         <BarField
-          icon={secure() ? Lock : Globe}
+          icon={secure() ? icon.locked : icon.web}
           trailing={
-            <If when={loading()} else={<IconButton kind="chip" icon={RotateCw} label="Reload" onPress={reload} class="rounded-full" />}>
-              <IconButton kind="chip" icon={X} label="Stop" onPress={() => view?.stopLoading()} class="rounded-full" />
+            <If when={loading()} else={<IconButton kind="chip" icon={icon.refresh} label="Reload" onPress={reload} class="rounded-full" />}>
+              <IconButton kind="chip" icon={icon.close} label="Stop" onPress={() => view?.stopLoading()} class="rounded-full" />
             </If>
           }
         >
@@ -158,13 +158,13 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
             class={barInput}
           />
         </BarField>
-        <If when={inCompact()} else={<IconButton kind="chip" icon={ExternalLink} label="Open in browser" onPress={openOutside} />}>
+        <If when={inCompact()} else={<IconButton kind="chip" icon={icon.openExternal} label="Open in browser" onPress={openOutside} />}>
           <Menu
             items={more()}
             onSelect={(id) => (id === "forward" ? view?.goForward() : openOutside())}
             accessibilityLabel="More"
             refocus={false}
-            trigger={<MenuTrigger icon={conventions.overflowIcon === "vertical" ? EllipsisVertical : Ellipsis} kind="bar" accessibilityLabel="More" />}
+            trigger={<MenuTrigger icon={icon.more} kind="bar" accessibilityLabel="More" />}
           />
         </If>
       </View>
@@ -184,7 +184,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
       </View>
       <If when={elsewhere()}>
         <View class="flex-row items-center gap-2 border-b-(length:--hairline) border-border bg-raised px-3 py-1">
-          <Icon icon={Globe} size={iconSize.inline} class="text-faint" />
+          <Icon icon={icon.web} size={iconSize.inline} class="text-faint" />
           <Text class="flex-1 text-xs text-muted-foreground">This page is served on {props.host.name}; here it opens on this device.</Text>
         </View>
       </If>
@@ -205,12 +205,12 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
         <If when={shown()}>
           {(state) => (
             <View class="absolute inset-0 bg-background">
-              <Empty icon={TriangleAlert} title={state().title} detail={state().detail}>
+              <Empty icon={icon.warning} title={state().title} detail={state().detail}>
                 <View class="flex-row gap-2 pt-1">
                   <If when={available()}>
-                    <Button label="Reload" icon={RotateCw} onPress={reload} />
+                    <Button label="Reload" icon={icon.refresh} onPress={reload} />
                   </If>
-                  <Button label="Open in browser" icon={ExternalLink} onPress={openOutside} />
+                  <Button label="Open in browser" icon={icon.openExternal} onPress={openOutside} />
                 </View>
               </Empty>
             </View>
@@ -224,7 +224,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
 export const browserPanel = definePanel<BrowserData>({
   kind: "browser",
   name: "Browser",
-  icon: Globe,
+  icon: icon.web,
   id: (panel) => panel.id,
   title: (panel) => pageName(panel.url),
   data: z.object({ kind: z.literal("browser"), url: z.string(), id: z.string() }),

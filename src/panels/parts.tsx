@@ -1,5 +1,4 @@
 import { Text, token, View } from "nsh";
-import { RotateCw } from "nsh-icon-lucide";
 import { type WaitPhase } from "../ui/feedback";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/glyph";
@@ -9,6 +8,7 @@ import { proseText } from "../theme/preferences";
 import { paced } from "../ui/motion";
 import { buttonHeight, concentric, iconSize, small } from "../ui/scale";
 import { type } from "../ui/type";
+import * as icon from "../ui/icon";
 
 export const PanelBar = (props: { class?: string; children: JSX.Element }) => (
   <View class={`${small} flex-row items-center gap-2 border-b-(length:--hairline) border-border pl-3 pr-1 ${props.class ?? ""}`}>{props.children}</View>
@@ -53,7 +53,7 @@ export function Waiting(props: { phase: WaitPhase; title: string; slow?: string;
       <Text class={`text-center ${type.label} font-medium text-foreground`}>{props.title}</Text>
       <Text accessibilityLiveRegion="polite" class={`text-center ${type.meta} text-muted-foreground`}>{slow() ? (props.slow ?? "Taking longer than usual…") : " "}</Text>
       <View class={`${buttonHeight} items-center justify-center`}>
-        <If when={props.phase === "late" ? props.onRetry : undefined}>{(retry) => <Button label="Try again" icon={RotateCw} onPress={retry()} />}</If>
+        <If when={props.phase === "late" ? props.onRetry : undefined}>{(retry) => <Button label="Try again" icon={icon.refresh} onPress={retry()} />}</If>
       </View>
     </View>
   );

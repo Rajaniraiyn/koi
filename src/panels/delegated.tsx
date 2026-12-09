@@ -5,7 +5,6 @@
 // Until the machine takes the task it says so; when the machine is gone or given up on, it shows what the run's record
 // last said instead of waiting forever.
 import { computed, List, Text, View } from "nsh";
-import { Clock, Unplug, Waypoints } from "nsh-icon-lucide";
 import { z } from "zod";
 import { followLink } from "../app/links";
 import { AgentMark } from "../conversation/agents-row";
@@ -28,6 +27,7 @@ import { iconSize } from "../ui/scale";
 import { type } from "../ui/type";
 import { definePanel, type Where } from "./kind";
 import { openParent } from "./parent";
+import * as icon from "../ui/icon";
 
 /** The run (`toolCallId`, in the delegating session) and where it is: its machine and its session there, as known when opened (the run's record, read live, goes first). */
 type DelegatedData = { kind: "delegated"; toolCallId: string; hostId: string; sessionId?: string; title?: string };
@@ -45,7 +45,7 @@ function Transcript(props: { host: Host; session: string; workspace: string }) {
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
   const followIn = (url: string) => void followLink(props.host, props.workspace, url);
   return (
-    <If when={turns().length} else={<Empty icon={Waypoints} title="No activity yet" detail="Its work shows here as it goes." />}>
+    <If when={turns().length} else={<Empty icon={icon.delegation} title="No activity yet" detail="Its work shows here as it goes." />}>
       <ToolScope.Provider value={scope}>
         <List
           each={turns()}
@@ -145,13 +145,13 @@ export function DelegatedPanel(props: Where & { panel: DelegatedData }) {
           <If
             when={status() === "unreachable" || (where().reach === "unlisted" && sessionId())}
             else={
-              <Empty icon={Clock} title={`Waiting for ${machine()}`} detail={`It starts once ${machine()} takes the task.`}>
+              <Empty icon={icon.waiting} title={`Waiting for ${machine()}`} detail={`It starts once ${machine()} takes the task.`}>
                 <If when={info()?.prompt}>{(prompt) => <Text class={`line-clamp-6 text-center ${type.meta} text-muted-foreground`}>{prompt()}</Text>}</If>
               </Empty>
             }
           >
             <View class="flex-1">
-              <Empty icon={Unplug} title={status() === "unreachable" ? `${machine()} can't be reached` : `Not connected to ${machine()}`} detail={info()?.result || info()?.summary || info()?.error ? "This is what it last reported." : "It has reported nothing yet."} />
+              <Empty icon={icon.disconnected} title={status() === "unreachable" ? `${machine()} can't be reached` : `Not connected to ${machine()}`} detail={info()?.result || info()?.summary || info()?.error ? "This is what it last reported." : "It has reported nothing yet."} />
               <Stored result={info()?.result} summary={info()?.summary} error={info()?.error} />
             </View>
           </If>
@@ -166,7 +166,7 @@ export function DelegatedPanel(props: Where & { panel: DelegatedData }) {
 export const delegatedPanel = definePanel<DelegatedData>({
   kind: "delegated",
   name: "Delegated task",
-  icon: Waypoints,
+  icon: icon.delegation,
   // One run is one session on its machine, from before the machine took it (no session yet) to its end.
   id: (panel) => panel.toolCallId,
   title: (panel) => panel.title ?? "Delegated task",

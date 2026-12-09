@@ -7,7 +7,6 @@ import { cleanup, computed, effect, keyboardFrame, List, type ListRef, reduceMot
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { streaming } from "../ui/motion";
-import { ArrowDown } from "nsh-icon-lucide";
 import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand } from "../composer/composer";
 import { suggestionsFor } from "../composer/completions";
@@ -47,6 +46,7 @@ import { type ModelCatalog, modelCatalog } from "../composer/models";
 import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
 import { short } from "../ui/space";
+import * as icon from "../ui/icon";
 
 const permissionOf = (host: Host, id: string, session?: SessionInfo, native?: readonly NativeOption[]) =>
   session && {
@@ -346,7 +346,7 @@ export function Conversation(props: { host: Host; id: string }) {
               style={material("bar").style}
               class={`${small} flex-row items-center gap-1.5 rounded-full px-3 ${press.give} ${material("bar").class} ${hover("hover:bg-accent")} ${press.fill()} ${focusRing}`}
             >
-              <Icon icon={ArrowDown} size={iconSize.inline} class="text-muted-foreground" />
+              <Icon icon={icon.arrowDown} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground">Scroll to end</Text>
             </Button>
           </View>

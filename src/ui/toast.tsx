@@ -1,13 +1,13 @@
 import { cleanup, keyboardFrame, Overlay, safeArea, signal, Text, token, windowSize } from "nsh";
 import { Toast, ToastManager, ToastStack } from "nsh/base";
 import { Icon } from "./glyph";
-import { AlertCircle, Check } from "nsh-icon-lucide";
 import { sidebarDocked, sidebarWidth } from "./sidebar-layout";
 import { Surface } from "./material";
 import { controlHeight, iconSize } from "./scale";
 import { paced } from "./motion";
 import { type } from "./type";
 import { conventions } from "../lib/traits";
+import * as icon from "./icon";
 
 type Tone = "error";
 
@@ -99,7 +99,7 @@ export function Toasts() {
                   swipingClass="transition-none"
                 >
                   <Surface kind="popover" class={`${controlHeight} flex-row items-center gap-2 rounded-(--radius) px-(--space-inset) py-2`}>
-                    <Icon icon={error() ? AlertCircle : Check} size={iconSize.inline} label={error() ? "Error" : undefined} class={error() ? "text-destructive" : "text-up"} />
+                    <Icon icon={error() ? icon.alert : icon.check} size={iconSize.inline} label={error() ? "Error" : undefined} class={error() ? "text-destructive" : "text-up"} />
                     <Text class={`shrink ${type.label} text-popover-foreground`}>{text()}</Text>
                   </Surface>
                 </Toast>

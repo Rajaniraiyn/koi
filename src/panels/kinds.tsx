@@ -1,4 +1,3 @@
-import { LayoutGrid } from "nsh-icon-lucide";
 import { z } from "zod";
 import { browserPanel } from "./browser";
 import { changesPanel } from "./changes";
@@ -10,13 +9,14 @@ import { Launcher, type Offer } from "./launcher";
 import { planPanel } from "./plan";
 import { subagentPanel } from "./subagent";
 import { terminalPanel } from "./terminal";
+import * as icon from "../ui/icon";
 
 type LauncherData = { kind: "launcher"; id: string };
 
 const launcherPanel = definePanel<LauncherData>({
   kind: "launcher",
   name: "New tab",
-  icon: LayoutGrid,
+  icon: icon.panels,
   id: (panel) => panel.id,
   data: z.object({ kind: z.literal("launcher"), id: z.string() }),
   Content: (props) => <Launcher host={props.host} workspace={props.workspace} session={props.session} offers={offers()} onOpen={props.replace} />,

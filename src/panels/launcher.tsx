@@ -1,7 +1,6 @@
 import { keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { X } from "nsh-icon-lucide";
 import { IconButton } from "../ui/button";
 import { Icon } from "../ui/glyph";
 import { hardwareKeyboard } from "../lib/input";
@@ -13,6 +12,7 @@ import { keys } from "../lib/keys";
 import { focusRing, hover, press } from "../ui/states";
 import { Shortcut } from "../ui/shortcut";
 import { ownWidths } from "../ui/space";
+import * as icon from "../ui/icon";
 
 export type Offer = Pick<PanelKind<Panel>, "kind" | "name" | "icon" | "tile" | "suggest">;
 
@@ -120,7 +120,7 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
                 returnKeyType="go"
                 class="flex-1"
               />
-              <IconButton icon={X} label="Cancel address entry" onPress={dismiss} />
+              <IconButton icon={icon.close} label="Cancel address entry" onPress={dismiss} />
             </View>
           )}
         </If>

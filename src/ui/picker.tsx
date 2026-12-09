@@ -49,10 +49,8 @@ export type Choice<Id extends string = string> = {
   label: string;
   /** One line on what choosing it means. */
   detail?: string;
-  /** Lucide's icon. */
+  /** Its icon (`ui/icon.ts`), which carries its SF Symbol for iOS's system menu. */
   icon?: string;
-  /** An SF Symbol, for iOS's system menu. */
-  symbol?: string;
   /** It gives up a safeguard (a mode that never asks): its icon and `badge` take the destructive color, quietly. */
   destructive?: boolean;
   /** A short tag after its name ("Risky"). */

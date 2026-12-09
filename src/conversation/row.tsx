@@ -1,6 +1,5 @@
 import { Text, View } from "nsh";
 import { Button as Pressable, Collapsible, HoverCard } from "nsh/base";
-import { ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph, Icon } from "../ui/glyph";
 import { ContextMenu, type MenuAction } from "../ui/menu";
@@ -9,6 +8,7 @@ import { Spinner } from "../ui/spinner";
 import { hover as hovers } from "../lib/input";
 import { material } from "../ui/material";
 import { focusRing, hover, press } from "../ui/states";
+import * as icon from "../ui/icon";
 
 const statusTone = { failed: "text-destructive", waiting: "text-warn", none: "text-muted-foreground" };
 /** The popup of a hover card: a popover's material, as wide as a card reads. The card is a pointer's preview of what a
@@ -53,7 +53,7 @@ export function Row(props: {
       <If when={props.status}>{(status) => <Text class={`text-xs tabular-nums ${tone()}`}>{status()}</Text>}</If>
       {props.trailing}
       <If when={props.detail}>
-        <Glyph icon={props.open ? ChevronDown : ChevronRight} role="mark" class="text-muted-foreground" />
+        <Glyph icon={props.open ? icon.chevronDown : icon.chevronRight} role="mark" class="text-muted-foreground" />
       </If>
     </Pressable>
   );

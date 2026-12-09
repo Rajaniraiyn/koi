@@ -1,17 +1,17 @@
 import { Clipboard, View } from "nsh";
-import { Copy, FileDiff, PanelRight } from "nsh-icon-lucide";
 import { openPanel } from "../panels";
 import { Button } from "../ui/button";
 import type { MenuAction } from "../ui/menu";
 import type { ToolScope } from "./scope";
+import * as icon from "../ui/icon";
 
 /** A file row's actions: open, view diff, copy path. `turn` is looked up lazily so streaming does not redraw the row. */
 export function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: string; changed?: boolean } | undefined, turn: () => string | undefined) {
   if (!scope || !file) return undefined;
   const items: MenuAction[] = [
-    { id: "open", label: "Open", icon: PanelRight },
-    ...(file.changed ? [{ id: "diff", label: "View diff", icon: FileDiff }] : []),
-    { id: "copy", label: "Copy path", icon: Copy, separated: true },
+    { id: "open", label: "Open", icon: icon.panelRight },
+    ...(file.changed ? [{ id: "diff", label: "View diff", icon: icon.diff }] : []),
+    { id: "copy", label: "Copy path", icon: icon.copy, separated: true },
   ];
   const onSelect = (id: string) => {
     if (id === "open") openPanel(scope.host, scope.session, { kind: "file", path: file.path });

@@ -3,12 +3,12 @@ import { cleanup, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
 import { Icon } from "../ui/glyph";
-import { Mic } from "nsh-icon-lucide";
 import { HostProcess } from "koi-pty";
 import { control, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
 import { focusRing, hover, press } from "../ui/states";
 import { Tip } from "../ui/button";
+import * as icon from "../ui/icon";
 
 const available = signal(false);
 Speech.available().then(available.set, () => {});
@@ -95,7 +95,7 @@ export function DictationButton(props: { dictation: Dictation }) {
         tooltip={<Tip label="Dictate" />}
         class={`group ${control} items-center justify-center rounded-full ${focusRing} ${hover("hover:bg-hover")} ${press.fill()} ${press.give}`}
       >
-        <Icon icon={Mic} size={iconSize.control} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />
+        <Icon icon={icon.microphone} size={iconSize.control} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />
       </Button>
     </If>
   );

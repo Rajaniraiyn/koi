@@ -7,7 +7,6 @@
 import { Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
-import { PanelRight, SquarePen } from "nsh-icon-lucide";
 import { Window } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
@@ -43,6 +42,7 @@ import { DrawerMenu } from "../ui/icons";
 import { ownWidths, stacked } from "../ui/space";
 import { type DrawerSwipe, SessionsDrawer } from "./sessions-drawer";
 import "./theme";
+import * as icon from "../ui/icon";
 
 const openDrawer = () => drawerOpen.set(true);
 
@@ -101,9 +101,9 @@ function Home(props: { swipe: DrawerSwipe }) {
   const right = () => (
     <View class="flex-row items-center gap-(--bar-gap)">
       <If when={dockControls()}>
-        <IconButton kind="bar" icon={PanelRight} label="Panels" onPress={showPanels} />
+        <IconButton kind="bar" icon={icon.panelRight} label="Panels" onPress={showPanels} />
       </If>
-      <IconButton kind="bar" icon={SquarePen} label="New session" onPress={newPrompt} />
+      <IconButton kind="bar" icon={icon.newChat} label="New session" onPress={newPrompt} />
     </View>
   );
   const titleView = () => (

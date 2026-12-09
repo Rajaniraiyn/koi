@@ -12,7 +12,6 @@
 // (found, still on its way, gone, machine away); space needs nothing: both forms cap their own width and clamp their text.
 import { Clipboard, computed, Text, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
-import { Bot, Copy, MessageSquare } from "nsh-icon-lucide";
 import { Icon } from "../ui/glyph";
 import type { Host, SessionInfo } from "../host";
 import { busy } from "../host";
@@ -29,6 +28,7 @@ import { AgentMark } from "./agents-row";
 import { remoteHost } from "./remotes";
 import { sessionAgents, ticking, tookOf } from "./runs";
 import { ToolScope } from "./scope";
+import * as icon from "../ui/icon";
 
 const toneClass: Record<Tone, string> = { muted: "text-muted-foreground", warn: "text-warn", danger: "text-destructive", up: "text-up" };
 
@@ -91,7 +91,7 @@ const copyLink = (url: string) => {
 
 /** The harness's mark, or a generic one for what Koi has no mark for. */
 const Mark = (props: { harness?: string; class?: string }) => (
-  <Icon icon={props.harness ? harnessIcon(props.harness) : MessageSquare} size={iconSize.inline} class={props.class ?? "text-muted-foreground"} />
+  <Icon icon={props.harness ? harnessIcon(props.harness) : icon.chat} size={iconSize.inline} class={props.class ?? "text-muted-foreground"} />
 );
 
 /** A link in running text: the harness mark, the title and the status. */
@@ -146,7 +146,7 @@ export function SessionCard(props: { url: string; onLink?: (url: string) => void
           <If when={took()}>{(time) => <Text class={`shrink-0 ${meta}`}>{time()}</Text>}</If>
         </View>
         <View class="flex-row items-center gap-1.5">
-          <Icon icon={look().harness ? harnessIcon(look().harness ?? "") : Bot} size={iconSize.mark} class="text-muted-foreground" />
+          <Icon icon={look().harness ? harnessIcon(look().harness ?? "") : icon.agent} size={iconSize.mark} class="text-muted-foreground" />
           <Text class={`line-clamp-1 min-w-0 flex-1 ${meta}`}>{[look().model, look().place].filter(Boolean).join(" · ")}</Text>
         </View>
         {/* Two lines are always held, so the card's height never depends on what the session said. */}
@@ -165,7 +165,7 @@ export function SessionCard(props: { url: string; onLink?: (url: string) => void
           onPress={() => copyLink(props.url)}
           class={`${row} min-w-(--row) items-center justify-center ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
         >
-          <Icon icon={Copy} size={iconSize.inline} class="text-muted-foreground" />
+          <Icon icon={icon.copy} size={iconSize.inline} class="text-muted-foreground" />
         </Pressable>
       </View>
     </View>

@@ -6,39 +6,6 @@
 // `binding: "keymap"` keeps it in the keymap everywhere; `binding: "component"` leaves it to a
 // component of its own. A command that does not apply is hidden, dimmed and inert.
 import type { ViewRef } from "nsh";
-import {
-  ArrowDown,
-  ArrowUp,
-  Bot,
-  Columns2,
-  Command as CommandIcon,
-  Copy,
-  Cpu,
-  FileDiff,
-  FoldVertical,
-  FolderPlus,
-  FolderTree,
-  Globe,
-  Keyboard,
-  ListChecks,
-  Plus,
-  MessageSquare,
-  MessageSquareDashed,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  QrCode,
-  Rows2,
-  Search,
-  Settings,
-  Share,
-  ShieldCheck,
-  Square,
-  SquarePen,
-  SquareTerminal,
-  Trash2,
-  X,
-} from "nsh-icon-lucide";
 import { agents, busy, type Host, type SessionInfo } from "../host";
 import { permissionModesIn } from "../harness/access";
 import { hosts, pairing } from "./machines";
@@ -55,6 +22,7 @@ import { toggleSidebar } from "../ui/sidebar-layout";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { confirm } from "../ui/dialog";
+import * as icon from "../ui/icon";
 
 /** macOS's menus that hold commands. */
 export type MenuName = "Koi" | "File" | "View" | "Session" | "Help";
@@ -129,45 +97,45 @@ const docked = () => !!dockControls();
 const splits = () => docked() && !stacked();
 
 export const registry: Command[] = [
-  { id: "settings", title: "Settings", icon: Settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: keys.settings, menu: { in: "Koi", title: "Settings…" }, run: () => openSettings() },
-  { id: "new-session", title: "New session", icon: SquarePen, group: "Commands", keywords: ["create", "thread", "chat"], shortcut: keys.newSession, menu: { in: "File", title: "New Session" }, run: () => newSession() },
-  { id: "new-scratch", title: "New session without a workspace", icon: MessageSquareDashed, group: "Commands", keywords: ["create", "scratch"], shortcut: keys.newScratch, menu: { in: "File", title: "New Session Without a Workspace" }, run: () => void startScratch() },
-  { id: "add-workspace", title: "Add a workspace…", icon: FolderPlus, group: "Machines", keywords: ["folder", "project", "open"], shortcut: keys.addWorkspace, menu: { in: "File", title: "Add Workspace…", separated: true }, when: () => hosts().length > 0, run: () => addWorkspace() },
-  { id: "palette", title: "Command palette", icon: Search, group: "Commands", shortcut: keys.palette, binding: "keymap", hidden: true, menu: { in: "View", title: "Command Palette…" }, run: () => togglePalette() },
-  { id: "commands", title: "Commands", icon: CommandIcon, group: "Commands", shortcut: keys.commands, binding: "keymap", hidden: true, menu: { in: "View", title: "Commands…" }, run: () => showCommands() },
-  { id: "sidebar", title: "Toggle sidebar", icon: PanelLeft, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
-  { id: "previous", title: "Previous session", icon: ArrowUp, group: "Commands", keywords: ["up", "go"], shortcut: keys.previous, menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
-  { id: "next", title: "Next session", icon: ArrowDown, group: "Commands", keywords: ["down", "go"], shortcut: keys.next, menu: { in: "View", title: "Next Session" }, run: () => step(1) },
+  { id: "settings", title: "Settings", icon: icon.settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: keys.settings, menu: { in: "Koi", title: "Settings…" }, run: () => openSettings() },
+  { id: "new-session", title: "New session", icon: icon.newChat, group: "Commands", keywords: ["create", "thread", "chat"], shortcut: keys.newSession, menu: { in: "File", title: "New Session" }, run: () => newSession() },
+  { id: "new-scratch", title: "New session without a workspace", icon: icon.scratch, group: "Commands", keywords: ["create", "scratch"], shortcut: keys.newScratch, menu: { in: "File", title: "New Session Without a Workspace" }, run: () => void startScratch() },
+  { id: "add-workspace", title: "Add a workspace…", icon: icon.addFolder, group: "Machines", keywords: ["folder", "project", "open"], shortcut: keys.addWorkspace, menu: { in: "File", title: "Add Workspace…", separated: true }, when: () => hosts().length > 0, run: () => addWorkspace() },
+  { id: "palette", title: "Command palette", icon: icon.search, group: "Commands", shortcut: keys.palette, binding: "keymap", hidden: true, menu: { in: "View", title: "Command Palette…" }, run: () => togglePalette() },
+  { id: "commands", title: "Commands", icon: icon.command, group: "Commands", shortcut: keys.commands, binding: "keymap", hidden: true, menu: { in: "View", title: "Commands…" }, run: () => showCommands() },
+  { id: "sidebar", title: "Toggle sidebar", icon: icon.sidebar, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
+  { id: "previous", title: "Previous session", icon: icon.arrowUp, group: "Commands", keywords: ["up", "go"], shortcut: keys.previous, menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
+  { id: "next", title: "Next session", icon: icon.arrowDown, group: "Commands", keywords: ["down", "go"], shortcut: keys.next, menu: { in: "View", title: "Next Session" }, run: () => step(1) },
   // The keyboard's way to the side panels (VS Code's Mod+Alt+B); a pointer's are the rails' New tab, a tab dragged to
   // an edge and the palette. Empty, they open with the launcher; on a phone they are the panels' page.
-  { id: "panel", title: "Toggle side panels", icon: PanelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Side Panels", separated: true }, when: docked, run: () => toggleDock("right") },
-  { id: "split-right", title: "Split right", icon: Columns2, group: "Panels", keywords: ["split", "group", "side", "editor"], shortcut: keys.split, binding: "keymap", menu: { in: "View", title: "Split Right" }, when: splits, run: () => splitShown("right") },
-  { id: "split-down", title: "Split down", icon: Rows2, group: "Panels", keywords: ["split", "group", "below", "editor"], menu: { in: "View", title: "Split Down" }, when: splits, run: () => splitShown("down") },
-  { id: "move-right", title: "Move tab into a split on the right", icon: Columns2, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("right") },
-  { id: "move-down", title: "Move tab into a split below", icon: Rows2, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("down") },
-  { id: "terminal", title: "Toggle terminal", icon: SquareTerminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], shortcut: keys.terminal, binding: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
-  { id: "bottom", title: "Toggle bottom panel", icon: PanelBottom, group: "Panels", keywords: ["dock", "hide", "show"], shortcut: keys.bottom, binding: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
-  { id: "changes", title: "Show changes", icon: FileDiff, group: "Panels", keywords: ["diff", "git", "review"], shortcut: keys.changes, binding: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },
-  { id: "files", title: "Show files", icon: FolderTree, group: "Panels", keywords: ["tree", "explorer", "browse"], menu: { in: "View", title: "Show Files" }, when: docked, run: () => openInShown({ kind: "files" }) },
-  { id: "new-terminal", title: "New terminal", icon: SquareTerminal, group: "Panels", keywords: ["shell", "console"], when: docked, run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
-  { id: "browser", title: "Open browser", icon: Globe, group: "Panels", keywords: ["web", "preview", "page", "localhost"], when: docked, run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
-  { id: "move-conversation", title: "Move conversation to the side panel", icon: PanelRight, group: "Panels", keywords: ["chat", "dock", "right"], when: () => docked() && conversationPlace() === "center", run: () => moveConversation("right") },
-  { id: "center-conversation", title: "Move conversation to the center", icon: MessageSquare, group: "Panels", keywords: ["chat", "dock", "editor"], when: () => docked() && conversationPlace() !== "center", run: () => moveConversation("center") },
+  { id: "panel", title: "Toggle side panels", icon: icon.panelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Side Panels", separated: true }, when: docked, run: () => toggleDock("right") },
+  { id: "split-right", title: "Split right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "side", "editor"], shortcut: keys.split, binding: "keymap", menu: { in: "View", title: "Split Right" }, when: splits, run: () => splitShown("right") },
+  { id: "split-down", title: "Split down", icon: icon.splitDown, group: "Panels", keywords: ["split", "group", "below", "editor"], menu: { in: "View", title: "Split Down" }, when: splits, run: () => splitShown("down") },
+  { id: "move-right", title: "Move tab into a split on the right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("right") },
+  { id: "move-down", title: "Move tab into a split below", icon: icon.splitDown, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("down") },
+  { id: "terminal", title: "Toggle terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], shortcut: keys.terminal, binding: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
+  { id: "bottom", title: "Toggle bottom panel", icon: icon.panelBottom, group: "Panels", keywords: ["dock", "hide", "show"], shortcut: keys.bottom, binding: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
+  { id: "changes", title: "Show changes", icon: icon.diff, group: "Panels", keywords: ["diff", "git", "review"], shortcut: keys.changes, binding: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },
+  { id: "files", title: "Show files", icon: icon.fileTree, group: "Panels", keywords: ["tree", "explorer", "browse"], menu: { in: "View", title: "Show Files" }, when: docked, run: () => openInShown({ kind: "files" }) },
+  { id: "new-terminal", title: "New terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console"], when: docked, run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
+  { id: "browser", title: "Open browser", icon: icon.web, group: "Panels", keywords: ["web", "preview", "page", "localhost"], when: docked, run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
+  { id: "move-conversation", title: "Move conversation to the side panel", icon: icon.panelRight, group: "Panels", keywords: ["chat", "dock", "right"], when: () => docked() && conversationPlace() === "center", run: () => moveConversation("right") },
+  { id: "center-conversation", title: "Move conversation to the center", icon: icon.chat, group: "Panels", keywords: ["chat", "dock", "editor"], when: () => docked() && conversationPlace() !== "center", run: () => moveConversation("center") },
   onSession({
     id: "steps",
     title: "Show or hide this turn's steps",
-    icon: ListChecks,
+    icon: icon.plan,
     keywords: ["expand", "collapse", "tools", "work", "worked"],
     shortcut: keys.steps,
     menu: { in: "View", title: "Show or Hide Turn Steps" },
     when: (_, session) => session.hasMessages !== false,
     run: (host, session) => toggleSteps({ host, session: session.id }),
   }),
-  onSession({ id: "stop", title: "Stop the agent", icon: Square, keywords: ["cancel", "interrupt"], shortcut: keys.stop, menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session.status), run: (host, session) => host.stop(session.id) }),
+  onSession({ id: "stop", title: "Stop the agent", icon: icon.stop, keywords: ["cancel", "interrupt"], shortcut: keys.stop, menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session.status), run: (host, session) => host.stop(session.id) }),
   onSession({
     id: "model",
     title: "Change model…",
-    icon: Cpu,
+    icon: icon.model,
     keywords: ["llm"],
     shortcut: keys.model,
     binding: "component",
@@ -179,7 +147,7 @@ export const registry: Command[] = [
   onSession({
     id: "permissions",
     title: "Change permission mode…",
-    icon: ShieldCheck,
+    icon: icon.permissionAuto,
     keywords: ["approval", "access", "plan"],
     keepsOpen: true,
     menu: { in: "Session", title: "Mode…" },
@@ -190,7 +158,7 @@ export const registry: Command[] = [
   onSession({
     id: "compact",
     title: "Compact conversation",
-    icon: FoldVertical,
+    icon: icon.collapseAll,
     keywords: ["summarize", "context", "tokens", "shrink", "clear"],
     menu: { in: "Session", title: "Compact" },
     when: (_, session) => !!agents[session.agent].harness.context?.compact && session.hasMessages !== false && !busy(session.status) && !session.queue.length,
@@ -199,17 +167,17 @@ export const registry: Command[] = [
   onSession({
     id: "choose-harness",
     title: "Switch harness…",
-    icon: Bot,
+    icon: icon.agent,
     keywords: ["agent"],
     keepsOpen: true,
     when: (_, session) => !busy(session.status) && !session.queue.length,
     run: chooseHarness,
   }),
-  onSession({ id: "copy-path", title: "Copy workspace path", icon: Copy, keywords: ["clipboard", "folder"], menu: { in: "Session", title: "Copy Path", separated: true }, detail: (_, session) => session.workspace, when: (host, session) => !isScratch(host, session.workspace), run: (_, session) => copyPath(session.workspace) }),
+  onSession({ id: "copy-path", title: "Copy workspace path", icon: icon.copy, keywords: ["clipboard", "folder"], menu: { in: "Session", title: "Copy Path", separated: true }, detail: (_, session) => session.workspace, when: (host, session) => !isScratch(host, session.workspace), run: (_, session) => copyPath(session.workspace) }),
   onSession({
     id: "remove-worktree",
     title: "Remove isolated checkout",
-    icon: Trash2,
+    icon: icon.remove,
     keywords: ["worktree", "checkout", "cleanup", "branch"],
     menu: { in: "Session", title: "Remove Isolated Checkout" },
     when: (host) => !!host.worktrees,
@@ -226,12 +194,11 @@ export const registry: Command[] = [
       else notify("Isolated checkout removed.");
     },
   }),
-  onSession({ id: "share", title: "Share transcript", icon: Share, keywords: ["export", "markdown", "send"], menu: { in: "Session", title: "Share…" }, run: (host, session, anchor) => void share(host, session, anchor) }),
-  onSession({ id: "close", title: "Close session", icon: X, run: (host, session) => closeSession(host, session.id) }),
-  onSession({ id: "delete", title: "Delete session…", icon: Trash2, keywords: ["remove"], menu: { in: "Session", title: "Delete…", separated: true }, run: (host, session) => deleteSession(host, session) }),
-  { id: "pair", title: "Pair a device…", detail: () => "Show this machine's pairing code", icon: QrCode, group: "Machines", keywords: ["qr", "phone", "code"], when: () => !!pairing(), run: () => pairingDialog.set("code") },
-  { id: "add-machine", title: "Add a machine…", icon: Plus, group: "Machines", keywords: ["connect", "pair", "device", "remote", "ssh", "koi"], when: () => !inPage, run: () => pairingDialog.set("connect") },
-  { id: "shortcuts", title: "Keyboard shortcuts", icon: Keyboard, group: "Commands", keywords: ["keys", "help"], menu: { in: "Help", title: "Keyboard Shortcuts" }, run: () => openSettings("keyboard") },
+  onSession({ id: "close", title: "Close session", icon: icon.close, run: (host, session) => closeSession(host, session.id) }),
+  onSession({ id: "delete", title: "Delete session…", icon: icon.remove, keywords: ["remove"], menu: { in: "Session", title: "Delete…", separated: true }, run: (host, session) => deleteSession(host, session) }),
+  { id: "pair", title: "Pair a device…", detail: () => "Show this machine's pairing code", icon: icon.qrCode, group: "Machines", keywords: ["qr", "phone", "code"], when: () => !!pairing(), run: () => pairingDialog.set("code") },
+  { id: "add-machine", title: "Add a machine…", icon: icon.add, group: "Machines", keywords: ["connect", "pair", "device", "remote", "ssh", "koi"], when: () => !inPage, run: () => pairingDialog.set("connect") },
+  { id: "shortcuts", title: "Keyboard shortcuts", icon: icon.keyboard, group: "Commands", keywords: ["keys", "help"], menu: { in: "Help", title: "Keyboard Shortcuts" }, run: () => openSettings("keyboard") },
 ];
 
 export const applies = (command: Command) => command.when?.() ?? true;

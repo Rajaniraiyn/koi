@@ -2,13 +2,13 @@ import { cleanup, createMotion, effect, keymap, signal, untracked, View } from "
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ArrowUp } from "nsh-icon-lucide";
 import { followUp, sendKey } from "../theme/preferences";
 import { control, iconSize, slopFor } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
 import { focusRing, hover, press } from "../ui/states";
 import { durations, paced } from "../ui/motion";
 import { Tip } from "../ui/button";
+import * as icon from "../ui/icon";
 
 /** How long a pressed Stop holds while the turn goes on, before it can be pressed again. */
 const stopGrace = 5000;
@@ -101,7 +101,7 @@ export function SendControls(props: {
         when={stops()}
         else={
           <Face swapped={swap()}>
-            <Icon icon={ArrowUp} size={iconSize.control} class="text-primary-foreground group-disabled:text-muted-foreground" />
+            <Icon icon={icon.send} size={iconSize.control} class="text-primary-foreground group-disabled:text-muted-foreground" />
           </Face>
         }
       >

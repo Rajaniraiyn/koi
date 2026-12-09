@@ -4,13 +4,13 @@ import { acpHostTools } from "./acp-mcp";
 import { acpCall, acpReady, acpResult } from "./acp-tools";
 import { parseElicitation } from "./acp-elicitation";
 import { approvalMetadata } from "./approval";
-import { Lock } from "nsh-icon-lucide";
 import { adapterTurn, defineHarness, emptyUsage, noHostTools, promptContent, startTurn, type AdapterTurn, type Emit, type HarnessModel, type PermissionMode, type PromptTurnOptions, type SlashCommand } from "./define";
 import { choicesOf, connectAcp, isSelect, optionId, type AcpElicitation, type AcpElicitationResponse, type AcpOption, type AcpPermission, type AcpProfile, type AcpSession, type AcpTool, type AcpUpdate, type AcpVersion, type AcpConnection } from "./acp-connection";
 import { isModelNativeOption, type HarnessOption, type NativeOption } from "./settings";
 import { isOnAnotherMachine, type SandboxSession } from "./sandbox";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
+import * as icon from "../ui/icon";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 /** A tool call as a v2 permission's subject carries it, untyped: one with its id. */
@@ -77,7 +77,7 @@ function visibleControls(config: readonly AcpOption[], profile: Profile, legacyM
 }
 
 /** The permission mode of an ACP agent that advertises no session modes: Koi answers the agent's permission requests through its approval path, so what it may do unasked is the agent's own to say (`constraints`). An agent that advertises modes offers those, each with its rung (`permissionModesIn`). */
-const acpPermissionMode = { id: "default", label: "Ask", description: "Koi asks before each action the agent asks permission for.", icon: Lock, isDefault: true, access: "approval-required" } satisfies PermissionMode;
+const acpPermissionMode = { id: "default", label: "Ask", description: "Koi asks before each action the agent asks permission for.", icon: icon.locked, isDefault: true, access: "approval-required" } satisfies PermissionMode;
 
 const finishReason = (raw: string) => ({
   unified: raw === "end_turn" ? "stop" : raw === "cancelled" ? "interrupted" : raw === "refusal" ? "content-filter"

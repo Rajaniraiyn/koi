@@ -1,12 +1,12 @@
-import { Fish, KeyRound, Laptop, Link, RotateCw, Terminal } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import type { MachineEntry, MachineState } from "../sync/machine";
 import { machineList, pairMachineAgain, reconnectMachine, signIn } from "../app/machines";
+import * as icon from "../ui/icon";
 
 export const kinds: Record<MachineEntry["kind"], { icon: string; label: string }> = {
-  this: { icon: Laptop, label: "This machine" },
-  koi: { icon: Fish, label: "Koi" },
-  ssh: { icon: Terminal, label: "SSH" },
+  this: { icon: icon.laptop, label: "This machine" },
+  koi: { icon: icon.koi, label: "Koi" },
+  ssh: { icon: icon.terminal, label: "SSH" },
 };
 
 /** A theme token's name. */
@@ -19,9 +19,9 @@ type MachineAction = { label: string; icon: string; run(machine: MachineEntry): 
 /** `text` is what a row shows: the status plus its action, e.g. `Offline · Reconnect`. */
 type MachineStatus = { status: string; text: string; tone: Tone; busy?: boolean; action?: MachineAction };
 
-const reconnect: MachineAction = { label: "Reconnect", icon: RotateCw, run: reconnectMachine };
-const pairAgain: MachineAction = { label: "Pair again", icon: Link, run: pairMachineAgain };
-const signInAgain: MachineAction = { label: "Sign in", icon: KeyRound, run: signIn };
+const reconnect: MachineAction = { label: "Reconnect", icon: icon.refresh, run: reconnectMachine };
+const pairAgain: MachineAction = { label: "Pair again", icon: icon.link, run: pairMachineAgain };
+const signInAgain: MachineAction = { label: "Sign in", icon: icon.signIn, run: signIn };
 
 const line = (status: string, tone: Tone, action?: MachineAction, text = action ? `${status} · ${action.label}` : status): MachineStatus => ({ status, text, tone, action });
 const busy = (status: string): MachineStatus => ({ ...line(status, "faint"), busy: true });

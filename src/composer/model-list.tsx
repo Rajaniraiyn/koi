@@ -1,7 +1,6 @@
 // On either surface, the model list shows one harness at a time. Desktop search can also look across harnesses.
 import { computed, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Command, type CommandRef, Toggle, ToggleGroup } from "nsh/base";
-import { ChevronDown, ChevronRight, Search, Star } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { type Agent, agentIds, agents } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
@@ -16,6 +15,7 @@ import { controlHeight, iconSize } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
 import { type AgentIssues, byKeyOf, type CatalogModel, favorites, keyOf, type ModelCatalog, type LoadModels, toggleFavorite } from "./models";
+import * as icon from "../ui/icon";
 
 type Entry = { agent: Agent; model: CatalogModel };
 
@@ -168,7 +168,7 @@ function AgentRail(props: { first: Agent; tab: Tab; searching: boolean; locked: 
           {(each) => {
             const look = (): { label: string; icon: string; disabled: boolean } => {
               const at = each();
-              return at === "favorites" ? { label: "Favorites", icon: Star, disabled: false } : { label: agents[at].label, icon: harnessIcon(at), disabled: props.locked(at) };
+              return at === "favorites" ? { label: "Favorites", icon: icon.favorite, disabled: false } : { label: agents[at].label, icon: harnessIcon(at), disabled: props.locked(at) };
             };
             return (
               <View tooltip={<Tip label={look().disabled ? lockedReason : look().label} />}>
@@ -310,7 +310,7 @@ export function ModelBrowser(props: {
         searchAccessibilityLabel="Search models"
         separator={false}
         class="min-w-0 flex-1"
-        searchPrefix={<Icon icon={Search} size={iconSize.inline} class="text-muted-foreground" />}
+        searchPrefix={<Icon icon={icon.search} size={iconSize.inline} class="text-muted-foreground" />}
         searchBarClass="flex-row items-center gap-2 border-b-(length:--hairline) border-border px-3"
         searchClass="min-h-10 flex-1 text-sm text-foreground"
         listClass="flex-1 p-1"
@@ -343,7 +343,7 @@ export function ModelBrowser(props: {
           if (entry.id === olderRow)
             return (
               <View class="w-full flex-row items-center gap-2">
-                <Glyph icon={older() ? ChevronDown : ChevronRight} role="inline" class="text-muted-foreground" />
+                <Glyph icon={older() ? icon.chevronDown : icon.chevronRight} role="inline" class="text-muted-foreground" />
                 <Text class="text-sm text-muted-foreground">{entry.label}</Text>
               </View>
             );
@@ -378,7 +378,7 @@ export function ModelBrowser(props: {
                 // invisible target. A favorite (pressed) shows either way: `aria-pressed:` outranks the hidden rest.
                 class={`size-6 items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover opacity-0 group-focus:opacity-100 group-hover:opacity-100")} ${press.fill()} ${press.give} aria-pressed:opacity-100`}
               >
-                <Icon icon={Star} size={iconSize.mark} class={favorite() ? "text-warn" : "text-muted-foreground"} />
+                <Icon icon={icon.favorite} size={iconSize.mark} class={favorite() ? "text-warn" : "text-muted-foreground"} />
               </Button>
             </View>
           );

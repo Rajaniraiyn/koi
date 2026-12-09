@@ -2,7 +2,6 @@ import { createMotion, Image, Scroll, signal, Text, untracked, type ViewStyle, V
 import type { JSX } from "nsh/jsx-runtime";
 import { Button, Dialog } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { Camera, FileText, ImagePlus, Plus, X } from "nsh-icon-lucide";
 import { acceptFiles, cameraAvailable, canPickFiles, type Attachment, imageUrl, pickFiles, pickImages, takePhoto } from "./files";
 import { attachmentLimits } from "../host";
 import { inlineImage } from "../host/attachments";
@@ -16,6 +15,7 @@ import { IconButton, Tip } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
 import { durations } from "../ui/motion";
 import { Reveal } from "../ui/reveal";
+import * as icon from "../ui/icon";
 
 type Add = (files: Attachment[]) => void;
 type Source = "files" | "library" | "camera";
@@ -26,9 +26,9 @@ const pickers: Record<Source, (count: number) => Promise<Attachment[]>> = { file
 export function AttachButton(props: { count: number; onAttach: Add; onActiveChange: (active: boolean) => void; disabled?: boolean }) {
   const room = () => attachmentLimits.count - props.count;
   const sources = (): MenuAction<Source>[] => [
-    { id: "files", label: "Choose files…", icon: FileText },
-    { id: "library", label: "Photo library", icon: ImagePlus },
-    ...(cameraAvailable() ? [{ id: "camera", label: "Take photo", icon: Camera } as const] : []),
+    { id: "files", label: "Choose files…", icon: icon.file },
+    { id: "library", label: "Photo library", icon: icon.addImage },
+    ...(cameraAvailable() ? [{ id: "camera", label: "Take photo", icon: icon.camera } as const] : []),
   ];
   let picking = false;
   let menuOpen = false;
@@ -63,7 +63,7 @@ export function AttachButton(props: { count: number; onAttach: Add; onActiveChan
         refocus={false}
         placement="top"
         accessibilityLabel="Attach files"
-        trigger={<MenuTrigger icon={Plus} accessibilityLabel="Attach files" class="rounded-full" />}
+        trigger={<MenuTrigger icon={icon.add} accessibilityLabel="Attach files" class="rounded-full" />}
       />
     </If>
   );
@@ -90,7 +90,7 @@ const Named = (props: { name: string; children: JSX.Element }) => (
 const FileLabel = (props: { name: string }) => (
   <Named name={props.name}>
     <View class="max-w-52 flex-row items-center gap-2 rounded-(--radius-control) border-(length:--hairline) border-border bg-muted px-3 py-2">
-      <Icon icon={FileText} size={iconSize.inline} class="text-muted-foreground" />
+      <Icon icon={icon.file} size={iconSize.inline} class="text-muted-foreground" />
       <Text class="min-w-0 shrink line-clamp-1 text-sm text-foreground">{props.name}</Text>
     </View>
   </Named>
@@ -119,7 +119,7 @@ export function AttachmentStrip(props: { files: Attachment[]; onRemove: (index: 
                 tooltip={<Tip label="Remove attachment" />}
                 class={`absolute -top-1.5 -right-1.5 size-5 items-center justify-center rounded-full border-(length:--hairline) border-border bg-popover ${hover("hover:bg-accent")} ${press.fill()} ${focusRing}`}
               >
-                <Icon icon={X} size={iconSize.mark} class="text-muted-foreground" />
+                <Icon icon={icon.close} size={iconSize.mark} class="text-muted-foreground" />
               </Button>
             </View>
           )}
@@ -149,7 +149,7 @@ function ImageViewer(props: { image?: { url: string; name: string }; onClose: ()
         )}
       </If>
       <View class="absolute top-0 right-0 pt-[env(safe-area-inset-top)] pr-2">
-        <IconButton icon={X} label="Close image" onPress={props.onClose} class="m-2" />
+        <IconButton icon={icon.close} label="Close image" onPress={props.onClose} class="m-2" />
       </View>
     </Dialog>
   );
@@ -204,7 +204,7 @@ export function AttachmentDrop(props: { count: number; onAttach: Add; class?: st
       {props.children}
       <If when={over()}>
         <View style={{ pointerEvents: "none" }} class="absolute inset-2 items-center justify-center gap-2 rounded-(--radius-pane) border-2 border-dashed border-ring bg-background/85">
-          <Icon icon={ImagePlus} size={iconSize.control} class="text-muted-foreground" />
+          <Icon icon={icon.addImage} size={iconSize.control} class="text-muted-foreground" />
           <Text class="text-sm font-medium text-muted-foreground">Drop images to attach them</Text>
         </View>
       </If>

@@ -1,53 +1,22 @@
 // Every icon Koi draws goes through `Icon` here, so the role's size (`iconSize`) is corrected once for how big each
-// drawing looks (its optical size) and its lines keep one weight at every size.
+// drawing looks (its optical size), and a selected control's icon takes its selected drawing.
 import { Text, View } from "nsh";
 import { Icon as Drawn } from "nsh-icon";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Ban,
-  Brain,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleDot,
-  CircleX,
-  Clock,
-  Copy,
-  Cpu,
-  Ellipsis,
-  Globe,
-  Info,
-  ListChecks,
-  PanelLeft,
-  PanelLeftOpen,
-  Palette,
-  Plus,
-  Settings,
-  Settings2,
-  Sparkles,
-  SquarePen,
-  Terminal,
-  X,
-} from "nsh-icon-lucide";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, Brain, Check, Circle, CircleAlert, CircleCheck, CircleDot, CircleX, Clock, Copy, Cpu, Globe, Info, ListChecks, Palette, Plus, Sparkles, X } from "nsh-icon-lucide";
 import { cells } from "../lib/traits";
+import { cellOf, selectedOf } from "./icon-sets/draw";
 import { Claude, OpenAI, OpenCode } from "./icons";
 import { iconSize, type IconRole } from "./scale";
 
 /**
- * Optical sizes: what each drawing is scaled by so that icons of one role read as one size. Measured as ink (the
- * drawn bounding box and its coverage at 24 units, `/tmp/claude-1000/sweep/calibration.md`); Lucide keeps its own
- * keylines (a square's ink 20 of 24, a circle's 22, an arrow's 16), so most of it stands as drawn:
- * - brand marks are solid and bleed to the box's edge (ink 24, a fifth of the box filled where Lucide's lines fill a
- *   tenth), so they read a size up: drawn at 0.84;
- * - full circles and dense full-bleed drawings (ink 22, closed) read larger than the squares beside them: 0.92-0.94;
- * - open, thin drawings (a plus, a cross, an arrow: ink 14-16 of open lines; the sliders' 18) read smaller: 1.04-1.1.
- * Chevrons and the ellipsis are marks by design and stay as drawn. Unlisted icons are 1.
+ * Optical sizes: what each drawing is scaled by so that icons of one role read as one size, measured as ink (the drawn
+ * bounding box and its coverage at 24 units). Material Symbols (opsz 20) and Fluent (20) put a circle's ink at
+ * 19.2-19.6 of 24 and balance their squares, circles and open marks by their own keylines, so they stand as drawn.
+ * Lucide keeps keylines of its own (a square's ink 20 of 24, a circle's 22, an arrow's 16): its full circles and dense
+ * full-bleed drawings (ink 22, closed) read larger than the squares beside them, 0.92-0.94; its open, thin drawings (a
+ * plus, a cross, an arrow: ink 14-16 of open lines) read smaller, 1.04-1.1; its chevrons and ellipsis are marks by
+ * design and stay as drawn. Brand marks are solid and bleed to the box's edge (ink 24, a fifth of the box filled where
+ * the sets' lines fill a tenth), so they read a size up: drawn at 0.84. Unlisted drawings are 1.
  */
 const optical = new Map<string, number>([
   [Claude, 0.84],
@@ -74,9 +43,7 @@ const optical = new Map<string, number>([
   [ArrowLeft, 1.06],
   [ArrowRight, 1.06],
   [Check, 1.04],
-  [Settings2, 1.1],
   [ListChecks, 1.04],
-  [Terminal, 1.04],
 ]);
 
 /** The scales the table uses, for checks that measure drawn icons against their roles. */
@@ -85,37 +52,16 @@ export const opticalScales: readonly number[] = [1, ...new Set(optical.values())
 /** The drawn size of `icon` at a role's `size`. */
 const opticalSize = (icon: string, size: number) => size * (optical.get(icon) ?? 1);
 
-/**
- * One line weight at every size, as a stroked set draws its lines in its own 24 units (Lucide's 2): the weight grows
- * slower than the icon, about 1.3pt at 16, 1.5 at 20 and 1.7 at 24 (Material Symbols' and Claude's app's weights at
- * those sizes), where a fixed 2 of 24 would draw 1.3pt at 16 and a heavy 2pt at 24. Kept within 1.25-2.25 units so a
- * small mark stays crisp and a hero picture stays light.
- */
-const strokeFor = (size: number) => Math.min(2.25, Math.max(1.25, ((0.6 + 0.045 * size) * 24) / size));
-
-/** `nsh-icon`'s icon at its optical size and line weight: use it, not nsh-icon's, so every icon gets both. */
-export const Icon = (props: { icon: string; size?: number; strokeWidth?: number; label?: string; class?: string }) => {
-  const size = () => opticalSize(props.icon, props.size ?? iconSize.inline);
-  return <Drawn icon={props.icon} size={size()} strokeWidth={props.strokeWidth ?? strokeFor(size())} label={props.label} class={props.class} />;
-};
-
-const glyphs: Record<string, string> = {
-  [Plus]: "+",
-  [SquarePen]: "+",
-  [PanelLeft]: "☰",
-  [PanelLeftOpen]: "☰",
-  [Settings]: "⚙",
-  [Ellipsis]: "⋯",
-  [X]: "✕",
-  [ChevronDown]: "▾",
-  [ChevronRight]: "▸",
-  [Check]: "✓",
-  [CircleAlert]: "!",
-  [CircleX]: "✕",
+/** `nsh-icon`'s icon at its optical size, its lines the set's own (Lucide's and Koi's own marks' 2 of 24): use it, not
+ * nsh-icon's. `selected`: its control is selected (the current page, a toggle that is on), so it shows its selected
+ * drawing (`selectedOf`). */
+export const Icon = (props: { icon: string; size?: number; label?: string; class?: string; selected?: boolean }) => {
+  const drawing = () => (props.selected ? selectedOf(props.icon) : props.icon);
+  return <Drawn icon={drawing()} size={opticalSize(drawing(), props.size ?? iconSize.inline)} label={props.label} class={props.class} />;
 };
 
 /** A terminal draws no icons: this is the character for `icon`, undefined elsewhere or when it has none. */
-export const glyph = (icon: string) => (cells ? glyphs[icon] : undefined);
+export const glyph = (icon: string) => (cells ? cellOf(icon) : undefined);
 
 /** An icon by role (`iconSize`: `mark`, `inline`, `control`, `bar`, `hero`), inline by default; a terminal's character. */
 export const Glyph = (props: { icon: string; role?: IconRole; class?: string; label?: string }) => (

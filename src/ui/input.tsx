@@ -1,11 +1,11 @@
 import { effect, type InputRef, keymap, signal, View } from "nsh";
 import { type InputProps, Input as Base } from "nsh/base";
 import { Icon } from "./glyph";
-import { Search, X } from "nsh-icon-lucide";
 import { IconButton } from "./button";
 import { list } from "./row";
 import { controlHeight, corners, iconSize } from "./scale";
 import { type } from "./type";
+import * as icon from "./icon";
 
 export const Input = (props: InputProps) => (
   <Base
@@ -35,7 +35,7 @@ export function SearchField(props: { value: string; onChange: (value: string) =>
   return (
     <View class={`${controlHeight} flex-row items-center ${list.columns} ${list.radius} pl-2 bg-hover ${props.class ?? ""}`}>
       <View class={list.mark}>
-        <Icon icon={Search} size={iconSize.inline} class="text-faint" />
+        <Icon icon={icon.search} size={iconSize.inline} class="text-faint" />
       </View>
       <Base
         ref={(ref) => (input = ref)}
@@ -53,7 +53,7 @@ export function SearchField(props: { value: string; onChange: (value: string) =>
       />
       <View class="pr-1">
         <If when={props.value}>
-          <IconButton kind="chip" icon={X} label="Clear search" onPress={() => props.onChange("")} />
+          <IconButton kind="chip" icon={icon.close} label="Clear search" onPress={() => props.onChange("")} />
         </If>
       </View>
     </View>

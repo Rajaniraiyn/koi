@@ -1,7 +1,6 @@
 import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { Button as Pressable } from "nsh/base";
-import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { locateRun } from "../conversation/locate";
 import { useChatLease } from "../conversation/scope";
 import type { Host } from "../host";
@@ -21,6 +20,7 @@ import { ToolScope } from "../conversation/scope";
 import { compact } from "../conversation/usage";
 import { type Segment, sameSegments, segments } from "../conversation/segments";
 import { focusRing, hover } from "../ui/states";
+import * as icon from "../ui/icon";
 
 /** The tool call that started the subagent (Claude's Task/Agent, Codex's collab agents). */
 type SubagentData = {
@@ -43,7 +43,7 @@ function Task(props: { prompt: string }) {
       >
         <Text class="text-xs font-medium text-muted-foreground">Task</Text>
         <If when={long()}>
-          <Glyph icon={open() ? ChevronDown : ChevronRight} role="mark" class="text-muted-foreground" />
+          <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="mark" class="text-muted-foreground" />
         </If>
       </Pressable>
       <View selectable>
@@ -65,7 +65,7 @@ function Report(props: { result?: string; error?: string; onLink: (url: string) 
 
 export function SubagentPanel(props: Where & { panel: SubagentData }) {
   return (
-    <If when={props.session} else={<Empty icon={Bot} title="No session" detail="A subagent's work is in its session's conversation." />}>
+    <If when={props.session} else={<Empty icon={icon.agent} title="No session" detail="A subagent's work is in its session's conversation." />}>
       {(session) => <Run host={props.host} workspace={props.workspace} session={session()} panel={props.panel} />}
     </If>
   );
@@ -97,7 +97,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
   const followIn = (url: string) => void followLink(props.host, props.workspace, url);
   return (
-    <If when={node()} else={<Empty icon={Bot} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}>
+    <If when={node()} else={<Empty icon={icon.agent} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}>
       {(agent) => {
         const info = () => agent().run.info;
         const meta = () =>
@@ -171,7 +171,7 @@ const agentsOf = (segment: Segment) => (segment.kind === "agents" ? segment : nu
 export const subagentPanel = definePanel<SubagentData>({
   kind: "subagent",
   name: "Subagent",
-  icon: Bot,
+  icon: icon.agent,
   id: (panel) => panel.toolCallId,
   // The turn is what the conversation shows; a subagent panel read back finds its run in the session itself.
   data: z.object({ kind: z.literal("subagent"), toolCallId: z.string() }),
@@ -187,7 +187,7 @@ export const subagentPanel = definePanel<SubagentData>({
       // A delegated task is the delegated panel's to list.
       rows: nodes.filter((node) => node.origin === "native").reverse().map((node) => {
         const under = node.parentId ? titles.get(node.parentId) : undefined;
-        return { id: node.id, icon: Bot, title: node.title, detail: under ? `${statusTable[node.status].label} · under ${under}` : statusTable[node.status].label, panel: { kind: "subagent" as const, toolCallId: node.id } };
+        return { id: node.id, icon: icon.agent, title: node.title, detail: under ? `${statusTable[node.status].label} · under ${under}` : statusTable[node.status].label, panel: { kind: "subagent" as const, toolCallId: node.id } };
       }),
     };
   },

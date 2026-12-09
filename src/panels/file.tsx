@@ -2,7 +2,6 @@ import { Clipboard, computed, effect, Image, Scroll, signal, Text, token, View }
 import { Empty } from "../ui/empty";
 import { Editor, type EditorRef, TextView } from "nsh/base";
 import { isToolUIPart } from "ai";
-import { Copy, ExternalLink, FilePen, FileQuestion, FileText, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import type { FileContent, Host } from "../host";
 import { queries } from "../host/queries";
 import { followLink, openExternally } from "../app/links";
@@ -18,6 +17,7 @@ import { PanelBar, prose, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { Segmented } from "../ui/segmented";
 import { changesOf } from "../conversation/file-changes";
+import * as icon from "../ui/icon";
 
 type FileData = { kind: "file"; path: string; line?: number };
 
@@ -87,16 +87,16 @@ function FilePanel(props: Where & { panel: FileData }) {
         <If when={isMarkdown() && file()?.kind === "text"}>
           <Segmented label="View" options={views} value={source() ? "source" : "preview"} onChange={(id) => source.set(id === "source")} />
         </If>
-        <IconButton kind="chip" icon={Copy} label="Copy path" onPress={() => void copyPath()} />
-        <IconButton kind="chip" icon={ExternalLink} label={props.host.connection ? `Copy path (the file is on ${props.host.name})` : "Open in default app"} onPress={() => void openExternally(props.host, path())} />
-        <IconButton kind="chip" icon={RotateCw} label="Reload" onPress={file.refetch} />
+        <IconButton kind="chip" icon={icon.copy} label="Copy path" onPress={() => void copyPath()} />
+        <IconButton kind="chip" icon={icon.openExternal} label={props.host.connection ? `Copy path (the file is on ${props.host.name})` : "Open in default app"} onPress={() => void openExternally(props.host, path())} />
+        <IconButton kind="chip" icon={icon.refresh} label="Reload" onPress={file.refetch} />
       </PanelBar>
       <If
         when={ready()}
         else={
           <If when={failure()} else={<Waiting phase={phase()} title="Opening…" slow={`Still reading it from ${props.host.name}…`} onRetry={file.refetch} />}>
             {(message) => (
-              <Empty icon={TriangleAlert} title={`Couldn't open ${nameOf(path())}`} detail={message()}>
+              <Empty icon={icon.warning} title={`Couldn't open ${nameOf(path())}`} detail={message()}>
                 <Button label="Try again" onPress={file.refetch} />
               </Empty>
             )}
@@ -134,14 +134,14 @@ function Content(props: { content: FileContent; host: Host; workspace: string; p
       </If>
       <If when={binary()}>
         {(binary) => (
-          <Empty icon={FileQuestion} title="Binary file" detail={`${sizeLabel(binary().size)} · Koi shows text and images`}>
+          <Empty icon={icon.fileUnknown} title="Binary file" detail={`${sizeLabel(binary().size)} · Koi shows text and images`}>
             <OpenOutside host={props.host} path={props.path} />
           </Empty>
         )}
       </If>
       <If when={large()}>
         {(large) => (
-          <Empty icon={FileQuestion} title="Too large to preview" detail={`${sizeLabel(large().size)} · Koi previews files up to ${sizeLabel(large().limit)}`}>
+          <Empty icon={icon.fileUnknown} title="Too large to preview" detail={`${sizeLabel(large().size)} · Koi previews files up to ${sizeLabel(large().limit)}`}>
             <OpenOutside host={props.host} path={props.path} />
           </Empty>
         )}
@@ -152,7 +152,7 @@ function Content(props: { content: FileContent; host: Host; workspace: string; p
 
 const OpenOutside = (props: { host: Host; path: string }) => (
   <If when={!props.host.connection}>
-    <Button label="Open in default app" icon={ExternalLink} onPress={() => void openExternally(props.host, props.path)} />
+    <Button label="Open in default app" icon={icon.openExternal} onPress={() => void openExternally(props.host, props.path)} />
   </If>
 );
 
@@ -206,7 +206,7 @@ export function recentFiles(messages: AgentMessage[], workspace: string, limit =
 export const filePanel = definePanel<FileData>({
   kind: "file",
   name: "File",
-  icon: FileText,
+  icon: icon.file,
   id: (panel) => panel.path,
   title: (panel) => nameOf(normalize(panel.path)),
   data: z.object({ kind: z.literal("file"), path: z.string(), line: z.number().optional() }),
@@ -219,7 +219,7 @@ export const filePanel = definePanel<FileData>({
         const folder = folderOf(file.path);
         return {
           id: file.path,
-          icon: file.changed ? FilePen : FileText,
+          icon: file.changed ? icon.fileEdit : icon.file,
           title: nameOf(file.path),
           detail: folder === root ? undefined : shortPath(folder, where.workspace),
           panel: { kind: "file", path: file.path },

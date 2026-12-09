@@ -8,7 +8,6 @@
 import { cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { DockArea, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { Maximize2, MessageSquare, Minimize2, Plus } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { type Space, spaceOf, stacked } from "../ui/space";
 import { material } from "../ui/material";
@@ -44,6 +43,7 @@ import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
 import { adoptIds } from "./workarounds";
 import { IconButton } from "../ui/button";
+import * as icon from "../ui/icon";
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
 const tabMargin = tabGap / 2;
@@ -201,9 +201,9 @@ export function PanelDock(props: {
     const panel = panelOf(key);
     return panelTitle(key) ?? (panel ? titleOf(panel) : "");
   };
-  const icon = (key: string) => {
+  const panelIcon = (key: string) => {
     const panel = panelOf(key);
-    return panel ? iconOf(panel) : MessageSquare;
+    return panel ? iconOf(panel) : icon.chat;
   };
   const alone = (key: string) => key === conversationKey && groupOf(layout(), key)?.panels.length === 1;
 
@@ -271,13 +271,13 @@ export function PanelDock(props: {
             </If>
             {/* A new tab's page lists every kind itself: its rail repeats none of it. */}
             <If when={panelOf(tab.panel)?.kind !== "launcher"}>
-              <IconButton kind="bar" icon={Plus} label="New tab" onPress={() => newTab(tab.panel)} />
+              <IconButton kind="bar" icon={icon.add} label="New tab" onPress={() => newTab(tab.panel)} />
             </If>
           </View>
         </View>
         <If when={tab.panel === conversationKey}>{props.actions?.()}</If>
         <If when={!compact() && several()}>
-          <IconButton kind="bar" icon={tab.zoomed ? Minimize2 : Maximize2} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => pressed(() => area?.toggleZoom(tab.group))} />
+          <IconButton kind="bar" icon={tab.zoomed ? icon.minimize : icon.maximize} label={tab.zoomed ? "Restore" : "Maximize"} onPress={() => pressed(() => area?.toggleZoom(tab.group))} />
         </If>
       </TitleBar>
     );
@@ -330,7 +330,7 @@ export function PanelDock(props: {
     <PhonePanels
       page={page}
       title={(key) => (panelOf(key)?.kind === "launcher" ? "New panel" : title(key))}
-      icon={icon}
+      icon={panelIcon}
       content={content}
       parked={() => parked().map(({ key }) => key)}
       fresh={(key) => panelOf(key)?.kind === "launcher"}
@@ -384,7 +384,7 @@ export function PanelDock(props: {
           <If when={!alone(tab.panel)}>
             {/* The tab's slot is the tab's, margins too: a press that slips off a tab never moves the window. */}
             <View desktop={{ windowDrag: false }} class="flex-1 justify-center" style={{ paddingHorizontal: tabMargin }}>
-              <Tab title={title(tab.panel)} detail={panelDetail(tab.panel)} icon={icon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))}
+              <Tab title={title(tab.panel)} detail={panelDetail(tab.panel)} icon={panelIcon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))}
                 preview={tab.panel === conversationKey ? props.sessionPreview : undefined} />
             </View>
           </If>
@@ -401,7 +401,7 @@ export function PanelDock(props: {
           {(side) => <CompactHeader title={dockTitle(side())} side={side()} onClose={() => area?.setDockOpen(side(), false)} />}
         </If>
       )}
-      renderDragPreview={(tab) => <DragPreview title={title(tab.panel)} icon={icon(tab.panel)} />}
+      renderDragPreview={(tab) => <DragPreview title={title(tab.panel)} icon={panelIcon(tab.panel)} />}
     />
   );
 

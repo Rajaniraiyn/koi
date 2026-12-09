@@ -3,7 +3,6 @@ import { Empty } from "../ui/empty";
 import { ownWidths } from "../ui/space";
 import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ChevronDown, ChevronRight, FileDiff, FileText, FolderGit2, GitBranch, RotateCw, TriangleAlert } from "nsh-icon-lucide";
 import { useChatLease } from "../conversation/scope";
 import { busy as turnBusy, type ChangedFile, type Changes, type Host } from "../host";
 import { patchFiles } from "../host/files";
@@ -23,6 +22,7 @@ import { Segmented } from "../ui/segmented";
 
 import { Counts } from "../conversation/file-changes";
 import { focusRing, hover } from "../ui/states";
+import * as icon from "../ui/icon";
 
 /** Uncommitted changes (`git diff`), at `path` when given; with `turn` (a prompt's id, or one reply's), only that turn's tool-call edits. */
 type ChangesData = { kind: "changes"; path?: string; turn?: string };
@@ -175,7 +175,7 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
         </If>
         {/* A refresh shows in Refresh's own place, at its size, so nothing in the bar moves. */}
         <If when={!props.panel.turn}>
-          <If when={showsWait(refreshPhase())} else={<IconButton kind="chip" icon={RotateCw} label="Refresh" onPress={changes.refetch} />}>
+          <If when={showsWait(refreshPhase())} else={<IconButton kind="chip" icon={icon.refresh} label="Refresh" onPress={changes.refetch} />}>
             <View class={`${tiny} items-center justify-center`}>
               <Spinner label="Refreshing" />
             </View>
@@ -187,7 +187,7 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
         else={
           <If when={failure()} else={<Waiting phase={phase()} title="Reading changes…" slow={`Still asking git on ${props.host.name}…`} onRetry={changes.refetch} />}>
             {(message) => (
-              <Empty icon={TriangleAlert} title="Couldn't read the changes" detail={message()}>
+              <Empty icon={icon.warning} title="Couldn't read the changes" detail={message()}>
                 <Button label="Try again" onPress={changes.refetch} />
               </Empty>
             )}
@@ -196,12 +196,12 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
       >
         <If
           when={repo()}
-          else={<Empty icon={FolderGit2} title="Not a git repository" detail={`${nameOf(workspace())} isn't in a git repository, so Koi can't tell what changed.`} />}
+          else={<Empty icon={icon.repository} title="Not a git repository" detail={`${nameOf(workspace())} isn't in a git repository, so Koi can't tell what changed.`} />}
         >
           {(found) => (
             <If
               when={found().files.length}
-              else={<Empty icon={GitBranch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
+              else={<Empty icon={icon.branch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
             >
               <Review host={props.host} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} open={props.open} />
             </If>
@@ -236,14 +236,14 @@ function Review(props: {
   const open = (path: string) => props.open({ kind: "file", path: `${props.workspace}/${path}` });
   const header = (file: DiffFile) => (
     <Pressable onPress={() => diff()?.toggleFile(file.path)} accessibilityLabel={`${file.collapsed ? "Expand" : "Collapse"} ${file.path}`} class={`flex-1 flex-row items-center gap-2 border-b-(length:--hairline) border-border bg-secondary pl-2 pr-1 ${focusRing}`}>
-      <Icon icon={file.collapsed ? ChevronRight : ChevronDown} size={iconSize.mark} class="text-muted-foreground" />
+      <Icon icon={file.collapsed ? icon.chevronRight : icon.chevronDown} size={iconSize.mark} class="text-muted-foreground" />
       <Text class={`font-mono text-xs ${statuses[file.status][1]}`}>{statuses[file.status][0]}</Text>
       <Text class="line-clamp-1 flex-1 text-xs font-medium text-foreground">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</Text>
       <If when={file.binary} else={<Counts added={file.added} removed={file.deleted} />}>
         <Text class="text-xs text-muted-foreground">Binary</Text>
       </If>
       <If when={file.status !== "deleted"}>
-        <IconButton kind="chip" icon={FileText} label={`Open ${nameOf(file.path)}`} onPress={() => open(file.path)} />
+        <IconButton kind="chip" icon={icon.file} label={`Open ${nameOf(file.path)}`} onPress={() => open(file.path)} />
       </If>
     </Pressable>
   );
@@ -299,7 +299,7 @@ function Review(props: {
 export const changesPanel = definePanel<ChangesData>({
   kind: "changes",
   name: "Changes",
-  icon: FileDiff,
+  icon: icon.diff,
   id: (panel) => panel.turn,
   title: (panel) => (panel.turn ? "Turn changes" : "Changes"),
   data: z.object({ kind: z.literal("changes"), path: z.string().optional(), turn: z.string().optional() }),

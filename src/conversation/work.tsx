@@ -4,7 +4,6 @@
 import type { ReasoningUIPart } from "ai";
 import { Text, View } from "nsh";
 import { Button as Pressable, Collapsible, TextView } from "nsh/base";
-import { Brain, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { display } from "../theme/preferences";
 import { Glyph } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
@@ -21,6 +20,7 @@ import { elapsed, ticking } from "./runs";
 import { ToolRow } from "./tool-row";
 import { focusRing, hover, press } from "../ui/states";
 import { Button } from "../ui/button";
+import * as icon from "../ui/icon";
 
 
 // Buckets of what a group did, most telling first.
@@ -75,7 +75,7 @@ function Thought(props: { step: ReasoningUIPart; id: string }) {
   };
   return (
     <Row
-      icon={Brain}
+      icon={icon.thinking}
       title={streaming() ? "Thinking" : "Thought"}
       running={streaming()}
       status={took()}
@@ -133,7 +133,7 @@ export function Work(props: { id?: string; steps: Step[]; onApprove: Approve; on
       >
         {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
         <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}>
-          <Glyph icon={open() ? ChevronDown : ChevronRight} role="inline" class="text-muted-foreground" />
+          <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="inline" class="text-muted-foreground" />
           <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{label()}</Text>
         </Pressable>
       </Collapsible>

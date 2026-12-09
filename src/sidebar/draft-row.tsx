@@ -6,7 +6,6 @@
 // swipes: a sideways swipe in the phone's drawer is the drawer's own). The prompt is thrown away at once unless it is
 // long or has files, then it asks first.
 import { Text, View } from "nsh";
-import { PenLine, X } from "nsh-icon-lucide";
 import { previewOf, type NewDraft } from "../composer/drafts";
 import { hover as hovers } from "../lib/input";
 import { ago, fullTime } from "../ui/age";
@@ -20,11 +19,12 @@ import { reveal } from "../ui/states";
 import { type } from "../ui/type";
 import { discardAsked, draftActions, runDraftAction } from "./actions";
 import { isDraftOpen, openDraft } from "./model";
+import * as icon from "../ui/icon";
 
 const groups = groupsOf(draftActions);
 
 /** The pen that says a prompt waits unsent: a session's line shows it while idle, a draft's line leads with it. */
-export const DraftMark = () => <Icon icon={PenLine} size={iconSize.mark} label="Draft" class="text-faint" />;
+export const DraftMark = () => <Icon icon={icon.edit} size={iconSize.mark} label="Draft" class="text-faint" />;
 
 export function DraftRow(props: { draft: () => NewDraft }) {
   const draft = props.draft;
@@ -51,7 +51,7 @@ export function DraftRow(props: { draft: () => NewDraft }) {
           }
           action={
             <If when={hovers()}>
-              <IconButton kind="chip" icon={X} label="Discard draft" onPress={() => void discardAsked(draft())} class={reveal()} />
+              <IconButton kind="chip" icon={icon.close} label="Discard draft" onPress={() => void discardAsked(draft())} class={reveal()} />
             </If>
           }
         />

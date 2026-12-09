@@ -1,13 +1,13 @@
 // The dock's own small parts: the drag preview, a compact dock's header, and how much room the docks leave the conversation.
 import { safeArea, Text, token, View } from "nsh";
 import type { DockRegion } from "nsh/base";
-import { X } from "nsh-icon-lucide";
 import { conventions } from "../lib/traits";
 import { Button, IconButton } from "../ui/button";
 import { Surface } from "../ui/material";
 import { bar, barRow, small } from "../ui/scale";
 import { TabLabel } from "../ui/tab";
 import type { Side } from "./index";
+import * as icon from "../ui/icon";
 
 export const DragPreview = (props: { title: string; icon: string }) => (
   <Surface kind="popover" class={`${small} flex-row items-center gap-1.5 rounded-(--radius-control) px-2.5`}>
@@ -25,7 +25,7 @@ export function CompactHeader(props: { title: string; side: Side; onClose: () =>
       {/* An inset and an env length: no class adds the two. */}
       <View class={`${bar} ${barRow}`} style={{ paddingRight: token("bar-inset") + safeArea().right }}>
         <Text role="header" class="line-clamp-1 flex-1 pl-(--bar-gap) text-base font-semibold text-foreground">{props.title}</Text>
-        <If when={conventions.dismiss === "done"} else={<IconButton kind="bar" icon={X} label="Close" onPress={props.onClose} />}>
+        <If when={conventions.dismiss === "done"} else={<IconButton kind="bar" icon={icon.close} label="Close" onPress={props.onClose} />}>
           <Button variant="plain" size="small" label="Done" onPress={props.onClose} />
         </If>
       </View>

@@ -9,7 +9,6 @@ import {
   type SDKResultMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk/browser";
-import { Ban, ListChecks, Lock, PenLine, ShieldCheck, ShieldOff } from "nsh-icon-lucide";
 import { z } from "zod";
 import { toContent, toolResults } from "./claude-content";
 import { claudeInput, claudeQuestions } from "./claude-question";
@@ -22,14 +21,15 @@ import { claudeHostTools } from "./claude-host-tools";
 import { type AdapterTurn, adapterTurn, defineHarness, type Emit, type HarnessContext, HarnessSignInError, type PermissionMode, type PromptControl, type PromptTurnOptions, startTurn } from "./define";
 import { withSandboxSocket } from "./socket";
 import { deferred } from "../lib/deferred";
+import * as icon from "../ui/icon";
 
 export const claudePermissionModes = [
-  { id: "default", label: "Default", description: "Standard behavior: prompts for dangerous operations.", icon: Lock, isDefault: true, access: "approval-required" },
-  { id: "acceptEdits", label: "Accept edits", description: "Auto-accepts file edits.", icon: PenLine, access: "auto-accept-edits" },
-  { id: "plan", label: "Plan", description: "Planning mode: no tools run.", icon: ListChecks, access: "read-only" },
-  { id: "auto", label: "Auto", description: "A model classifier approves or denies each call, prompting when it cannot decide.", icon: ShieldCheck, access: "auto-accept-edits" },
-  { id: "dontAsk", label: "Don't ask", description: "Never prompts: denies what is not pre-approved.", icon: Ban, access: "read-only" },
-  { id: "bypassPermissions", label: "Bypass permissions", description: "Bypasses all permission checks.", icon: ShieldOff, dangerous: true, access: "full" },
+  { id: "default", label: "Default", description: "Standard behavior: prompts for dangerous operations.", icon: icon.locked, isDefault: true, access: "approval-required" },
+  { id: "acceptEdits", label: "Accept edits", description: "Auto-accepts file edits.", icon: icon.edit, access: "auto-accept-edits" },
+  { id: "plan", label: "Plan", description: "Planning mode: no tools run.", icon: icon.plan, access: "read-only" },
+  { id: "auto", label: "Auto", description: "A model classifier approves or denies each call, prompting when it cannot decide.", icon: icon.permissionAuto, access: "auto-accept-edits" },
+  { id: "dontAsk", label: "Don't ask", description: "Never prompts: denies what is not pre-approved.", icon: icon.blocked, access: "read-only" },
+  { id: "bypassPermissions", label: "Bypass permissions", description: "Bypasses all permission checks.", icon: icon.permissionBypass, dangerous: true, access: "full" },
 ] as const satisfies readonly PermissionMode<ClaudePermissionMode>[];
 /** The AI SDK's start option, for hosts that set only that. */
 const specModes = { "allow-all": "bypassPermissions", "allow-edits": "acceptEdits", "allow-reads": "default" } as const satisfies Record<string, ClaudePermissionMode>;

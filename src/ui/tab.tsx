@@ -7,7 +7,6 @@
 // selection lands at once, and a hover's wash too, as the desktops' own tab bars do.
 import { Text, token, View } from "nsh";
 import { Button } from "nsh/base";
-import { X } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { cells } from "../lib/traits";
 import { Tip } from "./button";
@@ -16,6 +15,7 @@ import { concentric, iconSize, slopFor, small, tiny } from "./scale";
 import { focusRing, hover as hovering, press } from "./states";
 import { inactive, islands } from "./title-bar";
 import { type } from "./type";
+import * as icon from "./icon";
 
 /** Between two tabs on a rail, and from the rail's ends to its first tab and its last control: one room. */
 export const tabGap = 4;
@@ -75,7 +75,7 @@ export function Tab(props: { title: string; icon: string; closable: boolean; onC
           )}`}
           style={{ borderRadius: concentric(tabRadius(), closeInset()) }}
         >
-          <Icon icon={X} size={iconSize.inline} class={`text-muted-foreground ${hovering("group-hover/close:text-foreground")}`} />
+          <Icon icon={icon.close} size={iconSize.inline} class={`text-muted-foreground ${hovering("group-hover/close:text-foreground")}`} />
         </Button>
       </If>
     </View>

@@ -5,7 +5,6 @@
 // checkbox (arrows and Space on a keyboard, named for a screen reader), the card wraps in a narrow room.
 import { signal, Text, View, type Signal } from "nsh";
 import { Checkbox, Radio, RadioGroup, Toolbar } from "nsh/base";
-import { Check, MessageCircleQuestion } from "nsh-icon-lucide";
 import { answerText, checkAnswers, isFreeText, type Answers, type Question, type QuestionReply, type QuestionState } from "../harness/question";
 import { Button, inDialogOrder } from "../ui/button";
 import { feedback } from "../ui/feedback";
@@ -19,6 +18,7 @@ import { type } from "../ui/type";
 import { disclosure } from "./disclosure";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
+import * as icon from "../ui/icon";
 
 /** What the user has chosen or typed for one question so far. */
 type Field = { picked: Signal<string[]>; custom: Signal<string>; other: Signal<boolean> };
@@ -132,7 +132,7 @@ function Choices(props: { question: Question; field: Field; onSubmit: () => void
                 accessibilityLabel={option().label}
                 class={choiceRow}
                 indicatorClass={`${mark} rounded-(--radius-control)`}
-                indicator={<If when={field.picked().includes(option().label)}><Icon icon={Check} size={iconSize.mark} class="text-primary-foreground" /></If>}
+                indicator={<If when={field.picked().includes(option().label)}><Icon icon={icon.check} size={iconSize.mark} class="text-primary-foreground" /></If>}
               >
                 <Label option={option()} />
               </Checkbox>
@@ -145,7 +145,7 @@ function Choices(props: { question: Question; field: Field; onSubmit: () => void
               accessibilityLabel="Other"
               class={choiceRow}
               indicatorClass={`${mark} rounded-(--radius-control)`}
-              indicator={<If when={field.other()}><Icon icon={Check} size={iconSize.mark} class="text-primary-foreground" /></If>}
+              indicator={<If when={field.other()}><Icon icon={icon.check} size={iconSize.mark} class="text-primary-foreground" /></If>}
             >
               <Label option={{ label: "Other" }} />
             </Checkbox>
@@ -247,7 +247,7 @@ function Answered(props: { id: string; state: QuestionState; agent?: string }) {
   const title = () => (props.state.questions.length === 1 ? props.state.questions[0].question : `${props.state.questions.length} questions`);
   return (
     <Row
-      icon={MessageCircleQuestion}
+      icon={icon.question}
       title={props.agent ? `${props.agent}: ${title()}` : title()}
       status={answered() ? "Answered" : "Skipped"}
       detail={answered() ? (

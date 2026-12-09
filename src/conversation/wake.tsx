@@ -7,7 +7,6 @@
 // line closed and ten tidy rows open, never a wrapped sentence. Input sets the rows' height (`row` is 44 pt under a finger).
 import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
-import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import { openPanel } from "../panels";
 import { type AgentMessage, type Wake, wakeOf, runIndex } from "../host/messages";
 import type { Host } from "../host";
@@ -23,6 +22,7 @@ import { ToolScope } from "./scope";
 import { textOf } from "./turns";
 import { wakeHeading, wakeRailLabel, wakeSpoken, wakeTitle, clipName, runNameText, type WakeInfo, type WakeRunLike } from "./wake-copy";
 import { runName } from "../harness/subagent";
+import * as icon from "../ui/icon";
 
 export { wakeHeading, wakeSpoken, wakeTitle, wakeRailLabel };
 export type { WakeInfo, WakeRunLike };
@@ -145,9 +145,9 @@ export function WakeDivider(props: { wake: Wake }) {
             onPress={() => choices.choose(id, !expanded())}
             class={`${row} -mx-1.5 ${pressable}`}
           >
-            <Icon icon={Bot} size={iconSize.inline} class={failed() ? "text-destructive" : "text-muted-foreground"} />
+            <Icon icon={icon.agent} size={iconSize.inline} class={failed() ? "text-destructive" : "text-muted-foreground"} />
             <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>
-            <Glyph icon={expanded() ? ChevronDown : ChevronRight} role="mark" class="shrink-0 text-muted-foreground" />
+            <Glyph icon={expanded() ? icon.chevronDown : icon.chevronRight} role="mark" class="shrink-0 text-muted-foreground" />
           </Pressable>
           <Text class="shrink-0 text-xs tabular-nums text-faint">{stamp()}</Text>
           {tail}

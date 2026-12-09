@@ -1,7 +1,6 @@
 import { keymap, Scroll, signal, Text, View } from "nsh";
 import { Toolbar } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { MonitorSmartphone, Plus, PanelLeft, Search as Magnifier, Settings, SquarePen } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../app/machines";
 import { keys } from "../lib/keys";
@@ -20,6 +19,7 @@ import { conventions } from "../lib/traits";
 import { connected } from "./machine";
 import { draftsByWorkspace, matches, newSession } from "./model";
 import { listed, MachineSection, SideEmpty } from "./rows";
+import * as icon from "../ui/icon";
 
 const NoMatch = () => (
   <If when={!!search().trim() && !listed().some((host) => host.sessions().some(matches) || draftsByWorkspace(host).size > 0)}>
@@ -50,10 +50,10 @@ export function Machines() {
       <NoMatch />
       <If when={machineList().length === 0}>
         <SideEmpty
-          icon={MonitorSmartphone}
+          icon={icon.devices}
           title="No machines yet"
           text="Add a machine running Koi to drive its agents from here."
-          action={<Button variant="secondary" icon={Plus} label="Add a machine" onPress={() => pairingDialog.set("connect")} />}
+          action={<Button variant="secondary" icon={icon.add} label="Add a machine" onPress={() => pairingDialog.set("connect")} />}
         />
       </If>
     </Scroll>
@@ -91,12 +91,12 @@ export function Sidebar(props: { children?: JSX.Element }) {
         <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() ? type.title : type.label} ${dim()}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
           <If when={hasSessions() && !searchOpen() && !search()}>
-            <IconButton kind="bar" icon={Magnifier} label="Search" onPress={() => searchOpen.set(true)} />
+            <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => searchOpen.set(true)} />
           </If>
-          <IconButton kind="bar" icon={SquarePen} label="New session" shortcut={keys.newSession} onPress={newSession} />
+          <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keys.newSession} onPress={newSession} />
           {/* Docked beside the session it hides; the stacked layout's drawer closes by its swipe, Back, Escape or the page. */}
           <If when={!drawer()}>
-            <IconButton kind="bar" icon={PanelLeft} label="Hide sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
+            <IconButton kind="bar" icon={icon.sidebar} label="Hide sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
           </If>
         </Toolbar>
       </TitleBar>
@@ -114,7 +114,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
       <View class={`border-t-(length:--hairline) border-sidebar-border ${list.inset} py-2`}>
         <Row
           label="Settings"
-          mark={<Icon icon={Settings} size={iconSize.inline} class="text-muted-foreground" />}
+          mark={<Icon icon={icon.settings} selected={settingsOpen()} size={iconSize.inline} class="text-muted-foreground" />}
           selected={settingsOpen()}
           onPress={() => openSettings()}
           accessibilityLabel="Settings"

@@ -3,7 +3,6 @@
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCw, SquareTerminal, TriangleAlert } from "nsh-icon-lucide";
 import { nameOf } from "../lib/path";
 import { Button } from "../ui/button";
 import { iconSize, small } from "../ui/scale";
@@ -14,6 +13,7 @@ import { z } from "zod";
 import { persistedRecord } from "../lib/persisted";
 import { definePanel, newPanelId, type PanelProps, type Where } from "./kind";
 import { focusRing, press } from "../ui/states";
+import * as icon from "../ui/icon";
 
 type TerminalData = { kind: "terminal"; id: string };
 
@@ -35,10 +35,10 @@ export function withControl(data: string): string {
 const keys = [
   { label: "Esc", data: "\x1b" },
   { label: "Tab", data: "\t" },
-  { label: "Left", icon: ArrowLeft, data: "\x1b[D" },
-  { label: "Up", icon: ArrowUp, data: "\x1b[A" },
-  { label: "Down", icon: ArrowDown, data: "\x1b[B" },
-  { label: "Right", icon: ArrowRight, data: "\x1b[C" },
+  { label: "Left", icon: icon.arrowLeft, data: "\x1b[D" },
+  { label: "Up", icon: icon.arrowUp, data: "\x1b[A" },
+  { label: "Down", icon: icon.arrowDown, data: "\x1b[B" },
+  { label: "Right", icon: icon.arrowRight, data: "\x1b[C" },
 ];
 
 /** A key bar key's least width: a control's, so a finger's target and a pointer's dense one. */
@@ -215,10 +215,10 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
         {(state) => (
           <View class={`${small} flex-row items-center gap-2 border-t-(length:--hairline) border-border pl-3 pr-1`}>
             <If when={state().icon}>
-              <Icon icon={TriangleAlert} size={iconSize.inline} class="text-destructive" />
+              <Icon icon={icon.warning} size={iconSize.inline} class="text-destructive" />
             </If>
             <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{state().message}</Text>
-            <Button variant="ghost" size="chip" icon={RotateCw} label={state().action} onPress={restart} />
+            <Button variant="ghost" size="chip" icon={icon.refresh} label={state().action} onPress={restart} />
           </View>
         )}
       </If>
@@ -265,7 +265,7 @@ function Key(props: { label: string; icon?: string; onPress: () => void }) {
 export const terminalPanel = definePanel<TerminalData>({
   kind: "terminal",
   name: "Terminal",
-  icon: SquareTerminal,
+  icon: icon.terminal,
   id: (panel) => panel.id,
   side: "bottom",
   data: z.object({ kind: z.literal("terminal"), id: z.string() }),

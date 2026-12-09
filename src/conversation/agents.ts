@@ -21,11 +21,11 @@
 // Native runs take the same labels: running, done, failed, stopped; one whose channel is gone (`lost`) is unreachable.
 // A run under a running parent is driven as long as its parent is (what the host drives, it drives down the tree).
 import { isToolUIPart } from "ai";
-import { Check, CircleAlert, CircleDashed, Clock, Monitor, Server, Smartphone, Square, Unplug, X } from "nsh-icon-lucide";
 import type { Agent } from "../host/agents";
 import { runMs, runName } from "../harness/subagent";
 import { type AgentPart, parentOf, type RunIndex, startsSubagent, stepCalls, type SubagentRun, statusOf, type Wake } from "../host/messages";
 import { stepTitle } from "./runs";
+import * as icon from "../ui/icon";
 
 const agentStatuses = ["queued", "running", "waiting", "blocked", "done", "failed", "stopped", "unreachable"] as const;
 export type AgentStatus = (typeof agentStatuses)[number];
@@ -40,14 +40,14 @@ export type Tone = "muted" | "warn" | "danger" | "up";
  * (the least first in a tally: what the user must act on, then what went wrong, then what goes on, then what ended well).
  */
 export const statusTable: Record<AgentStatus, { label: string; spoken: string; icon?: string; mark: Tone; text: Tone; count: Tone; active: boolean; urgency: number }> = {
-  blocked: { label: "Blocked", spoken: "blocked, waiting for you", icon: CircleAlert, mark: "warn", text: "warn", count: "warn", active: true, urgency: 0 },
-  failed: { label: "Failed", spoken: "failed", icon: X, mark: "danger", text: "danger", count: "danger", active: false, urgency: 1 },
-  unreachable: { label: "Unreachable", spoken: "unreachable", icon: Unplug, mark: "warn", text: "warn", count: "muted", active: false, urgency: 2 },
-  waiting: { label: "Waiting", spoken: "waiting to reconnect", icon: Clock, mark: "warn", text: "warn", count: "muted", active: true, urgency: 3 },
+  blocked: { label: "Blocked", spoken: "blocked, waiting for you", icon: icon.alert, mark: "warn", text: "warn", count: "warn", active: true, urgency: 0 },
+  failed: { label: "Failed", spoken: "failed", icon: icon.close, mark: "danger", text: "danger", count: "danger", active: false, urgency: 1 },
+  unreachable: { label: "Unreachable", spoken: "unreachable", icon: icon.disconnected, mark: "warn", text: "warn", count: "muted", active: false, urgency: 2 },
+  waiting: { label: "Waiting", spoken: "waiting to reconnect", icon: icon.waiting, mark: "warn", text: "warn", count: "muted", active: true, urgency: 3 },
   running: { label: "Running", spoken: "running", mark: "muted", text: "muted", count: "muted", active: true, urgency: 4 },
-  queued: { label: "Queued", spoken: "queued, not started", icon: CircleDashed, mark: "muted", text: "muted", count: "muted", active: true, urgency: 5 },
-  stopped: { label: "Stopped", spoken: "stopped", icon: Square, mark: "muted", text: "muted", count: "muted", active: false, urgency: 6 },
-  done: { label: "Done", spoken: "done", icon: Check, mark: "up", text: "muted", count: "muted", active: false, urgency: 7 },
+  queued: { label: "Queued", spoken: "queued, not started", icon: icon.queued, mark: "muted", text: "muted", count: "muted", active: true, urgency: 5 },
+  stopped: { label: "Stopped", spoken: "stopped", icon: icon.stop, mark: "muted", text: "muted", count: "muted", active: false, urgency: 6 },
+  done: { label: "Done", spoken: "done", icon: icon.check, mark: "up", text: "muted", count: "muted", active: false, urgency: 7 },
 };
 
 /** Still going: its elapsed time counts and its group says so. */
@@ -88,13 +88,13 @@ export const tally = (statuses: readonly AgentStatus[]) => tallyParts(statuses).
 /** A machine's picture and its OS's name, by the OS it reported (nsh's `platform.os` names). Every OS gets the same kind
  * of mark, the form of the machine (a desktop, a handheld), never one OS's logo beside another's generic box. */
 const oses: Record<string, { icon: string; name: string }> = {
-  macos: { icon: Monitor, name: "macOS" },
-  windows: { icon: Monitor, name: "Windows" },
-  linux: { icon: Monitor, name: "Linux" },
-  ios: { icon: Smartphone, name: "iOS" },
-  android: { icon: Smartphone, name: "Android" },
+  macos: { icon: icon.desktop, name: "macOS" },
+  windows: { icon: icon.desktop, name: "Windows" },
+  linux: { icon: icon.desktop, name: "Linux" },
+  ios: { icon: icon.phone, name: "iOS" },
+  android: { icon: icon.phone, name: "Android" },
 };
-export const machineMark = (os?: string): { icon: string; name?: string } => (os && oses[os]) || { icon: Server, name: os };
+export const machineMark = (os?: string): { icon: string; name?: string } => (os && oses[os]) || { icon: icon.server, name: os };
 
 /** One agent as every view shows it. `children` are the agents it started; `below` the statuses of all its descendants. */
 export type AgentNode = {

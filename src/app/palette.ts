@@ -1,13 +1,13 @@
 import { selectRun } from "../composer/selection";
 // The command palette's state: open or not, its query, and the list it shows (the root, the commands alone, or a choice).
 import { signal } from "nsh";
-import { Cpu, ShieldAlert, ShieldCheck } from "nsh-icon-lucide";
 import { agentIds, agents } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
 import { permissionModesIn } from "../harness/access";
 import { queries } from "../host/queries";
 import type { SessionState } from "../sidebar/model";
 import { shownSession } from "./nav";
+import * as icon from "../ui/icon";
 
 /** A row of the palette: a command, a session, a workspace, a choice. */
 export type Entry = {
@@ -76,8 +76,8 @@ export async function chooseModel() {
   show({ title: "Model", placeholder: `Model for “${session.title}”`, entries: models });
   const listed = await queries.models.load(host, session.agent).catch(() => []);
   models.set([
-    { id: "model\n", title: "Default", detail: group, icon: Cpu, group, run: () => selectRun(host, session.id, session.agent, null) },
-    ...listed.map((model) => ({ id: `model\n${model.id}`, title: model.label, detail: model.description, icon: Cpu, group, keywords: [model.id], run: () => selectRun(host, session.id, session.agent, model.id) })),
+    { id: "model\n", title: "Default", detail: group, icon: icon.model, group, run: () => selectRun(host, session.id, session.agent, null) },
+    ...listed.map((model) => ({ id: `model\n${model.id}`, title: model.label, detail: model.description, icon: icon.model, group, keywords: [model.id], run: () => selectRun(host, session.id, session.agent, model.id) })),
   ]);
 }
 
@@ -94,7 +94,7 @@ export function chooseMode() {
         id: `mode\n${mode.id}`,
         title: mode.label,
         detail: [session.permissionMode === mode.id ? "Current" : undefined, mode.description].filter(Boolean).join(" · "),
-        icon: mode.icon ?? (mode.dangerous ? ShieldAlert : ShieldCheck),
+        icon: mode.icon ?? (mode.dangerous ? icon.permissionRisky : icon.permissionAuto),
         danger: mode.dangerous,
         group: agents[session.agent].label,
         keywords: [mode.id],

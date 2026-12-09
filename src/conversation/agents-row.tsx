@@ -19,7 +19,6 @@
 import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { isToolUIPart } from "ai";
-import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
 import type { QuestionState } from "../harness/question";
@@ -38,6 +37,7 @@ import { agentsOf, elapsed, ticking, tookOf } from "./runs";
 import { ToolScope, useChatLease } from "./scope";
 import { ToolRow } from "./tool-row";
 import { compact as tokens, dollars } from "./usage";
+import * as icon from "../ui/icon";
 
 /** The deepest level a card indents to; below it a card keeps that indent and names its level. */
 export const indentLevels = 3;
@@ -73,7 +73,7 @@ function usageOf(node: AgentNode) {
 
 /** Overlapping marks of who runs the agents: one per harness or machine, three at most and a count of the rest. Silent to a screen reader: the row's name says it. */
 function Avatars(props: { agents: readonly AgentNode[] }) {
-  const unique = () => [...new Set(props.agents.map((agent) => (agent.machine ? machineMark(agent.machine.os).icon : agent.harness ? harnessIcon(agent.harness) : Bot)))];
+  const unique = () => [...new Set(props.agents.map((agent) => (agent.machine ? machineMark(agent.machine.os).icon : agent.harness ? harnessIcon(agent.harness) : icon.agent)))];
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" class="shrink-0 flex-row items-center">
       <Each of={unique().slice(0, 3)} key={(icon) => icon}>
@@ -195,7 +195,7 @@ function AgentCard(props: { node: AgentNode; onOpen: (node: AgentNode) => void }
             onPress={() => choices.choose(key(), !open())}
             class={`${row} min-w-(--row) items-center justify-center rounded-(--radius-control) ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
           >
-            <Glyph icon={open() ? ChevronDown : ChevronRight} role="mark" class="text-muted-foreground" />
+            <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="mark" class="text-muted-foreground" />
           </Pressable>
         </If>
       </View>
@@ -305,7 +305,7 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
               <Avatars agents={everyone()} />
               <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{groupTitle(titles())}</Text>
               {summary(narrow.hide)}
-              <Glyph icon={open() ? ChevronDown : ChevronRight} role="mark" class="shrink-0 text-muted-foreground" />
+              <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="mark" class="shrink-0 text-muted-foreground" />
             </View>
             {summary(`ps-7 ${narrow.show}`)}
           </Pressable>

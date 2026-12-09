@@ -2,7 +2,6 @@
 // open it as a panel (src/panels/plan.tsx); phones expand in place since a sheet would cover the conversation.
 import { signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
-import { ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, ListTodo, PanelRight, X } from "nsh-icon-lucide";
 import type { Host } from "../host";
 import { type AgentMessage, type AgentPart, parentOf } from "../host/messages";
 import { openPanel } from "../panels";
@@ -14,6 +13,7 @@ import { cells } from "../lib/traits";
 import { stacked } from "../ui/space";
 import { focusRing, press } from "../ui/states";
 import { IconButton } from "../ui/button";
+import * as icon from "../ui/icon";
 
 type TodoStatus = "pending" | "in_progress" | "completed";
 export type Todo = { text: string; status: TodoStatus };
@@ -64,7 +64,7 @@ export const summaryOf = (todos: Todo[]) => {
   return `${done} of ${total} · ${current?.text ?? "Done"}`;
 };
 
-const marks: Record<TodoStatus, string> = { pending: Circle, in_progress: CircleDot, completed: CircleCheck };
+const marks: Record<TodoStatus, string> = { pending: icon.pending, in_progress: icon.inProgress, completed: icon.done };
 const said: Record<TodoStatus, string> = { pending: "To do", in_progress: "In progress", completed: "Done" };
 /** Each status's mark and words: the step under way stands out, the done ones step back. */
 const ink: Record<TodoStatus, { mark: string; text: string }> = {
@@ -125,17 +125,17 @@ export function TodoCard(props: { host: Host; session: string }) {
               accessibilityState={{ expanded: open() }}
               class={`${small} min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-3 ${press.fill()} ${focusRing}`}
             >
-              <Icon icon={ListTodo} size={iconSize.inline} class="text-muted-foreground" />
+              <Icon icon={icon.plan} size={iconSize.inline} class="text-muted-foreground" />
               <Text class="text-xs font-medium text-foreground tabular-nums">
                 {progressOf(shown().todos).done} of {shown().todos.length}
               </Text>
               <Text class="line-clamp-1 shrink text-xs text-muted-foreground">{progressOf(shown().todos).current?.text ?? "Done"}</Text>
-              <Glyph icon={open() ? ChevronUp : ChevronDown} role="mark" class="ml-auto text-faint" />
+              <Glyph icon={open() ? icon.chevronUp : icon.chevronDown} role="mark" class="ml-auto text-faint" />
             </Pressable>
             <If when={!stacked() && !cells}>
-              <IconButton kind="chip" icon={PanelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
+              <IconButton kind="chip" icon={icon.panelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
             </If>
-            <IconButton kind="chip" icon={X} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />
+            <IconButton kind="chip" icon={icon.close} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />
           </View>
         </Collapsible>
       )}

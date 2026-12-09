@@ -6,7 +6,6 @@ import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef }
 import { NavPage } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "../ui/glyph";
-import { ArrowLeft, Bot, ChartNoAxesColumn, Info, Keyboard, MonitorSmartphone, Palette, Settings2 } from "nsh-icon-lucide";
 import type { JSX } from "nsh/jsx-runtime";
 import { closeSettings, openSettings, pages, type SettingsSection, settingsSection } from "../app/nav";
 import { agentIds, agents } from "../host";
@@ -29,13 +28,14 @@ import { compact as tokens } from "../lib/tokens";
 import { setStaleCache, staleCache, staleTokenChoices } from "../theme/preferences";
 import { About, Devices, Shortcuts } from "./system";
 import { Usage } from "./usage";
+import * as icon from "../ui/icon";
 
 type Page = { id: SettingsSection; label: string; icon: string; about: string; body: () => JSX.Element };
 
-const general: Page = { id: "general", label: "General", icon: Settings2, about: "What new sessions start with, and how Koi behaves on this device.", body: General };
-const appearance: Page = { id: "appearance", label: "Appearance", icon: Palette, about: "How Koi looks on this device.", body: Appearance };
-const keyboard: Page = { id: "keyboard", label: "Keyboard", icon: Keyboard, about: "Koi's shortcuts, as this keyboard writes them.", body: Shortcuts };
-const harnesses: Page = { id: "harnesses", label: "Harnesses", icon: Bot, about: "", body: () => null };
+const general: Page = { id: "general", label: "General", icon: icon.options, about: "What new sessions start with, and how Koi behaves on this device.", body: General };
+const appearance: Page = { id: "appearance", label: "Appearance", icon: icon.appearance, about: "How Koi looks on this device.", body: Appearance };
+const keyboard: Page = { id: "keyboard", label: "Keyboard", icon: icon.keyboard, about: "Koi's shortcuts, as this keyboard writes them.", body: Shortcuts };
+const harnesses: Page = { id: "harnesses", label: "Harnesses", icon: icon.agent, about: "", body: () => null };
 const harnessPages: Page[] = agentIds.map((agent) => ({
   id: agent,
   label: agents[agent].label,
@@ -44,9 +44,9 @@ const harnessPages: Page[] = agentIds.map((agent) => ({
   body: () => <HarnessSettings agent={agent} />,
 }));
 const system: Page[] = [
-  { id: "usage", label: "Usage", icon: ChartNoAxesColumn, about: "", body: () => <Usage /> },
-  { id: "devices", label: "Devices", icon: MonitorSmartphone, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
-  { id: "about", label: "About", icon: Info, about: "", body: About },
+  { id: "usage", label: "Usage", icon: icon.usage, about: "", body: () => <Usage /> },
+  { id: "devices", label: "Devices", icon: icon.devices, about: "Drive this machine's agents from a phone or another computer.", body: Devices },
+  { id: "about", label: "About", icon: icon.info, about: "", body: About },
 ];
 
 /** The pages in their groups, titled; Keyboard while a hardware keyboard types. */
@@ -202,7 +202,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
                     {(page) => (
                       <View tooltip={iconsOnly() ? <Tip label={page().label} /> : undefined}>
                         <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={selectedPage() === page().id} onPress={() => props.onOpen(page().id)} accessibilityLabel={page().label}>
-                          <Icon icon={page().icon} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
+                          <Icon icon={page().icon} selected={selectedPage() === page().id} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
                           <If when={!iconsOnly()}>
                             <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
                           </If>
@@ -235,7 +235,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
               </View>
             </If>
             <If when={!compact() && isAgent(props.section)}>
-              <Button variant="ghost" icon={ArrowLeft} label="All harnesses" accessibilityLabel="All harnesses" class="self-start" onPress={() => props.onOpen("harnesses")} />
+              <Button variant="ghost" icon={icon.arrowLeft} label="All harnesses" accessibilityLabel="All harnesses" class="self-start" onPress={() => props.onOpen("harnesses")} />
             </If>
             {body(props.section, props.onOpen)}
           </View>

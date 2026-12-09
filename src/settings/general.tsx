@@ -4,7 +4,6 @@ import { parseJson } from "../lib/json";
 import { messageOf } from "../lib/errors";
 import { keymap, signal, Text, View } from "nsh";
 import { Slider } from "nsh/base";
-import { RotateCw } from "nsh-icon-lucide";
 import { type Agent, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
 import { queries } from "../host/queries";
@@ -17,6 +16,7 @@ import { tiny } from "../ui/scale";
 import { SegmentedRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
 import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey, setSounds, sounds } from "../theme/preferences";
 import { catalogOf, defaultModelOf } from "../composer/models";
+import * as icon from "../ui/icon";
 
 const needsDesktop = "Agents run on a desktop; connect to one under Devices.";
 
@@ -84,7 +84,7 @@ function MachineDefaults(props: { host: Host }) {
         label="Agent"
         searchLabel={agentIds.length > 8 ? "Search harnesses" : undefined}
         options={[
-          { id: "last", label: `Last used (${current().label})`, icon: RotateCw },
+          { id: "last", label: `Last used (${current().label})`, icon: icon.refresh },
           ...agentIds.map((agent) => ({ id: agent, label: agents[agent].label, icon: harnessIcon(agent) })),
         ]}
         value={choice()}
@@ -134,7 +134,7 @@ function HarnessOnMachine(props: { agent: Agent; host: Host }) {
   };
   return (
     <>
-      <Section title="Status" action={<Button variant="ghost" icon={RotateCw} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={refresh} />}>
+      <Section title="Status" action={<Button variant="ghost" icon={icon.refresh} label="Check again" accessibilityLabel={`Check ${agents[props.agent].label} again`} onPress={refresh} />}>
         <AgentHealth host={props.host} agent={props.agent} />
       </Section>
       <Section title="New sessions" detail="Defaults for workspaces that haven’t used this harness.">

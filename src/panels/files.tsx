@@ -2,7 +2,6 @@ import { Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { FileText, Folder, FolderOpen, FolderTree, RotateCw, Search, TriangleAlert } from "nsh-icon-lucide";
 import { busy as turnBusy, type FileEntry, type FileMatch } from "../host";
 import { revealExternally } from "../app/links";
 import { Button, IconButton } from "../ui/button";
@@ -18,6 +17,7 @@ import { showsWait, waitPhase } from "../ui/feedback";
 import { coarse } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
 import { hover } from "../ui/states";
+import * as icon from "../ui/icon";
 
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };
 const matchLimit = 200;
@@ -147,7 +147,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             else={<Text class="line-clamp-1 flex-1 pl-5 text-xs text-muted-foreground">{entry.label}</Text>}
           >
             <Icon
-              icon={row.folder ? (expanded().includes(entry.id) ? FolderOpen : Folder) : FileText}
+              icon={row.folder ? (expanded().includes(entry.id) ? icon.folderOpen : icon.folder) : icon.file}
               size={iconSize.inline}
               class={row.folder ? "text-muted-foreground" : "text-faint"}
             />
@@ -176,7 +176,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
   return (
     <View accessibilityLabel="Files panel" class="flex-1 bg-background">
       <View class="flex-row items-center gap-1 border-b-(length:--hairline) border-border p-1">
-        <BarField icon={Search}>
+        <BarField icon={icon.search}>
           <Input
             value={query()}
             onChange={({ value }) => query.set(value)}
@@ -189,7 +189,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
           />
         </BarField>
         {/* Listing again shows in Refresh's own place, at its size, so nothing in the bar moves. */}
-        <If when={showsWait(refreshPhase())} else={<IconButton icon={RotateCw} label="Refresh" kind="chip" onPress={() => void refresh()} />}>
+        <If when={showsWait(refreshPhase())} else={<IconButton icon={icon.refresh} label="Refresh" kind="chip" onPress={() => void refresh()} />}>
           <View class={`${tiny} items-center justify-center`}>
             <Spinner label="Listing again" />
           </View>
@@ -200,7 +200,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
         else={
           <If when={rootFailure()} else={<Waiting phase={phase()} title="Listing files…" slow={`Still listing on ${props.host.name}…`} onRetry={() => void refresh()} />}>
             {(failure) => (
-              <Empty icon={TriangleAlert} title="Couldn't list the files" detail={failure()}>
+              <Empty icon={icon.warning} title="Couldn't list the files" detail={failure()}>
                 <Button label="Try again" onPress={() => void refresh()} />
               </Empty>
             )}
@@ -236,7 +236,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             renderItem={renderItem}
             empty={
               <Empty
-                icon={matches() ? Search : FileText}
+                icon={matches() ? icon.search : icon.file}
                 title={matches() ? `No files match ${query().trim()}` : "No files"}
                 detail={searchFailure() && `Couldn't search files: ${searchFailure()}`}
               />
@@ -251,7 +251,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
 export const filesPanel = definePanel<FilesData>({
   kind: "files",
   name: "Files",
-  icon: FolderTree,
+  icon: icon.fileTree,
   data: z.object({ kind: z.literal("files") }),
   Content: FilesPanel,
   tile: { hint: () => "The workspace's files, as a tree", panel: () => ({ kind: "files" }) },
