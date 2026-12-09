@@ -185,6 +185,12 @@ export type HarnessContext = {
    * does not say (the cache's life is unknown for it): the host then suggests nothing.
    */
   promptCache?(finish: JSONObject): { ttlMs: number; tokens: number } | undefined;
+  /**
+   * Reads how much of the model's context window the conversation fills after a finished reply (its `harnessMetadata`
+   * for this harness): the tokens its last request to the model held (`tokens`) and the window's size where the agent
+   * says it (`window`). None when that reply does not say.
+   */
+  window?(finish: JSONObject): { tokens: number; window?: number } | undefined;
 };
 
 /** A `HarnessV1` that also lists models, permission modes and commands, and reports its CLI's health. */

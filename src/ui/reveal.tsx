@@ -9,7 +9,7 @@
 //   the bottom sheet, with its grabber and the whole width; otherwise an anchored popover. Decided as it opens.
 // Hover is never the only way: there is no hover-only information. Its content is made each time it opens and is the
 // same in both forms, in the popover material's ink (`Surface`), so it reads in every scheme and palette.
-import { computed, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import { HoverCard } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { hover as hovers } from "../lib/input";
@@ -41,11 +41,11 @@ export function Reveal(props: {
   const open = signal(false);
   const form = computed<"sheet" | "card" | undefined>((was) => (open() ? (was ?? (sheeted() ? "sheet" : "card")) : undefined));
   const side = signal<PopupSide>(props.placement ?? "bottom");
-  const body = () => (
-    <View class="gap-2 p-3">
+  const content = () => (
+    <>
       <If when={props.title}>{(title) => <Text role="header" class={`${type.body} font-semibold text-popover-foreground`}>{title()}</Text>}</If>
       {props.children()}
-    </View>
+    </>
   );
   return (
     <>
@@ -77,11 +77,12 @@ export function Reveal(props: {
         }
       >
         <Surface kind="popover" accessibilityLabel={`${props.label} details`} class="max-h-full shrink overflow-hidden rounded-(--radius)">
-          {body()}
+          {/* Taller details than the room beside the trigger (a session's, in a short window) scroll inside the card. */}
+          <Scroll class="shrink" contentClass="gap-2 p-3">{content()}</Scroll>
         </Surface>
       </HoverCard>
       <BottomSheet open={form() === "sheet"} onOpenChange={open.set} accessibilityLabel={`${props.label} details`}>
-        <View class="pb-4">{body()}</View>
+        <Scroll class="shrink" contentClass="gap-2 p-3 pb-4">{content()}</Scroll>
       </BottomSheet>
     </>
   );

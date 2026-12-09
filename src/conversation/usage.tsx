@@ -1,20 +1,30 @@
-import { Scroll, Text, View } from "nsh";
+// Usage as Koi shows it: one short line under a reply, and behind it (and behind a session's title, its ⋯ menu and
+// Settings → Usage) the same pictures (`ui/usage-charts.tsx`): the headline figures, the token mix, the context's ring
+// and each model's share. This module turns what harnesses and the store report into those pictures' data.
+import { Scroll, Text, untracked, View } from "nsh";
 import type { Host } from "../host";
 import type { AgentMessage, AgentMetadata } from "../host/messages";
+import type { UsageModel, UsageReport, UsageTotals } from "../host/session-store";
 import { agents, isAgent } from "../host/agents";
+import { type ContextUse, contextOf } from "../host/context";
 import { queries } from "../host/queries";
 import { efforts } from "../harness/settings";
 import { messageOf } from "../lib/errors";
 import { Button } from "../ui/button";
+import { sheeted } from "../ui/actions";
 import { Dialog } from "../ui/dialog";
+import { BottomSheet } from "../ui/sheet";
 import { Reveal } from "../ui/reveal";
-import { compact } from "../lib/tokens";
+import { type } from "../ui/type";
+import { compact, ContextGauge, exact, type Figure, Figures, type Mix, mixOf, type Share, Shares, TokenMix } from "../ui/usage-charts";
 import { elapsed } from "./runs";
 
 export { compact };
 
 /** "$0.08", "$1.20", "<$0.01". */
 export const dollars = (usd: number) => (usd > 0 && usd < 0.005 ? "<$0.01" : `$${usd.toFixed(2)}`);
+/** "$0.0842": a cost as the harness reported it, for a screen reader and a delegated run's detail. */
+const fullDollars = (usd: number) => `$${usd.toFixed(4)}`;
 
 export type ModelName = (id: string, harness?: string) => string;
 
@@ -41,25 +51,47 @@ export function delegatedUsage(messages: readonly AgentMessage[]): DelegatedUsag
   return [...byMachine.values()];
 }
 
-/** "3.1k tokens on Studio" (its cost, where it reported no tokens), and the same in full for the breakdown. */
-function delegatedLines({ machineName, totalTokens, costUsd }: DelegatedUsage) {
-  const full = [totalTokens === undefined ? "" : `${totalTokens.toLocaleString("en-US")} tokens`, costUsd === undefined ? "" : `$${costUsd.toFixed(4)}`];
-  return {
-    line: `${totalTokens === undefined ? dollars(costUsd ?? 0) : `${compact(totalTokens)} tokens`} on ${machineName}`,
-    detail: `Delegated to ${machineName}: ${full.filter(Boolean).join(", ")}, counted there`,
-  };
+/** "12.4k tokens · $0.08", or whichever of the two is known. */
+const amountOf = (tokens?: number, costUsd?: number) =>
+  [tokens === undefined ? "" : `${compact(tokens)} tokens`, costUsd === undefined ? "" : dollars(costUsd)].filter(Boolean).join(" · ");
+
+/** The headline figures of a count: its tokens and cost, where known. */
+function figuresOf(tokens?: number, costUsd?: number): Figure[] {
+  return [
+    ...(tokens === undefined ? [] : [{ label: "Tokens", value: compact(tokens), words: exact(tokens) }]),
+    ...(costUsd === undefined ? [] : [{ label: "Cost", value: dollars(costUsd), words: fullDollars(costUsd) }]),
+  ];
 }
 
-/** The finished run's model and any usage the harness reported, then, beside it, what its delegated runs used on their
- * machines (`delegatedUsage`). */
+/** A turn's usage as its details show it. */
+export type TurnDetails = {
+  figures: Figure[];
+  mix?: Mix;
+  context?: ContextUse;
+  /** Which harness and model answered, and how hard it reasoned: "Claude Code · Opus 4.5 · High effort". */
+  facts: string[];
+  delegated: { machineName: string; amount: string; words: string }[];
+};
+
+/** The finished run's usage, its line and its details, then, beside its own, what its delegated runs used on their
+ * machines (`delegatedUsage`); none where neither said anything. */
 export function usageOf(metadata: AgentMetadata | undefined, modelName: ModelName = (id) => id, delegated: readonly DelegatedUsage[] = []) {
   const own = ownUsage(metadata, modelName);
   if (!own && !delegated.length) return undefined;
-  const away = delegated.map(delegatedLines);
-  return {
-    line: [own?.line ?? "", ...away.map(({ line }) => line)].filter(Boolean).join(" · "),
-    breakdown: [...(own?.breakdown ?? []), ...away.map(({ detail }) => detail)],
+  const away = delegated.map(({ machineName, totalTokens, costUsd }) => ({
+    machineName,
+    line: `${totalTokens === undefined ? dollars(costUsd ?? 0) : `${compact(totalTokens)} tokens`} on ${machineName}`,
+    amount: amountOf(totalTokens, costUsd),
+    words: [totalTokens === undefined ? "" : `${exact(totalTokens)} tokens`, costUsd === undefined ? "" : fullDollars(costUsd)].filter(Boolean).join(", "),
+  }));
+  const details: TurnDetails = {
+    figures: own?.figures ?? [],
+    mix: own?.mix,
+    context: own?.context,
+    facts: own?.facts ?? [],
+    delegated: away.map(({ machineName, amount, words }) => ({ machineName, amount, words })),
   };
+  return { line: [own?.line ?? "", ...away.map(({ line }) => line)].filter(Boolean).join(" · "), details };
 }
 
 /** The turn's own model and the usage its harness reported. */
@@ -69,7 +101,8 @@ function ownUsage(metadata: AgentMetadata | undefined, modelName: ModelName) {
   const reported = usage?.inputTokens !== undefined || usage?.outputTokens !== undefined;
   const tokens = usage?.totalTokens ?? (reported ? (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0) : undefined);
   if (tokens === undefined && costUsd === undefined && !harness) return undefined;
-  const harnessLabel = harness && isAgent(harness) ? agents[harness].label : harness;
+  const agent = harness && isAgent(harness) ? harness : undefined;
+  const harnessLabel = agent ? agents[agent].label : harness;
   const seconds = durationMs === undefined ? undefined : Math.round(durationMs / 1000);
   const line = [
     tokens === undefined ? "" : `${compact(tokens)} tokens`,
@@ -77,71 +110,172 @@ function ownUsage(metadata: AgentMetadata | undefined, modelName: ModelName) {
     model ? modelName(model, harness) : harnessLabel,
     seconds === undefined ? "" : elapsed(seconds),
   ].filter(Boolean);
-  const count = (label: string, n: number | undefined) => (n ? [`${label}: ${n.toLocaleString("en-US")}`] : []);
-  const breakdown = [
-    ...count("Input tokens", usage?.inputTokens),
-    ...count("Read from cache", usage?.inputTokenDetails?.cacheReadTokens),
-    ...count("Written to cache", usage?.inputTokenDetails?.cacheWriteTokens),
-    ...count("Output tokens", usage?.outputTokens),
-    ...count("Reasoning", usage?.outputTokenDetails?.reasoningTokens),
-    ...(costUsd === undefined ? [] : [`Estimated cost: $${costUsd.toFixed(4)}`]),
-    ...(harnessLabel ? [`Harness: ${harnessLabel}`] : []),
-    ...(model ? [`Model: ${model}`] : []),
-    ...(requestedModel && reportedModel && requestedModel !== reportedModel ? [`Requested model: ${requestedModel}`] : []),
-    ...(effort ? [`Reasoning effort: ${efforts.find(({ id }) => id === effort)?.label ?? effort}`] : []),
-    ...(seconds === undefined ? [] : [`Took ${elapsed(seconds)}`]),
-  ];
-  return { line: line.join(" · "), breakdown };
+  const effortLabel = effort && (efforts.find(({ id }) => id === effort)?.label ?? effort);
+  return {
+    line: line.join(" · "),
+    figures: [...figuresOf(tokens, costUsd), ...(seconds === undefined ? [] : [{ label: "Took", value: elapsed(seconds) }])],
+    mix: usage && mixOf({
+      totalTokens: tokens,
+      inputTokens: usage.inputTokens,
+      noCacheTokens: usage.inputTokenDetails?.noCacheTokens,
+      cacheReadTokens: usage.inputTokenDetails?.cacheReadTokens,
+      cacheWriteTokens: usage.inputTokenDetails?.cacheWriteTokens,
+      outputTokens: usage.outputTokens,
+      reasoningTokens: usage.outputTokenDetails?.reasoningTokens,
+    }),
+    context: agent && contextOf(agents[agent].harness, metadata),
+    facts: [
+      [harnessLabel, model ? modelName(model, harness) : "", effortLabel ? `${effortLabel} effort` : ""].filter(Boolean).join(" · "),
+      requestedModel && reportedModel && requestedModel !== reportedModel ? `Asked for ${modelName(requestedModel, harness)}` : "",
+    ].filter(Boolean),
+  };
+}
+
+/** A hairline between the parts of a usage card, which the first part has none of. */
+const part = "border-t-(length:--hairline) border-line pt-3 first:border-t-0 first:pt-0";
+
+/** A turn's details: its figures, its mix, its context, who answered, and what it delegated. */
+export function TurnCard(props: { details: TurnDetails }) {
+  return (
+    <View class="gap-3">
+      <If when={props.details.figures.length || props.details.mix}>
+        <View class={`${part} gap-3`}>
+          <If when={props.details.figures.length}><Figures figures={props.details.figures} /></If>
+          <If when={props.details.mix}>{(mix) => <TokenMix mix={mix()} />}</If>
+        </View>
+      </If>
+      <If when={props.details.context || props.details.facts.length}>
+        <View class={`${part} gap-2`}>
+          <If when={props.details.context}>{(context) => <ContextGauge tokens={context().tokens} window={context().window} />}</If>
+          <Each of={props.details.facts} key="index">{(fact) => <Text class={`${type.meta} text-muted-foreground`}>{fact()}</Text>}</Each>
+        </View>
+      </If>
+      <If when={props.details.delegated.length}>
+        <View class={`${part} gap-1`}>
+          <Text class={`${type.meta} font-medium text-foreground`}>Delegated, counted on each machine</Text>
+          <Each of={props.details.delegated} key={(run) => run.machineName}>
+            {(run) => (
+              <View accessibilityLabel={`${run().machineName}: ${run().words}`} class="flex-row items-baseline gap-3">
+                <Text class={`min-w-0 flex-1 line-clamp-1 ${type.meta} text-foreground`}>{run().machineName}</Text>
+                <Text class={`${type.meta} text-muted-foreground tabular-nums`}>{run().amount}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+    </View>
+  );
 }
 
 export function TurnUsage(props: { metadata?: AgentMetadata; modelName?: ModelName; delegated?: readonly DelegatedUsage[] }) {
   return (
     <If when={usageOf(props.metadata, props.modelName, props.delegated)}>
       {(usage) => (
-        <Reveal label={`Usage: ${usage().line}`} title="Turn usage" placement="top" trigger={<Text class="text-xs text-muted-foreground tabular-nums">{usage().line}</Text>}>
-          {() => <Each of={usage().breakdown} key="index">{(line) => <Text class="text-sm text-popover-foreground tabular-nums">{line()}</Text>}</Each>}
+        <Reveal label={`Usage: ${usage().line}`} title="Turn usage" placement="top" width="w-80" trigger={<Text class="text-xs text-muted-foreground tabular-nums">{usage().line}</Text>}>
+          {() => <TurnCard details={usage().details} />}
         </Reveal>
       )}
     </If>
   );
 }
 
-type Counts = NonNullable<Awaited<ReturnType<NonNullable<Host["usage"]>>>>["total"];
+/** A model's name and the harness that ran it, as a row names them. */
+const modelLabel = (entry: Pick<UsageModel, "model" | "harness">) => entry.model ?? (entry.harness && isAgent(entry.harness) ? agents[entry.harness].label : entry.harness) ?? "Unknown model";
+const harnessLabel = (id?: string) => (id && isAgent(id) ? agents[id].label : id);
 
-export function UsageCounts(props: { counts: Counts }) {
-  const rows = () => [
-    { label: "Total tokens", count: props.counts.totalTokens },
-    { label: "Input", count: props.counts.inputTokens },
-    { label: "Output", count: props.counts.outputTokens },
-    { label: "Read from cache", count: props.counts.cacheReadTokens },
-    { label: "Written to cache", count: props.counts.cacheWriteTokens },
-    { label: "Reasoning", count: props.counts.reasoningTokens },
-  ].filter(({ count }) => count !== null && count !== undefined);
+/** The figures of a session's or a range's totals: tokens, cost and how many replies reported them. */
+export const totalsFigures = (counts: UsageTotals): Figure[] => [
+  ...figuresOf(counts.totalTokens, counts.costUsd),
+  { label: counts.messages === 1 ? "Reply" : "Replies", value: exact(counts.messages) },
+];
+
+/** The token mix of a session's or a range's totals. */
+export const totalsMix = (counts: UsageTotals) => mixOf(counts);
+
+/** Each model's share of the tokens (of the cost where no model counted tokens), its amount in words. `detail` adds to
+ * the harness's name (Settings: the machine). */
+export function modelShares(models: readonly (UsageModel & { detail?: string })[]): Share[] {
+  const byTokens = models.some((entry) => entry.totalTokens !== undefined);
+  return models.map((entry) => ({
+    key: JSON.stringify([entry.harness, entry.model, entry.detail]),
+    label: modelLabel(entry),
+    detail: [entry.model ? harnessLabel(entry.harness) : undefined, entry.detail].filter(Boolean).join(" on ") || undefined,
+    value: (byTokens ? entry.totalTokens : entry.costUsd) ?? 0,
+    amount: amountOf(entry.totalTokens, entry.costUsd) || `${entry.messages} replies`,
+  }));
+}
+
+/** What a share of `models` measures, for a screen reader. */
+export const sharesUnit = (models: readonly UsageModel[]) => (models.some((entry) => entry.totalTokens !== undefined) ? "of the tokens" : "of the cost");
+
+/** A session's usage: its figures and mix, how full its context is, and, where several models answered, each one's share. */
+export function SessionUsage(props: { report: UsageReport; context?: ContextUse }) {
+  const one = () => (props.report.models.length === 1 ? props.report.models[0] : undefined);
   return (
-    <View class="gap-1">
-      <Each of={rows()} key={(row) => row.label}>{(row) => <View class="flex-row justify-between gap-3"><Text class="text-sm text-muted-foreground">{row().label}</Text><Text class="text-sm text-foreground tabular-nums">{row().count?.toLocaleString()}</Text></View>}</Each>
-      <If when={props.counts.costUsd != null}><View class="flex-row justify-between gap-3"><Text class="text-sm text-muted-foreground">Reported cost</Text><Text class="text-sm text-foreground tabular-nums">{dollars(props.counts.costUsd ?? 0)}</Text></View></If>
+    <View class="gap-3">
+      <View class={`${part} gap-3`}>
+        <Figures figures={totalsFigures(props.report.total)} />
+        <If when={totalsMix(props.report.total)}>{(mix) => <TokenMix mix={mix()} />}</If>
+      </View>
+      <If when={props.context}>
+        {(context) => <View class={part}><ContextGauge tokens={context().tokens} window={context().window} /></View>}
+      </If>
+      <If when={one()}>
+        {(model) => <View class={part}><Text class={`${type.meta} text-muted-foreground`}>{[`All on ${modelLabel(model())}`, model().model ? harnessLabel(model().harness) : undefined].filter(Boolean).join(" · ")}</Text></View>}
+      </If>
+      <If when={props.report.models.length > 1}>
+        <View class={`${part} gap-1`}>
+          <Text class={`${type.meta} font-medium text-foreground`}>By model</Text>
+          <Shares rows={modelShares(props.report.models)} unit={sharesUnit(props.report.models)} />
+        </View>
+      </If>
+      <If when={props.report.modelsTruncated}><Text class={`${type.meta} text-muted-foreground`}>The totals include more models.</Text></If>
     </View>
   );
 }
 
-export function SessionUsageDialog(props: { host: Host; session: string; onClose(): void }) {
-  const usage = queries.usage(() => [props.host, props.session]);
+/** A session's usage as `host` reports it, with its loading, failing and empty states. */
+export function SessionUsageOf(props: { host: Host; session: string }) {
+  const usage = queries.usage(() => (props.host.usage ? [props.host, props.session] : undefined));
+  const context = () => props.host.sessions().find((info) => info.id === props.session)?.context;
   return (
-    <Dialog open onClose={props.onClose} accessibilityLabel="Session usage">
-      <Text class="text-base font-semibold text-foreground">Session usage</Text>
-      {/* It gives way in a short window (a phone on its side), so the title and Done stay in the room. */}
-      <Scroll class="max-h-80 shrink" contentClass="gap-3">
-        <If when={usage.error()}>{(error) => <Text class="text-sm text-destructive">{messageOf(error())}</Text>}</If>
-        <If when={usage.loading() && !usage()}><Text class="text-sm text-muted-foreground">Loading usage…</Text></If>
-        <If when={!usage.loading() && !usage.error() && !usage()?.total.messages}><Text class="text-sm text-muted-foreground">No usage reported for this session.</Text></If>
-        <If when={usage()?.total.messages ? usage() : undefined}>
-          {(report) => <>
-            <UsageCounts counts={report().total} />
-            <Each of={report().models} key="index">{(model) => <View class="gap-1 border-t-(length:--hairline) border-line pt-2"><Text class="text-sm font-medium text-foreground">{model().model ?? model().harness ?? "Unknown model"}</Text><UsageCounts counts={model()} /></View>}</Each>
-            <If when={report().modelsTruncated}><Text class="text-xs text-muted-foreground">The total includes additional models.</Text></If>
-          </>}
+    <>
+      <If when={usage.error()}>{(error) => <Text class={`${type.meta} text-destructive`}>{messageOf(error())}</Text>}</If>
+      <If when={usage.loading() && !usage()}><Text class={`${type.meta} text-muted-foreground`}>Loading usage…</Text></If>
+      <If when={usage()?.total.messages ? usage() : undefined} else={
+        <If when={!usage.loading() && !usage.error()}>
+          <View class="gap-3">
+            <If when={context()}>{(use) => <ContextGauge tokens={use().tokens} window={use().window} />}</If>
+            <If when={props.host.usage}><Text class={`${type.meta} text-muted-foreground`}>No usage reported yet.</Text></If>
+          </View>
         </If>
+      }>
+        {(report) => <SessionUsage report={report()} context={context()} />}
+      </If>
+    </>
+  );
+}
+
+/**
+ * A session's usage from its ⋯ menu: a dialog, or, for a finger in a compact room (`sheeted()`, as `Reveal` and the
+ * pickers decide), the bottom sheet, decided as it opens. Both scroll what the room cannot hold.
+ */
+export function SessionUsageDialog(props: { host: Host; session: string; onClose(): void }) {
+  const sheet = untracked(sheeted);
+  const title = <Text role="header" class={`${type.title} font-semibold text-foreground`}>Session usage</Text>;
+  return sheet ? (
+    <BottomSheet open onOpenChange={(open) => !open && props.onClose()} accessibilityLabel="Session usage">
+      <Scroll class="shrink" contentClass="gap-3 px-4 pt-1 pb-4">
+        {title}
+        <SessionUsageOf host={props.host} session={props.session} />
+      </Scroll>
+    </BottomSheet>
+  ) : (
+    <Dialog open onClose={props.onClose} accessibilityLabel="Session usage">
+      {title}
+      {/* It gives way in a short window (a phone on its side), so the title and Done stay in the room. */}
+      <Scroll class="max-h-96 shrink" contentClass="gap-3">
+        <SessionUsageOf host={props.host} session={props.session} />
       </Scroll>
       <Button label="Done" onPress={props.onClose} />
     </Dialog>

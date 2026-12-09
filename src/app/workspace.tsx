@@ -2,25 +2,18 @@
 // the draft of a new session; the welcome before there is any workspace.
 import { computed, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { HoverCard, Toolbar, ToolbarSeparator } from "nsh/base";
-import { Icon } from "../ui/glyph";
+import { Toolbar, ToolbarSeparator } from "nsh/base";
 import type { Host } from "../host";
-import type { SessionInfo } from "../host/sessions";
 import { hosts } from "./machines";
 import { Conversation } from "../conversation/conversation";
-import { SessionUsageDialog, UsageCounts } from "../conversation/usage";
-import { queries } from "../host/queries";
+import { SessionUsageDialog } from "../conversation/usage";
+import { SessionHover, SessionPreview } from "./session-details";
 import { PanelDock } from "../panels/dock";
 import { runSessionAction, sessionActions } from "../sidebar/actions";
-import { addWorkspace, draftId, draftTarget, isScratch, newSession, startScratch, stateLabels, stateOf, type SessionState, type Target, targetName } from "../sidebar/model";
-import { kindOf, kinds } from "../sidebar/machine";
+import { addWorkspace, draftId, draftTarget, newSession, startScratch, stateOf, type Target } from "../sidebar/model";
 import { StateMark } from "../sidebar/state-mark";
-import { Reveal } from "../ui/reveal";
-import { ago, fullTime } from "../ui/age";
 import { Button, IconButton } from "../ui/button";
 import { Menu, MenuTrigger } from "../ui/menu";
-import { iconSize } from "../ui/scale";
-import { type } from "../ui/type";
 import { gap, inactive, islands, paneClass, TitleBar } from "../ui/title-bar";
 import { hardwareKeyboard } from "../lib/input";
 import { Empty } from "../ui/empty";
@@ -43,78 +36,6 @@ function Leading() {
         <ToolbarSeparator class="h-(--icon-bar) w-px bg-line" />
       </Toolbar>
     </If>
-  );
-}
-
-function SessionDetails(props: { target: Target; title: string; id: string; state: SessionState; updated: number }) {
-  const usage = queries.usage(() => props.target.host.usage ? [props.target.host, props.id] : undefined);
-  const kind = () => kindOf(props.target.host);
-  const inputShare = () => {
-    const { inputTokens, outputTokens } = usage()?.total ?? {};
-    if (inputTokens === undefined || outputTokens === undefined || inputTokens + outputTokens <= 0) return;
-    return { percent: Math.round(100 * inputTokens / (inputTokens + outputTokens)) };
-  };
-  return (
-    <View accessibilityLabel="Session details" class="gap-2.5">
-      <Text class="text-sm font-semibold text-foreground">{props.title}</Text>
-      {/* What the row's mark and age only hint at (a hover's tooltip there): the state in words and the exact time. */}
-      <If when={props.state !== "idle" ? stateLabels[props.state] : undefined}>{(label) => <Text class="text-xs text-foreground">{label()}</Text>}</If>
-      <If when={ago(props.updated)}>
-        <Text class="text-xs text-muted-foreground">{`Updated ${fullTime(props.updated)}`}</Text>
-      </If>
-      <View class="flex-row items-start gap-2">
-        <Icon icon={props.target.scratch ? icon.scratch : icon.folder} size={iconSize.inline} class="text-muted-foreground" />
-        <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{props.target.scratch ? targetName(props.target) : props.target.path}</Text>
-      </View>
-      <View class="flex-row items-center gap-2">
-        <Icon icon={kinds[kind()].icon} size={iconSize.inline} class="text-muted-foreground" />
-        <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{kind() === "this" ? "This machine" : props.target.host.name}</Text>
-      </View>
-      <If when={usage()?.total.messages ? usage()?.total : undefined}>
-        {(counts) => (
-          <View class="gap-2 border-t-(length:--hairline) border-line pt-2">
-            <If when={inputShare()}>
-              {(share) => (
-                <View accessibilityLabel={`${share().percent}% input, ${100 - share().percent}% output`} class="h-1.5 overflow-hidden rounded-full bg-primary/25">
-                  <View class="h-full bg-primary" style={{ width: `${share().percent}%` }} />
-                </View>
-              )}
-            </If>
-            <UsageCounts counts={counts()} />
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
-const SessionDetailsOf = (props: { host: Host; session: SessionInfo; title: string }) => (
-  <SessionDetails
-    title={props.title}
-    id={props.session.id}
-    state={stateOf(props.host, props.session)}
-    updated={props.session.updated}
-    target={{ host: props.host, path: props.session.workspace, scratch: isScratch(props.host, props.session.workspace) }}
-  />
-);
-
-/** The session's facts behind its title: a press (or resting pointer) opens them, as on the usage line (`Reveal`). */
-function SessionPreview(props: { host: Host; session: SessionInfo; title: string; trigger: JSX.Element }) {
-  return (
-    <Reveal label={props.title} class="shrink" trigger={props.trigger}>
-      {() => <SessionDetailsOf host={props.host} session={props.session} title={props.title} />}
-    </Reveal>
-  );
-}
-
-/** The same facts for a pointer resting on the conversation's tab, where a press selects the tab and cannot also open them (nsh opens a hover card for a hovering pointer). */
-function SessionHover(props: { host: Host; id: string; title: string; trigger: JSX.Element }) {
-  return (
-    <HoverCard class="min-w-0 shrink" align="start" offset={6} popupClass="w-72 max-w-full rounded-(--radius) border-(length:--hairline) border-border bg-popover p-3 shadow-md" trigger={props.trigger}>
-      <If when={props.host.sessions().find((info) => info.id === props.id)}>
-        {(info) => <SessionDetailsOf host={props.host} session={info()} title={props.title} />}
-      </If>
-    </HoverCard>
   );
 }
 

@@ -9,7 +9,7 @@ import type { Defaults } from "./defaults";
 import type { Events } from "./events";
 import { type Attachment, attachmentParts, inlineImage, sessionAttachments } from "./attachments";
 import { type AgentChunk, type AgentMessage, holderOf } from "./messages";
-import { cacheOf, type PromptCache } from "./context";
+import { type ContextUse, finishedContext, type PromptCache } from "./context";
 import type { EndedRun } from "./chunks";
 import { permissionModesIn } from "../harness/access";
 import type { Subagent } from "../harness/subagent";
@@ -35,6 +35,8 @@ export type SessionInfo = {
   hasMessages?: boolean;
   /** When its provider stops caching the prompt, set by the last turn that said (`HarnessContext.promptCache`): none where unknown. */
   cache?: PromptCache;
+  /** How full its context is after the last turn that said (`HarnessContext.window`): none where unknown. */
+  context?: ContextUse;
   /** The model its turns use; none: the agent's default. */
   model?: string;
   effort?: Effort;
@@ -392,7 +394,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (session.hasMessages === false && chat.messages.length) set(id, { hasMessages: true });
       if (chat.status !== session.status) {
         const finished = busy(session.status) && !busy(chat.status);
-        set(id, { status: chat.status, updated: Date.now(), ...(finished && { cache: cacheOf(harnesses[session.agent].harness, chat.messages.at(-1)) }) });
+        set(id, { status: chat.status, updated: Date.now(), ...(finished && finishedContext(harnesses[session.agent].harness, chat.messages.at(-1))) });
         if (finished) {
           transport.releaseTurn();
           ends.forEach((listener) => listener(id, chat.status));
@@ -442,7 +444,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       }
     }
     // Another model or harness reads the prompt anew: the cache is not its.
-    set(id, { agent, model: next, cache: undefined, nativeOptions: undefined, permissionMode: switching ? target.permissionMode : session.permissionMode });
+    set(id, { agent, model: next, cache: undefined, context: undefined, nativeOptions: undefined, permissionMode: switching ? target.permissionMode : session.permissionMode });
     remember(id);
   }
 

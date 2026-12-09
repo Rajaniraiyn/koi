@@ -4,6 +4,7 @@ import { elapsed } from "./runs";
 import type { Subagent } from "../harness/subagent";
 import type { AgentMessage, AgentPart } from "../host/messages";
 import { compact, delegatedUsage, dollars, usageOf } from "./usage";
+import { mixOf } from "../ui/usage-charts";
 
 test("times, counts and dollars as a status line says them", () => {
   expect([elapsed(8), elapsed(65), elapsed(3599), elapsed(4500)]).toEqual(["8s", "1m 05s", "59m 59s", "1h 15m"]);
@@ -17,7 +18,27 @@ test("a turn's usage line leaves out what the agent did not say", () => {
   expect(usageOf({ costUsd: 0.5 })?.line).toBe("$0.50");
   expect(usageOf({ model: "opus", durationMs: 1000 })).toBeUndefined();
   expect(usageOf({ harness: "opencode", model: "provider/model" })?.line).toBe("provider/model");
-  expect(usageOf({ usage: { inputTokens: 1000, inputTokenDetails: { cacheReadTokens: 400 } } })?.breakdown).toEqual(["Input tokens: 1,000", "Read from cache: 400"]);
+});
+
+// The token mix counts each kind once: input counts the cache's reads and writes, output counts reasoning (the AI SDK's
+// usage), and what the total holds beyond the kinds reported is Other.
+test("a turn's token mix splits input from the cache and reasoning from output", () => {
+  const details = usageOf({ usage: { inputTokens: 1000, inputTokenDetails: { cacheReadTokens: 400, cacheWriteTokens: 100 }, outputTokens: 300, outputTokenDetails: { reasoningTokens: 120 } }, costUsd: 0.0842, durationMs: 42_000 })?.details;
+  expect(details?.mix).toEqual({ total: 1300, slices: [
+    { part: "fresh", tokens: 500 }, { part: "cacheRead", tokens: 400 }, { part: "cacheWrite", tokens: 100 }, { part: "output", tokens: 180 }, { part: "reasoning", tokens: 120 },
+  ] });
+  expect(details?.figures.map(({ label, value, words }) => [label, value, words])).toEqual([["Tokens", "1.3k", "1,300"], ["Cost", "$0.08", "$0.0842"], ["Took", "42s", undefined]]);
+  expect(mixOf({ totalTokens: 12_400, cacheReadTokens: 2000 })).toEqual({ total: 12_400, slices: [{ part: "cacheRead", tokens: 2000 }, { part: "unsplit", tokens: 10_400 }] });
+  expect(mixOf({ totalTokens: 9800 })).toBeUndefined();
+  expect(usageOf({ usage: { inputTokens: 0, outputTokens: 0 } })?.details.mix).toBeUndefined();
+});
+
+test("a turn's context is what its harness reads of the reply: Claude Code's last request, Codex's last call", () => {
+  const claude = usageOf({ harness: "claude-code", usage: { totalTokens: 1 }, providerMetadata: { "claude-code": { lastRequest: { tokens: 124_300, cacheWrite5m: 0, cacheWrite1h: 0 }, modelId: "opus", sessionModelUsage: { opus: { contextWindow: 200_000 } } } } });
+  expect(claude?.details.context).toEqual({ tokens: 124_300, window: 200_000 });
+  const codex = usageOf({ harness: "codex", usage: { totalTokens: 1 }, providerMetadata: { codex: { threadId: "t", turnId: "u", context: { tokens: 183_000 } } } });
+  expect(codex?.details.context).toEqual({ tokens: 183_000 });
+  expect(usageOf({ harness: "codex", usage: { totalTokens: 1 } })?.details.context).toBeUndefined();
 });
 
 test("a first prompt titles its session with its first line, cut at a word", () => {
@@ -48,7 +69,7 @@ test("a delegated run's usage shows on its machine, beside the turn's own and no
   expect(delegated).toEqual([{ ...studio, totalTokens: 3_100, costUsd: 0.01 }]);
   const usage = usageOf({ usage: { totalTokens: 10_400 }, costUsd: 0.08 }, undefined, delegated);
   expect(usage?.line).toBe("10.4k tokens · $0.08 · 3.1k tokens on Studio");
-  expect(usage?.breakdown.at(-1)).toBe("Delegated to Studio: 3,100 tokens, $0.0100, counted there");
+  expect(usage?.details.delegated).toEqual([{ machineName: "Studio", amount: "3.1k tokens · $0.01", words: "3,100 tokens, $0.0100" }]);
   // A turn that reported nothing of its own still says what it delegated.
   expect(usageOf(undefined, undefined, delegated)?.line).toBe("3.1k tokens on Studio");
 });

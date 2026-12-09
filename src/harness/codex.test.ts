@@ -262,7 +262,8 @@ test("a Codex turn streams its items as harness parts, asks for approval, and su
       outputTokens: { total: 3, text: 3, reasoning: 0 },
       raw: usage(3),
     },
-    harnessMetadata: { codex: { threadId: "th1", turnId: "tu1" } },
+    // The context is the main thread's last model call (`last`), what the next one sends again.
+    harnessMetadata: { codex: { threadId: "th1", turnId: "tu1", context: { tokens: 6 } } },
   });
 
   const state = await session.doStop();

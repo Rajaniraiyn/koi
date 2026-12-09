@@ -11,7 +11,7 @@ import { addUsage, agentStatus, completed, skillsIn, started, toInput, toUsage, 
 import { codexHostTools, codexToolSpec } from "./codex-host-tools";
 import { autoCompactTokenLimitOption, codexExited, codexFeatureOptions, codexLaunchCommand, health, type Incoming, neverSaved, notLoaded, server, type Server, turnIdOf } from "./codex-server";
 import { type Collab, codexTools, type Item, nameTool } from "./codex-tools";
-import { type AdapterTurn, adapterTurn, approvalDecisions, type ApprovalDecision, defineHarness, type Emit, HarnessSignInError, nestUnder, type PermissionMode, type PromptControl, type PromptTurnOptions, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
+import { type AdapterTurn, adapterTurn, approvalDecisions, type ApprovalDecision, defineHarness, type Emit, type HarnessContext, HarnessSignInError, nestUnder, type PermissionMode, type PromptControl, type PromptTurnOptions, noHostTools, promptContent, type SlashCommand, startTurn, subagentPart } from "./define";
 import * as icon from "../ui/icon";
 
 function codexTurnError(error: { message: string; codexErrorInfo: unknown } | null) {
@@ -46,7 +46,7 @@ const lifecycleStateSchema = z.object({ threadId: z.string().optional(), hostToo
 
 type Opened = { codex: Server; threadId: string };
 
-type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; seen?: number; tools?: ReturnType<typeof codexHostTools>; server?: Server; approvals: Map<string, (decision: ApprovalDecision) => void> };
+type CodexTurn = { run: AdapterTurn; id?: string; usage?: TokenUsageBreakdown; context?: CodexContext; seen?: number; tools?: ReturnType<typeof codexHostTools>; server?: Server; approvals: Map<string, (decision: ApprovalDecision) => void> };
 
 /**
  * A spawned agent's thread: the spawn call its steps go under (none until known: its notifications wait in `early`), and its
@@ -71,7 +71,13 @@ function jsonOf(schema: unknown): JsonValue | undefined {
   return json.success ? json.data : undefined;
 }
 
-export type CodexFinishMetadata = { threadId: string; turnId: string };
+/** The main thread's size after its last model call, and the model's context window where Codex says it. */
+type CodexContext = { tokens: number; window?: number };
+export type CodexFinishMetadata = { threadId: string; turnId: string; context?: CodexContext };
+
+const codexContextSchema = z.object({ tokens: z.number(), window: z.number().optional() });
+/** What the main thread filled of its window after the turn (`CodexFinishMetadata.context`). */
+export const codexContextWindow: NonNullable<HarnessContext["window"]> = (finish) => codexContextSchema.safeParse(finish.context).data;
 
 const summaryOption = z.enum(["auto", "concise", "detailed", "none"] satisfies NonNullable<TurnStartParams["summary"]>[]);
 const serviceTierOption = z.enum(["default", "priority"]);
@@ -345,9 +351,13 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             emit({ type: "tool-result", toolCallId, toolName: "update_plan", result: { plan }, isError: false });
             return;
           }
-          case "thread/tokenUsage/updated":
-            if (turn) countUsage(turn, turn, message.params.tokenUsage);
+          case "thread/tokenUsage/updated": {
+            if (!turn) return;
+            countUsage(turn, turn, message.params.tokenUsage);
+            const { last, modelContextWindow } = message.params.tokenUsage;
+            turn.context = { tokens: last.totalTokens, ...(modelContextWindow ? { window: modelContextWindow } : {}) };
             return;
+          }
           case "error":
             if (!message.params.willRetry) emit({ type: "error", error: codexTurnError(message.params.error) });
             return;
@@ -356,9 +366,9 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
             // A failed turn always says why, so the reply ends as an error.
             if (error || status === "failed") emit({ type: "error", error: codexTurnError(error) });
             const unified = turnFinish[status];
-            const metadata: CodexFinishMetadata = { threadId: message.params.threadId, turnId: id };
             if (!turn) return;
-            const { run, usage } = turn;
+            const { run, usage, context } = turn;
+            const metadata: CodexFinishMetadata = { threadId: message.params.threadId, turnId: id, ...(context ? { context } : {}) };
             turn.tools?.close(codex);
             turn = undefined;
             // Agents it spawned that are still running go on without it: their runs outlive the turn.
@@ -596,7 +606,7 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
         ...codexFeatureOptions,
       ],
       // No `promptCache`: Codex declares no cache lifetime, so a conversation never goes stale (TODO: add one if Codex documents it).
-      context: { compact: true },
+      context: { compact: true, window: codexContextWindow },
       builtinTools: codexTools,
       supportsBuiltinToolApprovals: true,
       lifecycleStateSchema,

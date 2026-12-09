@@ -5,7 +5,8 @@ import { expect, open, test } from "nsh/test";
 // every way shows the same content.
 const preview = "./reveal.preview.tsx";
 const usage = "label:Usage: 13.3k tokens · $0.08 · opus · 42s";
-const details = ["Input tokens: 12,400", "Read from cache: 2,000", "Output tokens: 900", "Estimated cost: $0.0842", "Took 42s"];
+// The turn's figures, its token mix's legend (input less the cache, so 10.4k new) and who answered.
+const details = ["Tokens", "13.3k", "Took", "New input", "10.4k", "Cache reads", "2k", "Output", "900", "Claude Code · opus"];
 const finger = (target: string): TouchPointer[] => [{ id: 1, actions: [{ type: "down", target }, { type: "up" }] }];
 
 const reads = (app: Awaited<ReturnType<typeof open>>) => details.every((line) => app.shows(`text:${line}`));
@@ -14,11 +15,11 @@ test("a mouse: resting on the usage line opens its breakdown, a press holds it, 
   const app = await open(preview, { platform: "linux", width: 900, height: 600 });
   await app.waitFor(usage);
   await app.hover(usage);
-  await app.waitFor("text:Input tokens: 12,400");
+  await app.waitFor("text:New input");
   expect(reads(app)).toBe(true);
   expect(app.accessibility(usage)?.expanded).toBe(true);
   await app.keyboard.press("escape");
-  await app.waitFor("text:Input tokens: 12,400", { state: "gone" });
+  await app.waitFor("text:New input", { state: "gone" });
 });
 
 test("a keyboard: Tab reaches the trigger, Enter opens it, Escape closes it and the focus is still there", async () => {
@@ -27,13 +28,13 @@ test("a keyboard: Tab reaches the trigger, Enter opens it, Escape closes it and 
   expect(app.accessibility(usage)?.role).toBe("button");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  await app.waitFor("text:Input tokens: 12,400");
+  await app.waitFor("text:New input");
   expect(reads(app)).toBe(true);
   await app.keyboard.press("escape");
-  await app.waitFor("text:Input tokens: 12,400", { state: "gone" });
+  await app.waitFor("text:New input", { state: "gone" });
   // The focus came back to the trigger: Enter opens it again with no Tab.
   await app.keyboard.press("enter");
-  await app.waitFor("text:Input tokens: 12,400");
+  await app.waitFor("text:New input");
 });
 
 for (const platform of ["android", "ios"] as const) {
@@ -46,10 +47,10 @@ for (const platform of ["android", "ios"] as const) {
     expect(reads(app)).toBe(true);
     expect(app.shows("role:header[Turn usage]")).toBe(true);
     await app.back();
-    await app.waitFor("text:Input tokens: 12,400", { state: "gone" });
+    await app.waitFor("text:New input", { state: "gone" });
     // And again, then a tap on the scrim.
     await app.press(usage);
-    await app.waitFor("text:Input tokens: 12,400");
+    await app.waitFor("text:New input");
   });
 }
 
@@ -57,11 +58,11 @@ test("a touch laptop: after a finger's tap a wide window opens the breakdown as 
   const app = await open(preview, { platform: "linux", width: 1280, height: 800 });
   await app.touch(finger(usage));
   await app.press(usage);
-  await app.waitFor("text:Input tokens: 12,400");
+  await app.waitFor("text:Took");
   expect(reads(app)).toBe(true);
   expect(app.shows("label:Usage: 13.3k tokens · $0.08 · opus · 42s details sheet height")).toBe(false);
   await app.press("label:Totals");
-  await app.waitFor("text:Input tokens: 12,400", { state: "gone" });
+  await app.waitFor("text:Took", { state: "gone" });
 });
 
 test("a narrow desktop window with a finger gets the sheet, as a phone does", async () => {
@@ -79,12 +80,12 @@ for (const colorScheme of ["light", "dark"] as const)
       const app = await open(preview, { platform, colorScheme });
       await app.waitFor("label:Totals");
       await app.press("label:Totals");
-      await app.waitFor("text:Total tokens");
+      await app.waitFor("text:Replies");
       const ink = colorScheme === "dark" ? "#ececefff" : "#1c1c1fff";
-      for (const text of ["text:13,300", "text:12,400", "text:$0.20", "text:Total tokens"]) {
+      for (const text of ["text:12.4k", "text:$0.20", "text:New input", "text:All on opus · Claude Code", "text:Replies"]) {
         const color = app.spanStyle(text).color;
         expect([platform, text, color === "#000000ff"]).toEqual([platform, text, false]);
-        if (!text.includes("Total")) expect([platform, text, color]).toEqual([platform, text, ink]);
+        if (!["text:Replies", "text:All on opus · Claude Code"].includes(text)) expect([platform, text, color]).toEqual([platform, text, ink]);
       }
     }
   });

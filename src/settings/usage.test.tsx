@@ -15,7 +15,7 @@ for (const colorScheme of ["light", "dark"] as const)
     const ink = colorScheme === "dark" ? "#ececefff" : "#1c1c1fff";
     expect(app.spanStyle("text:Daily tokens").color).toBe(ink);
     expect(app.spanStyle("text:0 tokens >> nth=0").color).toBe(ink);
-    expect(app.spanStyle("text:Total tokens").color).not.toBe("#000000ff");
+    expect(app.spanStyle("text:Replies").color).not.toBe("#000000ff");
     await app.keyboard.press("escape");
     await app.waitFor("text:Daily tokens", { state: "gone" });
   });
@@ -39,7 +39,7 @@ test("all machines sum the machines that answer and list the rest as not include
   const app = await open(machines, { platform: "linux", width: 1000, height: 1400 });
   await app.waitFor("label:Daily tokens");
   expect(app.shows("label:Usage machine >> text:All machines")).toBe(true);
-  await app.waitFor("text:19,000");
+  await app.waitFor("text:19k");
   expect(app.shows("text:Codex on Studio")).toBe(true);
   expect(app.shows("text:Codex on Laptop")).toBe(true);
   expect(app.shows("text:Not included · Offline: Connection refused")).toBe(true);
@@ -48,12 +48,12 @@ test("all machines sum the machines that answer and list the rest as not include
   await app.press("label:Usage machine");
   await app.press("role:option[Studio]");
   await app.waitFor("text:By machine", { state: "gone" });
-  await app.waitFor("text:12,000");
-  expect(app.shows("text:19,000")).toBe(false);
+  await app.waitFor("text:12k");
+  expect(app.shows("text:19k")).toBe(false);
   expect(app.shows("role:option[Mini]")).toBe(false);
   await app.press("label:Usage machine");
   await app.press("role:option[All machines]");
-  await app.waitFor("text:19,000");
+  await app.waitFor("text:19k");
 });
 
 test("a phone stacks the same machines' shares", async () => {

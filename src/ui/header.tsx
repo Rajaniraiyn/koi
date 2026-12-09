@@ -18,12 +18,17 @@ export const systemHeader = glass
   ? { headerClass: "text-foreground tint-foreground", headerShadowVisible: false }
   : { headerClass: "bg-background text-foreground tint-foreground" };
 
-export function Header(props: { title: string; onBack?: () => void; left?: JSX.Element; right?: JSX.Element }) {
+/** `reveal` makes the title a trigger: it gets the title's text and returns what opens from it (a session's details). */
+export function Header(props: { title: string; onBack?: () => void; left?: JSX.Element; right?: JSX.Element; reveal?: (title: () => JSX.Element) => JSX.Element }) {
+  const centered = conventions.titleAlign === "center";
+  const title = () => <Text role="header" class={`line-clamp-1 font-semibold text-foreground ${centered ? "text-center" : ""} ${props.reveal ? "" : "flex-1"}`}>{props.title}</Text>;
   const row = () => (
     <>
       <If when={props.onBack}>{(back) => <IconButton kind="bar" icon={icon.back} label="Back" onPress={back()} />}</If>
       {props.left}
-      <Text role="header" class={`line-clamp-1 flex-1 font-semibold text-foreground ${conventions.titleAlign === "center" ? "text-center" : ""}`}>{props.title}</Text>
+      <If when={props.reveal} else={title()}>
+        {(reveal) => <View class={`min-w-0 flex-1 flex-row ${centered ? "justify-center" : ""}`}>{reveal()(title)}</View>}
+      </If>
       {props.right}
     </>
   );

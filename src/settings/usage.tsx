@@ -2,9 +2,10 @@ import { type Accessor, computed, resource, Scroll, signal, Text, View } from "n
 import { DatePicker } from "nsh/base";
 import { Bar, Dot, Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
 import { machineList } from "../app/machines";
-import { compact, dollars, UsageCounts } from "../conversation/usage";
+import { compact, dollars, modelShares, sharesUnit, totalsFigures, totalsMix } from "../conversation/usage";
 import type { UsageOverview } from "../host";
 import type { UsageModel, UsageTotals } from "../host/session-store";
+import { Figures, Shares, TokenMix } from "../ui/usage-charts";
 import { agents, isAgent } from "../host/agents";
 import { queries } from "../host/queries";
 import { messageOf } from "../lib/errors";
@@ -14,7 +15,7 @@ import { MenuTrigger } from "../ui/menu";
 import { Reveal } from "../ui/reveal";
 import { actionFor, connected } from "../sidebar/machine";
 import type { MachineEntry } from "../sync/machine";
-import { MenuRow, Row, Section } from "./parts";
+import { divider, MenuRow, Row, Section } from "./parts";
 import { type MachineReport, type MachineShare, mergeUsage } from "./usage-merge";
 
 const dayMs = 86_400_000;
@@ -111,6 +112,9 @@ async function machineReport(entry: MachineEntry, { range: [fromDay, toDay], har
 type Shown = Omit<UsageOverview, "models"> & { models: (UsageModel & { machine?: string })[]; machines?: MachineShare[] };
 type Loaded = Accessor<Shown | undefined> & { loading(): boolean; error(): unknown; refetch(): void };
 
+/** A share's row as Settings' rows are: its divider and insets. */
+const rowClass = `${divider} px-(--space-inset) py-2`;
+
 /** "12.4k tokens · $0.12", else how many reports there were. */
 const amount = (counts: UsageTotals) =>
   [counts.totalTokens === undefined ? "" : `${compact(counts.totalTokens)} tokens`, counts.costUsd === undefined ? "" : dollars(counts.costUsd)].filter(Boolean).join(" · ") ||
@@ -196,32 +200,31 @@ export function Usage(props: { machines?: () => MachineEntry[] }) {
         <>
           <If when={report().total.messages} else={<Text class="text-sm text-muted-foreground">No dated usage matches these filters.</Text>}>
             <Section title="Daily usage" action={<Button label="Refresh" onPress={() => { unfiltered().refetch(); if (current() !== unfiltered()) current().refetch(); }} />}>
-              <View class="gap-3 p-3">
+              <View class="gap-4 p-3">
+                <Figures figures={totalsFigures(report().total)} />
                 <DailyUsage report={report()} from={range()[0]} to={range()[1]} metric={metric()} />
-                <UsageCounts counts={report().total} />
+                <If when={totalsMix(report().total)}>{(mix) => <TokenMix mix={mix()} size="large" />}</If>
               </View>
             </Section>
             <Section title="By harness and model" detail={report().modelsTruncated ? "The totals include additional models." : undefined}>
-              <Each of={report().models} key={(entry) => JSON.stringify([entry.machine, entry.harness, entry.model])}>
-                {(entry) => (
-                  <Row label={entry().model ?? "Unknown model"} detail={[harnessName(entry().harness), entry().machine].filter(Boolean).join(" on ")}>
-                    <Text class="text-sm text-muted-foreground tabular-nums">{amount(entry())}</Text>
-                  </Row>
-                )}
-              </Each>
+              <Shares rows={modelShares(report().models.map((entry) => ({ ...entry, detail: entry.machine })))} unit={sharesUnit(report().models)} rowClass={rowClass} />
             </Section>
           </If>
           {/* Each machine's share of the sum, and every machine left out of it, with why. */}
           <If when={report().machines}>
             {(machines) => (
               <Section title="By machine" detail="Each machine counts what its sessions used, delegated tasks included.">
-                <Each of={machines()} key={(share) => share.id}>
-                  {(share) => (
-                    <Row label={share().name} detail={share().reason === undefined ? undefined : `Not included · ${share().reason}`}>
-                      <If when={share().total}>{(total) => <Text class="text-sm text-muted-foreground tabular-nums">{amount(total())}</Text>}</If>
-                    </Row>
-                  )}
-                </Each>
+                <Shares
+                  rows={machines().map((share) => ({
+                    key: share.id,
+                    label: share.name,
+                    detail: share.reason === undefined ? undefined : `Not included · ${share.reason}`,
+                    value: share.total?.totalTokens ?? 0,
+                    amount: share.total ? amount(share.total) : "",
+                  }))}
+                  unit="of the tokens"
+                  rowClass={rowClass}
+                />
               </Section>
             )}
           </If>

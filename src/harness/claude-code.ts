@@ -70,6 +70,18 @@ export const claudePromptCache: NonNullable<HarnessContext["promptCache"]> = (fi
   return request && ttlMs !== undefined ? { ttlMs, tokens: request.tokens } : undefined;
 };
 
+/** The context window of the model that answered last (`modelId`), as the session's per-model totals give it. */
+const windowsSchema = z.record(z.string(), z.object({ contextWindow: z.number().optional() }));
+
+/** The conversation's size after a reply: its last request's prompt and answer, which the next request sends again. */
+export const claudeContextWindow: NonNullable<HarnessContext["window"]> = (finish) => {
+  const request = requestSchema.safeParse(finish.lastRequest).data;
+  if (!request) return undefined;
+  const model = typeof finish.modelId === "string" ? finish.modelId : undefined;
+  const window = model === undefined ? undefined : windowsSchema.safeParse(finish.sessionModelUsage).data?.[model]?.contextWindow;
+  return { tokens: request.tokens, ...(window ? { window } : {}) };
+};
+
 export type ClaudeCodeFinishMetadata = {
   sessionId: string;
   lastRequest?: Request;
@@ -489,7 +501,7 @@ export const createClaudeCode = (settings: Options = {}) =>
         autoCompactWindowOption,
         ...claudeFeatureOptions,
       ],
-      context: { compact: true, promptCache: claudePromptCache },
+      context: { compact: true, promptCache: claudePromptCache, window: claudeContextWindow },
       builtinTools: claudeCodeTools, supportsBuiltinToolApprovals: true, supportsSessionApprovals: true, interrupts: true, lifecycleStateSchema, permissionModes: claudePermissionModes,
       models: (sandbox, workDir, options) => models(sandbox, settings, workDir, claudeLaunchOptions(options)),
       health: (sandbox) => health(sandbox, settings),

@@ -42,9 +42,9 @@ test("usage is read when details open and shows the model breakdown", async () =
   await app.waitFor("text:Recent prompt");
   expect(app.shows("text:Usage requests 0")).toBe(true);
   await app.press("role:button[Open usage]");
-  await app.waitFor("text:Read from cache");
-  expect(app.shows("text:echo")).toBe(true);
-  expect(app.shows("text:12,400")).toBe(true);
+  await app.waitFor("text:Cache reads");
+  expect(app.shows("text:All on echo")).toBe(true);
+  expect(app.shows("text:12.4k")).toBe(true);
   await app.press("role:button[Done]");
   await app.waitFor("text:Usage requests 1");
 });

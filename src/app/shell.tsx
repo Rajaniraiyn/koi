@@ -17,6 +17,7 @@ import { requestComposerFocus } from "../lib/focus";
 import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
+import { SessionPreview } from "./session-details";
 import { closeSettings, pages, picking, reopenLastSession, type Route, settingsOpen, shownSession, watchUnread } from "./nav";
 import { closeDrawer, dragSidebar, drawerOpen, nudgeSidebar, resetSidebar, sidebarDocked, sidebarFrame, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { serveIntents } from "./intent";
@@ -120,12 +121,19 @@ function Home(props: { swipe: DrawerSwipe }) {
       <IconButton kind="bar" icon={icon.newChat} label="New session" onPress={newPrompt} />
     </View>
   );
-  const titleView = () => (
+  // The title opens the session's details for every input (`SessionPreview`): a card for a pointer, the bottom sheet
+  // for a finger in this compact room; the new session's draft has none to show.
+  const reveal = (trigger: () => JSX.Element) => (
+    <If when={shownSession()} else={trigger()}>
+      {(here) => <SessionPreview host={here().host} session={here().session} title={title()} trigger={<View testID="stacked-title" class="min-w-0">{trigger()}</View>} class="min-w-0 shrink" />}
+    </If>
+  );
+  const titleView = () => reveal(() => (
     <View ref={shareAnchor()} class={conventions.titleAlign === "center" ? "items-center" : "items-start"}>
       <Text class="line-clamp-1 text-base font-semibold text-foreground">{title()}</Text>
       <If when={subtitle()}>{(text) => <Text class="line-clamp-1 text-xs text-muted-foreground">{text()}</Text>}</If>
     </View>
-  );
+  ));
   const rightItems = () => {
     const here = shownSession();
     return [
@@ -146,7 +154,7 @@ function Home(props: { swipe: DrawerSwipe }) {
       class={windowBase()}
       contentBackground={!clearHome()}
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
-      header={stacked() ? <Header title={title()} left={sessions()} right={right()} /> : undefined}
+      header={stacked() ? <Header title={title()} left={sessions()} right={right()} reveal={reveal} /> : undefined}
     >
       <HomeBody swipe={props.swipe} />
     </NavPage>

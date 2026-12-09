@@ -40,3 +40,30 @@ test("a touch laptop's tap on the session title opens its details as a popover, 
   await app.keyboard.press("escape");
   await app.waitFor("label:Session details >> text:/work", { state: "gone" });
 });
+
+// Stacked (a phone, a narrow window), the title is in the shell's header: the same details, in the bottom sheet for a finger.
+for (const platform of ["android", "ios"] as const)
+  test(`a ${platform} phone: a tap on the header's title opens the session's details, with its usage, in a sheet`, async () => {
+    const app = await open("./app.preview.tsx", { platform });
+    await app.waitFor("id:stacked-title >> nth=1");
+    await app.press("id:stacked-title >> nth=1");
+    await app.waitFor("label:Session details >> text:/work");
+    expect(app.shows("label:/details sheet height$/")).toBe(true);
+    await app.back();
+    await app.waitFor("label:Session details >> text:/work", { state: "gone" });
+  });
+
+test("a narrow desktop window: a resting mouse opens the title's details as a card, a finger's tap as the sheet", async () => {
+  const app = await open("./app.preview.tsx", { platform: "linux", width: 390, height: 800 });
+  await app.waitFor("id:stacked-title >> nth=1");
+  // The mouse: resting on the title opens the card, as it does side by side.
+  await app.hover("id:stacked-title >> nth=1");
+  await app.waitFor("label:Session details >> text:/work");
+  expect(app.shows("label:/details sheet height$/")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Session details >> text:/work", { state: "gone" });
+  await app.touch(touched("id:stacked-title >> nth=1"));
+  await app.press("id:stacked-title >> nth=1");
+  await app.waitFor("label:/details sheet height$/");
+  expect(app.shows("label:Session details >> text:/work")).toBe(true);
+});
