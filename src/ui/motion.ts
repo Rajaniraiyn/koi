@@ -1,9 +1,11 @@
 // Motion tokens: how long each kind of change takes. A feature names a role here, never a time of its own, so the
 // app's pace is set in one place (`tokens-lint.test.ts` holds the .tsx files to that). Springs time themselves: the one
-// for structure (`structural`) and the layout glide on it (`glide`) are here too, and so are the shared patterns built on
-// these tokens (`popupMotion`; the press is `states.press`). Reduced motion is each transition's own decision: a class
-// transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`.
-import { cleanup, effect, LayoutAnimation, reduceMotion, signal, untracked, type ViewRef } from "nsh";
+// for structure (`structural`), its layout transition (`structuralMove`, which every glide, slide and shared element
+// moves on) and the layout glide on it (`glide`) are here too, and so are the shared patterns built on these tokens
+// (`popupMotion`, `shared`; the press is `states.press`). Reduced motion is each transition's own decision: a class
+// transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`; nsh's shared elements and motions
+// land at once by themselves.
+import { cleanup, effect, inputModality, LayoutAnimation, type LayoutAnimationAnimation, reduceMotion, signal, untracked, type ViewRef } from "nsh";
 
 /** Milliseconds by what moves. */
 export const durations = {
@@ -40,6 +42,16 @@ export const paced = {
 export const structural = { stiffness: 420, damping: 42, mass: 1 };
 /** How long `structural` takes to settle from rest to within a thousandth of its way (ωt ≈ 9.2 at ω = √420). */
 export const settle = 450;
+/** `structural` as a layout transition: a frame that moves or resizes on it (nsh's `animateLayout`, a layout animation's
+ * phase, a shared element's `sharedTransition`). */
+export const structuralMove: LayoutAnimationAnimation = { type: "spring", ...structural };
+
+/**
+ * A shared element's key (nsh's `sharedElement` / `sharedBounds`) for a move a pointer or a finger makes: none while the
+ * keyboard is the input, so what a key changes lands at once (a view made then carries no key and pairs with nothing),
+ * as everything the keyboard does. nsh places the view at once under reduced motion. Read in a binding.
+ */
+export const shared = (key: string) => (inputModality() === "keyboard" ? undefined : key);
 
 const streams = signal(0);
 /**
@@ -65,7 +77,7 @@ export function streaming(live: () => boolean) {
  * conversation streams (`streaming`).
  */
 export function glide(change: () => void) {
-  if (!reduceMotion() && untracked(streams) === 0) LayoutAnimation.configureNext({ duration: settle, update: { type: "spring", ...structural } });
+  if (!reduceMotion() && untracked(streams) === 0) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
   change();
 }
 
@@ -78,7 +90,7 @@ export function glide(change: () => void) {
  * conversation streams.
  */
 export function slide(frame: ViewRef | undefined, change: () => void) {
-  if (!reduceMotion() && untracked(streams) === 0) frame?.animateLayout({ type: "spring", ...structural });
+  if (!reduceMotion() && untracked(streams) === 0) frame?.animateLayout(structuralMove);
   change();
 }
 

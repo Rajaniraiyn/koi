@@ -6,6 +6,7 @@ import { machineList, reconnectMachine } from "../app/machines";
 import { keys } from "../lib/keys";
 import { openSettings, pairingDialog, search, settingsOpen } from "../app/nav";
 import { drawer, pressSidebar } from "../ui/sidebar-layout";
+import { glide } from "../ui/motion";
 import { focusComposer } from "../lib/focus";
 import { Button, IconButton } from "../ui/button";
 import { SearchField } from "../ui/input";
@@ -91,7 +92,8 @@ export function Sidebar(props: { children?: JSX.Element }) {
         <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() ? type.title : type.label} ${dim()}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
           <If when={hasSessions() && !searchOpen() && !search()}>
-            <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => searchOpen.set(true)} />
+            {/* The field opens under the bar and the list glides down to make it room (the pointer's or the finger's change). */}
+            <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => glide(() => searchOpen.set(true))} />
           </If>
           <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keys.newSession} onPress={newSession} />
           {/* Docked beside the session it hides; the stacked layout's drawer closes by its swipe, Back, Escape or the page. */}

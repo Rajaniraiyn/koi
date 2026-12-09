@@ -210,7 +210,7 @@ function WorkspaceGroup(props: { host: Host; path: string; sessions: SessionInfo
             {(session) => <SessionRow host={host} session={session} />}
           </Each>
           <If when={!searching() && sessions().length > shownAtFirst}>
-            <Row label={all() ? "Show less" : `Show ${sessions().length - shownAtFirst} more`} tone="faint" onPress={() => all.set(!all())} />
+            <Row label={all() ? "Show less" : `Show ${sessions().length - shownAtFirst} more`} tone="faint" onPress={() => glide(() => all.set(!all()))} />
           </If>
         </If>
       </View>

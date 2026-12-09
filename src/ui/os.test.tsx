@@ -57,3 +57,20 @@ test("each desktop OS shows its own selection", () => {
   console.log(JSON.stringify(selections));
   if (seen.length === 3) expect(new Set(seen).size).toBe(3);
 });
+
+test("the segmented control's one thumb comes into the segment a press chooses (a shared element) and goes back", async () => {
+  const app = await open(preview, { platform: "linux", width: 1100, height: 800 });
+  const thumb = "id:segment-thumb";
+  const under = (label: string) => {
+    const at = app.layout(thumb);
+    const segment = app.layout(`role:radio[${label}]`);
+    return !!at && !!segment && Math.abs(at.x - segment.x) < 1 && Math.abs(at.width - segment.width) < 1;
+  };
+  await app.waitFor(thumb);
+  expect(under("Light")).toBe(true);
+  await app.press("role:radio[Dark]");
+  await app.waitUntil(() => under("Dark"));
+  expect(app.count(thumb)).toBe(1);
+  await app.press("role:radio[Light]");
+  await app.waitUntil(() => under("Light"));
+});
