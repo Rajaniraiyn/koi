@@ -30,8 +30,9 @@ type SegmentedProps<Id extends string> = { label: string; options: readonly Segm
 /** Tells the app of a choice, then its feedback. */
 const choose = <Id extends string>(props: SegmentedProps<Id>, id: Id) => (props.onChange(id), feedback.selectionChanged());
 
-/** The system's segmented control where the OS has one (OS axis, `conventions.systemControls`: iOS), else Koi's own.
- * The system's shows titles only (its icons are SF Symbols, Koi's are drawings) and plays its own haptics. */
+/** The system's segmented control where the OS has one (OS axis, `conventions.systemControls`: UIKit's on iOS, AppKit's
+ * on macOS), else Koi's own. The system's shows titles only (its icons are SF Symbols, Koi's are drawings) and plays its
+ * own haptics. */
 export function Segmented<Id extends string>(props: SegmentedProps<Id>) {
   return (
     <If when={conventions.systemControls.segmented} else={<DrawnSegmented {...props} />}>

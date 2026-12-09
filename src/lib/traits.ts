@@ -118,9 +118,10 @@ interface Conventions {
    * border on macOS (`plates`, as its grouped forms), a hairline border elsewhere (`boxed`). */
   settingsGroups: "inset" | "plain" | "plates" | "boxed";
   /** Which controls the OS draws itself, through `nsh-system-controls` (it renders nothing elsewhere): UIKit's switch
-   * and segmented control on iOS. Koi draws its own `Switch` and `Segmented` on Android (the framework's widgets are
-   * pre-Material 3; Material 3 Expressive's live in the Material Components library), macOS, Windows, Linux, the web and
-   * terminals. */
+   * and segmented control on iOS, AppKit's on macOS. Koi draws its own `Switch` and `Segmented` on Android (the
+   * framework's widgets are pre-Material 3; Material 3 Expressive's live in the Material Components library), Windows
+   * (Win32 has neither, and WinUI's would need a XAML island over Koi's drawing), Linux (GTK's wear the GTK theme, not
+   * Koi's), the web and terminals. docs/native-controls.md maps every control to each OS. */
   systemControls: { switch: boolean; segmented: boolean };
   /** The design the controls Koi draws itself follow (`ui/switch.tsx`): Material 3 Expressive's on Android, as the
    * OS's own apps draw theirs, Koi's own elsewhere. */
@@ -164,6 +165,8 @@ export const conventions: Conventions = {
       revealLabel: "Show in Finder",
       inactiveWindow: systemWindows ? "chrome" : "none",
       settingsGroups: "plates",
+      // A terminal on a Mac draws cells, where AppKit shows nothing.
+      systemControls: { switch: !cells, segmented: !cells },
     },
     windows: {
       dialogButtons: "primary-first",

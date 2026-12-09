@@ -4,12 +4,13 @@ import base from "../../theme.json";
 // The OS token layer (src/theme/tokens.ts `osTokens`), measured on each desktop OS in the same 1100×800 window, so
 // only the OS changes: its type roles, its radii and hairline, its selection, and the neutral selection a window shows
 // without the focus. Sources: Apple's HIG (macOS built-in text styles), Fluent 2 (Windows type ramp, Windows 11
-// geometry); Linux is one neutral baseline.
+// geometry); Linux is one neutral baseline. macOS's segmented control is AppKit's (`conventions.systemControls`), which
+// headless draws nothing of, so only Koi's own (Windows, Linux) shows its thumb in the selection.
 const preview = "./os.preview.tsx";
 const expected = {
-  macos: { body: 13, meta: 11, title: 15, radius: 10, control: 8, pane: 12, hairline: 0.5, tinted: true },
-  windows: { body: 14, meta: 12, title: 16, radius: 8, control: 4, pane: 8, hairline: 1, tinted: true },
-  linux: { body: 14, meta: 12, title: 16, radius: 10, control: 6, pane: 12, hairline: 1, tinted: false },
+  macos: { body: 13, meta: 11, title: 15, radius: 10, control: 8, pane: 12, hairline: 0.5, tinted: true, drawnSegments: false },
+  windows: { body: 14, meta: 12, title: 16, radius: 8, control: 4, pane: 8, hairline: 1, tinted: true, drawnSegments: true },
+  linux: { body: 14, meta: 12, title: 16, radius: 10, control: 6, pane: 12, hairline: 1, tinted: false, drawnSegments: true },
 } as const;
 type Os = keyof typeof expected;
 
@@ -37,17 +38,17 @@ for (const os of ["macos", "windows", "linux"] as const)
     // The selection: tinted with the accent on macOS and Windows, neutral on Linux.
     const row = "id:sidebar-row";
     const thumb = "id:segment-thumb";
-    await app.waitFor(thumb);
+    await app.waitFor(want.drawnSegments ? thumb : row);
     const selected = app.viewStyle(row)?.backgroundColor ?? "";
     // The segmented control's thumb is the same selection.
-    expect(app.viewStyle(thumb)?.backgroundColor).toBe(selected);
+    if (want.drawnSegments) expect(app.viewStyle(thumb)?.backgroundColor).toBe(selected);
     if (want.tinted) expect(selected.toLowerCase()).not.toBe(neutral.toLowerCase());
     else expect(selected.toLowerCase()).toBe(neutral.toLowerCase());
     selections[os] = selected;
     // Without the focus: the neutral selection on every OS.
     await app.setLifecycle("inactive");
     await app.waitUntil(() => (app.viewStyle(row)?.backgroundColor ?? "").toLowerCase() === neutral.toLowerCase());
-    expect((app.viewStyle(thumb)?.backgroundColor ?? "").toLowerCase()).toBe(neutral.toLowerCase());
+    if (want.drawnSegments) expect((app.viewStyle(thumb)?.backgroundColor ?? "").toLowerCase()).toBe(neutral.toLowerCase());
     await app.setLifecycle("active");
     await app.waitUntil(() => app.viewStyle(row)?.backgroundColor === selected);
   });

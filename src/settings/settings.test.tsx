@@ -32,13 +32,13 @@ test("Settings opens from the sidebar, switches the scheme and the accent, and c
 });
 
 test("General keeps what Return does and which notifications show", async () => {
-  const app = await open("../../app.tsx", desktop.macos);
+  const app = await open("../../app.tsx", desktop.linux);
   await app.press("label:Settings");
   await app.waitFor("text:Send with");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
   await app.press("label:Notify when a session finishes");
   await app.waitUntil(() => saved().notifyOn?.finished === false);
-  await app.press("text:⌘↩");
+  await app.press("text:Ctrl+Enter");
   await app.waitUntil(() => saved().sendKey === "mod+enter");
   await app.press("label:Keyboard");
   await app.waitFor("text:Focus the composer");
@@ -86,7 +86,7 @@ test("a compact Settings detail gains a sidebar when widened and keeps its navig
 });
 
 test("harness pages show and save their own options", async () => {
-  const app = await open("../../app.tsx", desktop.macos);
+  const app = await open("../../app.tsx", desktop.linux);
   await app.press("label:Settings");
   await app.press("label:Harnesses");
   await app.type("label:Search harnesses", "claude");
@@ -214,8 +214,12 @@ test("Linux model defaults can be searched, chosen, and reset", async () => {
   await app.waitFor(`${model} >> text:Harness default · Opus 5.5`);
 });
 
+// On Windows: its segmented controls are Koi's to press headless (macOS's are AppKit's), and it has code fonts (Linux's
+// is the desktop's).
+const windows = { ...desktop.linux, platform: "windows" } as const;
+
 test("Appearance's palette, sizes, line height, code font and density apply at once, and are kept for the next launch", async () => {
-  const app = await open(preview, desktop.macos);
+  const app = await open(preview, windows);
   await app.waitFor("label:Text preview");
   const saved = () => JSON.parse(app.storage().appearance ?? "{}");
   expect(app.spanStyle(prompt).fontSize).toBe(14);
@@ -230,14 +234,14 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
   await app.waitUntil(() => saved().leading === "compact");
   expect(app.spanStyle(prompt).lineHeight).toBe(16 * 1.5);
   await app.press("label:Code font");
-  await app.press("label:Menlo");
-  await app.waitUntil(() => saved().codeFont === "Menlo");
+  await app.press("label:Cascadia Mono");
+  await app.waitUntil(() => saved().codeFont === "Cascadia Mono, Consolas");
   await app.press("label:Density >> text:Compact");
   await app.waitUntil(() => saved().density === "compact");
   await app.press("label:Conversation background >> text:Gradient");
   await app.waitUntil(() => saved().conversationBackground === "gradient");
   // The next launch starts with them.
-  const again = await open(preview, { ...desktop.macos, storage: app.storage() });
+  const again = await open(preview, { ...windows, storage: app.storage() });
   await again.waitUntil(() => again.spanStyle(prompt).fontSize === 16);
   expect(again.viewStyle("label:Text preview")?.backgroundColor).toMatch(/^#ffffff/i);
   // Reset gives back Koi's own.
@@ -247,7 +251,7 @@ test("Appearance's palette, sizes, line height, code font and density apply at o
 });
 
 test("what the conversation and the sidebar show is kept with the preferences", async () => {
-  const app = await open(preview, desktop.macos);
+  const app = await open(preview, desktop.linux);
   await app.waitFor("text:Conversation");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
   const conversation = "label:Conversation preview";
@@ -336,7 +340,7 @@ test("kept settings of an older or newer Koi cost only their own unfit fields", 
     appearance: JSON.stringify({ scheme: "dark", palette: "midnight", proseSize: 99, accent: "blue", future: true }),
     preferences: JSON.stringify({ sendKey: "mod+enter", followUp: "never", notifyOn: { finished: false }, times: "off", unknown: 1 }),
   };
-  const app = await open(preview, { ...desktop.macos, storage });
+  const app = await open(preview, { ...desktop.linux, storage });
   await app.waitFor("label:Text preview");
   await app.waitUntil(() => app.spanStyle(prompt).fontSize === 14);
   // Kept again on the first change, the unfit fields as their defaults.
@@ -375,8 +379,9 @@ test("a Mac's Settings keeps the Mac's look: labels in the HIG's 13-point body, 
   const app = await open(preview, desktop.macos);
   await app.waitFor("text:Line height");
   expect(app.spanStyle("text:Line height").fontSize).toBe(13);
-  const label = app.layout("text:Line height");
-  const control = app.layout("text:Relaxed");
+  // Its segmented controls are AppKit's, which headless draws nothing of; a pop-up row's value stands in.
+  const label = app.layout("text:Code font");
+  const control = app.layout("label:Code font >> text:System");
   if (!label || !control) throw new Error("no layout");
   expect(control.y).toBe(label.y);
 });
@@ -422,7 +427,7 @@ test("selection precedence: a hovered selected Settings row keeps the selection'
 });
 
 test("Sounds is off until switched on under Notifications; switching it on plays the clip once, quietly", async () => {
-  const app = await open("../../app.tsx", desktop.macos);
+  const app = await open("../../app.tsx", desktop.linux);
   await app.press("label:Settings");
   await app.waitFor("label:Play sounds");
   const saved = () => JSON.parse(app.storage().preferences ?? "{}");
