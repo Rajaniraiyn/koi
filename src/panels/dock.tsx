@@ -152,7 +152,11 @@ export function PanelDock(props: {
   const dockOf = (key: string): Side | undefined => dockSideOf(regionOf(layout(), key));
 
   // Stacked, the panels are a page over the conversation; else the area's docks. It follows the room as it changes.
-  const pageControls: DockControls = { where, shown: page.open, holds: () => page.panels().length > 0, toggle: () => page.setOpen(!page.open()) };
+  const pageControls: DockControls = {
+    where, shown: page.open, holds: () => page.panels().length > 0,
+    // With no panel open the page has nothing to show: the toggle opens a new tab's page (the launcher), never a blank one.
+    toggle: () => (page.open() ? page.setOpen(false) : page.panels().length ? page.setOpen(true) : openPanelIn(untracked(where), { kind: "launcher", id: newPanelId() })),
+  };
   // A side dock opened in a narrow area makes the area compact (`compact`), where a dock shows only when presented: it
   // comes in as its drawer once the area is, as a requested panel does.
   const toggleDock = (side: Side) => {

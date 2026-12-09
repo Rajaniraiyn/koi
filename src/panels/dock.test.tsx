@@ -399,6 +399,19 @@ test("on a phone a panel that closes gives its place to the one seen before it; 
   await app.waitFor("role:button[Terminal]");
 });
 
+test("on a phone closing the last panel takes the page away, and the toggle after it offers the launcher: never a header over a blank body", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:toolbar[Panel] >> text:Changes");
+  await app.press("role:button[Open panels]");
+  await app.press("text:Close Changes");
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+  await app.waitFor("role:button[Terminal]");
+});
+
 test("on a phone a swipe toward the trailing edge takes the page away, and one toward the leading edge brings it back", async () => {
   const app = await open("./dock.preview.tsx", android);
   await app.waitFor("label:Prompt");

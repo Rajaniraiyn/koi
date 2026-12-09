@@ -83,9 +83,10 @@ export function PhonePanels(props: {
     const to = visible() ? 0 : width();
     untracked(() => to !== target && void moveTo(to));
   });
-  // Nothing left to show (another session took its panels): the page goes.
+  // Nothing to show (another session took its panels, or the page was asked for with none): the page goes, however it
+  // came up, so it is never a header over a blank body.
   effect(() => {
-    if (!page.panels().length) untracked(() => page.setOpen(false));
+    if (page.open() && !page.panels().length) untracked(() => page.setOpen(false));
   });
 
   const release = (value: number | undefined, velocity: number) => {
