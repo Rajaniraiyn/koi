@@ -22,7 +22,7 @@ import { koiTransport, lanRoute } from "../sync/transports";
 // Only machines that run agents have a home folder (a phone has none).
 const thisName = () => `${homedir().split("/").pop()} on ${deviceName}`;
 
-const anotherHere = hostsAgents && LanServer.running(process.dataDir) !== null;
+const anotherHere = hostsAgents && LanServer.running() !== null;
 
 // Its agents may delegate to the other machines this app pairs with (`hosts`), once the user enables each.
 export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName(), undefined, undefined, availableSessionStore(thisHost), { hosts: () => hosts() }) : undefined;

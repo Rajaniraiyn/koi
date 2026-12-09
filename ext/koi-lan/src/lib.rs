@@ -113,6 +113,28 @@ impl Outbox {
 /// The instance lock this process holds, kept open while it runs.
 static INSTANCE: Mutex<Option<File>> = Mutex::new(None);
 
+/// Takes the Koi lock in `dir`: `None` when this process holds it, else the port its holder wrote (0 if none yet).
+fn instance(dir: &std::path::Path) -> Option<u16> {
+    let mut held = locked(&INSTANCE);
+    if held.is_some() {
+        return None;
+    }
+    std::fs::create_dir_all(dir).ok()?;
+    let mut file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("instance.lock")).ok()?;
+    match file.try_lock() {
+        Ok(()) => {
+            *held = Some(file);
+            None
+        }
+        Err(std::fs::TryLockError::WouldBlock) => {
+            let mut port = String::new();
+            let _ = file.read_to_string(&mut port);
+            Some(port.trim().parse().unwrap_or(0))
+        }
+        Err(_) => None, // a file system without locks: let it run
+    }
+}
+
 /// Locks `mutex`, ignoring poisoning: a panicked holder leaves no half-done state here.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -167,29 +189,11 @@ impl LanServer {
         Some(socket.local_addr().ok()?.ip().to_string())
     }
 
-    /// Takes this machine's Koi lock in `data_dir`. `None` when this process holds it;
+    /// Takes this machine's Koi lock in the app's data directory. `None` when this process holds it;
     /// otherwise the port of the Koi that does (0 if it has not said yet), which hosts the agents.
-    /// No `data_dir` means no lock, so `None`.
-    pub fn running(data_dir: Option<String>) -> Option<u16> {
-        let mut held = locked(&INSTANCE);
-        if held.is_some() {
-            return None;
-        }
-        let dir = PathBuf::from(data_dir?);
-        std::fs::create_dir_all(&dir).ok()?;
-        let mut file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join("instance.lock")).ok()?;
-        match file.try_lock() {
-            Ok(()) => {
-                *held = Some(file);
-                None
-            }
-            Err(std::fs::TryLockError::WouldBlock) => {
-                let mut port = String::new();
-                let _ = file.read_to_string(&mut port);
-                Some(port.trim().parse().unwrap_or(0))
-            }
-            Err(_) => None, // a file system without locks: let it run
-        }
+    /// No data directory (the web, a phone) means no lock, so `None`.
+    pub fn running(sys: System) -> Option<u16> {
+        instance(&sys.data_dir?)
     }
 
     /// Writes the rendezvous file, `$XDG_STATE_HOME/koi/lan.json` (else `~/.local/state/koi/lan.json`, `~` being `$HOME` or Windows' `%USERPROFILE%`),
@@ -305,10 +309,8 @@ mod tests {
     #[test]
     fn one_koi_per_data_directory() {
         let dir = std::env::temp_dir().join(format!("koi-lan-lock-{}", std::process::id()));
-        let path = dir.to_string_lossy().into_owned();
-        assert_eq!(LanServer::running(None), None, "no data directory: no lock");
-        assert_eq!(LanServer::running(Some(path.clone())), None, "the first takes it");
-        assert_eq!(LanServer::running(Some(path.clone())), None, "and keeps it");
+        assert_eq!(instance(&dir), None, "the first takes it");
+        assert_eq!(instance(&dir), None, "and keeps it");
         // Another process: a second handle on the same file finds it locked.
         let other = std::fs::OpenOptions::new().read(true).write(true).open(dir.join("instance.lock")).unwrap();
         assert!(matches!(other.try_lock(), Err(std::fs::TryLockError::WouldBlock)));

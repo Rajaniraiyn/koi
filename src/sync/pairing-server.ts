@@ -6,15 +6,12 @@ import { z } from "zod";
 import type { LocalHost } from "../host";
 import { messageOf } from "../lib/errors";
 import { persisted } from "../lib/persisted";
-import { sleep } from "../lib/sleep";
 import type { Pairing, PairingFeed } from "../host/pairing";
 import { type Channel, serve } from ".";
 
 export const defaultPort = 7650;
 const lifetime = 5 * 60_000;
 const maxFailures = 10;
-// Legacy runners poll for outgoing writes at 20 ms intervals.
-const legacyDrainDelay = 25;
 const random = (digits: number) => String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** digits).padStart(digits, "0");
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -72,8 +69,6 @@ export function listen(host: LocalHost, port = defaultPort) {
       server = new LanServer(0); // another program has the usual port
     }
     address = `${LanServer.address() ?? "localhost"}:${server.port}`;
-    // Older native runners have send() only. Give their writer a polling interval between batches.
-    const drain = typeof server.drain === "function" ? (id: number) => server.drain(id) : () => sleep(legacyDrainDelay);
     renew();
     if (typeof process !== "undefined" && process.dataDir !== null) {
       try {
@@ -103,7 +98,7 @@ export function listen(host: LocalHost, port = defaultPort) {
             if (messagesSinceDrain < 64 && unitsSinceDrain < 1024 * 1024) return;
             messagesSinceDrain = 0;
             unitsSinceDrain = 0;
-            return draining = drain(id).finally(() => { draining = undefined; });
+            return draining = server.drain(id).finally(() => { draining = undefined; });
           },
           onMessage: (listener) => void created.message.add(listener),
           onClose: (listener) => void created.close.add(listener),

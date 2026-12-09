@@ -3,7 +3,7 @@ import type { SandboxSession } from "../harness/sandbox";
 import { mkdir } from "fs/promises";
 import { homedir } from "os";
 import { platform } from "nsh";
-import { createNshSandbox, joinCommand } from "../harness/sandbox";
+import { createNshSandbox } from "../harness/sandbox";
 import { createFinder, type FileEntry, type FileMatch } from "../native/find";
 import { type Pty, spawnShell } from "../native/pty";
 
@@ -42,12 +42,7 @@ export function localSystem(): System {
     // koi-find watches the workspace.
     filesChanged() {},
     closeFiles: finder.close,
-    async makeFolder(path, mode) {
-      if (mode === undefined || platform.os === "windows") return mkdir(path, { recursive: true });
-      const { exitCode, stderr } = await sandbox.run({
-        command: joinCommand(["sh", "-c", 'mkdir -p -m "$2" "$1"', "mkdir", path, mode.toString(8)]),
-      });
-      if (exitCode !== 0) throw new Error(stderr.trim() || `Cannot make ${path}`);
-    },
+    // `mode` is Unix's; Windows has no permission bits and ignores it.
+    makeFolder: (path, mode) => mkdir(path, { recursive: true, mode }),
   };
 }

@@ -23,7 +23,7 @@ function memoryListener() {
   const answers = new Map<number, (answer: { status: number; body: string }) => void>();
   const listener: Loopback & { stopped(): boolean; post(headers: Record<string, string>, method: string, path: string, body: string): Promise<{ status: number; body: string }> } = {
     port: 4242,
-    next: () => queued.length ? Promise.resolve(queued.shift()) : new Promise((resolve) => { waiting = resolve; }),
+    next: () => queued.length ? Promise.resolve(queued.shift() ?? null) : new Promise((resolve) => { waiting = resolve; }),
     respond(id, status, _type, body) { answers.get(id)?.({ status, body }); answers.delete(id); },
     dispose() { stopped = true; waiting?.(null); },
     stopped: () => stopped,
