@@ -42,7 +42,7 @@ import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topG
 import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
-import { adoptIds, DockRevision, replaced } from "./workarounds";
+import { adoptIds } from "./workarounds";
 import { IconButton } from "../ui/button";
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
@@ -191,15 +191,6 @@ export function PanelDock(props: {
     );
   });
 
-  /** How many times each panel's content was built again, moved in the tree (`workarounds.ts`, 3). */
-  const builds = signal<Record<string, number>>({});
-  let laid = untracked(layout);
-  effect(() => {
-    const next = layout();
-    const moved = replaced(laid, next);
-    laid = next;
-    if (moved.length) untracked(() => builds.update((was) => ({ ...was, ...Object.fromEntries(moved.map((key) => [key, (was[key] ?? 0) + 1])) })));
-  });
   const panelOf = (key: string): Panel | undefined => state().panels[key] ?? parked().find((each) => each.key === key)?.panel;
   const title = (key: string) => {
     if (key === conversationKey) return props.title;
@@ -265,7 +256,7 @@ export function PanelDock(props: {
     // After the tabs, the last tab's slot keeps half the gap already.
     const inset = () => ({ start: alone(tab.panel) ? tabGap : tabGap - tabMargin, end: tabGap });
     return (
-      <TitleBar class="min-w-0 flex-1" inset={inset()} band={inRow(tab)}>
+      <TitleBar class="min-w-0 flex-1" inset={inset()}>
         {/* The bar's part for the toolbar never shrinks below what it holds, so the header and New tab are out of the
             flow, in the room left: the header truncates where it runs out rather than pushing the buttons off. */}
         <View class="min-w-(--control-sm) flex-1 self-stretch">
@@ -379,11 +370,7 @@ export function PanelDock(props: {
       backdropClass="bg-scrim"
       renderPanel={(panel) => (
         <View testID="island" desktop={{ windowDrag: false }} class={island(panel.id)}>
-          <DockRevision.Provider value={() => builds()[panel.id] ?? 0}>
-            <Each of={[panelOf(panel.id)?.kind === "browser" ? 0 : builds()[panel.id] ?? 0]} key={String}>
-              {() => (panel.id === conversationKey ? props.conversation() : content(panel.id))}
-            </Each>
-          </DockRevision.Provider>
+          {panel.id === conversationKey ? props.conversation() : content(panel.id)}
         </View>
       )}
       // Each part is one view whatever it shows: the area places a component's root by its first kind.

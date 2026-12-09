@@ -55,8 +55,6 @@ mount(() => (
     minSize={mainSize.least}
     restoreBounds
     titleBar={hiddenTitleBar()}
-    // nsh.json's `window.backdrop` makes the window with it (Windows composes a window for its material only as it is
-    // made; nsh#4853); this keeps it, or drops it where the OS has none.
     backdrop={windowBackdrop}
     closeOnPress={!hidesOnClose}
     onClosePress={hidesOnClose ? hideMain : undefined}

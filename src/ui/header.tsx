@@ -4,13 +4,19 @@
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { ArrowLeft, ChevronLeft } from "nsh-icon-lucide";
-import { conventions, systemWindows } from "../lib/traits";
+import { conventions, glass, systemWindows } from "../lib/traits";
 import { IconButton } from "./button";
 import { bar } from "./scale";
 import { TitleBar } from "./title-bar";
 
-/** The system header's colors (iOS and Android): the theme's, so it follows the app's appearance rather than the platform default. */
-export const systemHeader = "bg-background text-foreground tint-foreground";
+/**
+ * The system header's look (iOS and Android), spread on a `NavPage`: the theme's title and tint, so it follows the app's
+ * appearance. Material's bar is the page's surface; iOS 26's is the system's own Liquid Glass, with no fill of the app's
+ * and no hairline, as its own apps' bars.
+ */
+export const systemHeader = glass
+  ? { headerClass: "text-foreground tint-foreground", headerShadowVisible: false }
+  : { headerClass: "bg-background text-foreground tint-foreground" };
 
 export function Header(props: { title: string; onBack?: () => void; left?: JSX.Element; right?: JSX.Element }) {
   const row = () => (

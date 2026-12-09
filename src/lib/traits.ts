@@ -67,8 +67,6 @@ export const masksBlur = blurs && os !== "windows";
  * the band, the sidebar, the gaps between islands), as the OS's own apps wear it: Windows 11's Mica (`window`, Task
  * Manager's and Settings'; `sidebar` would be Mica Alt, darker and more opaque), macOS's sidebar material (its
  * `window` is the plain window background). None where the OS has no window material (GTK, terminals, phones).
- * nsh.json's `window.backdrop` asks for one too: Windows composes a window for a material only as the window is made
- * (nsh#4853). nsh.json's `fs.read` lists each Windows drive because nsh reads "/" as no drive there (nsh#4851).
  */
 export const windowBackdrop: Backdrop = os === "windows" ? "window" : os === "macos" ? "sidebar" : "none";
 /** The window's ground is the system's material (`windowBackdrop`), else the theme's sidebar color. */

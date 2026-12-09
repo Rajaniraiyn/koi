@@ -128,7 +128,7 @@ export function SettingsPage(props: { section?: SettingsSection }) {
       title={title()}
       headerVisible={stacked()}
       headerLargeTitle={conventions.largeTitles && !props.section && !short()}
-      headerClass={systemHeader}
+      {...systemHeader}
       header={stacked() ? <Header title={title()} onBack={() => pages.pop()} /> : undefined}
       onDismiss={() => { if (!stacked()) closeSettings(); }}
       class={pageClass}

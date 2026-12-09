@@ -17,7 +17,6 @@ import { definePanel, newPanelId, type PanelProps } from "./kind";
 import { BarField, barInput } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { paced } from "../ui/motion";
-import { DockRevision } from "./workarounds";
 
 export type BrowserData = { kind: "browser"; url: string; id: string };
 
@@ -63,7 +62,6 @@ function failureOf(error: { message: string; code?: string }) {
 }
 
 export function BrowserPanel(props: PanelProps<BrowserData>) {
-  const revision = DockRevision();
   const id = props.panel.id;
   let view: WebViewRef | undefined;
   let input: InputRef | undefined;
@@ -175,7 +173,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
 
   return (
     <Region class="flex-1 bg-background">
-      <Each of={[revision()]} key={String}>{() => <Toolbar />}</Each>
+      <Toolbar />
       {/* The load line: in its own reserved 2 points, so the page never moves for it; drawn only for a load that takes
           longer than `waits.quiet` (a page from the cache never flickers it), fading in and out. */}
       <View class="h-0.5">
@@ -208,16 +206,12 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
           {(state) => (
             <View class="absolute inset-0 bg-background">
               <Empty icon={TriangleAlert} title={state().title} detail={state().detail}>
-                <Each of={[revision()]} key={String}>
-                  {() => (
-                    <View class="flex-row gap-2 pt-1">
-                      <If when={available()}>
-                        <Button label="Reload" icon={RotateCw} onPress={reload} />
-                      </If>
-                      <Button label="Open in browser" icon={ExternalLink} onPress={openOutside} />
-                    </View>
-                  )}
-                </Each>
+                <View class="flex-row gap-2 pt-1">
+                  <If when={available()}>
+                    <Button label="Reload" icon={RotateCw} onPress={reload} />
+                  </If>
+                  <Button label="Open in browser" icon={ExternalLink} onPress={openOutside} />
+                </View>
               </Empty>
             </View>
           )}

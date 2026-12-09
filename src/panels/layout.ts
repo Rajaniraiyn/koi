@@ -41,15 +41,6 @@ export const topGroupsIn = (node?: DockNode | null): Group[] => {
   return node.axis === "horizontal" ? node.children.flatMap(topGroupsIn) : topGroupsIn(node.children[0]);
 };
 
-/** Whether every node of the layout has its id: the area assigned it, and the layout came back from the area. */
-export const identified = (layout: DockAreaLayout) => {
-  const all = (node: DockNode): boolean => node.id !== undefined && (node.type === "tabs" || node.children.every(all));
-  return (["center", ...docks] as const).every((region) => {
-    const node = regionIn(layout, region);
-    return !node || all(node);
-  });
-};
-
 const mapGroups = (node: DockNode, edit: (group: Group) => Group): DockNode =>
   node.type === "tabs" ? edit(node) : { ...node, children: node.children.map((child) => mapGroups(child, edit)) };
 

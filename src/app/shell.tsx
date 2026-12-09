@@ -128,8 +128,9 @@ function Home(props: { swipe: DrawerSwipe }) {
       headerTitle={stacked() ? titleView() : undefined}
       headerLeft={stacked() ? sessions() : undefined}
       headerRight={stacked() ? right() : undefined}
-      headerClass={systemHeader}
+      {...systemHeader}
       class={windowBase()}
+      contentBackground={!clearHome()}
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
       header={stacked() ? <Header title={title()} left={sessions()} right={right()} /> : undefined}
     >
@@ -158,12 +159,11 @@ function HomeBody(props: { swipe: DrawerSwipe }) {
 }
 
 /**
- * TODO(nsh#4850): on Windows nsh's NavStack paints a solid page color over the window's Mica. Side by side the stack
- * only ever holds the shell's page there (Settings is a window), so the page goes without it; stacked it keeps the
- * stack for its header. Crossing between the two remounts the page. Past nsh 0.8.1, `<NavPage contentBackground={false}>`
- * replaces this.
+ * Whether the shell's page leaves out the stack's page color, so the window's material shows through it: side by side on
+ * Windows (nsh#4850), where the stack only ever holds this page (Settings is a window) and nothing slides over it.
+ * Stacked, the page keeps it for pages that push over it.
  */
-const bareHome = () => os === "windows" && systemWindows && !stacked();
+const clearHome = () => os === "windows" && systemWindows && !stacked();
 
 function Page(props: { route: Route; swipe: DrawerSwipe }) {
   const route = props.route;
@@ -226,18 +226,9 @@ export function App() {
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
       <SessionsDrawer drawer={<Sidebar />} covered={panelsUp}>
         {(swipe) => (
-          <If
-            when={!bareHome()}
-            else={
-              <View class={`flex-1 ${windowBase()}`}>
-                <HomeBody swipe={swipe} />
-              </View>
-            }
-          >
-            <NavStack state={pages} class="flex-1">
-              {(route) => <Page route={route} swipe={swipe} />}
-            </NavStack>
-          </If>
+          <NavStack state={pages} class="flex-1">
+            {(route) => <Page route={route} swipe={swipe} />}
+          </NavStack>
         )}
       </SessionsDrawer>
       <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>

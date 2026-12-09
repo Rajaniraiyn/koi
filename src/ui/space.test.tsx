@@ -1,4 +1,3 @@
-import { readdir, readFile } from "fs/promises";
 import { expect, open, test } from "nsh/test";
 import app from "../../nsh.json";
 import { compactWidth } from "./space";
@@ -104,31 +103,4 @@ test("a landscape phone is side by side and short, with a finger's targets", asy
   await app.waitFor("short");
   expect(app.shows("pointer touch")).toBe(true);
   expect(app.shows("medium room")).toBe(true);
-});
-
-/** Every class string in `src/` (`.tsx` and `.ts`), generated types left out. */
-async function sources(dir = ""): Promise<string[]> {
-  const root = new URL("..", import.meta.url).pathname;
-  const entries = await readdir(`${root}${dir}`, { withFileTypes: true });
-  const found = await Promise.all(
-    entries.map((entry) => {
-      const path = `${dir}${entry.name}`;
-      if (entry.isDirectory()) return entry.name === ".nsh" || entry.name === "node_modules" ? [] : sources(`${path}/`);
-      return /\.tsx?$/.test(path) && !path.endsWith(".test.tsx") && !path.endsWith(".test.ts") ? [`${root}${path}`] : [];
-    }),
-  );
-  return found.flat();
-}
-
-// nsh 0.8.1 applies `ios:` on the desktops too (upstream #4416, fixed by #4439 after 0.8.1): iOS looks stay in
-// `conventions` and the family tokens until Koi pins a release with the fix.
-test("no class uses the `ios:` variant while nsh leaks it onto the desktops", async () => {
-  const files = await sources();
-  expect(files.length).toBeGreaterThan(50);
-  const found: string[] = [];
-  for (const file of files) {
-    const text = await readFile(file, "utf8");
-    for (const match of text.matchAll(/(?<![\w-])ios:[\w\[(-]/g)) found.push(`${file}: ${match[0]}`);
-  }
-  expect(found).toEqual([]);
 });
