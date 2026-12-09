@@ -18,6 +18,18 @@
     "koi"
   ],
   "singleInstance": true,
+  "fileTypes": [
+    {
+      "name": "Folder",
+      "contentTypes": [
+        "public.folder"
+      ],
+      "mimeTypes": [
+        "inode/directory"
+      ],
+      "role": "viewer"
+    }
+  ],
   "macos": {
     "infoPlist": {
       "NSMicrophoneUsageDescription": "Koi uses the microphone to record your prompts when you dictate.",
@@ -105,8 +117,13 @@
     "koi-store": {
       "path": "ext/koi-store"
     },
+    "koi-appearance": {
+      "path": "ext/koi-appearance"
+    },
+    "koi-feedback": {
+      "path": "ext/koi-feedback"
+    },
     "nsh-icon": "^0.2.4",
-    "nsh-icon-lucide": "^0.2.4",
     "nsh-extra": {
       "version": "^0.9.0",
       "features": [
@@ -117,6 +134,7 @@
     },
     "nsh-system-controls": {
       "path": "ext/nsh-system-controls"
-    }
+    },
+    "nsh-icon-lucide": "^0.2.4"
   }
 }

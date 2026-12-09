@@ -4,12 +4,17 @@
 // machine or its listing is still on the way (a cold start, a remote machine reconnecting) and replays once they are
 // in. The window is brought forward at once, whatever the state it was left in (hidden, minimized), never made anew.
 // A session that is not there any more opens its workspace's new conversation, with a quiet notice.
+// A folder of this machine asked for (`koi <dir>` while Koi runs, a folder opened with Koi) opens as a workspace.
 import { effect, signal, UrlScheme, untracked } from "nsh";
+import { Application } from "nsh/desktop";
+import { stat } from "fs/promises";
 import type { Host } from "../host";
 import { type SessionTarget, sessionLink, targetOfLink, targetSchema } from "../lib/session-link";
 import { notify } from "../ui/toast";
 import { isScratch, startIn } from "../sidebar/model";
-import { openSession, requested } from "./nav";
+import { folderOf, normalize, resolvePath } from "../lib/path";
+import { local } from "./machines";
+import { openSession, requested, shownSession } from "./nav";
 import { showMain } from "./presence";
 
 export { type SessionTarget, sessionLink, targetOfLink };
@@ -79,4 +84,27 @@ export function serveIntents(find: (id: string) => Host | undefined) {
     const target = targetOfLink(url);
     if (target) openRequested(target);
   });
+  // Anyone can start the app with any arguments: flags are left out, and only paths of this machine that are there open
+  // (a link of the app's scheme among them comes through `UrlScheme` too).
+  Application.on("secondInstance", ({ args, cwd }) => openFolders(args.filter((arg) => !arg.startsWith("-")).map((arg) => resolvePath(arg, cwd || undefined))));
+  Application.on("openFiles", ({ paths }) => openFolders(paths));
+}
+
+/** Opens each of `paths` on this machine as a workspace (a file, the folder it is in), the last one shown. */
+async function openFolders(paths: string[]) {
+  for (const path of paths) await openFolder(path);
+}
+
+/** Shows the folder at `path` (a file's: the folder it is in) as a workspace of this machine, added if it is new: its new
+ * conversation, unless a session of it shows already. Nothing for a path that is not there. */
+async function openFolder(given: string) {
+  if (!local) return;
+  // `.` and `..` folded, in the separators the OS gave (`koi .` is the folder itself, not `folder/.`).
+  const path = given.includes("\\") ? normalize(given).replaceAll("/", "\\") : normalize(given);
+  const folder = await stat(path).then((info) => (info.isDirectory() ? path : folderOf(path)), () => undefined);
+  if (!folder) return;
+  showMain();
+  await local.addWorkspace(folder);
+  const here = shownSession();
+  if (here?.host !== local || here.session.workspace !== folder) startIn({ host: local, path: folder });
 }
