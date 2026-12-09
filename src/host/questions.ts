@@ -53,6 +53,8 @@ export function questionBook(outside: (id: string, chunks: AgentChunk[]) => void
       if ("error" in checked) throw new Error(checked.error);
       close(entry, { answers: checked.answers });
     },
+    /** Whether a request waits for an answer. */
+    pending: () => open.size > 0,
     /** Cancels every request `ended` says is over: a turn's, a stopped run's, all of a closed session's. */
     cancel(ended: (request: { owner?: object; parent?: string }) => boolean) {
       for (const entry of [...open.values()]) if (ended({ owner: entry.owner, parent: entry.event.parent })) close(entry, cancelled, true);

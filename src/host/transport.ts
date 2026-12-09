@@ -7,7 +7,7 @@ import { createToolModelOutput } from "ai/internal";
 import { executeTool, isExecutableTool, type ToolResultOutput } from "@ai-sdk/provider-utils";
 import { approvalOf, type Approval } from "../harness/approval";
 import { type ApprovalDecision, type Harness, HarnessSignInError, isQuestionEvent, isSubagentEvent, nestedParent, type PromptControl, type PromptTurnOptions, type Session, type SubagentEvent, type Unprompted } from "../harness/define";
-import type { NativeOption } from "../harness/settings";
+import { idleReleaseMs, type NativeOption } from "../harness/settings";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 import { handoffPrompt, promptFile } from "./history";
@@ -30,6 +30,8 @@ type SessionHooks = {
   instructions?(): string | undefined;
   attachments?: ReturnType<typeof sessionAttachments>;
   settings(): TurnSettings;
+  /** Ms the session may sit idle before its agent's process is closed; none: never. Absent: the harness option's (`idleReleaseOption`). */
+  idleMs?(): number | undefined;
   /** Whether the session has nothing running and nothing queued: no turn, and no prompt about to start one. */
   idle?(): boolean;
   onTitle(title: string): void;
@@ -164,11 +166,36 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   };
   const running = () => turn?.running === true;
   const replay = () => (turn?.running ? turn.read() : null);
-  /** A resumable session's runtime is released once it has been idle a while, unless something still runs in it. */
-  function releaseWhenIdle() {
-    if (!turn?.running && !live && !ended.size && harness.idleReleaseMs !== undefined && resumeFrom && session && idleRelease === undefined) {
-      idleRelease = setTimeout(closeSession, harness.idleReleaseMs);
+  /**
+   * Whether nothing needs the agent's process: no turn, no background run, no question or approval waiting, no outcome
+   * or wake the agent is still to be told of, no prompt queued or about to start. What the agent could still do on its
+   * own (a background run, a wake) is exactly what is checked here, so a closed process loses none of it.
+   */
+  const unneeded = () => !turn?.running && !live && !(ended.size && wakes()) && !delegatedEnded.size && waking === undefined && !questions.pending() && hooks.idle?.() !== false;
+  /**
+   * The agent's process is closed once the session has been idle for the grace (`idleReleaseOption`), at once with `now`.
+   * Whatever ends a need (a turn, a run, an answer, a wake) asks again. The next prompt starts the process again, from the
+   * agent's native continuation: the settings, queue and transcript are the host's, and ride along with every turn.
+   */
+  function releaseWhenIdle(now = false) {
+    const grace = hooks.idleMs ? hooks.idleMs() : idleReleaseMs(hooks.settings().options);
+    if (grace === undefined || !session || !unneeded()) return;
+    if (now) return void (keepWarm(), release());
+    if (idleRelease === undefined) idleRelease = setTimeout(() => ((idleRelease = undefined), void release()), grace);
+  }
+  async function release() {
+    const closing = session;
+    const opened = await closing?.catch(() => undefined);
+    // It is needed again, or already closed (or replaced), meanwhile.
+    if (!opened || session !== closing || !unneeded()) return;
+    // The state at this moment: a session whose turns were stopped never took one at a finish.
+    const state = opened.resumeState?.();
+    if (state) {
+      resumeFrom = state;
+      hooks.onResumeState?.(state);
     }
+    if (!resumeFrom) return;
+    closeSession();
   }
   /** What every turn takes, whoever starts it. */
   const shared = () => ({
@@ -282,7 +309,15 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
       if (!turn?.running) wakeSoon();
     },
     /** The agent has this delegated task's outcome. */
-    acknowledge: (run: string) => void delegatedEnded.delete(run),
+    acknowledge(run: string) {
+      if (delegatedEnded.delete(run)) releaseWhenIdle();
+    },
+    /** Closes the agent's process now if nothing needs it (a delegated child whose outcome its parent has). */
+    releaseNow: () => releaseWhenIdle(true),
+    /** Whether the agent's process is open. */
+    get open() {
+      return session !== undefined;
+    },
     releaseTurn() {
       if (turn?.running) return;
       turn = undefined;

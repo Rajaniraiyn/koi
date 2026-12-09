@@ -40,6 +40,23 @@ export const wakeOption = {
   detail: "Codex does not continue on its own when an agent it started finishes. This starts a turn without you asking, which spends tokens or plan usage, when the session is idle.",
 } as const;
 
+/**
+ * Every harness has this option (`defineHarness` adds it): how long a session may sit idle before the host closes its
+ * agent's process, which the next prompt starts again from the agent's own continuation. Blank is `idleReleaseDefault`, 0 never.
+ */
+export const idleReleaseOption = {
+  id: "idleReleaseMinutes", label: "Free the agent's process when idle (minutes)", kind: "number", min: 0, max: 24 * 60,
+  detail: "A session with no turn, question, background agent or queued prompt for this long has its agent process closed, to free its memory. Your next message starts it again and continues the same conversation. Blank is 5 minutes; 0 keeps it running until you close the session.",
+} as const;
+export const idleReleaseDefault = 5;
+
+/** Ms a session may be idle before its agent's process is closed (`idleReleaseOption`); none: never. */
+export function idleReleaseMs(options?: HarnessOptions): number | undefined {
+  const minutes = options?.[idleReleaseOption.id];
+  const grace = typeof minutes === "number" ? minutes : idleReleaseDefault;
+  return grace > 0 ? grace * 60_000 : undefined;
+}
+
 export type HarnessOption = Field & (
   | { kind: "switch"; default?: boolean }
   | { kind: "choice"; choices: readonly { id: string; label: string }[] }

@@ -587,7 +587,6 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       supportsHostTools: true,
       supportsSessionApprovals: true,
       interrupts: true,
-      idleReleaseMs: 5 * 60_000,
       wakeOption: wakeOption.id,
       options: [
         apiBaseURLOption,

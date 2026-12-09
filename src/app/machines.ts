@@ -1,6 +1,7 @@
 // Wires the machines this app drives: this machine first (in-process, or another Koi here that holds the instance lock), then the kept ones.
 import { LanServer } from "../native/lan";
 import { effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } from "nsh";
+import { Application } from "nsh/desktop";
 import { homedir } from "os";
 import { pairingDialog } from "./nav";
 import { useRemoteHosts } from "../conversation/remotes";
@@ -27,6 +28,9 @@ const anotherHere = hostsAgents && LanServer.running(process.dataDir) !== null;
 export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName(), undefined, undefined, availableSessionStore(thisHost), { hosts: () => hosts() }) : undefined;
 
 const own = local ? listen(local) : undefined;
+
+// Agents run as children of this app: none outlives it.
+if (local) Application.on("quit", () => local.closeAgents());
 
 const isHere = (machine: Machine) => machine.kind === "koi" && machine.routes.some((route) => route.via === "here");
 

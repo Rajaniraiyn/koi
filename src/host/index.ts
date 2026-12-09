@@ -233,6 +233,8 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
   const delegation = createDelegation({
     self: { id, name }, hosts: () => links?.hosts() ?? [], local: () => host, ledger, policy, isDelegated: target.isDelegated, poll: links?.poll, quiet: links?.quiet, backoff: links?.backoff, startWait: links?.startWait,
     onTaskFinished: async (task) => {
+      // Its outcome is the parent's: a child on this machine has nothing more to run, so its agent process closes now (a prompt to it starts it again).
+      if (task.machine.id === id && task.remote) sessions.release(task.remote.session);
       const path = task.remote?.checkout?.path;
       if (!path) return;
       const info = await worktrees.info(path);
@@ -457,6 +459,8 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     followTerminal: (id: string, listener: (event: TerminalEvent) => void, from?: number) => ({ stop: shells.subscribe(id, listener, from), end: shells.end(id) }),
     resume: sessions.resume,
     observe: events.observe,
+    /** The app is quitting: every agent process closes. */
+    closeAgents: sessions.closeAll,
   } satisfies Host & Record<string, unknown>;
   return host;
 }

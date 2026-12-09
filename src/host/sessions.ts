@@ -479,6 +479,10 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       events.tell({ type: "lists" });
       return id;
     },
+    /** Closes the agent process of session `id` if nothing needs it (a delegated child whose outcome its parent has): the next prompt starts it again. */
+    release: (id: string) => runtimes.get(id)?.releaseNow(),
+    /** Closes every agent process (the app is quitting): each session resumes from its agent's own continuation when it next runs. */
+    closeAll: () => runtimes.forEach((transport) => transport.close()),
     async remove(id: string) {
       await ready;
       if (removing.has(id)) return;

@@ -13,7 +13,7 @@ import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
-const lifecycleStateSchema = z.object({ sessionId: z.string().optional() });
+const lifecycleStateSchema = z.object({ sessionId: z.string().optional(), instructed: z.boolean().optional() });
 /** `quietMs` overrides `defaultQuietMs` (ACP v1's autonomous turns end on silence), for tests. */
 type Profile = AcpProfile & { options?: readonly HarnessOption[]; modelOption?: string; quietMs?: number; /** The endpoint Koi's tools are served on (`acp-mcp.ts`); the loopback HTTP server, a fake one in tests. */ listen?: Parameters<typeof acpHostTools>[1] };
 /**
@@ -192,7 +192,7 @@ export function createAcpHarness(profile: Profile) {
     /** What the session's host tools say to the next turn's stream (the agent has none, say). */
     const notes: HarnessV1CallWarning[] = [];
     /** Whether the agent had the delegation instructions, which ride on its first prompt: ACP has no system prompt channel an agent must take. */
-    let instructed = false;
+    let instructed = resumed?.instructed ?? false;
     const hostTools = acpHostTools(() => active?.run, profile.listen);
     let endedAt = 0;
     let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -418,7 +418,8 @@ export function createAcpHarness(profile: Profile) {
       setPermissionMode(mode: string) {
         wantedMode = mode;
       },
-      state: () => ({ sessionId: nativeId }),
+      // `instructed` rides along: a session resumed after its agent process was closed has the instructions in its history.
+      state: () => ({ sessionId: nativeId, instructed }),
       close() {
         closed = true;
         clearTimeout(quietTimer);

@@ -10,7 +10,7 @@ import {
   type HarnessV1StreamPart,
 } from "@ai-sdk/harness";
 import type { ToolSet } from "ai";
-import type { Effort, HarnessOption, HarnessOptions, NativeOption } from "./settings";
+import { type Effort, type HarnessOption, type HarnessOptions, idleReleaseOption, type NativeOption } from "./settings";
 import type { JSONObject, JSONValue, LanguageModelV4FinishReason, LanguageModelV4Usage } from "@ai-sdk/provider";
 import type { SandboxSession } from "./sandbox";
 import type { z } from "zod";
@@ -197,8 +197,6 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   readonly supportsSessionApprovals?: boolean;
   /** The user may interrupt a running turn to send a message at once: through the turn's `deliverNow` where it has one, else by stopping the turn (every adapter interrupts the agent when its turn is aborted) and sending a turn of its own. */
   readonly interrupts?: boolean;
-  /** How long a resumable native session may keep its runtime warm after a turn. */
-  readonly idleReleaseMs?: number;
   /**
    * The id of the switch option that has the host start a turn when a background run ends: the runtime does not wake its
    * agent itself (Codex), so this costs a turn the user did not ask for. None: the runtime wakes itself or has no such runs.
@@ -224,7 +222,6 @@ type Features<MODE extends string, STATE extends JSONObject> = Pick<HarnessV1, "
   supportsHostTools?: boolean;
   supportsSessionApprovals?: boolean;
   interrupts?: boolean;
-  idleReleaseMs?: number;
   wakeOption?: Harness["wakeOption"];
   context?: HarnessContext;
   /** Validates the resume state's `data` that `state()` wrote. */
@@ -261,12 +258,11 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     supportsBuiltinToolFiltering: features.supportsBuiltinToolFiltering,
     lifecycleStateSchema: features.lifecycleStateSchema,
     builtinTools: features.builtinTools ?? {},
-    options: features.options,
+    options: [...(features.options ?? []), idleReleaseOption],
     supportsEffort: features.supportsEffort,
     supportsHostTools: features.supportsHostTools,
     supportsSessionApprovals: features.supportsSessionApprovals,
     interrupts: features.interrupts,
-    idleReleaseMs: features.idleReleaseMs,
     wakeOption: features.wakeOption,
     context: features.context,
     discoverOptions: features.discoverOptions,
