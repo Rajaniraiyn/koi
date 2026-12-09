@@ -4,7 +4,7 @@ import { z } from "zod";
 import { pointer } from "../lib/input";
 import { persisted } from "../lib/persisted";
 import { cells, family, likelyPointer, os } from "../lib/traits";
-import { accents, palettes } from "./palettes";
+import { accentChoices, palettes, systemAccent } from "./palettes";
 import { familyTokens } from "./tokens";
 
 const oneOf = <T extends string | number>(allowed: readonly T[], fallback: T) => z.custom<T>((value) => allowed.some((each) => each === value)).catch(fallback);
@@ -97,10 +97,8 @@ export const lookSchema = z.object({
     palettes.map((palette) => palette.id),
     palettes[0].id,
   ),
-  accent: oneOf(
-    accents.map((accent) => accent.id),
-    accents[0].id,
-  ),
+  /** The system's accent by default, followed as it changes. */
+  accent: oneOf(accentChoices, systemAccent),
   // The OS family's reading sizes (a fixed choice for the run, so a saved look never shifts under the input).
   proseSize: oneOf(proseSizes, familyTokens[family]["text-prose"]),
   codeSize: oneOf(codeSizes, familyTokens[family]["text-code"]),

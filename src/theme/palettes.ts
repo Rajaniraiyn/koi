@@ -1,16 +1,24 @@
 export type Mode = "light" | "dark";
-type Pair = Record<Mode, string>;
-type Accent = { id: string; label: string; color: Pair; foreground: Pair };
+export type Pair = Record<Mode, string>;
+type Accent = { id: string; label: string; color: Pair };
 
+/** Koi's own accents, the base each scheme's is fitted from (`color.ts`); the first, orange, is Koi's where the system
+ * has none. Their labels are white or their darkest shade, whichever holds (`inkOn`). */
 export const accents: Accent[] = [
-  { id: "orange", label: "Orange", color: { light: "#ea580c", dark: "#f97316" }, foreground: { light: "#ffffff", dark: "#140a02" } },
-  { id: "blue", label: "Blue", color: { light: "#2563eb", dark: "#3b82f6" }, foreground: { light: "#ffffff", dark: "#ffffff" } },
-  { id: "violet", label: "Violet", color: { light: "#7c3aed", dark: "#8b5cf6" }, foreground: { light: "#ffffff", dark: "#ffffff" } },
-  { id: "green", label: "Green", color: { light: "#16a34a", dark: "#22c55e" }, foreground: { light: "#ffffff", dark: "#04140a" } },
-  { id: "rose", label: "Rose", color: { light: "#e11d48", dark: "#f43f5e" }, foreground: { light: "#ffffff", dark: "#ffffff" } },
-  { id: "graphite", label: "Graphite", color: { light: "#3f3f46", dark: "#d4d4d8" }, foreground: { light: "#ffffff", dark: "#18181b" } },
+  { id: "orange", label: "Orange", color: { light: "#ea580c", dark: "#f97316" } },
+  { id: "blue", label: "Blue", color: { light: "#2563eb", dark: "#3b82f6" } },
+  { id: "violet", label: "Violet", color: { light: "#7c3aed", dark: "#8b5cf6" } },
+  { id: "green", label: "Green", color: { light: "#16a34a", dark: "#22c55e" } },
+  { id: "rose", label: "Rose", color: { light: "#e11d48", dark: "#f43f5e" } },
+  { id: "graphite", label: "Graphite", color: { light: "#3f3f46", dark: "#d4d4d8" } },
 ];
-export const accentOf = (id: string) => accents.find((accent) => accent.id === id) ?? accents[0];
+/** The picker's choices: the system's accent first, the default, which follows the OS's as it changes. */
+export const systemAccent = "system";
+export const accentChoices = [systemAccent, ...accents.map((accent) => accent.id)];
+/** The accent `id` names, `system` its colors as the OS shades them for each scheme (`theme/system.ts`): Koi's first
+ * where the OS has none. */
+export const accentOf = (id: string, system?: Pair): Accent =>
+  id === systemAccent ? { id, label: "System", color: system ?? accents[0].color } : (accents.find((accent) => accent.id === id) ?? accents[0]);
 
 type Neutrals = Record<
   "background" | "foreground" | "card" | "popover" | "muted" | "muted-foreground" | "faint" | "accent" | "border" | "line" | "input" | "field" | "raised" | "sidebar" | "sidebar-border",

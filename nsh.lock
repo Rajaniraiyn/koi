@@ -2,6 +2,12 @@
   "version": 2,
   "packages": [
     {
+      "name": "koi-appearance",
+      "version": "0.1.0",
+      "path": "ext/koi-appearance",
+      "module": "koi-appearance"
+    },
+    {
       "name": "koi-files",
       "version": "0.1.0",
       "path": "ext/koi-files",

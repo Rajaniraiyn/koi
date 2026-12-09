@@ -105,6 +105,9 @@
     "koi-store": {
       "path": "ext/koi-store"
     },
+    "koi-appearance": {
+      "path": "ext/koi-appearance"
+    },
     "nsh-icon": "^0.2.4",
     "nsh-extra": {
       "version": "^0.9.0",

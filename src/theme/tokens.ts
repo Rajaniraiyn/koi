@@ -182,8 +182,8 @@ interface OsTokens {
   colors?: Record<Mode, { selected: string }>;
 }
 
-/** A selection tinted with the theme's accent (nsh reports no system accent, so Koi's own stands in for it), at
- * `strength` percent in each mode. A window without the focus keeps theme.json's neutral `selected-inactive`, as the
+/** A selection tinted with the theme's accent (the system's by default, `theme/system.ts`), at `strength` percent in
+ * each mode. A window without the focus keeps theme.json's neutral `selected-inactive`, as the
  * system's lists turn gray. */
 const tinted = (strength: Record<Mode, number>): OsTokens["colors"] => ({
   light: { selected: `color-mix(in srgb, var(--primary) ${strength.light}%, transparent)` },

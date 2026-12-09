@@ -8,7 +8,8 @@ import { compact, stacked } from "../ui/space";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/states";
 import { iconSize } from "../ui/scale";
-import { accentOf, accents, type Mode, paletteOf, type Palette, palettes } from "../theme/palettes";
+import { accentChoices, accentOf, type Mode, paletteOf, type Palette, palettes, systemAccent } from "../theme/palettes";
+import { systemLook } from "../theme/system";
 import { SegmentedRow, MenuRow, Row, Section, SwitchRow, Tiles } from "./parts";
 import { ConversationPreview, DiffPreview, LayoutPreview, SidebarPreview, TextPreview } from "./appearance-previews";
 import {
@@ -68,7 +69,7 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
           <View class="h-1 w-10 rounded-full" style={fill("border")} />
         </View>
         <View class="h-4.5 flex-row items-center justify-end rounded-sm border-(length:--hairline) px-0.5" style={{ ...fill("card"), borderColor: color("border") }}>
-          <View class="size-3 rounded-full" style={{ backgroundColor: accentOf(look().accent).color[props.mode] }} />
+          <View class="size-3 rounded-full" style={{ backgroundColor: accentOf(look().accent, systemLook().accent ?? undefined).color[props.mode] }} />
         </View>
       </View>
     </View>
@@ -108,6 +109,12 @@ function PaletteSwatch(props: { palette: Palette }) {
   );
 }
 
+/** An accent's swatch in the scheme shown, the system's as the OS reports it. */
+const accentShown = (id: string) => accentOf(id, systemLook().accent ?? undefined).color[colorScheme()];
+/** The system's accent leads where the OS has one; where it has none it is Koi's orange, whose own swatch shows it
+ * picked (a swatch is picked by its color). */
+const accentSwatches = () => accentChoices.filter((id) => id !== systemAccent || systemLook().accent);
+
 /** Where each system sets its text size; macOS has none for apps. */
 const systemTextSize: Record<string, string> = {
   ios: "Settings › Display & Brightness › Text Size",
@@ -136,17 +143,17 @@ export function Appearance() {
         <View class="p-4">
           <Tiles label="Theme" gap={isCompact() ? "gap-3" : "gap-4"} of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
         </View>
-        <Row stacked label="Palette" detail={paletteOf(look().palette).detail}>
+        <Row stacked label="Palette" detail={systemLook().contrast ? "Your system asks for more contrast: High contrast applies." : paletteOf(look().palette).detail}>
           <Tiles label="Palette" of={palettes} value={look().palette} onChange={(palette) => setLook({ palette })} picture={(each) => <PaletteSwatch palette={each()} />} />
         </Row>
         <Row stacked="compact" label="Accent" detail={`${accentOf(look().accent).label}: buttons, selection and focus rings.`}>
-          <ColorPicker value={accentOf(look().accent).color[colorScheme()]} class={`flex-row flex-wrap ${isCompact() ? "gap-3" : "justify-end gap-2"}`}>
-            <Each of={accents}>
-              {(each) => (
+          <ColorPicker value={accentShown(look().accent)} class={`flex-row flex-wrap ${isCompact() ? "gap-3" : "justify-end gap-2"}`}>
+            <Each of={accentSwatches()}>
+              {(id) => (
                 <ColorSwatch
-                  color={each().color[colorScheme()]}
-                  accessibilityLabel={each().label}
-                  onPress={() => (setLook({ accent: each().id }), feedback.selectionChanged())}
+                  color={accentShown(id())}
+                  accessibilityLabel={accentOf(id()).label}
+                  onPress={() => (setLook({ accent: id() }), feedback.selectionChanged())}
                   class={`group size-(--swatch) items-center justify-center rounded-full border-(length:--hairline) border-border ${focusRing}`}
                 >
                   <View class="opacity-0 group-selected:opacity-100">
