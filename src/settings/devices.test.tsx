@@ -34,10 +34,8 @@ test("turning delegation on keeps a cap that the picker changes, and turning it 
 test("the keyboard reaches the switch after the machine's own button, and turns it on", async () => {
   const app = await open(preview, desktop.linux);
   await app.waitFor(studio);
-  // This machine's Copy-on-write switch, then Studio's Forget, then its switch.
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
-  await app.keyboard.press("tab");
+  // This machine's Copy-on-write switch, its automatic-removal switch, the checkouts list's Refresh, then Studio's Forget, then its switch.
+  for (let stop = 0; stop < 5; stop++) await app.keyboard.press("tab");
   await app.keyboard.press("space");
   await app.waitFor("label:Access limit on Studio");
 });
