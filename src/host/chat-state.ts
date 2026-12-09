@@ -97,7 +97,7 @@ function signalState(changed: () => void, throttle: number): ChatState<AgentMess
       current = current.with(index, keep(message, current[index]));
       messages.soon();
     },
-    // Messages are JSON; nsh has no `structuredClone`.
+    // Messages are JSON: a JSON round trip copies them faster than the `structuredClone` polyfill's generic walk.
     snapshot: (value) => JSON.parse(JSON.stringify(value)),
   };
 }
