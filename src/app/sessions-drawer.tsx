@@ -4,7 +4,9 @@
 // so a slow drag shows it under the finger and the move reads as the page going out of focus while the drawer comes in.
 //
 // All of it is one animated value, `x`, the drawer's progress in points (0 shut, `travel()` open), which the finger
-// moves 1:1 on the UI thread, opening on the page and closing on the drawer, and Android's back gesture moves too.
+// moves 1:1 on the UI thread, opening on the page and closing on the drawer, and Android's back gesture moves too. It
+// comes from the leading edge, so in a right-to-left layout (`rightToLeft()`) everything mirrors: `x` runs negative
+// (a drag's translation does), and the progress the layers read is `x` turned back (`way`).
 // Every layer is bound to it:
 // - the page's blur, a stack of backdrop blurs of growing radius whose opacities rise one after another, so it deepens
 //   continuously, half there a tenth of the way in (a backdrop's radius is not an animated style; where a shader blurs
@@ -14,10 +16,10 @@
 // - a lighter blur over that content, gone two fifths of the way in, so it comes into focus instead of sliding in sharp.
 //
 // Gestures, each where it belongs:
-// - The shell's page alone opens it, with a swipe toward the trailing edge from a finger (`swipe`, spread on that
-//   page's content). A page pushed over it keeps its own back swipe (NavStack's), a horizontal scroll inside the page
+// - The shell's page alone opens it, with a swipe toward the trailing edge from a hand on the glass, a finger's or a
+//   pen's (`swipe`, spread on that page's content). A page pushed over it keeps its own back swipe (NavStack's), a horizontal scroll inside the page
 //   keeps its own drags, and a mouse drags to select text: the drawer has the sessions button for those.
-// - Open, it closes with a finger's swipe toward the leading edge, Back (Android's predictive back moves it as the finger
+// - Open, it closes with a swipe toward the leading edge, Back (Android's predictive back moves it as the finger
 //   goes), Escape, or choosing a session. A keystroke (Escape, Mod+B) shows or shuts it at once: nothing a key does
 //   waits on motion.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
@@ -25,10 +27,10 @@
 import { cleanup, createAnimatedValue, effect, Keyboard, keymap, reduceMotion, safeArea, Shader, signal, token, untracked, View, windowSize, type AnimatedNode, type AnimatedValue, type PanEvent, type PanActivation } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import type { JSX } from "nsh/jsx-runtime";
-import { coarse } from "../lib/input";
+import { direct } from "../lib/input";
 import { blurFilter, blurs, blurShader, shaderBlurs } from "../ui/material";
 import { structural } from "../ui/motion";
-import { stacked } from "../ui/space";
+import { rightToLeft, stacked } from "../ui/space";
 import { atHome } from "./nav";
 import { closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "../ui/sidebar-layout";
 
@@ -74,15 +76,20 @@ export function SessionsDrawer(props: {
   children: (swipe: DrawerSwipe) => JSX.Element;
 }) {
   const travel = () => reach * windowSize().width;
-  // How far open, in points: 0 shut, `travel()` open. Drags and the back gesture drive it on the UI thread.
+  // How far open, in points along the layout's direction: 0 shut, `travel()` open (negative from right to left, as a
+  // drag's translation is). Drags and the back gesture drive it on the UI thread.
   const x = createAnimatedValue(0);
+  /** 1 from left to right, -1 from right to left: `x` is `way() * progress`. */
+  const way = () => (rightToLeft() ? -1 : 1);
+  /** The progress the layers read: `x` along the layout's direction. */
+  const progress = () => (rightToLeft() ? x.mul(-1) : x);
   /**
    * The progress through `at`, its stops of the way (0 shut, 1 open), mapped to `to`. The way starts past the swipe's
    * slop: a drag takes over with the finger already that far (`x` jumps to it), and everything starts from nothing
    * there rather than jumping in with it.
    */
   const along = (at: number[], to: number[]) =>
-    x.interpolate({ inputRange: at.map((a) => swipe.activeOffsetX + a * (travel() - swipe.activeOffsetX)), outputRange: to, extrapolate: "clamp" });
+    progress().interpolate({ inputRange: at.map((a) => swipe.activeOffsetX + a * (travel() - swipe.activeOffsetX)), outputRange: to, extrapolate: "clamp" });
 
   // Whether it is out: open, moving or dragged (the keyboard goes as it comes out).
   const out = signal(false);
@@ -99,9 +106,9 @@ export function SessionsDrawer(props: {
     target = to;
     if (to > 0) show();
     const settled = () => target === 0 && out.set(false);
-    if (atOnce || reduceMotion()) (x.set(to), settled());
+    if (atOnce || reduceMotion()) (x.set(way() * to), settled());
     // It settles on the app's structural spring (`motion.ts`), as the panels' page does.
-    else void x.spring(to, { ...structural, velocity }).then(settled);
+    else void x.spring(way() * to, { ...structural, velocity: velocity === undefined ? undefined : way() * velocity }).then(settled);
   };
   effect(() => {
     const to = drawerOpen() ? travel() : 0;
@@ -112,10 +119,11 @@ export function SessionsDrawer(props: {
     });
   });
   const release = (e: PanEvent) => {
-    const at = Math.max(0, Math.min(e.value?.x ?? 0, travel()));
-    x.set(at);
-    const open = at + e.velocity.x * projection > travel() / 2;
-    moveTo(open ? travel() : 0, e.velocity.x);
+    const at = Math.max(0, Math.min(way() * (e.value?.x ?? 0), travel()));
+    const velocity = way() * e.velocity.x;
+    x.set(way() * at);
+    const open = at + velocity * projection > travel() / 2;
+    moveTo(open ? travel() : 0, velocity);
     drawerOpen.set(open);
   };
 
@@ -124,7 +132,7 @@ export function SessionsDrawer(props: {
     cleanup(BackHandler.on("press", () => (closeDrawer(), true)));
     cleanup(
       BackHandler.on("progress", ({ phase, progress }) => {
-        if (phase === "start" || phase === "move") x.set(travel() * (1 - progress));
+        if (phase === "start" || phase === "move") x.set(way() * travel() * (1 - progress));
         else if (phase === "cancel") moveTo(travel());
       }),
     );
@@ -133,15 +141,17 @@ export function SessionsDrawer(props: {
 
   // One binding object, so the page's pan is the same while the finger moves.
   const bound = { x };
-  // A finger on the page can draw it out. Its swipe is a finger's alone (Input axis): with a mouse or a pen the page and
-  // the drawer have no pan at all, neither the binding nor its handlers (a release's velocity alone would fling it), so
-  // their drags select and scroll, in a narrow desktop window as anywhere.
-  const swipeable = () => stacked() && atHome() && !props.covered() && coarse();
+  // A hand on the glass (a finger, a pen: `direct()`) can draw it out from the page. With a mouse or a trackpad the page
+  // and the drawer have no pan at all, neither the binding nor its handlers (a release's velocity alone would fling it),
+  // so their drags select and scroll, in a narrow desktop window as anywhere.
+  const swipeable = () => stacked() && atHome() && !props.covered() && direct();
   const opener: DrawerSwipe = {
     get pan() {
       return swipeable() ? bound : undefined;
     },
-    panActivation: { ...swipe, direction: "right" },
+    get panActivation(): PanActivation {
+      return { ...swipe, direction: rightToLeft() ? "left" : "right" };
+    },
     get onPanStart() {
       return swipeable() ? show : undefined;
     },
@@ -159,7 +169,7 @@ export function SessionsDrawer(props: {
   // on the same terms, so a slow drag draws it under the finger from the first move rather than at the release.
   const blurring = () => (out() || swipeable() ? "visible" : "hidden");
   // Its place follows the finger and stops at the edges: a drag past open, or a flick's spring, never carries it beyond.
-  const place = () => x.interpolate({ inputRange: [0, travel()], outputRange: [-travel(), 0], extrapolate: "clamp" });
+  const place = () => progress().interpolate({ inputRange: [0, travel()], outputRange: [-way() * travel(), 0], extrapolate: "clamp" });
 
   // Mounted whenever the layout is stacked, shut with every layer at nothing: the first move of a drag, opening or
   // closing, already moves the views bound to `x`, so the drawer and the blur follow the finger from the start.
@@ -179,10 +189,10 @@ export function SessionsDrawer(props: {
           accessibilityState={{ expanded: drawerOpen() }}
           accessibilityElementsHidden={!drawerOpen()}
           importantForAccessibility={drawerOpen() ? "yes" : "no-hide-descendants"}
-          // A finger's swipe closes it; a mouse's drag in it selects or scrolls, as on the page (Input axis).
-          pan={coarse() ? bound : undefined}
-          panActivation={{ ...swipe, direction: "left" }}
-          onPanEnd={coarse() ? release : undefined}
+          // A finger's or a pen's swipe closes it; a mouse's drag in it selects or scrolls, as on the page (Input axis).
+          pan={direct() ? bound : undefined}
+          panActivation={{ ...swipe, direction: rightToLeft() ? "right" : "left" }}
+          onPanEnd={direct() ? release : undefined}
           class="absolute inset-0"
           style={{
             translate: [place(), 0],

@@ -14,10 +14,10 @@ import type { Host } from "../host";
 import { local } from "./machines";
 import { Button, inDialogOrder, Tip } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
-import { controlHeight, iconSize } from "../ui/scale";
+import { controlHeight, iconSize, inset } from "../ui/scale";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { sheeted } from "../ui/picker";
+import { overlayForm } from "../ui/surface";
 import { BottomSheet } from "../ui/sheet";
 import { hardwareKeyboard } from "../lib/input";
 import { folderOf, nameOf } from "../lib/path";
@@ -194,8 +194,8 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     );
   };
 
-  // Decided as it opens, by the input and the room.
-  const asSheet = untracked(sheeted);
+  // Decided as it opens, by the input and the window (`ui/surface.ts`).
+  const asSheet = untracked(() => overlayForm("form")) !== "popup";
   const canBrowse = () => hasSystemDialog(props.host);
   const toggle = (
     <Toggle
@@ -261,7 +261,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
   );
   return asSheet ? (
     <BottomSheet open onOpenChange={(open) => !open && props.onClose()} detents={["medium", "large"]} accessibilityLabel="Add a workspace">
-      <View class="flex-1 gap-3 px-4 pb-3">{body}</View>
+      <View class={`flex-1 gap-3 ${inset.sheet} pb-3`}>{body}</View>
     </BottomSheet>
   ) : (
     <Dialog open onClose={props.onClose} class="m-auto h-[70%] w-full max-w-lg gap-3 rounded-(--radius) p-5" accessibilityLabel="Add a workspace">

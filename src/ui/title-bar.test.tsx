@@ -79,9 +79,9 @@ test("the title row ends as a rail's controls do: no divider, its last control a
   );
   expect(toggle).toBeDefined();
   expect(toggle).toBe(tab && island ? tab.x - island.x : undefined);
-  // A phone on its side: a finger's target on the same rail, as far in; its glyph (the bar's icon) a target's padding
-  // further, about Material's 16 from the island's edge.
-  const phone = await open("../app/shell.preview.tsx", { platform: "android", width: 900, height: 420 });
+  // A tablet: a finger's target on the same rail, as far in; its glyph (the bar's icon) a target's padding further,
+  // about Material's 16 from the island's edge.
+  const phone = await open("../app/shell.preview.tsx", { platform: "android", width: 1280, height: 800 });
   await phone.waitFor("label:Prompt");
   const target = targetTokens("android", "touch");
   expect(glyphInset(phone, lastOf(phone), target["icon-bar"])).toBe(typeof toggle === "number" ? toggle + (target.control - target["icon-bar"]) / 2 : undefined);

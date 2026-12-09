@@ -31,6 +31,17 @@ export const space = {
   section: "gap-(--space-section)",
 };
 
+/** An overlay's edges (`ui/surface.ts`), one per form, so every sheet and every popover holds its content alike:
+ * - `sheet`: a bottom sheet's sides to its content (cards, rows, text), Material's and iOS's 16, 24 from a medium width;
+ * - `popover`: a popover's or menu's edge to its rows, a pointer's 4 and a finger's 8 (WinUI's touch padding);
+ * - `card`: a popover of details (text, figures, not rows) to its content, as a card's. */
+export const inset = {
+  sheet: "px-(--sheet-inset)",
+  popover: "p-(--popover-inset)",
+  popoverX: "px-(--popover-inset)",
+  card: "p-3",
+};
+
 /** Where a floating panel sits: kept `margin` from the window's edge, `snug` or `clear` points from its anchor (a field's own list, a hover card below its line: snug; menus, pickers, a card above, a tooltip: clear). */
 export const overlay = { margin: 8, snug: 4, clear: 6 };
 

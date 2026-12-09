@@ -12,7 +12,7 @@ import { agentIds, agents } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
 import { isAgent } from "../host/agents";
 import { SearchField } from "../ui/input";
-import { hardwareKeyboard, hover as hovers } from "../lib/input";
+import { hovering, keyboardKnown } from "../lib/input";
 import { conventions, groundClass } from "../lib/traits";
 import { Button, Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
@@ -49,9 +49,10 @@ const system: Page[] = [
   { id: "about", label: "About", icon: icon.info, about: "", body: About },
 ];
 
-/** The pages in their groups, titled; Keyboard while a hardware keyboard types. */
+/** The pages in their groups, titled; Keyboard once a hardware keyboard is known (Input axis), so the list does not
+ * change under the hand with the last key or tap. */
 const groups = computed(() => [
-  { title: "", pages: [general, appearance, ...(hardwareKeyboard() ? [keyboard] : [])] },
+  { title: "", pages: [general, appearance, ...(keyboardKnown() ? [keyboard] : [])] },
   { title: "", pages: [harnesses] },
   { title: "", pages: system },
 ]);
@@ -165,7 +166,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
   // Space: the panes' own width (a tablet's pane, a small window), with its own threshold (`ownWidths`).
   // Names are a pointer's tooltip when the rail is only icons, and a finger has no tooltip: it keeps the names in a
   // narrow pane (Input), where the page measures its own room.
-  const iconsOnly = () => width() < ownWidths.settingsList && hovers();
+  const iconsOnly = () => width() < ownWidths.settingsList && hovering();
   const selectedPage = () => isAgent(props.section) ? "harnesses" : props.section;
   const pageRows = new Map<SettingsSection, ViewRef>();
   if (props.window) {

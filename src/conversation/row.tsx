@@ -6,7 +6,7 @@ import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, overlay, smallHeight } from "../ui/scale";
 import { Shimmer } from "../ui/shimmer";
 import { Spinner } from "../ui/spinner";
-import { hover as hovers } from "../lib/input";
+import { hovering } from "../lib/input";
 import { material } from "../ui/material";
 import { focusRing, hover, press } from "../ui/states";
 import * as icon from "../ui/icon";
@@ -61,7 +61,7 @@ export function Row(props: {
     </Pressable>
   );
   const carded = () => (
-    <If when={props.card && hovers()} else={line()}>
+    <If when={props.card && hovering()} else={line()}>
       <HoverCard trigger={line()} placement="bottom" align="start" offset={overlay.snug} margin={overlay.margin} {...cardLook()}>
         {props.card}
         {props.actions?.()}

@@ -2,20 +2,22 @@
 // trailing edge over a dimmed conversation and goes back the way phones go back: its back button, Android's back
 // (following the predictive back gesture), or a swipe toward the trailing edge, tracked by the finger and settled
 // with the release's velocity, as the sessions drawer is from the other side. A swipe toward the leading edge over
-// the conversation opens the panels: sessions, conversation and panels lie left to right. The swipes are a finger's
-// (the input in use, never the room): in a narrow desktop window a mouse's drag selects and scrolls, and the header's
-// buttons and the Panels toggle are its way.
+// the conversation opens the panels: sessions, conversation and panels lie along the layout's direction, left to right
+// (mirrored from right to left, `rightToLeft()`). The swipes are a hand's on the glass, a finger's or a pen's (the input
+// in use, never the room): in a narrow desktop window a mouse's drag selects and scrolls, and the header's buttons and
+// the Panels toggle are its way.
 // Its header names the panel shown, whose title is the menu of the open panels; every panel stays mounted, so a
 // terminal, a page or a scroll position is as it was left.
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { BackHandler } from "nsh/mobile";
 import { atHome } from "../app/nav";
-import { coarse } from "../lib/input";
+import { direct } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { IconButton } from "../ui/button";
 import { structural } from "../ui/motion";
 import { bar } from "../ui/scale";
+import { rightToLeft } from "../ui/space";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import * as icon from "../ui/icon";
 
@@ -66,15 +68,20 @@ export function PhonePanels(props: {
   const visible = () => atHome() && page.open();
 
   const width = () => windowSize().width;
-  // How far the page is from covering the screen, in points: 0 up, `width()` gone. Drags drive it on the UI thread.
-  const x = createAnimatedValue(untracked(width));
-  // One binding. The swipes are a finger's alone: with a mouse or a pen neither the page nor the conversation has a pan
-  // at all, neither the binding nor its handlers (a view pans while it has either, and a release's velocity alone would
-  // fling the page), so their drags select and scroll.
+  /** 1 from left to right, -1 from right to left, where the page lies off the left edge. */
+  const way = () => (rightToLeft() ? -1 : 1);
+  // How far the page is from covering the screen, in points along the layout's direction: 0 up, `width()` gone
+  // (negative from right to left, as a drag's translation is). Drags drive it on the UI thread.
+  const x = createAnimatedValue(untracked(() => way() * width()));
+  /** `x` turned back along the layout's direction: 0 up, `width()` gone. */
+  const away = () => (rightToLeft() ? x.mul(-1) : x);
+  // One binding. The swipes are a hand's on the glass (`direct()`): with a mouse or a trackpad neither the page nor the
+  // conversation has a pan at all, neither the binding nor its handlers (a view pans while it has either, and a
+  // release's velocity alone would fling the page), so their drags select and scroll.
   const bound = { x };
-  const opens = () => atHome() && page.panels().length > 0 && coarse();
-  const offset = () => x.interpolate({ inputRange: [0, width()], outputRange: [0, width()], extrapolate: "clamp" });
-  const dim = () => x.interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
+  const opens = () => atHome() && page.panels().length > 0 && direct();
+  const offset = () => away().interpolate({ inputRange: [0, width()], outputRange: [0, way() * width()], extrapolate: "clamp" });
+  const dim = () => away().interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
 
   // Placed while it is up, moving or dragged; out of the layout at rest away, its panels still mounted.
   const out = signal(false);
@@ -82,8 +89,8 @@ export function PhonePanels(props: {
   const moveTo = async (to: number, velocity?: number) => {
     target = to;
     if (to === 0) out.set(true);
-    if (reduceMotion()) x.set(to);
-    else await x.spring(to, { ...structural, velocity });
+    if (reduceMotion()) x.set(way() * to);
+    else await x.spring(way() * to, { ...structural, velocity: velocity === undefined ? undefined : way() * velocity });
     if (target > 0) out.set(false);
   };
   effect(() => {
@@ -96,9 +103,10 @@ export function PhonePanels(props: {
     if (page.open() && !page.panels().length) untracked(() => page.setOpen(false));
   });
 
-  const release = (value: number | undefined, velocity: number) => {
-    const at = Math.max(0, Math.min(value ?? 0, width()));
-    x.set(at);
+  const release = (value: number | undefined, moved: number) => {
+    const at = Math.max(0, Math.min(way() * (value ?? 0), width()));
+    const velocity = way() * moved;
+    x.set(way() * at);
     const open = at + velocity * projection < width() / 2;
     void moveTo(open ? 0 : width(), velocity);
     page.setOpen(open);
@@ -112,7 +120,7 @@ export function PhonePanels(props: {
     cleanup(BackHandler.on("press", () => (back(), true)));
     cleanup(
       BackHandler.on("progress", ({ phase, progress }) => {
-        if (phase === "start" || phase === "move") x.set(progress * peek * width());
+        if (phase === "start" || phase === "move") x.set(way() * progress * peek * width());
         else if (phase === "cancel") void moveTo(0);
       }),
     );
@@ -129,7 +137,7 @@ export function PhonePanels(props: {
     <View class="flex-1">
       <View
         pan={opens() ? bound : undefined}
-        panActivation={{ ...swipe, direction: "left" }}
+        panActivation={{ ...swipe, direction: rightToLeft() ? "right" : "left" }}
         onPanStart={opens() ? () => out.set(true) : undefined}
         onPanEnd={opens() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
         class="flex-1"
@@ -142,9 +150,9 @@ export function PhonePanels(props: {
           accessibilityLabel="Panels"
           accessibilityElementsHidden={!visible()}
           importantForAccessibility={visible() ? "yes" : "no-hide-descendants"}
-          pan={coarse() ? bound : undefined}
-          panActivation={{ ...swipe, direction: "right" }}
-          onPanEnd={coarse() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
+          pan={direct() ? bound : undefined}
+          panActivation={{ ...swipe, direction: rightToLeft() ? "left" : "right" }}
+          onPanEnd={direct() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
           class="absolute inset-0 bg-background shadow-2xl"
           // A class has no `max()` of the keyboard and the safe area: the bottom stays here. The top too: in an overlay
           // Android's host resolves `env(safe-area-inset-top)` to nothing, so the header went under the status bar.

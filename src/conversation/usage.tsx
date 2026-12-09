@@ -11,8 +11,9 @@ import { queries } from "../host/queries";
 import { efforts } from "../harness/settings";
 import { messageOf } from "../lib/errors";
 import { Button } from "../ui/button";
-import { sheeted } from "../ui/actions";
+import { overlayForm } from "../ui/surface";
 import { Dialog } from "../ui/dialog";
+import { inset } from "../ui/scale";
 import { BottomSheet } from "../ui/sheet";
 import { Reveal } from "../ui/reveal";
 import { type } from "../ui/type";
@@ -257,15 +258,16 @@ export function SessionUsageOf(props: { host: Host; session: string }) {
 }
 
 /**
- * A session's usage from its ⋯ menu: a dialog, or, for a finger in a compact room (`sheeted()`, as `Reveal` and the
- * pickers decide), the bottom sheet, decided as it opens. Both scroll what the room cannot hold.
+ * A session's usage from its ⋯ menu: a dialog, or the bottom sheet where the surface rule says (`ui/surface.ts`: a hand
+ * on the glass in a compact width, as `Reveal` and the pickers), decided as it opens. Both scroll what the room cannot
+ * hold.
  */
 export function SessionUsageDialog(props: { host: Host; session: string; onClose(): void }) {
-  const sheet = untracked(sheeted);
+  const sheet = untracked(() => overlayForm("form")) !== "popup";
   const title = <Text role="header" class={`${type.title} font-semibold text-foreground`}>Session usage</Text>;
   return sheet ? (
     <BottomSheet open onOpenChange={(open) => !open && props.onClose()} accessibilityLabel="Session usage">
-      <Scroll class="shrink" contentClass="gap-3 px-4 pt-1 pb-4">
+      <Scroll class="shrink" contentClass={`gap-3 ${inset.sheet} pt-1 pb-4`}>
         {title}
         <SessionUsageOf host={props.host} session={props.session} />
       </Scroll>

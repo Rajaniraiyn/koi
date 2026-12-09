@@ -11,7 +11,7 @@
 import type { Pointer } from "../lib/input";
 import type { Family, Os } from "../lib/traits";
 import type { Mode } from "./palettes";
-import type { SizeClass } from "nsh";
+import type { Space } from "../ui/space";
 
 /** The type roles, each a size and its line height. */
 const typeRoles = ["body", "label", "meta", "title", "headline", "display"] as const;
@@ -96,6 +96,12 @@ interface TargetTokens {
   "space-inset": number;
   "space-gap": number;
   "space-section": number;
+  /** The overlays' edges (`ui/surface.ts`): `popover-inset` from a popover's or menu's edge to its rows, a pointer's
+   * dense 4 and a finger's 8 (WinUI's menus widen their padding when touch opens them, Material's lists sit 8 in);
+   * `sheet-inset` from a bottom sheet's sides to its content, Material's and iOS's 16 (24 from a medium width up,
+   * `roomTokens`). */
+  "popover-inset": number;
+  "sheet-inset": number;
   /** A tree's indent per level. */
   indent: number;
   /** A color swatch. */
@@ -257,6 +263,8 @@ const pointerTargets: TargetTokens = {
   "space-inset": 12,
   "space-gap": 12,
   "space-section": 24,
+  "popover-inset": 4,
+  "sheet-inset": 16,
   indent: 16,
   swatch: 24,
 };
@@ -305,6 +313,8 @@ const touchTargets = (family: Family): TargetTokens => {
     "space-inset": 16,
     "space-gap": 12,
     "space-section": 24,
+    "popover-inset": 8,
+    "sheet-inset": 16,
     indent: 20,
     swatch: 32,
   };
@@ -314,11 +324,13 @@ export const targetTokens = (family: Family, pointer: Pointer): TargetTokens => 
 
 /** The window's room over the input's scale (`scale`: the input's targets, after Appearance's density):
  * - its width: Material's margins, 16dp in a compact window and 24dp from medium up, for a finger; a pointer's dense 12
- *   either way (a desktop's panes keep their own insets);
+ *   either way (a desktop's panes keep their own insets); a sheet's sides the same 16 and 24 for any input, as only a
+ *   hand on the glass opens one;
  * - its height: in a short room (a phone on its side, a short window) every bar takes the short height, so headers read
  *   `--bar` alone and follow the room as a class. */
-export const roomTokens = (room: { width: SizeClass; height: SizeClass }, pointer: Pointer, scale: TargetTokens): Partial<TargetTokens> => ({
-  ...(pointer === "touch" && room.width === "regular" ? { "space-inset": 24 } : {}),
+export const roomTokens = (room: Space, pointer: Pointer, scale: TargetTokens): Partial<TargetTokens> => ({
+  ...(pointer === "touch" && room.width !== "compact" ? { "space-inset": 24 } : {}),
+  ...(room.width !== "compact" ? { "sheet-inset": 24 } : {}),
   ...(room.height === "compact" ? { bar: scale["bar-short"] } : {}),
 });
 

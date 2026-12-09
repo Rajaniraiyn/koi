@@ -4,7 +4,7 @@ import { familyTokens, targetTokens, asVars, compactTargets } from "../theme/tok
 import { themeOf } from "../app/theme";
 import { look } from "../theme/preferences";
 import { family } from "./traits";
-import { coarse, hover, notePointer, pointer } from "./input";
+import { coarse, direct, notePointer, pointer } from "./input";
 
 const preview = "../ui/axes.preview.tsx";
 const control = (app: Awaited<ReturnType<typeof open>>) => app.layout("id:target")?.height;
@@ -20,7 +20,7 @@ test("the input switches on a clear change, and the target tokens follow it", ()
   notePointer("touch");
   expect(pointer()).toBe("touch");
   expect(coarse()).toBe(true);
-  expect(hover()).toBe(false);
+  expect(direct()).toBe(true);
   const touchTheme = themeOf(look()).cssVars.theme ?? {};
   const touchTargets = targetTokens(family, "touch");
   expect(touchTheme.control).toBe(`${touchTargets.target}px`);
@@ -31,26 +31,35 @@ test("the input switches on a clear change, and the target tokens follow it", ()
   expect(touchTheme["hit-slop"]).toBe(`${touchTargets["hit-slop"]}px`);
   notePointer("mouse");
   expect(pointer()).toBe("mouse");
+  expect(direct()).toBe(false);
   const mouseTheme = themeOf(look()).cssVars.theme ?? {};
   expect(mouseTheme.control).toBe("32px");
   expect(mouseTheme.row).toBe("28px");
   // The family's type scale stays whatever the input.
   expect(mouseTheme["text-body"]).toBe(touchTheme["text-body"]);
+  // A pen is on the glass like a finger (swipes, the sheet's form), and as precise as a mouse (dense targets).
   notePointer("pen");
-  expect(hover()).toBe(true);
+  expect(direct()).toBe(true);
+  expect(coarse()).toBe(false);
   expect((themeOf(look()).cssVars.theme ?? {}).control).toBe("32px");
 });
 
 test("the margins follow the window's width class for a finger: Material's 16 compact, 24 from medium up", () => {
-  const inset = (input: "touch" | "mouse", room: "compact" | "regular") => (themeOf(look(), input, { width: room, height: "regular" }).cssVars.theme ?? {})["space-inset"];
-  expect(inset("touch", "compact")).toBe("16px");
-  expect(inset("touch", "regular")).toBe("24px");
-  expect(inset("mouse", "compact")).toBe(inset("mouse", "regular"));
+  const vars = (input: "touch" | "mouse", room: "compact" | "medium" | "large") => themeOf(look(), input, { width: room, height: "medium" }).cssVars.theme ?? {};
+  expect(vars("touch", "compact")["space-inset"]).toBe("16px");
+  expect(vars("touch", "medium")["space-inset"]).toBe("24px");
+  expect(vars("mouse", "compact")["space-inset"]).toBe(vars("mouse", "large")["space-inset"]);
+  // A sheet's sides, for any input: 16 compact, 24 from medium up.
+  expect(vars("touch", "compact")["sheet-inset"]).toBe("16px");
+  expect(vars("mouse", "medium")["sheet-inset"]).toBe("24px");
+  // A popover's rows: a pointer's dense 4, a finger's 8.
+  expect(vars("mouse", "compact")["popover-inset"]).toBe("4px");
+  expect(vars("touch", "compact")["popover-inset"]).toBe("8px");
 });
 
 test("in a short room every bar is the short one, at the input's and the density's scale", () => {
-  const bar = (chosen: ReturnType<typeof look>, input: "touch" | "mouse", height: "compact" | "regular") => (themeOf(chosen, input, { width: "regular", height }).cssVars.theme ?? {}).bar;
-  expect(bar(look(), "mouse", "regular")).toBe(`${targetTokens(family, "mouse").bar}px`);
+  const bar = (chosen: ReturnType<typeof look>, input: "touch" | "mouse", height: "compact" | "medium") => (themeOf(chosen, input, { width: "expanded", height }).cssVars.theme ?? {}).bar;
+  expect(bar(look(), "mouse", "medium")).toBe(`${targetTokens(family, "mouse").bar}px`);
   expect(bar(look(), "mouse", "compact")).toBe(`${targetTokens(family, "mouse")["bar-short"]}px`);
   expect(bar(look(), "touch", "compact")).toBe(`${targetTokens(family, "touch")["bar-short"]}px`);
   expect(bar({ ...look(), density: "compact" }, "mouse", "compact")).toBe(`${compactTargets["bar-short"]}px`);

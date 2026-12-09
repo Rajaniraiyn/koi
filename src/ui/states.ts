@@ -3,7 +3,7 @@
 // `checked:`, and `aria-selected:`, `aria-checked:` and `aria-pressed:` beat `hover:`, `focus:` and `active:`. So a fill
 // that must hold under the pointer (a chosen row, a toggle that is on) is `aria-*:`, and one the hover may wash over is
 // `selected:`/`checked:`.
-import { hover as hovers } from "../lib/input";
+import { hovering } from "../lib/input";
 import { token } from "nsh";
 import { cells, os } from "../lib/traits";
 import { paced } from "./motion";
@@ -12,11 +12,11 @@ import { paced } from "./motion";
 // keyboard, and what the keyboard does never animates.
 export const focusRing = cells ? "focus-visible:bg-ring" : "focus-visible:ring-2 focus-visible:ring-ring focus-visible:transition-none";
 
-/** `classes` while a pointer that hovers is in use: a finger's last tap would stay "hovered". Call it in a binding
- * (a JSX `class`), so it follows the input. */
-export const hover = (classes: string) => (hovers() ? classes : "");
+/** `classes` while a hover has been seen (`hovering()`): a finger's last tap, or a pen's that never hovered, would stay
+ * "hovered". Call it in a binding (a JSX `class`), so it follows the input. */
+export const hover = (classes: string) => (hovering() ? classes : "");
 
-/** Hidden at rest while a pointer hovers, shown with a finger. Call it in a binding. */
+/** Hidden at rest while a pointer hovers, shown with a finger or a pen that has not hovered. Call it in a binding. */
 export const reveal = () => hover("opacity-0 group-hover:opacity-100 focus-visible:opacity-100");
 
 /**
@@ -31,7 +31,7 @@ export const reveal = () => hover("opacity-0 group-hover:opacity-100 focus-visib
  * Call it in a binding (a JSX `class`), so it follows the input.
  */
 const settle = () =>
-  `${hovers() ? `hover:transition hover:${paced.quick} hover:ease-out` : `transition ${paced.quick} ease-out`} active:transition-none motion-reduce:transition-none`;
+  `${hovering() ? `hover:transition hover:${paced.quick} hover:ease-out` : `transition ${paced.quick} ease-out`} active:transition-none motion-reduce:transition-none`;
 
 /** Android's press is Material's ripple (`press.ripple`), not a fill. */
 const ripples = os === "android";

@@ -11,10 +11,11 @@ import { conventions, hostsAgents } from "../lib/traits";
 import { Segmented } from "../ui/segmented";
 import type { SshMode } from "../sync/machine";
 import { addSsh, pair, pairingLinkFailure, probeSsh, sshTargets } from "./machines";
-import { sheeted } from "../ui/actions";
+import { overlayForm } from "../ui/surface";
 import { Button, inDialogOrder } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { inset } from "../ui/scale";
 import { BottomSheet } from "../ui/sheet";
 import { focusRing, hover, press } from "../ui/states";
 import { pairingDialog } from "./nav";
@@ -67,8 +68,9 @@ const modes = (koi: boolean): Choice<SshMode>[] => [
 export function AddMachineDialog(props: { calls?: MachineCalls }) {
   const calls = () => props.calls ?? machineCalls;
   const open = computed(() => pairingDialog() === "connect");
+  // Decided as it opens (`ui/surface.ts`): the bottom sheet for a hand on the glass in a compact width, else the dialog.
   const form = computed<"sheet" | "dialog" | undefined>((was) =>
-    open() ? (was ?? (untracked(sheeted) ? "sheet" : "dialog")) : undefined,
+    open() ? (was ?? (untracked(() => overlayForm("form")) === "popup" ? "dialog" : "sheet")) : undefined,
   );
   const close = () => {
     if (open()) pairingDialog.set(undefined);
@@ -255,9 +257,9 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
         onOpenChange={(open) => !open && close()}
         accessibilityLabel={title}
         maxHeight={windowSize().height - safeArea().top}
-        footer={<View class="px-5 pt-2 pb-5">{actions()}</View>}
+        footer={<View class={`${inset.sheet} pt-2 pb-5`}>{actions()}</View>}
       >
-        <Scroll class="shrink" contentClass="gap-3 px-5 pt-5 pb-1" keyboardDismissMode={conventions.keyboardDismiss} {...inputListeners}>{body()}</Scroll>
+        <Scroll class="shrink" contentClass={`gap-3 ${inset.sheet} pt-5 pb-1`} keyboardDismissMode={conventions.keyboardDismiss} {...inputListeners}>{body()}</Scroll>
       </BottomSheet>
     </>
   );

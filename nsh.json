@@ -15,7 +15,9 @@
     },
     "container": {
       "narrow": 360,
-      "medium": 600
+      "medium": 600,
+      "expanded": 840,
+      "large": 1200
     }
   },
   "schemes": [

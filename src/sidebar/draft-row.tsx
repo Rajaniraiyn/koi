@@ -7,7 +7,7 @@
 // long or has files, then it asks first.
 import { Text, View } from "nsh";
 import { previewOf, type NewDraft } from "../composer/drafts";
-import { hover as hovers } from "../lib/input";
+import { hovering } from "../lib/input";
 import { ago, fullTime } from "../ui/age";
 import { Actions } from "../ui/actions";
 import { IconButton, Tip } from "../ui/button";
@@ -50,7 +50,7 @@ export function DraftRow(props: { draft: () => NewDraft }) {
             </If>
           }
           action={
-            <If when={hovers()}>
+            <If when={hovering()}>
               <IconButton kind="chip" icon={icon.close} label="Discard draft" onPress={() => void discardAsked(draft())} class={reveal()} />
             </If>
           }

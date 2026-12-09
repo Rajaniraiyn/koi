@@ -1,8 +1,8 @@
 // A session's details behind its title: its state, when it last changed, where it runs, and its usage and context
 // (`SessionUsageOf`, the same pictures as its ⋯ menu's Session usage). One content for every way in:
 // - The title in the dock's header (side by side) and in the stacked header (a phone, a narrow window) is a `Reveal`:
-//   a resting pointer or a press opens it as an anchored card, a finger in a compact room as the bottom sheet
-//   (`sheeted()`), Enter and Space from the keyboard as either.
+//   a resting pointer or a press opens it as an anchored card, a hand on the glass in a compact width as the bottom
+//   sheet (`ui/surface.ts`), Enter and Space from the keyboard as the card.
 // - The conversation's tab, whose press selects it, opens the same content for a resting pointer only (a hover card);
 //   its header's title is the way in for every other input.
 import { Text, View } from "nsh";

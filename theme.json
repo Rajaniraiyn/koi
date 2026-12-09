@@ -56,7 +56,8 @@
       "pane-inset": "8px",
       "hairline": "1px",
       "blur-bar": "14px",
-      "compact-height": "500px"
+      "popover-inset": "4px",
+      "sheet-inset": "16px"
     },
     "light": {
       "background": "#ffffff",

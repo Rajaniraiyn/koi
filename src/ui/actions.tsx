@@ -1,39 +1,38 @@
-// Koi's surface rule. Pick the surface by what the user is doing, never by the device. Then let the room
-// (`stacked()`/`compact()`), the input in use (`coarse()`) and the OS's conventions (`conventions`) pick its form:
+// Acting on an item and the actions behind a button. Pick the surface by what the user is doing, never by the device;
+// its form (a menu or the bottom sheet) is `ui/surface.ts`'s one decision, from the input that opens it and the window.
 //
 // - Acting on an item (a session row, a message, a file): `Actions` around it, or `ActionsMenu` on a "more" button,
 //   from one list of grouped `Action`s.
-//   - With a pointer, a right click or the button opens an anchored menu: the OS's own context menu where it sits
-//     with the app (`conventions.contextMenu`: macOS, Windows), else the drawn menu in the popover material.
-//   - With a finger in a compact room (`sheeted()`), a long press (or the button) opens the app's bottom sheet,
-//     Discord's way (a finger in a wide room gets the drawn menu at the finger, as iPadOS and Android tablets do): optional quick actions
-//     on top, then the groups as cards, dragged down to dismiss, with a haptic where the OS has them. Never Android's
-//     popup menu, whose colours are the system's, not the app's.
-// - Choosing a value (a model, a permission mode, a workspace): `Picker` or `PickerPanel` (`picker.tsx`). It is an
-//   anchored popover with a pointer, a keyboard or room, and a sheet for a finger in a compact room. On iOS it is the
-//   system's menu for a short list (`conventions.picker`). A chosen row, here as there, is filled, never ticked (the
-//   rule at the top of `picker.tsx`).
+//   - A right click opens them at the pointer: the OS's own context menu where it sits with the app
+//     (`conventions.contextMenu`: macOS, Windows), else the drawn menu in the popover material. So does the keyboard
+//     (Shift+F10, the Menu key) and the button with a pointer or a key.
+//   - A hand on the glass (a finger or a pen, `direct()`) in a compact width: a long press (or the button) opens the
+//     app's bottom sheet, Discord's way: optional quick actions on top, then the groups as cards, dragged down to
+//     dismiss, with a haptic where the OS has them. Never Android's popup menu, whose colours are the system's.
+//   - A hand on the glass in a wider window gets the drawn menu at the finger, as iPadOS and Android tablets do, with a
+//     finger's rows and padding (the target tokens follow the finger).
+// - Choosing a value (a model, a permission mode, a workspace): `Picker` or `PickerPanel` (`picker.tsx`).
 // - Confirming something consequential: a dialog (`confirm` in `dialog.tsx`).
 // - Going somewhere: a page pushed on the `NavStack` when the layout is stacked, a pane beside the content when there
 //   is room. Never a sheet or a menu.
 //
-// Each form is decided as it opens, from the gesture that opened it and the room. A phone with a mouse gets the menu, a
-// phone's finger the sheet, and a touch laptop's or a tablet's long press the drawn menu at the finger.
+// nsh's own menus would pick a form of their own (`presentation: "auto"` is a bottom sheet on any phone, whatever the
+// input and the width), so the drawn menus here are always told `"popover"`: the sheet is Koi's own (`ActionSheet`).
 import { context, effect, keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button, ContextMenu as BaseContextMenu, Menu as BaseMenu, type MenuButtonItem, MenuItem, MenuSeparator } from "nsh/base";
 import { Menu as SystemMenu, type MenuItem as SystemMenuItem } from "nsh/desktop";
 import { Icon } from "./glyph";
 import type { JSX } from "nsh/jsx-runtime";
-import { coarse } from "../lib/input";
+import { keyed } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
 import { feedback } from "./feedback";
 import { symbolOf } from "./icon-sets/draw";
 import { material } from "./material";
-import { controlHeight, iconSize, overlay, row } from "./scale";
+import { controlHeight, iconSize, inset, overlay, row } from "./scale";
 import { BottomSheet } from "./sheet";
-import { stacked } from "./space";
 import { hover, press } from "./states";
-import { popupMotion, type PopupSide } from "./motion";
+import type { PopupSide } from "./motion";
+import { openingMotion, overlayForm } from "./surface";
 
 export type Action<Id extends string = string> = {
   id: Id;
@@ -85,19 +84,27 @@ export const ActionAnchor = context<((ref: ViewRef) => void) | undefined>(undefi
 /** OS: the OS's own context menu on a right click (macOS, Windows in a window of their own; `conventions.contextMenu`). */
 const systemContextMenu = conventions.contextMenu === "system";
 
-/** Whether a surface (a choice's, an item's actions) opens as the bottom sheet: a finger (Input: `coarse()`) in a compact
- * room (Space: `stacked()`), which it reaches and drags away. A finger on a tablet, an unfolded foldable or a touch
- * laptop gets the anchored popover or menu; so does a phone with a mouse. The one rule for every Koi surface. */
-export const sheeted = () => coarse() && stacked();
+/** The drawn menu's popup, of the popover material, its rows `--popover-inset` in (a finger's wider). Read in a
+ * binding: the material's blur reads the theme's tokens, which a module's top level runs before (a `blur(NaNpx)`
+ * there). */
+const menuPopupClass = () => `min-w-48 max-w-80 rounded-(--radius) ${inset.popover} ${material("popover").class}`;
+const menuPopupStyle = () => material("popover").style;
 
-/** The drawn menu's popup, of the popover material. Read in a binding: the material's blur reads the theme's tokens,
- * which a module's top level runs before (a `blur(NaNpx)` there). */
-export const menuPopupClass = (side: PopupSide) => `min-w-48 max-w-80 rounded-(--radius) p-1 ${material("popover").class} ${popupMotion(side).class}`;
-export const menuPopupStyle = () => material("popover").style;
-
-/** The side a drawn menu went on (`onPosition`), so it grows out of where it was opened (its trigger, or the
- * pointer for a context menu) and goes back there (`popupMotion`). */
-const menuSide = (initial: PopupSide = "bottom") => signal<PopupSide>(initial);
+/**
+ * How a drawn menu came out: the side it went on (`onPosition`), so it grows out of where it was opened (its trigger,
+ * or the pointer for a context menu) and goes back there, and whether a key opened it, so it appears and goes at once
+ * (`openingMotion`). Read `motion()` in bindings.
+ */
+function menuOpening(initial: PopupSide = "bottom") {
+  const side = signal<PopupSide>(initial);
+  const byKey = signal(false);
+  return {
+    /** Call as it opens. */
+    opened: () => byKey.set(keyed()),
+    placed: ({ placement }: { placement: PopupSide }) => side.set(placement),
+    motion: () => openingMotion(byKey(), side()),
+  };
+}
 
 /** A pointer's menu lists the quick actions as its first group. */
 const pointerGroups = <Id extends string>(props: Pick<ActionsProps<Id>, "groups" | "quick">): readonly ActionGroup<Id>[] =>
@@ -209,7 +216,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
   };
   return (
     <BottomSheet open={props.open} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.title ?? "Actions"}>
-      <Scroll class="shrink" contentClass="gap-3 px-4 pt-1 pb-4">
+      <Scroll class="shrink" contentClass={`gap-3 ${inset.sheet} pt-1 pb-4`}>
         <If when={props.title}>{(title) => <Text role="header" class="line-clamp-1 px-1 text-sm font-medium text-muted-foreground">{title()}</Text>}</If>
         <If when={props.quick?.length}>
           <View class="flex-row gap-2">
@@ -254,13 +261,13 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
 
 /**
  * The actions on an item: a right click opens them anchored at the pointer; a long press (with a haptic) opens the sheet
- * in a compact room (`sheeted()`), else the drawn menu at the finger, as iPadOS and Android tablets do. Keyboard users
- * reach them with Shift+F10 or the Menu key where the OS has it (the drawn menu).
+ * where `overlayForm` says (a hand on the glass in a compact width), else the drawn menu at the finger, as iPadOS and
+ * Android tablets do. Keyboard users reach them with Shift+F10 or the Menu key where the OS has it (the drawn menu).
  */
 export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?: boolean; children: JSX.Element }) {
   const menu = signal(false);
   const sheet = signal(false);
-  const side = menuSide();
+  const opening = menuOpening();
   let item: ViewRef | undefined;
   const off = () => props.disabled || !hasActions(props);
   const choose = (id: Id) => {
@@ -287,18 +294,21 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
         onOpenChange={({ open, reason }) => {
           // The system popup already owns secondary clicks and keyboard requests on these desktops.
           if (open && systemContextMenu && reason === "contextMenu") return;
-          // A held finger: never the system's popup. In a compact room the sheet, else the drawn menu at the finger.
+          // A held finger or pen: never the system's popup. The sheet where the surface rule says, else the drawn menu at
+          // the finger. A right click or a key is anchored, whatever the room.
           if (open && reason === "longPress") {
             feedback.longPressed();
-            if (sheeted()) return sheet.set(true);
+            if (overlayForm("actions") !== "popup") return sheet.set(true);
           }
+          if (open) opening.opened();
           menu.set(open);
         }}
+        presentation="popover"
         margin={overlay.margin}
-        onPosition={({ placement }) => side.set(placement)}
-        popupClass={menuPopupClass(side())}
-        popupStartingClass={popupMotion(side()).starting}
-        popupEndingClass={popupMotion(side()).ending}
+        onPosition={opening.placed}
+        popupClass={`${menuPopupClass()} ${opening.motion().class}`}
+        popupStartingClass={opening.motion().starting}
+        popupEndingClass={opening.motion().ending}
         popupStyle={menuPopupStyle()}
         trigger={trigger}
       >
@@ -310,9 +320,9 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
 }
 
 /**
- * The actions behind a button (a "more" button, a menu of commands): the sheet for a finger in a compact room
- * (`sheeted()`, as the pickers), else the anchored drawn menu, decided by the press that opens it. `onClose` hears
- * which action closed it, none when dismissed.
+ * The actions behind a button (a "more" button, a menu of commands): the sheet or the anchored drawn menu, as
+ * `overlayForm` decides from the press or key that opens it. `onClose` hears which action closed it, none when
+ * dismissed.
  */
 export function ActionsMenu<Id extends string>(
   props: ActionsProps<Id> & {
@@ -325,7 +335,7 @@ export function ActionsMenu<Id extends string>(
 ) {
   const menu = signal(false);
   const sheet = signal(false);
-  const side = menuSide(props.placement);
+  const opening = menuOpening(props.placement);
   let chosen: Id | undefined;
   let anchor: ViewRef | undefined;
   const choose = (id: Id) => {
@@ -344,17 +354,19 @@ export function ActionsMenu<Id extends string>(
           open={menu()}
           onOpenChange={({ open }) => {
             if (open) props.onOpen?.();
-            if (open && sheeted()) sheet.set(true);
-            else menu.set(open);
+            if (open && overlayForm("actions") !== "popup") return sheet.set(true);
+            if (open) opening.opened();
+            menu.set(open);
           }}
           onClose={() => props.onClose?.(chosen)}
           trigger={props.trigger}
+          presentation="popover"
           placement={props.placement}
           offset={overlay.clear}
-          onPosition={({ placement }) => side.set(placement)}
-          popupClass={menuPopupClass(side())}
-          popupStartingClass={popupMotion(side()).starting}
-          popupEndingClass={popupMotion(side()).ending}
+          onPosition={opening.placed}
+          popupClass={`${menuPopupClass()} ${opening.motion().class}`}
+          popupStartingClass={opening.motion().starting}
+          popupEndingClass={opening.motion().ending}
           popupStyle={menuPopupStyle()}
         >
           <MenuRows groups={pointerGroups(props)} onSelect={choose} />

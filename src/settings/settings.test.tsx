@@ -62,7 +62,7 @@ test("a compact Settings detail gains a sidebar when widened and keeps its navig
   const app = await open("./settings.preview.tsx", { platform: "android", width: 390, height: 844 });
   await app.press("label:Appearance");
   await app.waitFor("text:Accent");
-  await app.setViewport(844, 390);
+  await app.setViewport(1100, 800);
   await app.waitFor("label:Devices");
   expect(app.shows("text:Accent")).toBe(true);
   await app.press("label:Harnesses");
@@ -79,7 +79,7 @@ test("a compact Settings detail gains a sidebar when widened and keeps its navig
   expect(app.value("label:Search harnesses")).toBe("Claude");
   await app.back();
   await app.waitFor("label:Devices");
-  await app.setViewport(844, 390);
+  await app.setViewport(1100, 800);
   await app.press("label:Appearance");
   await app.waitFor("text:Accent");
   await app.back();

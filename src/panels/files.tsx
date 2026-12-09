@@ -14,7 +14,7 @@ import { z } from "zod";
 import { definePanel, type PanelProps } from "./kind";
 import { BarField, barInput, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
-import { coarse } from "../lib/input";
+import { direct } from "../lib/input";
 import { cells, conventions } from "../lib/traits";
 import { hover } from "../ui/states";
 import * as icon from "../ui/icon";
@@ -221,9 +221,10 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             }}
             onSelectedChange={({ selected: next }) => {
               selected.set(next);
-              // Touch has no arrow keys, so a tap opens the file.
+              // A hand on the glass (a finger, a pen) has no arrow keys to move the selection first, so a tap opens the
+              // file; a click selects, and a double click or Enter opens it.
               const row = rows.get(next);
-              if (coarse() && row && !row.folder && !row.note) open(row.path);
+              if (direct() && row && !row.folder && !row.note) open(row.path);
             }}
             onAction={({ id }) => {
               const row = rows.get(id);

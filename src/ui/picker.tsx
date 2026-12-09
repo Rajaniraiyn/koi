@@ -1,11 +1,14 @@
 // Choosing a value (a model, a permission mode, a workspace). The general rule for surfaces is in `actions.tsx`; this
 // is its part for choices. Every choice, short (a permission mode: `Picker`) or long (the model:
-// `PickerPanel`), takes one surface, decided by the input and the room as it opens:
-// - For a finger in a compact room (`sheeted()`) it is the app's bottom sheet: a grabber, a title (the OS's: centered
-//   on iOS, smaller at the start on Android and the desktops), then the rows. It closes with a drag down, a tap on the scrim or Back, so it has no close button.
-// - Otherwise (a pointer or a keyboard, or a wide room) it is a popover anchored at its trigger, of the same title and
-//   rows; Escape or a click outside closes it.
-// Either way it is one surface: rows sit on it directly, inset with rounded corners, never on cards inside it. A long
+// `PickerPanel`), takes one surface, whose form `ui/surface.ts` decides from the input and the window as it opens:
+// - For a hand on the glass in a compact width it is the app's bottom sheet: a grabber, a title (the OS's: centered
+//   on iOS, smaller at the start on Android and the desktops), then the rows. It closes with a drag down, a tap on the
+//   scrim or Back, so it has no close button. In a short, wide window a long choice takes the sheet at the whole
+//   height, where a popover beside the finger would show a few rows.
+// - Otherwise (a pointer or a keyboard, or a finger with room) it is a popover anchored at its trigger, of the same
+//   title and rows; Escape or a click outside closes it. Opened by a key, it appears at once.
+// Either way it is one surface: rows sit on it directly, inset with rounded corners (a popover's `--popover-inset`, a
+// sheet's `--sheet-inset`), never on cards inside it. A long
 // choice is sectioned by quiet headers (`ChoiceSection`, T3 Code's and opencode's way) and folds its tail behind one
 // quiet row (`QuietRow`: "Older models"). The popover is as tall as its content up to its own cap (`popoverHeight`, points)
 // and as tall as its room: nsh places it there (on the desktops the screen the window is on, so it reaches past the
@@ -29,21 +32,20 @@
 //   with the rows' real trailing content (a favorite's star, a shortcut).
 // - Screen readers still hear it: the rows are `menuitemradio` with `checked`. The OS's own menus (iOS's, macOS's and
 //   Windows' context menus) keep their system checkmark, which is theirs to draw.
-import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type ViewRef } from "nsh";
+import { context, effect, keymap, Scroll, signal, Text, token, View, type ViewRef } from "nsh";
 import { Button, MenuButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
 import { conventions } from "../lib/traits";
 import { feedback } from "./feedback";
-import { buttonItems, KeepsFocus, sheeted } from "./actions";
+import { buttonItems, KeepsFocus } from "./actions";
 import { Surface } from "./material";
-import { concentric, iconSize, overlay, row, rowLarge } from "./scale";
+import { concentric, iconSize, inset, overlay, row, rowLarge } from "./scale";
 import { BottomSheet } from "./sheet";
 import { hover, focusRing, press } from "./states";
-import { popupMotion, type PopupSide } from "./motion";
+import type { PopupSide } from "./motion";
+import { opening, openingMotion } from "./surface";
 import { type } from "./type";
-
-export { sheeted };
 
 export type Choice<Id extends string = string> = {
   id: Id;
@@ -60,9 +62,14 @@ export type Choice<Id extends string = string> = {
   accessibilityLabel?: string;
 };
 
-/** The rows' inset on the popover's surface (`PickerBody`'s `px-2`), and their corners, nested in the surface's. */
-const rowInset = 8;
-const rowRadius = () => concentric(token("radius"), rowInset);
+/** The rows' corners, nested in the popover's at its inset (`--popover-inset`). */
+const rowRadius = () => concentric(token("radius"), token("popover-inset"));
+
+/** Whether a choice's body is on the bottom sheet rather than the popover: its rows take the sheet's inset. */
+const OnSheet = context(false);
+
+/** Up to this many rows a choice is short: it fits a popover beside the finger in a short room. */
+export const shortChoice = 6;
 
 /**
  * A choice's row, inset on the surface with rounded corners: its icon, its name over one line of detail, its badge,
@@ -155,13 +162,9 @@ export function pickerArrowKeys(active: () => boolean, rows: () => (ViewRef | un
   });
 }
 
-/** Where `PickerPanel` is drawn. */
-type PickerForm = "popover" | "sheet";
-
-
 /**
- * A choice's surface (the rule above), decided as it opens: `sheet()` in the app's bottom sheet for a finger in a
- * compact room, else `popover()` anchored at the trigger, which flips above or below by the room there is.
+ * A choice's surface (the rule above), decided as it opens (`ui/surface.ts`): `sheet()` in the app's bottom sheet, or
+ * `popover()` anchored at the trigger, which flips above or below by the room there is.
  */
 export function ChoiceSurface(props: {
   open: boolean;
@@ -174,34 +177,28 @@ export function ChoiceSurface(props: {
   popoverClass?: string;
   /** Its maximum height in points (`popoverHeight`). */
   popoverHeight?: number;
+  /** More rows than a short room's popover shows (the default): there it takes the sheet at the whole height. */
+  long?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   popover: () => JSX.Element;
   sheet: () => JSX.Element;
 }) {
-  // Decided as it opens and kept while it is open; an opening by the app (a shortcut) decides the same way.
-  const form = computed<PickerForm | undefined>((was) => (props.open ? (was ?? (sheeted() ? "sheet" : "popover")) : undefined));
+  // Decided as it opens and kept while it is open; an opening by the app (a shortcut) is the keyboard's.
+  const opened = opening(() => props.open, "choice", () => props.long ?? true);
   // The side it went on (the other one when the room asks), so it grows out of the trigger and goes back into it.
   const side = signal<PopupSide>(props.placement ?? "bottom");
   // The room on that side: nsh places the popup but never shortens it, so a short window caps it here (its rows scroll).
   const room = signal(Number.POSITIVE_INFINITY);
   const maxHeight = () => Math.min(props.popoverHeight ?? Number.POSITIVE_INFINITY, room());
-  // A press opens it out of its trigger; a shortcut (Mod+Shift+M) shows it at once, as what the keyboard does never
-  // animates (Emil Kowalski). Decided as it opens.
-  // It keeps the opening's way while it closes, so a pressed one goes back into its trigger.
-  let pressed = false;
-  const byPress = signal(false);
-  effect(() => {
-    if (!props.open) return;
-    byPress.set(untracked(() => pressed));
-    pressed = false;
-  });
-  const motion = () => (byPress() ? popupMotion(side()) : { class: "", starting: "", ending: "" });
+  // A press opens it out of its trigger; a key (Mod+Shift+M, Enter on the trigger) shows it at once, as what the
+  // keyboard does never animates (Emil Kowalski). It keeps the opening's way while it closes.
+  const motion = () => openingMotion(opened().byKey, side());
   return (
     <>
       <KeepsFocus>
         <Popover
-          open={form() === "popover"}
+          open={opened().form === "popup"}
           onOpenChange={(event) => event.reason !== "triggerPress" && props.onOpenChange(event.open)}
           onOpen={() => props.onOpen?.()}
           onClose={() => props.onClose?.()}
@@ -217,30 +214,48 @@ export function ChoiceSurface(props: {
           popupStartingClass={motion().starting}
           popupEndingClass={motion().ending}
           popupStyle={Number.isFinite(maxHeight()) ? { maxHeight: maxHeight() } : undefined}
-          trigger={props.trigger(() => ((pressed = !props.open), props.onOpenChange(!props.open)))}
+          trigger={props.trigger(() => props.onOpenChange(!props.open))}
         >
           <Surface kind="popover" accessibilityLabel={props.accessibilityLabel} class="max-h-full shrink overflow-hidden rounded-(--radius)">
             {props.popover()}
           </Surface>
         </Popover>
       </KeepsFocus>
-      <BottomSheet open={form() === "sheet"} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.accessibilityLabel}>
+      <ChoiceSheet
+        open={opened().form === "sheet" || opened().form === "full-sheet"}
+        full={opened().form === "full-sheet"}
+        onOpenChange={props.onOpenChange}
+        onClose={props.onClose}
+        accessibilityLabel={props.accessibilityLabel}
+      >
         {props.sheet()}
-      </BottomSheet>
+      </ChoiceSheet>
     </>
   );
 }
 
-/** A choice's titled rows: the title (the OS's), then the rows, which scroll past the room there is. */
+/** The bottom sheet a choice takes (`ChoiceSurface`'s, a select's), its body on the sheet's inset (`PickerBody`); `full`
+ * at the window's whole height. */
+export function ChoiceSheet(props: { open: boolean; full?: boolean; onOpenChange: (open: boolean) => void; onClose?: () => void; accessibilityLabel: string; children: JSX.Element }) {
+  return (
+    <BottomSheet open={props.open} detents={props.full ? ["large"] : undefined} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.accessibilityLabel}>
+      <OnSheet.Provider value={true}>{props.children}</OnSheet.Provider>
+    </BottomSheet>
+  );
+}
+
+/** A choice's titled rows: the title (the OS's), then the rows, which scroll past the room there is. On the sheet they
+ * sit the sheet's inset from its sides, on the popover the popover's; the title's text lines up with the rows'. */
 export function PickerBody(props: { title: string; children: JSX.Element }) {
+  const edge = OnSheet() ? inset.sheet : inset.popoverX;
   return (
     <View class="shrink pb-2">
       {/* The OS's title: iOS's centered on a bar, Material's and the desktops' smaller at the rows' start, on a short bar. */}
       <If
         when={conventions.titleAlign === "center"}
         else={
-          <View testID="bar" class="min-h-(--bar-short) flex-row items-center px-5">
-            <Text role="header" class={`line-clamp-1 flex-1 ${type.body} font-semibold text-foreground`}>{props.title}</Text>
+          <View testID="bar" class={`min-h-(--bar-short) flex-row items-center ${edge}`}>
+            <Text role="header" class={`line-clamp-1 flex-1 px-3 ${type.body} font-semibold text-foreground`}>{props.title}</Text>
           </View>
         }
       >
@@ -248,7 +263,7 @@ export function PickerBody(props: { title: string; children: JSX.Element }) {
           <Text role="header" class={`line-clamp-1 flex-1 text-center ${type.title} font-semibold text-foreground`}>{props.title}</Text>
         </View>
       </If>
-      <Scroll class="shrink" contentClass="gap-0.5 px-2">
+      <Scroll class="shrink" contentClass={`gap-0.5 ${edge}`}>
         {props.children}
       </Scroll>
     </View>
@@ -265,6 +280,8 @@ export function PickerPanel(props: {
   placement?: "top" | "bottom";
   /** The popover's width class. */
   width?: string;
+  /** See `ChoiceSurface`'s. */
+  long?: boolean;
   onOpen?: () => void;
   onClose?: () => void;
   children: () => JSX.Element;
@@ -279,6 +296,7 @@ export function PickerPanel(props: {
       placement={props.placement}
       popoverClass={props.width}
       popoverHeight={560}
+      long={props.long}
       onOpen={props.onOpen}
       onClose={props.onClose}
       popover={body}
@@ -337,6 +355,7 @@ export function Picker<Id extends string>(props: {
       title={props.title ?? props.accessibilityLabel}
       placement={props.placement}
       width="w-80"
+      long={props.choices.length > shortChoice}
       trigger={props.trigger}
     >
       {() => (

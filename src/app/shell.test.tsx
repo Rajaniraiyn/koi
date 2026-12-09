@@ -6,6 +6,8 @@ import { targetTokens } from "../theme/tokens";
 const preview = "./app.preview.tsx";
 const portrait = { platform: "android", width: 390, height: 844 } as const;
 const landscape = { platform: "android", width: 844, height: 390 } as const;
+/** An unfolded foldable or a tablet: room for the sidebar beside the session on both axes. */
+const unfolded = { platform: "android", width: 1100, height: 800 } as const;
 type App = Awaited<ReturnType<typeof open>>;
 
 /** The sidebar's foot. */
@@ -21,13 +23,19 @@ const drawerOut = (app: App) => app.accessibility(drawer)?.expanded === true;
 // is what it says to a screen reader.
 const drawerShut = (app: App) => app.accessibility(drawer)?.expanded !== true;
 
-test("a phone in portrait is stacked, the sessions in a drawer; in landscape the sidebar sits beside the session", async () => {
+test("a phone is stacked on either side, the sessions in a drawer; unfolded, the sidebar sits beside the session", async () => {
   const tall = await open(preview, portrait);
   await tall.waitFor("label:Prompt", { timeout: 10_000 });
   expect(tall.shows(sessions)).toBe(true);
   expect(drawerShut(tall)).toBe(true);
 
-  const wide = await open(preview, landscape);
+  // On its side the phone is wide but short: a docked sidebar would leave the session too little (`structure()`).
+  const turned = await open(preview, landscape);
+  await turned.waitFor("label:Prompt", { timeout: 10_000 });
+  expect(turned.shows(sessions)).toBe(true);
+  expect(turned.count(sidebar)).toBe(0);
+
+  const wide = await open(preview, unfolded);
   await wide.waitFor("label:Prompt", { timeout: 10_000 });
   await wide.waitFor(sidebar);
   expect(wide.shows(sessions)).toBe(false);
@@ -39,11 +47,11 @@ test("a phone in portrait is stacked, the sessions in a drawer; in landscape the
   expect(side.x).toBeLessThan(main.x);
 });
 
-test("turning the phone keeps the session as it was: the draft typed in it stays", async () => {
+test("unfolding the phone keeps the session as it was: the draft typed in it stays", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });
   await app.type("label:Prompt", "half a thought");
-  await app.setViewport(844, 390);
+  await app.setViewport(unfolded.width, unfolded.height);
   await app.waitFor(sidebar);
   expect(app.value("label:Prompt")).toBe("half a thought");
   await app.setViewport(390, 844);
@@ -167,12 +175,13 @@ test("a swipe on a Settings page goes back, never to the drawer; on the session 
 // by side share one height and one middle, whatever the room and the input.
 test("the sidebar's and the main pane's top rows share one height and one middle in every room", async () => {
   const rooms = [
-    { size: landscape, bar: targetTokens("android", "touch")["bar-short"] },
+    // A wide, short touch window (a foldable on its side with a keyboard cover): side by side, every bar the short one.
+    { size: { platform: "android", width: 1300, height: 420 } as const, bar: targetTokens("android", "touch")["bar-short"] },
     { size: { platform: "android", width: 775, height: 930 } as const, bar: targetTokens("android", "touch").bar },
     { size: { platform: "android", width: 914, height: 1463 } as const, bar: targetTokens("android", "touch").bar },
     { size: { width: 1400, height: 900 } as const },
     { size: { width: 1000, height: 700 } as const },
-    { size: { width: 1000, height: 460 } as const },
+    { size: { width: 1300, height: 460 } as const },
   ];
   for (const room of rooms) {
     const app = await open(preview, room.size);

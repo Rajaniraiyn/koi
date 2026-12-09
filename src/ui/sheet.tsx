@@ -1,4 +1,5 @@
-// The app's bottom sheet: what a finger gets in place of an anchored menu or popover (`actions.tsx`, `picker.tsx`).
+// The app's bottom sheet: what a hand on the glass gets in a compact width in place of an anchored menu or popover
+// (`ui/surface.ts`). Its content sits `--sheet-inset` from its sides (`scale.ts` `inset.sheet`).
 // nsh's `Sheet` brings the drag, the detents, the backdrop and the modal focus; this gives it the sheet material, the
 // system's wider top corners, the grabber and the safe area, and makes it the topmost layer for a hardware Escape.
 // Every sheet has the grabber (Material's drag handle, iOS's grabber) and no close button: a drag down, a tap on the

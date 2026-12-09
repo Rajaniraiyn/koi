@@ -1,8 +1,8 @@
 import { expect, open, test, type TouchPointer } from "nsh/test";
 
-// The form follows the gesture, the room and the OS's conventions, never the device: a finger gets the sheet only in a
-// compact room (`sheeted()`: Input and Space), so a touch laptop's or a tablet's long press gets the drawn menu at the
-// finger and a phone's the sheet; macOS's right click is the system's menu.
+// The form follows the gesture, the window and the OS's conventions, never the device (`ui/surface.ts`): a hand on the
+// glass gets the sheet only in a compact width, so a touch laptop's or a tablet's long press gets the drawn menu at the
+// finger and a phone's the sheet; the keyboard always anchors; macOS's right click is the system's menu.
 const linux = { platform: "linux", width: 900, height: 700 } as const;
 const sheet = "label:Fix the build";
 
@@ -137,11 +137,42 @@ test("a touch laptop: after a finger's tap the picker and the menu button still 
   expect(app.shows("label:More sheet height")).toBe(false);
 });
 
-test("a landscape phone: a finger's picker is a popover, the room is wide", async () => {
+test("a landscape phone: a finger's short picker is a popover beside it, a long one the sheet at the whole height", async () => {
   const app = await open("./actions.preview.tsx", { platform: "android", width: 844, height: 390 });
   await app.press("label:Mode: ask");
   await app.waitFor("role:menuitemradio[Accept edits]");
   expect(app.shows("label:Mode sheet height")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitemradio[Accept edits]", { state: "gone" });
+  await app.press("label:Size: s1");
+  await app.waitFor("label:Size sheet height");
+  await app.waitFor("label:Size >> role:menuitemradio[Size 9]");
+});
+
+test("a phone with a hardware keyboard: what a key opens anchors, what a finger opens is the sheet", async () => {
+  const app = await open("./actions.preview.tsx", { platform: "android", width: 390, height: 844 });
+  // Its shortcut, as the composer's model picker has one.
+  await app.keyboard.press("mod+shift+e");
+  await app.waitFor("role:menuitemradio[high]");
+  expect(app.shows("label:Effort sheet height")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("role:menuitemradio[high]", { state: "gone" });
+  await app.press("label:Effort: medium");
+  await app.waitFor("label:Effort sheet height");
+});
+
+test("a select follows the same rule, never the OS: a tablet's finger gets the popover, a phone's the sheet", async () => {
+  const tablet = await open("./actions.preview.tsx", { platform: "ios", width: 1024, height: 768 });
+  await tablet.press("label:Theme: system");
+  await tablet.waitFor("role:menuitemradio[Dark]");
+  expect(tablet.shows("label:Theme sheet height")).toBe(false);
+  await tablet.press("role:menuitemradio[Dark]");
+  await tablet.waitFor("label:Theme: dark");
+  const phone = await open("./actions.preview.tsx", { platform: "android", width: 390, height: 844 });
+  await phone.press("label:Theme: system");
+  await phone.waitFor("label:Theme sheet height");
+  await phone.press("label:Theme >> role:menuitemradio[Light]");
+  await phone.waitFor("label:Theme: light");
 });
 
 test("a phone with a mouse: the surfaces anchor, the compact room alone does not make a sheet", async () => {

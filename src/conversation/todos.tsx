@@ -11,7 +11,6 @@ import { TrayCard } from "../composer/tray";
 import { paced } from "../ui/motion";
 import { iconSize, small } from "../ui/scale";
 import { cells } from "../lib/traits";
-import { stacked } from "../ui/space";
 import { focusRing, press } from "../ui/states";
 import { IconButton } from "../ui/button";
 import * as icon from "../ui/icon";
@@ -131,7 +130,8 @@ export function TodoCard(props: { host: Host; session: string }) {
                 <Text class="line-clamp-1 shrink text-xs text-muted-foreground">{progressOf(shown().todos).current?.text ?? "Done"}</Text>
                 <Glyph icon={open() ? icon.chevronUp : icon.chevronDown} role="mark" class="ml-auto text-faint" />
               </Pressable>
-              <If when={!stacked() && !cells}>
+              {/* Every layout has panels (beside the conversation, or the stacked layout's page): only a terminal has none. */}
+              <If when={!cells}>
                 <IconButton kind="chip" icon={icon.panelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
               </If>
               <IconButton kind="chip" icon={icon.close} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />

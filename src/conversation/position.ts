@@ -1,9 +1,9 @@
-// Scroll state of a conversation. A roomy window reopens a session where it was left; a stacked one opens at the end.
+// Scroll state of a conversation. A session reopens where it was left, in every room: where a thread was being read is
+// the reader's, not the window's (a phone turned on its side reads on where it was).
 // `reading` is the first row on screen, or the last turn at the end: the list reports which rows show as that changes
-// (`onViewable`), and the place a roomy window reopens at is measured once a scroll comes to rest.
+// (`onViewable`), and the place it reopens at is measured once a scroll comes to rest.
 import { cleanup, effect, type ListRef, reduceMotion, signal, untracked, type ViewToken } from "nsh";
-import { hover } from "../lib/input";
-import { stacked } from "../ui/space";
+import { hovering } from "../lib/input";
 import { recent } from "./recent";
 
 /** Pixels from the end within which the list keeps following a growing reply. */
@@ -18,10 +18,8 @@ type Place = { row: string; offset: number } | "end";
 const places = recent<string, Place>(64);
 /** Ms a scroll rests before the place it left is measured, to reopen at. */
 const rest = 150;
-/** A stacked window opens a session at its end; a roomy one where it was left. */
-const keepsPlace = () => !stacked();
-/** The turn rail's ticks are too small for a finger: where a pointer hovers only. */
-export const railed = hover;
+/** The turn rail's ticks are too small for a finger: where a pointer has been seen hovering only. */
+export const railed = hovering;
 
 export function conversationPosition(options: {
   key: string;
@@ -31,7 +29,7 @@ export function conversationPosition(options: {
   const away = signal(false);
   // Within `follow` of the end: the list follows a growing reply.
   const following = signal(true);
-  const left = keepsPlace() ? places.get(options.key) : undefined;
+  const left = places.get(options.key);
   const resume = () => {
     if (typeof left !== "object") return;
     const index = options.turns().indexOf(left.row);
@@ -59,13 +57,12 @@ export function conversationPosition(options: {
   /** The first row on screen, as the list last reported it. */
   let first = untracked(reading);
   const settleReading = () => reading.set(following() ? untracked(options.turns).length - 1 : first);
-  // The place a roomy window reopens at: measured once a scroll rests, the latest scroll's only.
+  // The place it reopens at: measured once a scroll rests, the latest scroll's only.
   let resting: ReturnType<typeof setTimeout> | undefined;
   let measuring = 0;
   cleanup(() => clearTimeout(resting));
   const keepPlace = (atEnd: boolean) => {
     clearTimeout(resting);
-    if (!keepsPlace()) return;
     const asked = ++measuring;
     if (atEnd) return void places.set(options.key, "end");
     resting = setTimeout(() => void list?.measureScrollPosition().then((position) => {
