@@ -209,7 +209,7 @@ const SettingsWindow = () => (
     defaultSize={settingsSize.opens}
     minSize={{ width: ownWidths.settingsList, height: settingsSize.least }}
     defaultPosition="parentCenter"
-    restoreBounds
+    restoreBounds={conventions.dialogRemembers}
     titleBar={hiddenTitleBar()}
     backdrop={windowBackdrop}
   >

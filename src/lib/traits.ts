@@ -103,6 +103,9 @@ interface Conventions {
   trayIcon: "template" | "color";
   /** Closing the main window hides it and the app keeps running (macOS). */
   closeHides: boolean;
+  /** Settings' window opens where the user left it (macOS's settings windows keep their frame); elsewhere a dialog opens
+   * at its own size, centered on its owner. */
+  dialogRemembers: boolean;
   /** How dragging a list puts the soft keyboard away: following the finger (iOS, as Messages), at once (Android). */
   keyboardDismiss?: "interactive" | "on-drag";
   /** An overflow menu's icon: Material's and GNOME's vertical dots, Apple's and Windows' horizontal ones. */
@@ -147,6 +150,7 @@ const common: Conventions = {
   dialogButtons: "primary-last",
   trayIcon: "color",
   closeHides: false,
+  dialogRemembers: false,
   overflowIcon: "horizontal",
   revealLabel: "Open Containing Folder",
   inactiveWindow: "none",
@@ -167,6 +171,7 @@ export const conventions: Conventions = {
       trayIcon: "template",
       contextMenu: systemWindows ? "system" : "drawn",
       closeHides: true,
+      dialogRemembers: true,
       revealLabel: "Show in Finder",
       inactiveWindow: systemWindows ? "chrome" : "none",
       settingsGroups: "plates",
