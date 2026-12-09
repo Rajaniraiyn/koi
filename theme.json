@@ -5,6 +5,7 @@
       "radius": "10px",
       "radius-control": "8px",
       "radius-pane": "12px",
+      "radius-pill": "20px",
       "control": "32px",
       "button": "32px",
       "control-sm": "28px",

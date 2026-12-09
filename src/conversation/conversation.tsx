@@ -10,7 +10,7 @@ import { streaming } from "../ui/motion";
 import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand } from "../composer/composer";
 import { suggestionsFor } from "../composer/completions";
-import { ComposerNotice, type Notice } from "../composer/notice";
+import { type Notice, TrayNotice } from "../composer/tray";
 import { promptSender } from "../composer/sender";
 import { setDraft } from "../composer/drafts";
 import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host, type SessionInfo } from "../host";
@@ -355,18 +355,23 @@ export function Conversation(props: { host: Host; id: string }) {
           </View>
         </If>
         <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 ${composerBand()}`}>
-          <If when={!cramped()}>
-            <If when={!started()}>
-              <View class="gap-1.5 pb-4">
-                <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
-                <If when={nameOf(info()?.workspace ?? "")}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
-              </View>
-            </If>
-            <TodoCard host={props.host} session={props.id} />
-            <QueueBar host={props.host} session={props.id} busy={busy()} interruptible={interruptible()} onError={sender.fail} />
+          <If when={!cramped() && !started()}>
+            <View class="gap-1.5 pb-4">
+              <Text class="text-center text-2xl font-normal tracking-tight text-foreground">What should we work on?</Text>
+              <If when={nameOf(info()?.workspace ?? "")}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
+            </View>
           </If>
-          <If when={sender.notice()} else={<StaleCache host={props.host} session={props.id} />}>{(shown) => <ComposerNotice notice={shown()} />}</If>
           <Composer
+            tray={
+              <>
+                <If when={!cramped()}>
+                  <TodoCard host={props.host} session={props.id} />
+                  <QueueBar host={props.host} session={props.id} busy={busy()} interruptible={interruptible()} onError={sender.fail} />
+                </If>
+                <If when={sender.notice()}>{(shown) => <TrayNotice notice={shown()} />}</If>
+                <StaleCache host={props.host} session={props.id} />
+              </>
+            }
             draft={sender.draft()}
             onDraft={(text) => setDraft(props.host, props.id, text)}
             onSend={(intent) => void send(intent)}

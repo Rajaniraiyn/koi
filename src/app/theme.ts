@@ -28,7 +28,10 @@ const wideTokens = { "thread-width": "1040px", "content-width": "992px" };
  * what the system asks (`system`): its accent where the look follows it, and its High contrast palette over the
  * chosen one while the user asks the system for more contrast (an accessibility need outranks a taste). */
 export function themeOf(chosen: Look, input: Pointer = pointer(), room: Space = windowClass(), system: SystemLook = systemLook()): Theme {
-  const scale = { ...targetTokens(family, input), ...(chosen.density === "compact" && !cells && input !== "touch" ? compactTargets : {}) };
+  const targets = { ...targetTokens(family, input), ...(chosen.density === "compact" && !cells && input !== "touch" ? compactTargets : {}) };
+  // The pill's radius: half a control and the band round it, so a round control at its end shares the curve's centre
+  // (`scale.ts`'s `pill`); a token so the composer and the tray grown from it round alike.
+  const scale = { ...targets, "radius-pill": targets.control / 2 + targets["pill-inset"] };
   const accent = accentOf(chosen.accent, system.accent ?? undefined);
   const palette = paletteOf(system.contrast ? "contrast" : chosen.palette);
   const mode = (name: Mode) => {

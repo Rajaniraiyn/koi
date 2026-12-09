@@ -19,6 +19,13 @@ for (const [name, options] of [["desktop", { platform: "macos" as const, width: 
       expect(layout.clipped).toBe(false);
       expect(layout.x + layout.width).toBeLessThanOrEqual(options.width);
     }
+    // The queued prompt's actions stand beside its words on the desktop and under them on the phone (`ActionRow`), so a
+    // narrow tray never squeezes the prompt into a column.
+    const words = app.layout("label:Queued: run the tests >> text:run the tests");
+    const send = app.layout("label:Send now: run the tests");
+    if (!words || !send) throw new Error("no layout for the queued row");
+    if (name === "phone") expect(send.y).toBeGreaterThanOrEqual(words.y + words.height);
+    else expect(send.y).toBeLessThan(words.y + words.height);
     await app.press(steerButton);
     await app.waitFor("text:calls: s1");
     await app.press(rowButton);

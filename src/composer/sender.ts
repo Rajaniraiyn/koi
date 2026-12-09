@@ -4,10 +4,18 @@ import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
 import { draftOf, setDraft } from "./drafts";
 import { attachmentsOf, type Attachment, setAttachments } from "./files";
-import { connectionNotice, type Notice } from "./notice";
+import type { Notice } from "./tray";
 
 /** A prompt as the host takes it. */
 export type Prompt = { text: string; files?: Attachment[] };
+
+/** The machine's connection, while it is not up. */
+function connectionNotice(host: Host): Notice | undefined {
+  const connection = host.connection?.();
+  if (connection === "reconnecting") return { text: `Reconnecting to ${host.name}…`, tone: "waiting" };
+  if (connection === "offline") return { text: `${host.name} is offline`, tone: "error", actions: host.retry ? [{ label: "Reconnect", onPress: host.retry }] : [] };
+  return undefined;
+}
 
 export function promptSender(options: {
   host: () => Host;

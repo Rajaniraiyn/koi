@@ -1,4 +1,4 @@
-// One suggestion above the composer when the provider's prompt cache for this conversation has expired: the next prompt
+// One suggestion in the composer's tray when the provider's prompt cache for this conversation has expired: the next prompt
 // would send all of it again at full price, so compacting first may be cheaper. The harness says whether and when its cache
 // expires (`HarnessContext.promptCache`); nothing here names a provider. No timer runs: the clock is read when the
 // session opens and when the app returns to the foreground or wakes from sleep, which is when a late return happens.
@@ -6,7 +6,7 @@ import { effect, lifecycle, signal, wakeCount } from "nsh";
 import { agents, busy, type Host } from "../host";
 import { isStale } from "../host/context";
 import { messageOf } from "../lib/errors";
-import { ComposerNotice } from "../composer/notice";
+import { TrayNotice } from "../composer/tray";
 import { staleCache } from "../theme/preferences";
 import { notify } from "../ui/toast";
 import { compact as tokens } from "../lib/tokens";
@@ -42,7 +42,7 @@ export function StaleCache(props: { host: Host; session: string }) {
   return (
     <If when={stale()}>
       {(cache) => (
-        <ComposerNotice
+        <TrayNotice
           notice={{
             text: `The prompt cache expired ${ago(now() - cache().expiresAt)} ago, and this conversation holds ${tokens(cache().tokens)} tokens. Compact before continuing?`,
             actions: [

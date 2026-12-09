@@ -1,12 +1,13 @@
-// The turn's latest to-do list (Claude's TodoWrite, Codex's update_plan) over the composer. Desktops and web can also
-// open it as a panel (src/panels/plan.tsx); phones expand in place since a sheet would cover the conversation.
+// The turn's latest to-do list (Claude's TodoWrite, Codex's update_plan), the top card of the composer's tray: a steer
+// the next prompt sends lands on it. Desktops and web can also open it as a panel (src/panels/plan.tsx); phones expand
+// in place since a sheet would cover the conversation.
 import { signal, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import type { Host } from "../host";
 import { type AgentMessage, type AgentPart, parentOf } from "../host/messages";
 import { openPanel } from "../panels";
 import { Glyph, Icon } from "../ui/glyph";
-import { material } from "../ui/material";
+import { TrayCard } from "../composer/tray";
 import { paced } from "../ui/motion";
 import { iconSize, small } from "../ui/scale";
 import { cells } from "../lib/traits";
@@ -105,39 +106,38 @@ export function TodoCard(props: { host: Host; session: string }) {
   return (
     <If when={plan()}>
       {(shown) => (
-        <Collapsible
-          reveal
-          open={open()}
-          accessibilityLabel="Plan"
-          class={`mx-1 rounded-(--radius) ${material("bar").class}`}
-          style={material("bar").style}
-          content={
-            <View class="gap-2 border-t-(length:--hairline) border-line px-3 pt-2 pb-3">
-              <If when={shown().explanation}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
-              <TodoList todos={shown().todos} />
+        <TrayCard label="Plan">
+          <Collapsible
+            reveal
+            open={open()}
+            content={
+              <View class="gap-2 border-t-(length:--hairline) border-line px-3.5 pt-2 pb-3">
+                <If when={shown().explanation}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
+                <TodoList todos={shown().todos} />
+              </View>
+            }
+          >
+            <View class="flex-row items-center gap-1 py-1 pr-1.5 pl-1">
+              <Pressable
+                onPress={toggle}
+                accessibilityLabel={`Plan: ${summaryOf(shown().todos)}`}
+                accessibilityState={{ expanded: open() }}
+                class={`${small} min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-2.5 ${press.fill()} ${focusRing}`}
+              >
+                <Icon icon={icon.plan} size={iconSize.inline} class="text-muted-foreground" />
+                <Text class="text-xs font-medium text-foreground tabular-nums">
+                  {progressOf(shown().todos).done} of {shown().todos.length}
+                </Text>
+                <Text class="line-clamp-1 shrink text-xs text-muted-foreground">{progressOf(shown().todos).current?.text ?? "Done"}</Text>
+                <Glyph icon={open() ? icon.chevronUp : icon.chevronDown} role="mark" class="ml-auto text-faint" />
+              </Pressable>
+              <If when={!stacked() && !cells}>
+                <IconButton kind="chip" icon={icon.panelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
+              </If>
+              <IconButton kind="chip" icon={icon.close} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />
             </View>
-          }
-        >
-          <View class="flex-row items-center gap-1 pr-1">
-            <Pressable
-              onPress={toggle}
-              accessibilityLabel={`Plan: ${summaryOf(shown().todos)}`}
-              accessibilityState={{ expanded: open() }}
-              class={`${small} min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius) px-3 ${press.fill()} ${focusRing}`}
-            >
-              <Icon icon={icon.plan} size={iconSize.inline} class="text-muted-foreground" />
-              <Text class="text-xs font-medium text-foreground tabular-nums">
-                {progressOf(shown().todos).done} of {shown().todos.length}
-              </Text>
-              <Text class="line-clamp-1 shrink text-xs text-muted-foreground">{progressOf(shown().todos).current?.text ?? "Done"}</Text>
-              <Glyph icon={open() ? icon.chevronUp : icon.chevronDown} role="mark" class="ml-auto text-faint" />
-            </Pressable>
-            <If when={!stacked() && !cells}>
-              <IconButton kind="chip" icon={icon.panelRight} label="Open plan in panel" onPress={() => openPanel(props.host, props.session, { kind: "plan" })} />
-            </If>
-            <IconButton kind="chip" icon={icon.close} label="Close plan" onPress={() => closed.update((all) => ({ ...all, [props.session]: shown().toolCallId }))} />
-          </View>
-        </Collapsible>
+          </Collapsible>
+        </TrayCard>
       )}
     </If>
   );

@@ -1,15 +1,17 @@
-// Prompts queued while the agent works; the host keeps the queue (src/host/index.ts), so every device shows it.
+// Prompts queued while the agent works, a card of the composer's tray; the host keeps the queue (src/host/index.ts), so
+// every device shows it. Each row's actions are buttons on it for every input; its menu (a right click, a long press)
+// adds the moves.
 import { signal, Text, View } from "nsh";
-import { Button as Pressable } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import type { Host, QueuedPrompt } from "../host";
 import { Input } from "../ui/input";
-import { Surface } from "../ui/material";
 import { ContextMenu, type MenuAction } from "../ui/menu";
-import { iconSize, small } from "../ui/scale";
+import { type } from "../ui/type";
+import { iconSize } from "../ui/scale";
 import { messageOf } from "../lib/errors";
 import { Button, IconButton } from "../ui/button";
-import { focusRing, hover, press } from "../ui/states";
+import { TrayCard } from "../composer/tray";
+import { ActionRow } from "../ui/action-row";
 import { interruptLabel } from "./interrupt";
 import * as icon from "../ui/icon";
 
@@ -42,7 +44,7 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
     <If
       when={editing() === undefined}
       else={
-        <View class="flex-row items-center gap-1.5 px-1 py-1">
+        <View class="flex-row items-center gap-1.5 p-1.5">
           <Input
             value={editing() ?? ""}
             onChange={({ value }) => editing.set(value)}
@@ -58,36 +60,47 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
       }
     >
       <ContextMenu items={items()} onSelect={(action) => (action === "edit" ? editing.set(props.prompt.text) : props.onAction(action))}>
-        <View accessibilityLabel={`Queued: ${props.prompt.text}`} class="flex-row items-center gap-2 py-1 pr-1 pl-3">
-          <Icon icon={icon.waiting} size={iconSize.inline} class="text-faint" />
-          <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="line-clamp-2 text-sm text-foreground/80">{props.prompt.text || "Image"}</Text>
-            <If when={props.prompt.images || props.prompt.note}>
-              <View class="flex-row items-center gap-1">
-                <If when={props.prompt.images}>
-                  <Icon icon={icon.attach} size={iconSize.mark} class="text-faint" />
-                  <Text class="text-xs text-muted-foreground">{props.prompt.images === 1 ? "1 attachment" : `${props.prompt.images} attachments`}</Text>
-                </If>
-                <If when={props.prompt.note}>{(note) => <Text class="shrink text-xs text-muted-foreground">{note()}</Text>}</If>
-              </View>
-            </If>
+        {/* The actions under the prompt in a narrow tray, so its words keep the row's width. */}
+        <ActionRow
+          accessibilityLabel={`Queued: ${props.prompt.text}`}
+          class="p-1.5"
+          narrow="under"
+          actions={
+            <>
+              <If when={sendable()}>
+                <Button
+                  label={sendLabel(props.busy)}
+                  icon={icon.send}
+                  size="chip"
+                  variant="ghost"
+                  onPress={() => props.onAction("send")}
+                  accessibilityLabel={`${sendLabel(props.busy)}: ${props.prompt.text}`}
+                />
+              </If>
+              <If when={interrupts()}>
+                <IconButton kind="chip" icon={icon.interrupt} label={`${interruptLabel}: ${props.prompt.text}`} onPress={() => props.onAction("interrupt")} />
+              </If>
+              <IconButton kind="chip" icon={icon.edit} label="Edit queued prompt" onPress={() => editing.set(props.prompt.text)} />
+              <IconButton kind="chip" icon={icon.close} label="Remove queued prompt" onPress={() => props.onAction("remove")} />
+            </>
+          }
+        >
+          <View class="flex-row items-center gap-2 py-1 pl-2">
+            <Icon icon={icon.waiting} size={iconSize.inline} class="text-faint" />
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class={`line-clamp-2 ${type.meta} text-foreground/80`}>{props.prompt.text || "Image"}</Text>
+              <If when={props.prompt.images || props.prompt.note}>
+                <View class="flex-row items-center gap-1">
+                  <If when={props.prompt.images}>
+                    <Icon icon={icon.attach} size={iconSize.mark} class="text-faint" />
+                    <Text class="text-xs text-muted-foreground">{props.prompt.images === 1 ? "1 attachment" : `${props.prompt.images} attachments`}</Text>
+                  </If>
+                  <If when={props.prompt.note}>{(note) => <Text class="shrink text-xs text-muted-foreground">{note()}</Text>}</If>
+                </View>
+              </If>
+            </View>
           </View>
-          <If when={sendable()}>
-            <Pressable
-              onPress={() => props.onAction("send")}
-              accessibilityLabel={`${sendLabel(props.busy)}: ${props.prompt.text}`}
-              class={`${small} flex-row items-center gap-1 rounded-(--radius-control) px-2 ${press.give} ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
-            >
-              <Icon icon={icon.send} size={iconSize.inline} class="text-muted-foreground" />
-              <Text class="text-xs font-medium text-foreground">{sendLabel(props.busy)}</Text>
-            </Pressable>
-          </If>
-          <If when={interrupts()}>
-            <IconButton kind="chip" icon={icon.interrupt} label={`${interruptLabel}: ${props.prompt.text}`} onPress={() => props.onAction("interrupt")} />
-          </If>
-          <IconButton kind="chip" icon={icon.edit} label="Edit queued prompt" onPress={() => editing.set(props.prompt.text)} />
-          <IconButton kind="chip" icon={icon.close} label="Remove queued prompt" onPress={() => props.onAction("remove")} />
-        </View>
+        </ActionRow>
       </ContextMenu>
     </If>
   );
@@ -106,8 +119,8 @@ export function QueueBar(props: { host: Host; session: string; busy: boolean; in
   };
   return (
     <If when={queue().length}>
-      <Surface kind="bar" accessibilityLabel="Queue" accessibilityLiveRegion="polite" class="mx-1 rounded-(--radius) py-1">
-        <View class="flex-row items-center gap-2 px-3 py-0.5">
+      <TrayCard label="Queue" live>
+        <View class="flex-row items-center gap-2 px-3.5 pt-1">
           <Text class="text-xs font-medium text-muted-foreground">{queue().length === 1 ? "1 queued" : `${queue().length} queued`}</Text>
           <Text class="shrink text-xs text-faint">{props.busy ? "· sends when the agent finishes" : "· waiting to send"}</Text>
         </View>
@@ -125,16 +138,17 @@ export function QueueBar(props: { host: Host; session: string; busy: boolean; in
           )}
         </Each>
         <If when={rows().length < queue().length}>
-          <Pressable
+          <Button
+            label={`${queue().length - rows().length} more`}
+            icon={icon.chevronDown}
+            size="chip"
+            variant="ghost"
             onPress={() => all.set(true)}
             accessibilityLabel={`Show ${queue().length - rows().length} more queued`}
-            class={`${small} flex-row items-center gap-1 self-start rounded-(--radius-control) px-3 ${press.give} ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
-          >
-            <Icon icon={icon.chevronDown} size={iconSize.mark} class="text-faint" />
-            <Text class="text-xs text-muted-foreground">{queue().length - rows().length} more</Text>
-          </Pressable>
+            class="mx-1.5 self-start"
+          />
         </If>
-      </Surface>
+      </TrayCard>
     </If>
   );
 }

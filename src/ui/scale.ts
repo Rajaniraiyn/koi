@@ -85,7 +85,7 @@ export const pill = {
     return token("pill-inset");
   },
   get radius() {
-    return token("control") / 2 + token("pill-inset");
+    return token("radius-pill");
   },
   get text() {
     return token("pill-inset") + (token("control") - token("icon")) / 2;

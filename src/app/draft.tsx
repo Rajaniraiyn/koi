@@ -18,7 +18,7 @@ import { cells } from "../lib/traits";
 import { short, stacked } from "../ui/space";
 import { keepComposerFocus } from "../lib/focus";
 import { opening, openSession, openSettings } from "./nav";
-import { ComposerNotice } from "../composer/notice";
+import { TrayNotice } from "../composer/tray";
 import { suggestionsFor } from "../composer/completions";
 import { defaultModelOf, modelCatalog } from "../composer/models";
 import * as icon from "../ui/icon";
@@ -172,8 +172,8 @@ export function Draft(props: { target: Target }) {
       {/* Floats as far over the bottom edge (the home indicator, or the soft keyboard's top) as a session's composer does
           (`composerBand`), so it does not move between a draft and its session. */}
       <View class={`w-full max-w-(--content-width) gap-2 self-center px-4 ${composerBand()}`}>
-        <If when={sender.notice()}>{(notice) => <ComposerNotice notice={notice()} />}</If>
         <Composer
+          tray={<If when={sender.notice()}>{(notice) => <TrayNotice notice={notice()} />}</If>}
           draft={sender.draft()}
           onDraft={sender.setDraft}
           onSend={() => void send()}

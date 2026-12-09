@@ -1,5 +1,6 @@
 // The prompt box. In a compact room it rests as a pill (attach, the placeholder, mic, send) and grows into a card while
 // it is in use: the text on top, a row of attach, model, mode, mic and send under it. In a wide room it is always the card.
+// Its tray (`tray.tsx`) stands on its top edge: what the next prompt acts on or waits behind.
 // Owns its keys in sessions and drafts alike: Mod+L focuses, Escape stops a running turn, Up/Down walk the prompt history while no files wait.
 import { type Effort, type NativeChoice, type NativeOption, type OptionValue } from "../harness/settings";
 import { ChoiceRow, ChoiceSection, Picker, PickerPanel } from "../ui/picker";
@@ -15,6 +16,7 @@ import { Surface } from "../ui/material";
 import { durations, glide, paced, pressReach } from "../ui/motion";
 import { overlay, pill } from "../ui/scale";
 import { SheetHost } from "../ui/sheet";
+import { ComposerTray, type TrayShape } from "./tray";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { cells } from "../lib/traits";
@@ -53,6 +55,9 @@ export const composerBand = () => (keyboardFrame().height > 0 || short() ? "pb-2
 /** What the field says in each state: one short line each (a phone's field is ~170 points across). */
 export const placeholders = { listening: "Listening…", idle: "Ask anything", queue: "Queue a follow-up", steer: "Steer the agent" } as const;
 
+/** The token of each corner the composer takes (and its tray with it). */
+const cornerTokens = { pill: "radius-pill", pane: "radius-pane" } as const satisfies Record<TrayShape, string>;
+
 export function Composer(props: {
   draft: string;
   onDraft: (text: string) => void;
@@ -79,6 +84,8 @@ export function Composer(props: {
   suggestions?: ComposerSuggestions;
   /** The scroll view it floats over (iOS 26: its bottom edge effect takes the composer's shape). */
   scrollEdge?: ViewRef;
+  /** What stands on the composer's top edge: `TrayCard`s, stacked in their order here (`tray.tsx`). */
+  tray?: JSX.Element;
 }) {
   // Space: 0 until laid out, when the nearest room's class (a Region's, else the window's) stands in, never the input.
   const width = signal(0);
@@ -238,7 +245,8 @@ export function Composer(props: {
   // attach below it. The tokens follow the input, so a pointer's denser card is as concentric as a finger's.
   // Space axis: the shared pill radius only where there is a pill to grow from (a compact room). A wide room's card never
   // was a pill, so it is one of the OS's surfaces, with their corner (`radius-pane`: 12 on macOS, 8 on Windows, Linux's).
-  const radius = () => (compact() ? pill.radius : token("radius-pane"));
+  const corner = (): TrayShape => (compact() ? "pill" : "pane");
+  const radius = () => token(cornerTokens[corner()]);
   const textInset = () => (expanded() ? { paddingLeft: pill.text, paddingRight: pill.text, paddingTop: pill.text, paddingBottom: pill.inset } : {});
   // One line in a compact room (the pill holds none: it rests only while empty), two in a wide one. The text area keeps
   // its bounds through pill and card: on Android a RichEditor whose bounds change while it takes the focus loses it.
@@ -290,77 +298,83 @@ export function Composer(props: {
       </View>
     );
   };
+  // The tray is made of the composer's material and stands inside its corners, so it follows the radius as the pill
+  // grows into the card.
+  const kind = () => (props.docked ? "bar" : "card");
   return (
-    <Surface
-      kind={props.docked ? "bar" : "card"}
-      ref={(node) => (card = node)}
-      onLayout={({ bounds }) => width.set(bounds.size.width)}
-      edge={focused() && !coarse() ? "border-foreground/25" : undefined}
-      scrollEdge={props.scrollEdge && { scrollView: props.scrollEdge, edge: "bottom" }}
-      // The focus edge eases in; reduced motion (Settings) snaps it.
-      class={`overflow-hidden transition-colors ${paced.morph} motion-reduce:transition-none`}
-      style={{ borderRadius: radius(), borderCurve: "continuous" }}
-    >
-      <SheetHost.Provider value={(open) => sheets.update((count) => count + (open ? 1 : -1))}>
-        <View onTouchStartCapture={() => {
-          pressedAt = Date.now();
-          editingAtPress = focused() && engaged();
-        }}>
-          {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
-          <If when={field.showsList() && floatingList()}>
-            <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={overlay.snug} margin={overlay.margin} class="w-(--completion-width)">
-              {field.list(true)}
-            </Overlay>
-          </If>
-          <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
-          <AttachmentStrip files={files()} onRemove={(index) => setFiles(files().filter((_, at) => at !== index))} />
-          {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
-          <View class={expanded() ? "" : "flex-row items-center gap-1 p-(--pill-inset)"}>
-            <If when={!expanded()}>
-              <Appearing class="flex-row items-center">{attachButton()}</Appearing>
+    <View>
+      <ComposerTray kind={kind()} shape={corner()} inset={radius()}>{props.tray}</ComposerTray>
+      <Surface
+        kind={kind()}
+        ref={(node) => (card = node)}
+        onLayout={({ bounds }) => width.set(bounds.size.width)}
+        edge={focused() && !coarse() ? "border-foreground/25" : undefined}
+        scrollEdge={props.scrollEdge && { scrollView: props.scrollEdge, edge: "bottom" }}
+        // The focus edge eases in; reduced motion (Settings) snaps it.
+        class={`overflow-hidden transition-colors ${paced.morph} motion-reduce:transition-none`}
+        style={{ borderRadius: radius(), borderCurve: "continuous" }}
+      >
+        <SheetHost.Provider value={(open) => sheets.update((count) => count + (open ? 1 : -1))}>
+          <View onTouchStartCapture={() => {
+            pressedAt = Date.now();
+            editingAtPress = focused() && engaged();
+          }}>
+            {/* Floating at the caret with a pointer and room; narrow, part of the card: over the text when docked, under it in a draft. */}
+            <If when={field.showsList() && floatingList()}>
+              <Overlay anchor={field.listAnchor() ?? card} placement={placement()} align="start" offset={overlay.snug} margin={overlay.margin} class="w-(--completion-width)">
+                {field.list(true)}
+              </Overlay>
             </If>
-            {/* The padding around the text is the text area's too: a press there focuses it, as a messenger's whole pill does. */}
-            <View class={expanded() ? "" : "flex-1 px-2"} style={textInset()} focusable={false} onPress={() => field.focus()}>
-              {field.view({ placeholder: placeholder(), onFocus, onBlur, class: textArea() })}
+            <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
+            <AttachmentStrip files={files()} onRemove={(index) => setFiles(files().filter((_, at) => at !== index))} />
+            {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
+            <View class={expanded() ? "" : "flex-row items-center gap-1 p-(--pill-inset)"}>
+              <If when={!expanded()}>
+                <Appearing class="flex-row items-center">{attachButton()}</Appearing>
+              </If>
+              {/* The padding around the text is the text area's too: a press there focuses it, as a messenger's whole pill does. */}
+              <View class={expanded() ? "" : "flex-1 px-2"} style={textInset()} focusable={false} onPress={() => field.focus()}>
+                {field.view({ placeholder: placeholder(), onFocus, onBlur, class: textArea() })}
+              </View>
+              <If when={!expanded()}>
+                <Appearing class="flex-row items-center gap-1">{ending()}</Appearing>
+              </If>
             </View>
-            <If when={!expanded()}>
-              <Appearing class="flex-row items-center gap-1">{ending()}</Appearing>
+            <If when={field.showsList() && !floatingList() && !props.docked}>{field.list(false)}</If>
+            <If when={expanded()}>
+              <Appearing class="flex-row items-center gap-1 px-(--pill-inset) pb-(--pill-inset)">
+                {attachButton()}
+                <ModelPicker
+                  catalog={props.model.catalog}
+                  agent={props.model.agent}
+                  model={props.model.model}
+                  lockedAgent={props.model.lockedAgent}
+                  onChange={props.model.onChange}
+                  agentIssues={props.model.agentIssues}
+                  loadModels={props.model.loadModels}
+                  placement={placement()}
+                  compact={compact()}
+                  effort={props.effort}
+                  nativeEffort={reasoning()}
+                  onClose={focusAtEnd}
+                />
+                <If when={props.permission}>
+                  {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
+                </If>
+                <If when={moreControls().length}>
+                  <NativeOptions options={moreControls()} compact={compact()} onChange={props.onNativeOption} placement={placement()} onClose={restoreFocus} />
+                </If>
+                <If when={nativeMode()}>
+                  {(mode) => <NativeChoicePicker option={mode()} onChange={(value) => props.onNativeOption?.(mode().id, value)} placement={placement()} onClose={restoreFocus} />}
+                </If>
+                <View class="flex-1" />
+                {ending()}
+              </Appearing>
             </If>
           </View>
-          <If when={field.showsList() && !floatingList() && !props.docked}>{field.list(false)}</If>
-          <If when={expanded()}>
-            <Appearing class="flex-row items-center gap-1 px-(--pill-inset) pb-(--pill-inset)">
-              {attachButton()}
-              <ModelPicker
-                catalog={props.model.catalog}
-                agent={props.model.agent}
-                model={props.model.model}
-                lockedAgent={props.model.lockedAgent}
-                onChange={props.model.onChange}
-                agentIssues={props.model.agentIssues}
-                loadModels={props.model.loadModels}
-                placement={placement()}
-                compact={compact()}
-                effort={props.effort}
-                nativeEffort={reasoning()}
-                onClose={focusAtEnd}
-              />
-              <If when={props.permission}>
-                {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
-              </If>
-              <If when={moreControls().length}>
-                <NativeOptions options={moreControls()} compact={compact()} onChange={props.onNativeOption} placement={placement()} onClose={restoreFocus} />
-              </If>
-              <If when={nativeMode()}>
-                {(mode) => <NativeChoicePicker option={mode()} onChange={(value) => props.onNativeOption?.(mode().id, value)} placement={placement()} onClose={restoreFocus} />}
-              </If>
-              <View class="flex-1" />
-              {ending()}
-            </Appearing>
-          </If>
-        </View>
-      </SheetHost.Provider>
-    </Surface>
+        </SheetHost.Provider>
+      </Surface>
+    </View>
   );
 }
 
