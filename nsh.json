@@ -143,5 +143,21 @@
       "path": "ext/nsh-system-controls"
     },
     "nsh-icon-lucide": "^0.2.4"
+  },
+  "android": {
+    "launchScreen": {
+      "background": {
+        "light": "#ffffff",
+        "dark": "#161618"
+      }
+    }
+  },
+  "ios": {
+    "launchScreen": {
+      "background": {
+        "light": "#ffffff",
+        "dark": "#161618"
+      }
+    }
   }
 }
