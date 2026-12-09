@@ -13,7 +13,7 @@ import { messageOf } from "../lib/errors";
 import { cells } from "../lib/traits";
 import { IconButton, Tip } from "../ui/button";
 import { focusRing, hover, press } from "../ui/states";
-import { durations, shared, structuralMove } from "../ui/motion";
+import { durations } from "../ui/motion";
 import { Reveal } from "../ui/reveal";
 import * as icon from "../ui/icon";
 
@@ -129,14 +129,15 @@ export function AttachmentStrip(props: { files: Attachment[]; onRemove: (index: 
   );
 }
 
-/** An image to show full screen; opened from a thumbnail, `key` pairs the two ends (nsh's `sharedBounds`). */
-export type Opened = { url: string; name: string; key?: string };
-const pairOf = ({ key }: Opened) => (key === undefined ? undefined : shared(key));
+/** An image to show full screen. */
+export type Opened = { url: string; name: string };
 
 /**
  * An image full screen over a scrim, pinched to zoom; a press on the scrim, Escape, back or the close button closes it.
- * It grows out of its thumbnail and goes back into it: the thumbnail leaves as the image comes in the same update and
- * returns as it goes, so nsh moves the one's bounds onto the other's (placed at once under reduced motion).
+ * It fades in and out with its layer rather than growing out of its thumbnail: the viewer is a dialog, a native layer
+ * of its own, and nsh pairs shared elements within one layer (a morph across the two starts from the wrong place and is
+ * clipped by the transcript), and a square, cropped thumbnail growing into a whole, fitted image distorts on the way.
+ * The full-size image decodes as the viewer opens; one that arrives after the fade fades in rather than popping.
  */
 export function ImageViewer(props: { image?: Opened; onClose: () => void }) {
   return (
@@ -152,7 +153,7 @@ export function ImageViewer(props: { image?: Opened; onClose: () => void }) {
       <If when={props.image}>
         {(image) => (
           <Scroll maximumZoomScale={4} centerContent class="flex-1" contentClass="flex-1 items-center justify-center p-4">
-            <Image src={image().url} accessibilityLabel={image().name} sharedBounds={pairOf(image())} sharedTransition={structuralMove} class="h-full w-full" style={{ objectFit: "contain" }} />
+            <Image src={image().url} accessibilityLabel={image().name} fadeDuration={durations.state} class="h-full w-full" style={{ objectFit: "contain" }} />
           </Scroll>
         )}
       </If>
@@ -163,7 +164,7 @@ export function ImageViewer(props: { image?: Opened; onClose: () => void }) {
   );
 }
 
-/** Files in a sent prompt. Inline images can be opened full screen. */
+/** Files in a sent prompt. Inline images can be opened full screen; the thumbnail stays where it is meanwhile. */
 export function MessageAttachments(props: { message: AgentMessage }) {
   const files = () => props.message.parts.flatMap((part) => (part.type === "file" ? [part] : []));
   const shown = signal<Opened>();
@@ -171,23 +172,17 @@ export function MessageAttachments(props: { message: AgentMessage }) {
     <If when={files().length}>
       <View class="flex-row flex-wrap justify-end gap-2">
         <Each of={files()}>
-          {(file, index) => {
-            const key = () => `image:${props.message.id}:${index()}`;
-            return (
-              <If when={inlineImage(file().mediaType)} else={<FileLabel name={file().filename || "Attachment"} />}>
-                <Button
-                  accessibilityLabel={`Open ${file().filename ?? "image"}`}
-                  onPress={() => shown.set({ url: file().url, name: file().filename ?? "Image", key: key() })}
-                  class={`size-24 rounded-(--radius) ${press.dim()} ${press.give} ${focusRing}`}
-                >
-                  {/* Out while the viewer shows it, so the two ends pair; the button keeps its place and the focus. */}
-                  <If when={shown()?.key !== key()}>
-                    <Image src={file().url} accessibilityLabel={file().filename ?? "Image"} sharedBounds={shared(key())} sharedTransition={structuralMove} class="size-24 rounded-(--radius) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
-                  </If>
-                </Button>
-              </If>
-            );
-          }}
+          {(file) => (
+            <If when={inlineImage(file().mediaType)} else={<FileLabel name={file().filename || "Attachment"} />}>
+              <Button
+                accessibilityLabel={`Open ${file().filename ?? "image"}`}
+                onPress={() => shown.set({ url: file().url, name: file().filename ?? "Image" })}
+                class={`rounded-(--radius) ${press.dim()} ${press.give} ${focusRing}`}
+              >
+                <Image src={file().url} accessibilityLabel={file().filename ?? "Image"} class="size-24 rounded-(--radius) border-(length:--hairline) border-border bg-muted" style={{ objectFit: "cover" }} />
+              </Button>
+            </If>
+          )}
         </Each>
       </View>
       <ImageViewer image={shown()} onClose={() => shown.set(undefined)} />
