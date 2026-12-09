@@ -4,16 +4,15 @@
 // (`traits.likelyPointer`) and follows the events from there, so target sizes, density, hover affordances, shortcut
 // hints and Return-to-send follow what the user is actually holding.
 //
-// One place hears every press, mouse move and key: the root view spreads `inputListeners` (a capture of touches, which
-// mice and pens raise too with their own `pointerType`, a mouse move and a key down), and a modal root that is its own
-// surface spreads them too. Views hear keys only on the desktops and the web; on iOS and Android a keymap binding fires
-// only for a hardware keyboard, so the app's shortcut runner reports each with `noteKey` (binding every letter there
-// instead, passed through, takes Escape and Return from focused fields). Code that hears input elsewhere reports it with
-// `notePointer` or `noteKey`.
+// One place hears every press and mouse move: the root view spreads `inputListeners` (a capture of touches, which mice
+// and pens raise too with their own `pointerType`, and a mouse move), and a modal root that is its own surface spreads
+// them too. Keys come from nsh's `inputModality`, which every platform reports (a phone's hardware keyboard among them)
+// before any handler runs, so no view listens to keys for it. Code that hears a pointer elsewhere reports it with
+// `notePointer`.
 // Switches happen only on a clear change: a finger's touch switches to touch, a mouse that really moves (not the move a
 // platform invents right after a touch, nor a stray hover on a phone) switches to mouse, and a soft keyboard showing
 // ends the hardware keyboard until the next hardware key.
-import { computed, effect, keyboardFrame, signal, type Accessor, type GestureResponderEvent, type KeyEvent, type MouseEvent, type PointerType } from "nsh";
+import { computed, effect, inputModality, keyboardFrame, signal, untracked, type Accessor, type GestureResponderEvent, type MouseEvent, type PointerType } from "nsh";
 import { cells, likelyKeyboard, likelyPointer } from "./traits";
 
 export type Pointer = PointerType;
@@ -45,11 +44,6 @@ export function notePointer(kind: Pointer) {
   pointerNow.set(kind);
 }
 
-/** A hardware key went down (a keymap binding fired, which on iOS and Android takes a hardware keyboard). */
-export function noteKey() {
-  keyboardNow.set(true);
-}
-
 function touched(e: GestureResponderEvent) {
   notePointer(e.pointerType);
 }
@@ -78,18 +72,17 @@ function moved(e: MouseEvent) {
   notePointer(e.pointerType);
 }
 
-function keyed(e: KeyEvent) {
-  // A key the source cannot name (a soft keyboard's composition) proves no hardware keyboard.
-  if (e.key !== "Unidentified") noteKey();
-}
-
-/** Spread on the root view (and a modal surface's root) to follow every press, mouse move and key in it. */
+/** Spread on the root view (and a modal surface's root) to follow every press and mouse move in it. */
 export const inputListeners = {
   onTouchStartCapture: touched,
   onMouseMove: moved,
-  onKeyDown: keyed,
 };
 
+// A key typed while no soft keyboard is up is a hardware keyboard's (a browser counts a soft keyboard's keys too). It
+// holds through clicks and taps, so shortcut hints and Return-to-send stay while the hands move to the pointer and back.
+effect(() => {
+  if (inputModality() === "keyboard" && untracked(keyboardFrame).height <= softKeyboard) keyboardNow.set(true);
+});
 // The soft keyboard rose: typing goes through it, whatever was typed on before.
 effect(() => {
   if (keyboardFrame().height > softKeyboard) keyboardNow.set(false);

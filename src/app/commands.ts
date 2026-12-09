@@ -48,7 +48,6 @@ import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/mo
 import { copyPath, deleteSession, share } from "../sidebar/actions";
 import { appKey, composerKey, keys } from "../lib/keys";
 import { toggleSteps } from "../conversation/disclosure";
-import { noteKey } from "../lib/input";
 import { inPage, menuBar } from "../lib/traits";
 import { chooseHarness, chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
 import { atHome, closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
@@ -246,9 +245,5 @@ for (const command of registry) {
   const { shortcut, binding } = command;
   if (!shortcut || binding === "component") continue;
   const owner = menuBar && command.menu && binding !== "keymap" ? composerKey : appKey;
-  // A keymap binding fires only for a hardware key on iOS and Android: it says one is in use.
-  owner(shortcut, () => {
-    noteKey();
-    void run(command);
-  });
+  owner(shortcut, () => void run(command));
 }

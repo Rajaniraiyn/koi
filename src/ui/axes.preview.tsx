@@ -1,14 +1,14 @@
 // Test-only app: the three axes on one screen (src/ui/space.test.tsx, src/lib/input.test.tsx). The layout follows the
 // room (stacked or side by side, and a Region's own), the target tokens and hover follow the input in use.
 import { keymap, Text, View, mount, token } from "nsh";
-import { coarse, hardwareKeyboard, hover, inputListeners, noteKey, pointer } from "../lib/input";
+import { coarse, hardwareKeyboard, hover, inputListeners, pointer } from "../lib/input";
 import "../app/theme";
 import { Button } from "nsh/base";
 import { control } from "./scale";
 import { compact, Region, short, stacked } from "./space";
 
-// The app's shortcut runner reports each shortcut as a hardware key (on iOS and Android only a hardware keyboard fires one).
-keymap.bind("mod+k", noteKey);
+// A shortcut, as the app's (on iOS and Android only a hardware keyboard fires one).
+keymap.bind("mod+k", () => {});
 
 function Width() {
   const inCompact = compact();
