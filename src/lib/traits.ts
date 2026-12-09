@@ -133,10 +133,6 @@ interface Conventions {
    * its own settings (`system`); iOS's haptics under the finger (`haptics`); the Force Touch trackpad's (`trackpad`,
    * macOS); else none (`none`). */
   pressFeedback: "system" | "haptics" | "trackpad" | "none";
-  /** Which drawings Koi's icons take (`ui/icon.ts`): the OS's own design language where its icons are open, Material
-   * Symbols on Android and Fluent System Icons on Windows; Lucide elsewhere (Apple's SF Symbols may only be drawn by
-   * Apple's frameworks, which name them on the surfaces they draw). */
-  icons: "material" | "fluent" | "lucide";
 }
 
 const common: Conventions = {
@@ -158,14 +154,13 @@ const common: Conventions = {
   systemControls: { switch: false, segmented: false },
   drawnControls: "koi",
   pressFeedback: "none",
-  icons: "lucide",
 };
 
 export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
     ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true }, pressFeedback: "haptics" },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", drawnControls: "material", pressFeedback: "system", icons: "material" },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", drawnControls: "material", pressFeedback: "system" },
     macos: {
       backIcon: "chevron",
       trayIcon: "template",
@@ -184,7 +179,6 @@ export const conventions: Conventions = {
       contextMenu: systemWindows ? "system" : "drawn",
       revealLabel: "Show in Explorer",
       inactiveWindow: systemWindows ? "title" : "none",
-      icons: "fluent",
     },
     linux: { overflowIcon: "vertical", inactiveWindow: systemWindows ? "chrome" : "none" },
     default: {},

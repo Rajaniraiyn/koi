@@ -124,7 +124,7 @@ export function IconButton(props: { icon: string; label: string; onPress: () => 
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
       class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${corners} ${hover("hover:bg-hover")} ${press.tap()} ${press.give} aria-pressed:bg-selected disabled:opacity-40 ${focusRing} ${props.class ?? ""}`}
     >
-      <If when={glyph(props.icon)} else={<Icon icon={props.icon} selected={props.selected} size={kind().icon()} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />}>
+      <If when={glyph(props.icon)} else={<Icon icon={props.icon} size={kind().icon()} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />}>
         {(character) => <Text class="select-none text-muted-foreground">{character()}</Text>}
       </If>
     </Base>

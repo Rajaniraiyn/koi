@@ -202,7 +202,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
                     {(page) => (
                       <View tooltip={iconsOnly() ? <Tip label={page().label} /> : undefined}>
                         <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={selectedPage() === page().id} onPress={() => props.onOpen(page().id)} accessibilityLabel={page().label}>
-                          <Icon icon={page().icon} selected={selectedPage() === page().id} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
+                          <Icon icon={page().icon} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
                           <If when={!iconsOnly()}>
                             <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
                           </If>

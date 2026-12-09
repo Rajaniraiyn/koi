@@ -130,7 +130,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
         </If>
         <Row
           label="Settings"
-          mark={<Icon icon={icon.settings} selected={settingsOpen()} size={iconSize.inline} class="text-muted-foreground" />}
+          mark={<Icon icon={icon.settings} size={iconSize.inline} class="text-muted-foreground" />}
           selected={settingsOpen()}
           onPress={() => openSettings()}
           accessibilityLabel="Settings"

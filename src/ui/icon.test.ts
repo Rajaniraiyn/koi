@@ -1,17 +1,17 @@
 import { expect, test } from "nsh/test";
 import * as icon from "./icon";
-import { drawingsOf, selectedOf, symbolOf } from "./icon-sets/draw";
+import { drawingsOf, symbolOf } from "./icon-sets/draw";
 import { OpenAI } from "./icons";
 
 const svgOf = (uri: string) => decodeURIComponent(uri.slice(uri.indexOf(",") + 1));
 const icons = Object.entries(icon);
 
-test("every icon is drawn in every set Koi draws from, in currentColor", () => {
+test("every icon is drawn in Lucide, in currentColor", () => {
   expect(icons.length).toBeGreaterThan(90);
   for (const [, drawing] of icons) {
     const drawings = drawingsOf(drawing);
     expect(drawings).toBeDefined();
-    for (const uri of [drawing, drawings?.material, drawings?.fluent, drawings?.lucide, drawings?.selected?.material].filter((uri) => uri !== undefined)) {
+    for (const uri of [drawing, drawings?.lucide].filter((uri) => uri !== undefined)) {
       expect(uri.startsWith("data:image/svg+xml,")).toBe(true);
       const svg = svgOf(uri);
       expect(svg).toContain("currentColor");
@@ -33,12 +33,4 @@ test("an icon carries its SF Symbol for Apple's own surfaces; a brand mark has n
   expect(symbolOf(icon.more)).toBe("ellipsis");
   expect(symbolOf(OpenAI)).toBeUndefined();
   expect(symbolOf(undefined)).toBeUndefined();
-});
-
-test("a selected control's icon is its set's selected drawing where the meaning has one, else the icon itself", () => {
-  // Lucide (this run's set) names none, so every icon stays itself; Material's filled symbol stands for settings.
-  expect(drawingsOf(icon.settings)?.selected?.material).toBeDefined();
-  expect(drawingsOf(icon.settings)?.selected?.material).not.toBe(drawingsOf(icon.settings)?.material);
-  expect(selectedOf(icon.settings)).toBe(icon.settings);
-  expect(selectedOf(OpenAI)).toBe(OpenAI);
 });

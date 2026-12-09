@@ -1,18 +1,16 @@
 // Every icon Koi draws goes through `Icon` here, so the role's size (`iconSize`) is corrected once for how big each
-// drawing looks (its optical size), and a selected control's icon takes its selected drawing.
+// drawing looks (its optical size).
 import { Text, View } from "nsh";
 import { Icon as Drawn } from "nsh-icon";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, Brain, Check, Circle, CircleAlert, CircleCheck, CircleDot, CircleX, Clock, Copy, Cpu, Globe, Info, ListChecks, Palette, Plus, Sparkles, X } from "nsh-icon-lucide";
 import { cells } from "../lib/traits";
-import { cellOf, selectedOf } from "./icon-sets/draw";
+import { cellOf } from "./icon-sets/draw";
 import { Claude, OpenAI, OpenCode } from "./icons";
 import { iconSize, type IconRole } from "./scale";
 
 /**
  * Optical sizes: what each drawing is scaled by so that icons of one role read as one size, measured as ink (the drawn
- * bounding box and its coverage at 24 units). Material Symbols (opsz 20) and Fluent (20) put a circle's ink at
- * 19.2-19.6 of 24 and balance their squares, circles and open marks by their own keylines, so they stand as drawn.
- * Lucide keeps keylines of its own (a square's ink 20 of 24, a circle's 22, an arrow's 16): its full circles and dense
+ * bounding box and its coverage at 24 units). Lucide keeps keylines of its own (a square's ink 20 of 24, a circle's 22, an arrow's 16): its full circles and dense
  * full-bleed drawings (ink 22, closed) read larger than the squares beside them, 0.92-0.94; its open, thin drawings (a
  * plus, a cross, an arrow: ink 14-16 of open lines) read smaller, 1.04-1.1; its chevrons and ellipsis are marks by
  * design and stay as drawn. Brand marks are solid and bleed to the box's edge (ink 24, a fifth of the box filled where
@@ -53,12 +51,10 @@ export const opticalScales: readonly number[] = [1, ...new Set(optical.values())
 const opticalSize = (icon: string, size: number) => size * (optical.get(icon) ?? 1);
 
 /** `nsh-icon`'s icon at its optical size, its lines the set's own (Lucide's and Koi's own marks' 2 of 24): use it, not
- * nsh-icon's. `selected`: its control is selected (the current page, a toggle that is on), so it shows its selected
- * drawing (`selectedOf`). */
-export const Icon = (props: { icon: string; size?: number; label?: string; class?: string; selected?: boolean }) => {
-  const drawing = () => (props.selected ? selectedOf(props.icon) : props.icon);
-  return <Drawn icon={drawing()} size={opticalSize(drawing(), props.size ?? iconSize.inline)} label={props.label} class={props.class} />;
-};
+ * nsh-icon's. */
+export const Icon = (props: { icon: string; size?: number; label?: string; class?: string }) => (
+  <Drawn icon={props.icon} size={opticalSize(props.icon, props.size ?? iconSize.inline)} label={props.label} class={props.class} />
+);
 
 /** A terminal draws no icons: this is the character for `icon`, undefined elsewhere or when it has none. */
 export const glyph = (icon: string) => (cells ? cellOf(icon) : undefined);
