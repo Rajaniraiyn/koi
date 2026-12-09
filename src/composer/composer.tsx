@@ -16,7 +16,7 @@ import { Surface } from "../ui/material";
 import { durations, glide, paced, pressReach } from "../ui/motion";
 import { overlay, pill } from "../ui/scale";
 import { SheetHost } from "../ui/sheet";
-import { ComposerTray, type TrayShape } from "./tray";
+import { ComposerTray } from "./tray";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
 import { cells } from "../lib/traits";
@@ -55,8 +55,8 @@ export const composerBand = () => (keyboardFrame().height > 0 || short() ? "pb-2
 /** What the field says in each state: one short line each (a phone's field is ~170 points across). */
 export const placeholders = { listening: "Listening…", idle: "Ask anything", queue: "Queue a follow-up", steer: "Steer the agent" } as const;
 
-/** The token of each corner the composer takes (and its tray with it). */
-const cornerTokens = { pill: "radius-pill", pane: "radius-pane" } as const satisfies Record<TrayShape, string>;
+/** The token of each corner the composer takes. */
+const cornerTokens = { pill: "radius-pill", pane: "radius-pane" } as const;
 
 export function Composer(props: {
   draft: string;
@@ -245,7 +245,7 @@ export function Composer(props: {
   // attach below it. The tokens follow the input, so a pointer's denser card is as concentric as a finger's.
   // Space axis: the shared pill radius only where there is a pill to grow from (a compact room). A wide room's card never
   // was a pill, so it is one of the OS's surfaces, with their corner (`radius-pane`: 12 on macOS, 8 on Windows, Linux's).
-  const corner = (): TrayShape => (compact() ? "pill" : "pane");
+  const corner = (): keyof typeof cornerTokens => (compact() ? "pill" : "pane");
   const radius = () => token(cornerTokens[corner()]);
   const textInset = () => (expanded() ? { paddingLeft: pill.text, paddingRight: pill.text, paddingTop: pill.text, paddingBottom: pill.inset } : {});
   // One line in a compact room (the pill holds none: it rests only while empty), two in a wide one. The text area keeps
@@ -298,12 +298,12 @@ export function Composer(props: {
       </View>
     );
   };
-  // The tray is made of the composer's material and stands inside its corners, so it follows the radius as the pill
-  // grows into the card.
+  // The tray is made of the composer's material and its sides stand inside the composer's corners, whichever they are;
+  // its own top keeps a pane's radius (`tray.tsx`).
   const kind = () => (props.docked ? "bar" : "card");
   return (
     <View>
-      <ComposerTray kind={kind()} shape={corner()} inset={radius()}>{props.tray}</ComposerTray>
+      <ComposerTray kind={kind()} inset={radius()}>{props.tray}</ComposerTray>
       <Surface
         kind={kind()}
         ref={(node) => (card = node)}

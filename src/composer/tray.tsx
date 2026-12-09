@@ -12,7 +12,8 @@
 // - A sheet or a dialog: a decision that blocks everything until it is made.
 //
 // The shape follows position, never a caller's prop: every card has square corners and no bottom edge, and the first
-// card in the tray (`first:`) rounds its top corners with the composer's own radius (the pill's or a pane's), so however
+// card in the tray (`first:`) rounds its top corners with a pane's radius, in every room: the tab keeps one shape
+// whether the composer under it is a pill or a card, so a short notice never swells into the pill's round ends. However
 // many stack, the tray reads as one tab of the composer. A notice's text and its actions are the meta step, under the
 // prompt's. A card's top edge
 // is the hairline between it and the card above; the composer's own top edge is the last card's bottom one. The tray is
@@ -34,33 +35,22 @@ import { ActionRow } from "../ui/action-row";
 /** One thing the next prompt waits on or should know, with what can be done about it. `waiting`: the prompt will go once it can. */
 export type Notice = { text: string; tone?: "error" | "waiting"; actions?: { label: string; onPress: () => void }[] };
 
-/** The composer's corner, which the tab's top takes: the pill's in a compact room, a pane's in a wide one. */
-export type TrayShape = "pill" | "pane";
-/** The first card's top corners, by the composer's shape: the tab rounds as the composer it grows from does. */
-const tops: Record<TrayShape, string> = { pill: "first:rounded-t-(--radius-pill)", pane: "first:rounded-t-(--radius-pane)" };
-
 type Tray = {
   /** The composer's material, so the tab is made of what the composer is. */
   readonly kind: MaterialKind;
-  /** The composer's corner. */
-  readonly shape: TrayShape;
   /** A card came or went: the stack settles to its new height. */
   moved(): void;
 };
 
 /** Outside a tray (a preview of one card), a card is the in-flow card's material and nothing settles. */
-const TrayContext = context<Tray>({ kind: "card", shape: "pane", moved: () => {} });
+const TrayContext = context<Tray>({ kind: "card", moved: () => {} });
 
-/** The stack over the composer. `inset`: the composer's corner radius, so the tray's sides stand inside its corners;
- * `shape`: which corner that is, so the tab's top rounds alike. */
-export function ComposerTray(props: { kind: MaterialKind; shape: TrayShape; inset: number; children?: JSX.Element }) {
+/** The stack over the composer. `inset`: the composer's corner radius, so the tray's sides stand inside its corners. */
+export function ComposerTray(props: { kind: MaterialKind; inset: number; children?: JSX.Element }) {
   let tray: ViewRef | undefined;
   const value: Tray = {
     get kind() {
       return props.kind;
-    },
-    get shape() {
-      return props.shape;
     },
     moved: () => {
       if (!reduceMotion()) tray?.animateLayout(structuralMove);
@@ -94,7 +84,7 @@ export function TrayCard(props: { label: string; live?: boolean; class?: string;
       accessibilityLabel={props.label}
       accessibilityLiveRegion={props.live ? "polite" : undefined}
       onLayout={({ bounds }) => enter(bounds.size.height)}
-      class={`@container rounded-none border-b-0 ${tops[tray.shape]} ${props.class ?? ""}`}
+      class={`@container rounded-none border-b-0 first:rounded-t-(--radius-pane) ${props.class ?? ""}`}
       style={motion.style}
     >
       {props.children}
