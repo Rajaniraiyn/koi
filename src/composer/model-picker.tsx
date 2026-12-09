@@ -9,7 +9,7 @@ import { efforts, type Effort, type NativeChoice } from "../harness/settings";
 import { hardwareKeyboard } from "../lib/input";
 import { appKey } from "../lib/keys";
 import { MenuTrigger } from "../ui/menu";
-import { ChoiceSurface, PickerBody, popoverHeight } from "../ui/picker";
+import { ChoiceSurface, PickerBody } from "../ui/picker";
 import { control, iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { focusRing } from "../ui/states";
@@ -109,7 +109,7 @@ export function ModelPicker(props: ModelPickerProps) {
       {(native) => <ModelEffort name={native().option.label} value={native().option.value} stops={native().option.choices} onChange={native().onChange} />}
     </If>
   );
-  const height = () => popoverHeight(props.nativeEffort || levels() ? 400 : 320);
+  const height = () => (props.nativeEffort || levels() ? 400 : 320);
   appKey("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
   return (
     <If

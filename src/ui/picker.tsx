@@ -7,9 +7,10 @@
 //   rows; Escape or a click outside closes it.
 // Either way it is one surface: rows sit on it directly, inset with rounded corners, never on cards inside it. A long
 // choice is sectioned by quiet headers (`ChoiceSection`, T3 Code's and opencode's way) and folds its tail behind one
-// quiet row (`QuietRow`: "Older models"). The popover is sized to the room: its height from the window's
-// (`popoverHeight`), its width capped by the window, above or below its trigger by where the room is, its rows
-// scrolling. A choice whose pointer form is its own (the model's T3 Code-style browser: an agent rail beside a dense,
+// quiet row (`QuietRow`: "Older models"). The popover is as tall as its content up to its own cap (`popoverHeight`, points)
+// and nsh fits it to its room: on the desktops the screen the window is on, so it reaches past the window's edges in a
+// popup of its own as the system's menus do; elsewhere the window's safe area. It goes above or below its trigger by
+// where the room is, its rows scrolling. A choice whose pointer form is its own (the model's T3 Code-style browser: an agent rail beside a dense,
 // searchable list) gives `ChoiceSurface` its popover and its sheet apart. On iOS a short list is the system's menu
 // (`conventions.picker`).
 // Each trigger is a button of its own (`MenuTrigger` with `onPress`) that opens on the press's release, and the
@@ -27,7 +28,7 @@
 //   with the rows' real trailing content (a favorite's star, a shortcut).
 // - Screen readers still hear it: the rows are `menuitemradio` with `checked`. The OS's own menus (iOS's, macOS's and
 //   Windows' context menus) keep their system checkmark, which is theirs to draw.
-import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type ViewRef, windowSize } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { Button, MenuButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
@@ -158,9 +159,6 @@ export function pickerArrowKeys(active: () => boolean, rows: () => (ViewRef | un
 /** Where `PickerPanel` is drawn. */
 type PickerForm = "popover" | "sheet";
 
-/** Where the popover may grow: the window's height less a margin above and below it and the trigger's room, capped
- * at `cap`; a short window shrinks it and its rows scroll. */
-export const popoverHeight = (cap: number) => Math.max(160, Math.min(cap, windowSize().height - 120));
 
 /**
  * A choice's surface (the rule above), decided as it opens: `sheet()` in the app's bottom sheet for a finger in a
@@ -275,7 +273,7 @@ export function PickerPanel(props: {
       accessibilityLabel={props.accessibilityLabel}
       placement={props.placement}
       popoverClass={props.width}
-      popoverHeight={popoverHeight(560)}
+      popoverHeight={560}
       onOpen={props.onOpen}
       onClose={props.onClose}
       popover={body}

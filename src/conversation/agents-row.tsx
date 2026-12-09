@@ -10,13 +10,13 @@
 // What only the user can answer (a delegated agent's question or approval, on its machine) never hides behind the
 // disclosure: it shows under the row, answered on that machine's host. The delegating agent neither sees nor grants it.
 //
-// Axes: space decides the card's shape (at or under `ownWidths.agentCard`, its own measured width, the status, machine
+// Axes: space decides the card's shape (under `narrow`'s width of the row's own `@container`, the status, machine
 // and usage stack under the title, and the heading's tally goes under its title) and how far a level indents (three
 // levels at most; deeper ones keep the last indent and say their level in a chip, so a narrow pane stays usable); input
 // decides heights (`row` is a finger's 44 pt after a touch, `lib/input.ts` drives the token) and hover fills
 // (`states.hover`); state decides the rest. Only what is open is built (a closed disclosure holds no cards), and a card
 // reads the clock only while its agent runs.
-import { computed, signal, Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { isToolUIPart } from "ai";
 import { Bot, ChevronDown, ChevronRight } from "nsh-icon-lucide";
@@ -27,7 +27,6 @@ import { type AgentPart, type SubagentRun, type ToolPart } from "../host/message
 import { openPanel, type Panel } from "../panels";
 import { Glyph, Icon } from "../ui/glyph";
 import { iconSize, row } from "../ui/scale";
-import { ownWidths } from "../ui/space";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
@@ -101,11 +100,19 @@ function Tally(props: { statuses: readonly AgentStatus[]; class?: string }) {
   );
 }
 
+/** The classes of a narrow agents row (under 360 points of its own `@container`): what shows beside a title in a wide one
+ * goes under it, and the line under the title stacks. */
+const narrow = {
+  hide: "@max-[360px]:hidden",
+  show: "hidden @max-[360px]:flex",
+  column: "@max-[360px]:flex-col @max-[360px]:items-stretch @max-[360px]:gap-0.5",
+};
+
 /**
  * An agent and, in a disclosure of its own, the agents it started: this card at every depth. Pressing the card opens the
  * agent; the chevron opens what is under it. Closed, the card says how those stand.
  */
-function AgentCard(props: { node: AgentNode; narrow: boolean; onOpen: (node: AgentNode) => void }) {
+function AgentCard(props: { node: AgentNode; onOpen: (node: AgentNode) => void }) {
   const scope = ToolScope();
   const choices = disclosure(scope);
   const node = () => props.node;
@@ -120,8 +127,9 @@ function AgentCard(props: { node: AgentNode; narrow: boolean; onOpen: (node: Age
   const built = computed<boolean>((was) => was || open());
   const spoken = () => [status().spoken, node().machine ? `on ${node().machine?.name}` : "", node().detail ?? "", node().below.length ? `${node().below.length} under it` : ""].filter(Boolean).join(", ");
   const meta = "text-xs tabular-nums text-muted-foreground";
-  const statusLine = () => (
-    <View class="shrink-0 flex-row items-center gap-1.5">
+  // Shown once per card: beside the title, or (in a narrow row, `narrow`) first in the line under it.
+  const statusLine = (where: string) => (
+    <View class={`shrink-0 flex-row items-center gap-1.5 ${where}`}>
       <Text class={`text-xs ${toneClass[status().text]}`}>{status().label}</Text>
       <If when={took()}>{(time) => <Text class={meta}>{time()}</Text>}</If>
     </View>
@@ -136,7 +144,7 @@ function AgentCard(props: { node: AgentNode; narrow: boolean; onOpen: (node: Age
           {/* Three levels of indent at most: a deeper card sits at the last one and says its level. */}
           <View accessibilityLabel={`Under ${node().title}`} class={`gap-1 pt-1 ${node().depth < indentLevels ? "ps-3" : ""}`}>
             <Each of={node().children} key={(child) => child.id}>
-              {(child) => <AgentCard node={child()} narrow={props.narrow} onOpen={props.onOpen} />}
+              {(child) => <AgentCard node={child()} onOpen={props.onOpen} />}
             </Each>
           </View>
         </If>
@@ -155,10 +163,10 @@ function AgentCard(props: { node: AgentNode; narrow: boolean; onOpen: (node: Age
             <If when={node().depth > indentLevels}>
               <Text accessibilityLabel={`Level ${level()}`} class={`shrink-0 rounded-full border-(length:--hairline) border-border px-1.5 ${meta}`}>{`L${level()}`}</Text>
             </If>
-            <If when={!props.narrow}>{statusLine()}</If>
+            {statusLine(narrow.hide)}
           </View>
-          <View class={props.narrow ? "gap-0.5 ps-6" : "flex-row flex-wrap items-center gap-x-3 ps-6"}>
-            <If when={props.narrow}>{statusLine()}</If>
+          <View class={`flex-row flex-wrap items-center gap-x-3 ps-6 ${narrow.column}`}>
+            {statusLine(narrow.show)}
             <If when={where()}>
               {(mark) => (
                 <View class="flex-row items-center gap-1">
@@ -256,8 +264,6 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
   const choices = disclosure(scope);
   const open = () => choices.opened(props.id) ?? false;
   const built = computed<boolean>((was) => was || open());
-  const width = signal(Number.POSITIVE_INFINITY);
-  const narrow = () => width() <= ownWidths.agentCard;
   const titles = () => everyone().map((agent) => agent.title);
   const took = () => {
     const ms = span(everyone().map((agent) => ({ startedAt: agent.startedAt, endedAt: agent.endedAt, active: active(agent.status) })), now());
@@ -265,15 +271,15 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
   };
   const blocked = () => everyone().filter((agent) => agent.status === "blocked" && agent.origin === "delegated");
   const openAgent = (agent: AgentNode) => scope && openPanel(scope.host, scope.session, panelOf(agent, scope.rowMessages));
-  const summary = () => (
-    <View class="min-w-0 shrink flex-row items-center gap-1.5">
+  const summary = (where: string) => (
+    <View class={`min-w-0 shrink flex-row items-center gap-1.5 ${where}`}>
       <Tally statuses={statuses()} />
       <If when={took()}>{(time) => <Text class="shrink-0 text-xs tabular-nums text-faint">{time()}</Text>}</If>
     </View>
   );
   return (
     <If when={everyone().length}>
-      <View onLayout={(e) => width.set(e.bounds.size.width)} class="gap-2">
+      <View class="@container gap-2">
         <Collapsible
           reveal={reveals()}
           open={open()}
@@ -281,7 +287,7 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
             <If when={built()}>
               <View accessibilityLabel="Agents" class="gap-1 pt-1 ps-3">
                 <Each of={forest()} key={(agent) => agent.id}>
-                  {(agent) => <AgentCard node={agent()} narrow={narrow()} onOpen={openAgent} />}
+                  {(agent) => <AgentCard node={agent()} onOpen={openAgent} />}
                 </Each>
               </View>
             </If>
@@ -297,12 +303,10 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
             <View class="flex-row items-center gap-2">
               <Avatars agents={everyone()} />
               <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{groupTitle(titles())}</Text>
-              <If when={!narrow()}>{summary()}</If>
+              {summary(narrow.hide)}
               <Glyph icon={open() ? ChevronDown : ChevronRight} role="mark" class="shrink-0 text-muted-foreground" />
             </View>
-            <If when={narrow()}>
-              <View class="ps-7">{summary()}</View>
-            </If>
+            {summary(`ps-7 ${narrow.show}`)}
           </Pressable>
         </Collapsible>
         <Each of={blocked()} key={(agent) => agent.id}>

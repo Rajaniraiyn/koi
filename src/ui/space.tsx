@@ -28,9 +28,10 @@ const settle = 24;
 export const compactWidth = app.tailwind.breakpoints.medium;
 
 /**
- * The few parts that measure their own width against a threshold of their own (a container query, which nsh lacks), all
- * here so the app's width thresholds live in one module. Each is a part's own room, never the window's: inside a
- * `Region` or a pane, a window breakpoint would be wrong.
+ * The few parts whose logic (not only their look) follows their own width against a threshold of their own, all here so
+ * the app's width thresholds live in one module. Each is a part's own room, never the window's: inside a `Region` or a
+ * pane, a window breakpoint would be wrong. A part whose look alone follows its width uses a container query
+ * (`@container`, `@max-[360px]:`) instead, which nsh resolves natively in the layout's own frame.
  */
 export const ownWidths = {
   /** The composer's card: under it the composer rests as a pill and its chips go compact. */
@@ -42,8 +43,6 @@ export const ownWidths = {
   launcherThree: 640,
   /** The changes panel: from it the file list and the diff sit side by side. */
   changesSplit: 760,
-  /** A reply's agents (`agents-row.tsx`): at or under it, a card's status, machine and usage stack under its title. */
-  agentCard: 360,
 } as const;
 
 const along = (length: number, threshold: number, was?: SizeClass): SizeClass => (length < threshold + (was === "compact" ? settle : 0) ? "compact" : "regular");
