@@ -183,7 +183,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
     // Resolve final path (and nearest existing ancestor) to prevent symlink escapes.
     const want = resolveFolder(root);
     const probe = async (p: string) => {
-      const out = await run(["sh", "-c", 'python3 -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1" 2>/dev/null || readlink -f -- "$1" 2>/dev/null || echo ""', "rl", p], system.home);
+      const out = await run(["sh", "-c", 'realpath -- "$1" 2>/dev/null || readlink -f -- "$1" 2>/dev/null || echo ""', "rl", p], system.home);
       return out.exitCode === 0 ? resolveFolder(out.stdout.trim()) : "";
     };
     const real = await probe(path);
@@ -432,10 +432,6 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
             keptItems.push({ ...info, state: "kept", summary });
           }
         }
-      }
-      // prune git worktree metadata for repos we saw? best-effort global no-op here; callers may prune.
-      if (removed.length || pruned) {
-        // try pruning common repos from markers we touched is hard here; leave to git gc/worktree prune on next ops.
       }
       return { removed, kept: keptItems, pruned };
     },
