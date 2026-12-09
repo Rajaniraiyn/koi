@@ -2,7 +2,9 @@
 // iOS's inset grouped cards over a grey page, Material's full-bleed list under colored section headers with no cards or
 // corners, and Koi's own boxed groups elsewhere, whose edge follows the OS (a fill on macOS, a hairline border on
 // Windows, Linux and the web). Rows stack their control under the label where the page is compact, so a phone's 390
-// points never squeeze a label beside a segmented control.
+// points never squeeze a label beside a segmented control. The page is the `@container/page` (`settings.tsx`): what
+// only looks different in a narrow page reads `@max-medium/page:`, and `compact()` decides only what changes beyond a
+// look (a segmented control giving way to a picker).
 import { type Accessor, Text, View } from "nsh";
 import { Button, Radio, RadioGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -82,16 +84,25 @@ export function Section(props: { title?: string; detail?: string; action?: JSX.E
   );
 }
 
+/** Where a row puts its control (`Row`'s `stacked`): at its end, below its label, or below it in a narrow page alone. */
+const placements = {
+  beside: { row: "flex-row items-center gap-(--space-inset)", label: "flex-1" },
+  below: { row: "gap-(--space-gap)", label: "" },
+  compact: {
+    row: "flex-row items-center gap-(--space-inset) @max-medium/page:flex-col @max-medium/page:items-stretch @max-medium/page:gap-(--space-gap)",
+    label: "flex-1 @max-medium/page:flex-none",
+  },
+};
+
 /**
  * A label over an optional detail, its control at the end. `stacked`: the control below the label, always (`true`) or
  * where the page is compact (`"compact"`), for controls too wide to share a phone's row.
  */
 export function Row(props: { label: string; detail?: string; icon?: string; stacked?: boolean | "compact"; dense?: boolean; children?: JSX.Element }) {
-  const isCompact = compact();
-  const below = () => props.stacked === true || (props.stacked === "compact" && isCompact());
+  const placed = () => placements[props.stacked === "compact" ? "compact" : props.stacked ? "below" : "beside"];
   return (
-    <View class={`${below() ? "gap-(--space-gap)" : "flex-row items-center gap-(--space-inset)"} ${look.divider} px-(--space-inset) ${props.dense ? `py-1.5 ${controlHeight}` : `py-2 ${rowLarge}`}`}>
-      <View class={`${below() ? "" : "flex-1"} min-w-0 flex-row items-center gap-3`}>
+    <View class={`${placed().row} ${look.divider} px-(--space-inset) ${props.dense ? `py-1.5 ${controlHeight}` : `py-2 ${rowLarge}`}`}>
+      <View class={`${placed().label} min-w-0 flex-row items-center gap-3`}>
         <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class="text-muted-foreground" />}</If>
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class={`${type.body} text-foreground`}>{props.label}</Text>

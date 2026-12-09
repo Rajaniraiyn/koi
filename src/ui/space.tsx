@@ -7,7 +7,9 @@
 // Widening through [600, 624) the two disagree: `medium:` applies at 600, `stacked()` lets go only past the settle band.
 // So structure (the drawer or the sidebar, a dock or a page, a sheet or a popover) stays on `stacked()`, room tokens go
 // through `roomTokens` (fed by the same hysteretic class), and `medium:`/`expanded:` classes only tweak a look inside one
-// layout. Never use them inside a `Region`: breakpoints read the window.
+// layout. Never use them inside a `Region`: breakpoints read the window. There the same line is the theme's `medium`
+// container size: a part whose look alone follows its room marks it `@container/<name>` and reads `@max-medium/<name>:`,
+// which nsh resolves in the layout's own frame; `compact()` stays for what the room decides beyond a look.
 import { computed, context, signal, split, token, View, windowSize, type Accessor, type Size, type SizeClass, type ViewProps } from "nsh";
 import app from "../../nsh.json";
 
@@ -31,7 +33,7 @@ export const compactWidth = app.tailwind.breakpoints.medium;
  * The few parts whose logic (not only their look) follows their own width against a threshold of their own, all here so
  * the app's width thresholds live in one module. Each is a part's own room, never the window's: inside a `Region` or a
  * pane, a window breakpoint would be wrong. A part whose look alone follows its width uses a container query
- * (`@container`, `@max-[360px]:`) instead, which nsh resolves natively in the layout's own frame.
+ * (`@container`, `@max-narrow:`) instead, which nsh resolves natively in the layout's own frame.
  */
 export const ownWidths = {
   /** The composer's card: under it the composer rests as a pill and its chips go compact. */

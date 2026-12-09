@@ -101,12 +101,12 @@ function Tally(props: { statuses: readonly AgentStatus[]; class?: string }) {
   );
 }
 
-/** The classes of a narrow agents row (under 360 points of its own `@container`): what shows beside a title in a wide one
- * goes under it, and the line under the title stacks. */
+/** The classes of a narrow agents row (under nsh.json's `narrow` container size, 360 points, of its own `@container`):
+ * what shows beside a title in a wide one goes under it, and the line under the title stacks. */
 const narrow = {
-  hide: "@max-[360px]:hidden",
-  show: "hidden @max-[360px]:flex",
-  column: "@max-[360px]:flex-col @max-[360px]:items-stretch @max-[360px]:gap-0.5",
+  hide: "@max-narrow:hidden",
+  show: "hidden @max-narrow:flex",
+  column: "@max-narrow:flex-col @max-narrow:items-stretch @max-narrow:gap-0.5",
 };
 
 /**

@@ -67,9 +67,10 @@ test("a Region gives what it holds its own room; outside one the window's applie
   expect(app.texts().filter((text) => text === "region regular").length).toBe(1);
 });
 
-test("one width threshold: nsh.json's `medium` breakpoint is the one `stacked()` reads", () => {
+test("one width threshold: nsh.json's `medium` breakpoint is the one `stacked()` reads, and a part's `@max-medium:` its own", () => {
   expect(app.tailwind.breakpoints.medium).toBe(600);
   expect(compactWidth).toBe(app.tailwind.breakpoints.medium);
+  expect(app.tailwind.container.medium).toBe(compactWidth);
 });
 
 test("widening through 600-624: `medium:` classes apply at 600, while the structure stays stacked until it settles", async () => {

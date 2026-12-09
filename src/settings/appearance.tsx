@@ -4,7 +4,7 @@ import { Icon } from "../ui/glyph";
 import base from "../../theme.json";
 import { feedback } from "../ui/feedback";
 import { cells, os } from "../lib/traits";
-import { compact, stacked } from "../ui/space";
+import { stacked } from "../ui/space";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/states";
 import { iconSize } from "../ui/scale";
@@ -76,17 +76,16 @@ function Miniature(props: { mode: Mode; side?: "left" | "right" }) {
   );
 }
 
-/** A window in miniature; a compact page shows less of it, so the three fit one row of a phone. */
+/** A window in miniature; a narrow page (`@max-medium/page:`) shows less of it, so the three fit one row of a phone. */
 function SchemePreview(props: { scheme: Scheme }) {
-  const isCompact = compact();
   return (
     <View class="overflow-hidden rounded-md border-(length:--hairline) border-border">
-      <View class={`relative ${isCompact() ? "h-15 w-22" : "h-18 w-28"} flex-row overflow-hidden`}>
+      <View class="relative h-18 w-28 flex-row overflow-hidden @max-medium/page:h-15 @max-medium/page:w-22">
         <If when={props.scheme === "system"} else={<Miniature mode={props.scheme === "dark" ? "dark" : "light"} />}>
-          <View class={`relative ${isCompact() ? "w-11" : "w-14"} overflow-hidden`}>
+          <View class="relative w-14 overflow-hidden @max-medium/page:w-11">
             <Miniature mode="light" />
           </View>
-          <View class={`relative ${isCompact() ? "w-11" : "w-14"} overflow-hidden`}>
+          <View class="relative w-14 overflow-hidden @max-medium/page:w-11">
             <Miniature mode="dark" side="right" />
           </View>
         </If>
@@ -132,7 +131,6 @@ const times = {
 };
 
 export function Appearance() {
-  const isCompact = compact();
   return (
     <>
       <Section
@@ -141,13 +139,13 @@ export function Appearance() {
         action={<Button variant="ghost" icon={icon.reset} label="Reset appearance" accessibilityLabel="Reset appearance" onPress={resetLook} />}
       >
         <View class="p-4">
-          <Tiles label="Theme" gap={isCompact() ? "gap-3" : "gap-4"} of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
+          <Tiles label="Theme" gap="gap-4 @max-medium/page:gap-3" of={schemes} value={look().scheme} onChange={(id) => setLook({ scheme: id })} icon={(scheme) => scheme.icon} picture={(each) => <SchemePreview scheme={each().id} />} />
         </View>
         <Row stacked label="Palette" detail={systemLook().contrast ? "Your system asks for more contrast: High contrast applies." : paletteOf(look().palette).detail}>
           <Tiles label="Palette" of={palettes} value={look().palette} onChange={(palette) => setLook({ palette })} picture={(each) => <PaletteSwatch palette={each()} />} />
         </Row>
         <Row stacked="compact" label="Accent" detail={`${accentOf(look().accent).label}: buttons, selection and focus rings.`}>
-          <ColorPicker value={accentShown(look().accent)} class={`flex-row flex-wrap ${isCompact() ? "gap-3" : "justify-end gap-2"}`}>
+          <ColorPicker value={accentShown(look().accent)} class="flex-row flex-wrap justify-end gap-2 @max-medium/page:justify-start @max-medium/page:gap-3">
             <Each of={accentSwatches()}>
               {(id) => (
                 <ColorSwatch

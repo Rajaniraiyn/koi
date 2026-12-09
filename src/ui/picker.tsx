@@ -8,8 +8,9 @@
 // Either way it is one surface: rows sit on it directly, inset with rounded corners, never on cards inside it. A long
 // choice is sectioned by quiet headers (`ChoiceSection`, T3 Code's and opencode's way) and folds its tail behind one
 // quiet row (`QuietRow`: "Older models"). The popover is as tall as its content up to its own cap (`popoverHeight`, points)
-// and nsh fits it to its room: on the desktops the screen the window is on, so it reaches past the window's edges in a
-// popup of its own as the system's menus do; elsewhere the window's safe area. It goes above or below its trigger by
+// and as tall as its room: nsh places it there (on the desktops the screen the window is on, so it reaches past the
+// window's edges in a popup of its own as the system's menus do; elsewhere the window's safe area) and reports that
+// room (`onPosition`'s `available`), which caps it, as nsh never shortens a popup itself. It goes above or below its trigger by
 // where the room is, its rows scrolling. A choice whose pointer form is its own (the model's T3 Code-style browser: an agent rail beside a dense,
 // searchable list) gives `ChoiceSurface` its popover and its sheet apart. On iOS a short list is the system's menu
 // (`conventions.picker`).
@@ -182,6 +183,9 @@ export function ChoiceSurface(props: {
   const form = computed<PickerForm | undefined>((was) => (props.open ? (was ?? (sheeted() ? "sheet" : "popover")) : undefined));
   // The side it went on (the other one when the room asks), so it grows out of the trigger and goes back into it.
   const side = signal<PopupSide>(props.placement ?? "bottom");
+  // The room on that side: nsh places the popup but never shortens it, so a short window caps it here (its rows scroll).
+  const room = signal(Number.POSITIVE_INFINITY);
+  const maxHeight = () => Math.min(props.popoverHeight ?? Number.POSITIVE_INFINITY, room());
   // A press opens it out of its trigger; a shortcut (Mod+Shift+M) shows it at once, as what the keyboard does never
   // animates (Emil Kowalski). Decided as it opens.
   // It keeps the opening's way while it closes, so a pressed one goes back into its trigger.
@@ -205,11 +209,14 @@ export function ChoiceSurface(props: {
           align="start"
           offset={overlay.clear}
           margin={overlay.margin}
-          onPosition={({ placement }) => side.set(placement)}
+          onPosition={({ placement, available }) => {
+            side.set(placement);
+            room.set(available.height);
+          }}
           popupClass={`${props.popoverClass ?? "w-96"} max-w-full ${motion().class}`}
           popupStartingClass={motion().starting}
           popupEndingClass={motion().ending}
-          popupStyle={props.popoverHeight ? { maxHeight: props.popoverHeight } : undefined}
+          popupStyle={Number.isFinite(maxHeight()) ? { maxHeight: maxHeight() } : undefined}
           trigger={props.trigger(() => ((pressed = !props.open), props.onOpenChange(!props.open)))}
         >
           <Surface kind="popover" accessibilityLabel={props.accessibilityLabel} class="max-h-full shrink overflow-hidden rounded-(--radius)">

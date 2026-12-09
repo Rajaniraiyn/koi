@@ -216,9 +216,9 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
           </Scroll>
         </View>
       </If>
-      {/* Space: the page measures its own room, so its rows' `compact()` reads the page (about 416 points in a 640-point
-          window), not the window around the list. */}
-      <Region class={`flex-1 ${window ? "border-l-(length:--hairline) border-line bg-background" : pageClass}`}>
+      {/* Space: the page is its own room, not the window around the list (about 416 points in a 640-point window): its
+          rows' `compact()` reads the page's measure, and their looks its `@container/page` queries. */}
+      <Region class={`@container/page flex-1 ${window ? "border-l-(length:--hairline) border-line bg-background" : pageClass}`}>
         <If when={window}>
           <TitleBar class="border-b-(length:--hairline) border-line">
             <Text role="header" class={`line-clamp-1 flex-1 pl-2 ${type.label} font-semibold text-foreground ${dim()}`}>{settingsTitle()}</Text>

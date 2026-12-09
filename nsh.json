@@ -12,6 +12,10 @@
       "expanded": 840,
       "large": 1200,
       "xlarge": 1600
+    },
+    "container": {
+      "narrow": 360,
+      "medium": 600
     }
   },
   "schemes": [
