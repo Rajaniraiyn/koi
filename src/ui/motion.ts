@@ -36,6 +36,11 @@ export const paced = {
   morph: "duration-260",
 };
 
+/** Material 3 Expressive's fast spatial spring (stiffness 1400, damping ratio 0.9: `0.9 · 2√1400`) as a transition
+ * class, for a small part that moves and grows in place, as Material's switch thumb does. A spring times itself, so it
+ * takes no duration. */
+export const expressiveSpring = "ease-spring-[1400,67]";
+
 /** Structural motion: a critically damped spring, which settles without overshoot (from a flick in about 300 ms, as
  * ChatGPT's drawer does). The sessions drawer, the panels' page, the sidebar's slide and every glide of the window's
  * layout move on it. */
