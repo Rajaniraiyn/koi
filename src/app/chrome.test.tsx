@@ -35,11 +35,12 @@ async function docked(width: number, height: number, platform: "linux" | "macos"
   const app = await open(preview, { platform, width, height });
   await app.setViewport(width, height);
   await app.waitFor("label:Prompt");
-  // A session has panels of its own: the right one and the bottom one are set up in it.
+  // A session has panels of its own: the bottom one and the right one are set up in it. The right one comes last: where
+  // the area beside the sidebar is compact it comes as a drawer, over the bottom one and the preview's buttons.
   await app.press("label:Show session");
-  await app.press("label:Open right panel");
   await app.press("label:Open bottom panel");
   await app.waitFor("text:Terminal");
+  await app.press("label:Open right panel");
   return app;
 }
 /** The band's height: the sidebar's top row's. */
