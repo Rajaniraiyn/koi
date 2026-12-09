@@ -205,3 +205,34 @@ test("releasing a paired chat during resume ignores the late result", async () =
     remote.close();
   }
 });
+
+test("a paired chat read without a lease is let go once unread for a while, and read again it is followed afresh", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const session = await host.createSession("/work");
+  let pins = 0;
+  const [here, there] = loopback();
+  serve({ ...host, retainChat() {
+    pins++;
+    return () => { pins--; };
+  } }, here, () => "token");
+  const remote = await connect(there, "token", { idleChat: 40 });
+  try {
+    // A momentary read follows the session, then stops once nothing reads it.
+    const read = remote.chat(session);
+    await until(() => pins === 1);
+    await until(() => pins === 0);
+    // Read again, it is a fresh chat, followed again.
+    const again = remote.chat(session);
+    expect(again === read).toBe(false);
+    await until(() => pins === 1);
+    // Leased, it stays however long it goes unread.
+    const release = remote.retainChat(session);
+    await sleep(120);
+    expect(pins).toBe(1);
+    expect(remote.chat(session)).toBe(again);
+    release();
+    await until(() => pins === 0);
+  } finally {
+    remote.close();
+  }
+});

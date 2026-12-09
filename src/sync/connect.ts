@@ -65,11 +65,18 @@ export type Mirror = Host & {
   setRetrying(retrying: boolean): void;
 };
 
-type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number };
+/**
+ * A chat this device follows. Leases (`retainChat`) keep it while held; a read without one (`chat`) keeps it until it has
+ * gone unread for the connection's `idleChat`, so a momentary read (a press, a follower's poll) does not follow the
+ * session for the connection's life. Letting it go flips `gone`, which every reader tracked: a view still showing it
+ * reads again and follows a fresh one.
+ */
+type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number; gone: Signal<boolean>; lastRead: number; idle?: ReturnType<typeof setTimeout> };
 type IncomingStream = { channel: Channel; session: string; stream: ReadableStreamDefaultController<AgentChunk>; sequence: number; end(): void };
 
 /** Mirrors the paired host on `channel`. After a close, calls wait for `reconnect` until `setRetrying(false)` makes it offline; `retry` backs its Reconnect action. */
-export async function connect(channel: Channel, secret: string, options: { retry?: () => void } = {}): Promise<Mirror> {
+export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number } = {}): Promise<Mirror> {
+  const idleChat = options.idleChat ?? 60_000;
   const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, index) => item === b[index]);
   const workspaces = signal<string[]>([], { equals: sameItems });
   const sessions = signal<SessionInfo[]>([], { equals: sameItems });
@@ -266,10 +273,33 @@ export async function connect(channel: Channel, secret: string, options: { retry
     const existing = chats.get(session);
     if (existing) return existing;
     const chat: Chat = new Chat(session, transport(() => chat));
-    const entry = { chat, before: signal<number>(), viewers: 0 };
+    const entry: MirroredChat = { chat, before: signal<number>(), viewers: 0, gone: signal(false), lastRead: 0 };
     chats.set(session, entry);
     resume(session);
     return entry;
+  }
+
+  /** Stops following `entry` once nothing holds it: no lease, no read within `idleChat`, no turn streaming into it. */
+  function letGo(session: string, entry: MirroredChat) {
+    if (entry.viewers || entry.idle !== undefined || chats.get(session) !== entry) return;
+    chats.delete(session);
+    if (chatLeases && untracked(connection) === "connected") void current.remote.unfollowChat(session).catch(() => {});
+    void entry.chat.dispose();
+    entry.gone.set(true);
+  }
+
+  /** A read without a lease: it keeps the chat for `idleChat` after the last one. */
+  function read(session: string, entry: MirroredChat) {
+    entry.lastRead = Date.now();
+    if (entry.viewers || entry.idle !== undefined) return;
+    const check = () => {
+      const left = entry.lastRead + idleChat - Date.now();
+      const streaming = entry.chat.status === "submitted" || entry.chat.status === "streaming";
+      if (left > 0 || streaming) return void (entry.idle = setTimeout(check, left > 0 ? left : idleChat));
+      entry.idle = undefined;
+      letGo(session, entry);
+    };
+    entry.idle = setTimeout(check, idleChat);
   }
 
   const request = async (action: string, args: unknown[]) => {
@@ -330,6 +360,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     connection,
     retry: options.retry,
     close() {
+      for (const entry of chats.values()) clearTimeout(entry.idle);
       closeCount++;
       closed = true;
       settle("offline");
@@ -367,7 +398,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
       };
     },
     chat(session) {
-      return openChat(session).chat;
+      const entry = openChat(session);
+      entry.gone();
+      read(session, entry);
+      return entry.chat;
     },
     retainChat(session) {
       const entry = openChat(session);
@@ -378,12 +412,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
         retained = false;
         entry.viewers--;
         // A pane can be replaced within one render without dropping its live stream.
-        queueMicrotask(() => {
-          if (entry.viewers || chats.get(session) !== entry) return;
-          chats.delete(session);
-          if (chatLeases && untracked(connection) === "connected") void current.remote.unfollowChat(session).catch(() => {});
-          void entry.chat.dispose();
-        });
+        queueMicrotask(() => letGo(session, entry));
       };
     },
   };
