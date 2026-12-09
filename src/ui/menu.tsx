@@ -79,7 +79,7 @@ export function MenuTrigger(props: { label?: string; icon?: string; iconClass?: 
   // pressed while what it opened is open (nsh gives a menu's or popover's trigger `aria-expanded:`), so the surface
   // reads as its own (nsh's guides: "a button that owns a menu must remain visibly pressed or open").
   const look = () =>
-    `group ${control} ${iconOnly() ? "" : "min-w-0 shrink"} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-expanded:bg-selected ${focusRing} ${props.class ?? ""}`;
+    `group ${control} ${iconOnly() ? "" : "min-w-0 shrink"} flex-row items-center justify-center gap-1.5 rounded-(--radius-control) px-2 ${hover("hover:bg-hover")} ${press.tap()} ${press.give} aria-expanded:bg-selected ${focusRing} ${props.class ?? ""}`;
   const iconSizeOf = () => (props.kind === "bar" ? iconSize.bar : iconOnly() ? iconSize.control : iconSize.inline);
   const content = () => (
     <>
@@ -95,12 +95,12 @@ export function MenuTrigger(props: { label?: string; icon?: string; iconClass?: 
   const onPress = props.onPress;
   if (onPress)
     return (
-      <Button ref={ref} onPress={onPress} accessibilityLabel={props.accessibilityLabel} tooltip={props.tooltip} class={look()}>
+      <Button ref={ref} onPress={onPress} accessibilityLabel={props.accessibilityLabel} tooltip={props.tooltip} android={press.ripple()} class={look()}>
         {content()}
       </Button>
     );
   return (
-    <View ref={ref} role="button" accessibilityLabel={props.accessibilityLabel} tooltip={props.tooltip} desktop={{ windowDrag: false }} class={look()}>
+    <View ref={ref} role="button" accessibilityLabel={props.accessibilityLabel} tooltip={props.tooltip} desktop={{ windowDrag: false }} android={press.ripple()} class={look()}>
       {content()}
     </View>
   );

@@ -37,16 +37,19 @@ const looks = (look: Look): readonly [frame: string, ink: string] => {
     case "primary":
       return [`bg-primary ${hover("hover:opacity-90")} ${press.dim()}`, "text-primary-foreground"];
     case "secondary":
-      return [`border-(length:--hairline) border-border bg-field ${hover("hover:bg-hover")} ${press.fill()}`, "text-foreground"];
+      return [`border-(length:--hairline) border-border bg-field ${hover("hover:bg-hover")} ${press.tap()}`, "text-foreground"];
     case "ghost":
-      return [`${hover("hover:bg-hover")} ${press.fill()}`, "text-foreground"];
+      return [`${hover("hover:bg-hover")} ${press.tap()}`, "text-foreground"];
     case "danger":
       return [`border-(length:--hairline) border-destructive ${hover("hover:bg-down-tint")} ${press.dim()}`, "text-destructive"];
     case "plain":
       // A text action in a bar (iOS's Done): no frame of its own, the accent's ink.
-      return [`${hover("hover:bg-hover")} ${press.fill()}`, "text-primary"];
+      return [`${hover("hover:bg-hover")} ${press.tap()}`, "text-primary"];
   }
 };
+
+/** A look whose press dims it (`press.dim`) rather than filling it (`press.tap`). */
+const dims = (look: Look) => look === "primary" || look === "danger";
 
 /** A button's frame by size: `control` the default (a dialog's, a page's action, `--button`), `small` a row's or bar's
  * action (`--control-sm`), `chip` a compact one inside dense content (`--control-xs`). Each is drawn at its own size
@@ -76,6 +79,8 @@ export function Button(props: {
       onPress={props.onPress}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
+      // A filled look dims under the press; the others ripple on Android where they fill elsewhere.
+      android={dims(props.variant ?? "secondary") ? undefined : press.ripple()}
       hitSlop={slopFor(size().frame) || undefined}
       tooltip={props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
       class={`${size().class} flex-row items-center justify-center rounded-(--radius-control) ${corners} ${press.give} disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
@@ -111,9 +116,10 @@ export function IconButton(props: { icon: string; label: string; onPress: () => 
       disabled={props.disabled}
       accessibilityLabel={props.label}
       accessibilityState={props.selected === undefined ? undefined : { pressed: props.selected }}
+      android={{ ripple: { ...press.ripple().ripple, borderless: true } }}
       hitSlop={slopFor(kind().frame) || undefined}
       tooltip={<Tip label={props.label} shortcut={props.shortcut} />}
-      class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${corners} ${hover("hover:bg-hover")} ${press.fill()} ${press.give} aria-pressed:bg-selected disabled:opacity-40 ${focusRing} ${props.class ?? ""}`}
+      class={`group ${kind().class} items-center justify-center rounded-(--radius-control) ${corners} ${hover("hover:bg-hover")} ${press.tap()} ${press.give} aria-pressed:bg-selected disabled:opacity-40 ${focusRing} ${props.class ?? ""}`}
     >
       <If when={glyph(props.icon)} else={<Icon icon={props.icon} size={kind().icon()} class={`text-muted-foreground ${hover("group-hover:text-foreground")}`} />}>
         {(character) => <Text class="select-none text-muted-foreground">{character()}</Text>}

@@ -103,7 +103,8 @@ export function Row(props: RowProps) {
           selected={props.selected}
           expanded={props.expanded}
           accessibilityLabel={props.accessibilityLabel}
-          class={`group/item ${inner} ${press.fill()} ${focusRing}`}
+          android={press.ripple()}
+          class={`group/item ${inner} ${press.tap()} ${focusRing}`}
         >
           {content}
         </Button>
@@ -128,8 +129,9 @@ export function SidebarRow(props: { selected?: boolean; onPress: () => void; acc
       onPress={props.onPress}
       selected={props.selected}
       accessibilityLabel={props.accessibilityLabel}
+      android={press.ripple()}
       // The selection holds under the pointer, as `Row`'s does: `aria-selected:` outranks `hover:` (`selected:` would not).
-      class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} ${press.fill()} aria-selected:${fill()} ${focusRing}`}
+      class={`group ${list.height} min-w-0 flex-row items-center ${list.columns} ${list.radius} ${list.padding} ${hover("hover:bg-hover")} ${press.tap()} aria-selected:${fill()} ${focusRing}`}
     >
       <If when={cells}>
         <Text class="font-bold text-primary">{props.selected ? "▌" : " "}</Text>

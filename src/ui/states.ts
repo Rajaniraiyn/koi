@@ -4,7 +4,8 @@
 // that must hold under the pointer (a chosen row, a toggle that is on) is `aria-*:`, and one the hover may wash over is
 // `selected:`/`checked:`.
 import { hover as hovers } from "../lib/input";
-import { cells } from "../lib/traits";
+import { token } from "nsh";
+import { cells, os } from "../lib/traits";
 import { paced } from "./motion";
 
 // A terminal's cells have no room for a ring, so it fills the control instead. The ring comes at once: it follows the
@@ -32,10 +33,18 @@ export const reveal = () => hover("opacity-0 group-hover:opacity-100 focus-visib
 const settle = () =>
   `${hovers() ? `hover:transition hover:${paced.quick} hover:ease-out` : `transition ${paced.quick} ease-out`} active:transition-none motion-reduce:transition-none`;
 
+/** Android's press is Material's ripple (`press.ripple`), not a fill. */
+const ripples = os === "android";
+
 /** The press, by what is pressed. Read in a binding. */
 export const press = {
   /** A row, a menu's trigger, a ghost button: the selection's tonal fill while held. */
   fill: () => (cells ? "active:bg-selected" : `${settle()} active:bg-selected`),
+  /** `fill` for a control that also takes `ripple`: on Android the ripple is its press, so there is no fill. */
+  tap: () => (ripples && !cells ? "" : press.fill()),
+  /** Android's press, as an element's `android` prop beside `tap` (`android={press.ripple()}`): Material's ripple from
+   * the touch, in the selection's color. The other platforms ignore it. Read in a binding. */
+  ripple: () => ({ ripple: { color: token("selected") } }),
   /** A control drawn on a fill of its own (a primary button, Send, a thumbnail, a text action): it dims while held. */
   dim: () => (cells ? "" : `${settle()} active:opacity-75`),
   /** A compact control's body gives a little under the press (the guides' 0.97), on top of `fill` or `dim`; reduced

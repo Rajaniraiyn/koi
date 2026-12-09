@@ -69,7 +69,8 @@ export function Tab(props: { title: string; icon: string; closable: boolean; onC
           accessibilityLabel={`Close ${props.title}`}
           hitSlop={slopFor("control-xs") || undefined}
           tooltip={<Tip label={`Close ${props.title}`} />}
-          class={`group/close ${tiny} items-center justify-center ${hovering("hover:bg-hover")} ${press.fill()} ${focusRing} ${hovering(
+          android={{ ripple: { ...press.ripple().ripple, borderless: true } }}
+          class={`group/close ${tiny} items-center justify-center ${hovering("hover:bg-hover")} ${press.tap()} ${focusRing} ${hovering(
             "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-aria-selected:opacity-100",
           )}`}
           style={{ borderRadius: concentric(tabRadius(), closeInset()) }}
