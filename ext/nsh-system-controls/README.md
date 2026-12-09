@@ -4,12 +4,12 @@ The system's own switch and segmented control for [Native Shell (NSH)](https://g
 
 Each control is the platform's own: UIKit's on iOS, AppKit's on macOS, with the system's look, motion, haptics and screen reader support. Each takes the props and events of its `nsh/base` counterpart, so a screen shows one or the other with the same props:
 
-| Control | Same props as | iOS | macOS | Android, Windows, Linux, web, terminals |
-|---|---|---|---|---|
-| `Switch` | `nsh/base`'s `Switch` | `UISwitch` (Liquid Glass on iOS 26 and later) | `NSSwitch` | - |
-| `SegmentedControl` | `nsh/base`'s `Select` | `UISegmentedControl` (Liquid Glass on iOS 26 and later) | `NSSegmentedControl` | - |
+| Control | Same props as | iOS | macOS | Android | Windows, Linux, web, terminals |
+|---|---|---|---|---|---|
+| `Switch` | `nsh/base`'s `Switch` | `UISwitch` (Liquid Glass on iOS 26 and later) | `NSSwitch` | The framework's switch drawn as Material 3's | - |
+| `SegmentedControl` | `nsh/base`'s `Select` | `UISegmentedControl` (Liquid Glass on iOS 26 and later) | `NSSegmentedControl` | - | - |
 
-Where a platform has no such control (`-`), the element takes no room and shows nothing: show `nsh/base`'s there. Android, Windows and Linux have none on purpose. Android's framework `Switch` is the pre-Material 3 switch, and Material 3's controls live in the Material Components library, a Java dependency for one widget; `nsh/base`'s `Switch` drawn to Material 3's specs wears your app's colors instead. Win32 has no switch or segmented control, and WinUI's need the Windows App SDK runtime and a XAML island, whose window covers anything NSH draws over it and whose keyboard focus NSH's message loop does not route. GTK's widgets wear the GTK theme, GNOME's look on every desktop, where `nsh/base`'s wear your app's.
+Where a platform has no such control (`-`), the element takes no room and shows nothing: show `nsh/base`'s there. Android's switch is the framework's `Switch` (its touch, motion and TalkBack) with Material 3's track and thumb drawn over it, from `android/nsh-system-controls.jar`; Android has no segmented control, as Material 3's segmented button lives in the Material Components library, a Java dependency for one widget. Win32 has no switch or segmented control, and WinUI's need the Windows App SDK runtime and a XAML island, whose window covers anything NSH draws over it and whose keyboard focus NSH's message loop does not route. GTK's widgets wear the GTK theme, GNOME's look on every desktop, where `nsh/base`'s wear your app's.
 
 ## Install
 

@@ -1,6 +1,7 @@
 //! The system's own switch ([`Switch`]) and segmented control
 //! ([`SegmentedControl`]) for Native Shell apps, an nshm: UIKit's on iOS,
-//! AppKit's on macOS. Each takes the props and events of its `nsh/base`
+//! AppKit's on macOS, and on Android the framework's switch drawn as
+//! Material 3's. Each takes the props and events of its `nsh/base`
 //! counterpart (`Switch`'s `checked`, `disabled`, `accessibilityLabel` and
 //! `onChange({ checked })`; `Select`'s `items`, `value`, `disabled` and
 //! `onChange({ value })`), so an app shows one or the other with the same
@@ -10,14 +11,17 @@
 //! the view, applies each prop as it changes (and the switch's `checked`
 //! command, sent only to move it back after a flip the app turned down)
 //! and reports the user's change (`change`, with the switch's value or the
-//! segment's index). Elsewhere (Android, Windows, Linux, the web,
-//! terminals) the element takes no room and shows nothing, and the app
-//! shows `nsh/base`'s.
+//! segment's index). Elsewhere (Windows, Linux, the web, terminals, and
+//! Android's segmented control) the element takes no room and shows
+//! nothing, and the app shows `nsh/base`'s.
 //!
-//! Android has none on purpose: the framework's `android.widget.Switch` is
-//! the pre-Material 3 switch, and Material 3's controls live in the
-//! Material Components library, a Java dependency for one widget that
-//! `nsh/base`'s, drawn in Material 3's specs, matches in the app's colors.
+//! Android's switch is upstream's: the framework's `android.widget.Switch`
+//! (its touch, drag, motion, keyboard and TalkBack) with Material 3's track
+//! and thumb drawn over it, in the system's dynamic colors and the theme's
+//! `primary` (`android/java`, packaged as `android/nsh-system-controls.jar`).
+//! Android has no segmented control on purpose: Material 3's segmented
+//! button lives in the Material Components library, a Java dependency for
+//! one widget.
 //!
 //! Windows and Linux have none on purpose: Win32 has no switch or
 //! segmented control, and WinUI's need the Windows App SDK runtime and a
@@ -29,6 +33,8 @@
 mod segmented_control;
 mod switch;
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_os = "macos")]
@@ -51,8 +57,8 @@ pub use crate::{
 /// The native component of [`SegmentedControl`], which this crate
 /// registers on iOS and macOS.
 pub const SEGMENTED_CONTROL_COMPONENT: &str = "nsh-system-controls/segmented-control";
-/// The native component of [`Switch`], which this crate registers on iOS
-/// and macOS.
+/// The native component of [`Switch`], which this crate registers on iOS,
+/// macOS and Android.
 pub const SWITCH_COMPONENT: &str = "nsh-system-controls/switch";
 
 #[native_module("nsh-system-controls")]
@@ -70,10 +76,22 @@ fn components(components: &nsh_platform_macos::Components) {
     macos::register(components);
 }
 
-/// Whether the system draws the controls here: on iOS or macOS, in a
-/// window. A terminal on either draws cells, where no system view shows.
+#[native_components(android)]
+fn components(components: &nsh::Components) {
+    android::register(components);
+}
+
+/// Whether the system draws the segmented control here: on iOS or macOS,
+/// in a window. A terminal on either draws cells, where no system view
+/// shows.
 fn system_draws() -> bool {
     idiom() != Idiom::Terminal && matches!(os(), Os::Ios | Os::MacOs)
+}
+
+/// Whether the system draws the switch here: where it draws the segmented
+/// control, and on Android.
+fn system_switch() -> bool {
+    system_draws() || (idiom() != Idiom::Terminal && os() == Os::Android)
 }
 
 /// Theme token `name` in the appearance shown, as the platforms take a

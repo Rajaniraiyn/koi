@@ -121,14 +121,12 @@ interface Conventions {
    * border on macOS (`plates`, as its grouped forms), a hairline border elsewhere (`boxed`). */
   settingsGroups: "inset" | "plain" | "plates" | "boxed";
   /** Which controls the OS draws itself, through `nsh-system-controls` (it renders nothing elsewhere): UIKit's switch
-   * and segmented control on iOS, AppKit's on macOS. Koi draws its own `Switch` and `Segmented` on Android (the
-   * framework's widgets are pre-Material 3; Material 3 Expressive's live in the Material Components library), Windows
-   * (Win32 has neither, and WinUI's would need a XAML island over Koi's drawing), Linux (GTK's wear the GTK theme, not
-   * Koi's), the web and terminals. docs/native-controls.md maps every control to each OS. */
+   * and segmented control on iOS, AppKit's on macOS, and on Android the framework's switch drawn as Material 3's (its
+   * touch, drag, motion and TalkBack the system's; Material 3's segmented button lives in the Material Components
+   * library, so Koi draws that one). Koi draws its own on Windows (Win32 has neither, and WinUI's would need a XAML
+   * island over Koi's drawing), Linux (GTK's wear the GTK theme, not Koi's), the web and terminals.
+   * docs/native-controls.md maps every control to each OS. */
   systemControls: { switch: boolean; segmented: boolean };
-  /** The design the controls Koi draws itself follow (`ui/switch.tsx`): Material 3 Expressive's on Android, as the
-   * OS's own apps draw theirs, Koi's own elsewhere. */
-  drawnControls: "material" | "koi";
   /** Which feedback a press, a toggle or a snap has here (`ui/feedback.ts`): Android's own haptics and click, under
    * its own settings (`system`); iOS's haptics under the finger (`haptics`); the Force Touch trackpad's (`trackpad`,
    * macOS); else none (`none`). */
@@ -152,7 +150,6 @@ const common: Conventions = {
   inactiveWindow: "none",
   settingsGroups: "boxed",
   systemControls: { switch: false, segmented: false },
-  drawnControls: "koi",
   pressFeedback: "none",
 };
 
@@ -160,7 +157,7 @@ export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
     ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true }, pressFeedback: "haptics" },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", drawnControls: "material", pressFeedback: "system" },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", systemControls: { switch: !cells, segmented: false }, pressFeedback: "system" },
     macos: {
       backIcon: "chevron",
       trayIcon: "template",

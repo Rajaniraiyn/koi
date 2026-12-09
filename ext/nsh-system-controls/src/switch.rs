@@ -1,5 +1,5 @@
-//! [`Switch`]: the system's switch, iOS's and macOS's, with `nsh/base`'s
-//! `Switch` props.
+//! [`Switch`]: the system's switch, iOS's, macOS's and Android's, with
+//! `nsh/base`'s `Switch` props.
 
 use nsh_core::{
     JsonValue,
@@ -8,7 +8,7 @@ use nsh_core::{
     prelude::*,
 };
 
-use crate::{SWITCH_COMPONENT, label, system_draws, token_color};
+use crate::{SWITCH_COMPONENT, label, system_switch, token_color};
 
 /// The props of [`Switch`], as `nsh/base`'s `Switch` names them.
 #[derive(Debug, Clone, PartialEq, Props)]
@@ -41,13 +41,15 @@ pub enum SwitchEvent {
 /// `UISwitch` on iOS (Liquid Glass on iOS 26 and later), on in the theme's
 /// `primary` in the appearance shown; an `NSSwitch` on macOS, in the
 /// user's accent color, as every Mac switch is (AppKit gives a switch no
-/// color). Its size is the system's where the style leaves it open.
-/// Elsewhere (Android, Windows, Linux, the web, terminals) it takes no room
+/// color); on Android the framework's switch drawn as Material 3's, on in
+/// the theme's `primary` (the system's dynamic color without one), in the
+/// app's appearance. Its size is the system's where the style leaves it
+/// open. Elsewhere (Windows, Linux, the web, terminals) it takes no room
 /// and shows nothing, and the app shows `nsh/base`'s `Switch` with the
 /// same props.
 #[component]
 pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
-    if !system_draws() {
+    if !system_switch() {
         return view().hidden().into_element();
     }
     let shown = element_ref();
@@ -58,14 +60,22 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
         .prop("accessibilityLabel", move || {
             label(props.accessibility_label.get())
         });
-    // iOS's on tint, as `colors` (the platform reads the first): sent again
-    // only when the theme or the appearance changes.
-    let switch = if os() == Os::Ios {
-        switch.prop("colors", || {
+    // iOS's on tint, as `colors` (the platform reads the first); Android's
+    // as `tint` (`#RRGGBB`), with the appearance shown (`dark`), which its
+    // drawn track and thumb follow. Each is sent again only when the theme
+    // or the appearance changes.
+    let switch = match os() {
+        Os::Ios => switch.prop("colors", || {
             JsonValue::Array(vec![token_color("primary")])
-        })
-    } else {
-        switch
+        }),
+        Os::Android => switch
+            .prop("tint", || {
+                tokens()
+                    .color("primary")
+                    .map_or(JsonValue::Null, |primary| color(primary).to_hex().into())
+            })
+            .prop("dark", || JsonValue::Bool(dark())),
+        _ => switch,
     };
     switch
         .on_native_event(move |event: &NativeEvent| {

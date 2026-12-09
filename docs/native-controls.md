@@ -38,7 +38,7 @@ crate's date and time picker was dropped from Koi's copy: Koi has no screen for 
 
 | Primitive | iOS | macOS | Android | Windows | Linux | Web, terminal |
 |---|---|---|---|---|---|---|
-| Switch | `UISwitch` (shipped) | `NSSwitch` (shipped) | base, drawn to Material 3 Expressive's specs (shipped) | base | base | base |
+| Switch | `UISwitch` (shipped) | `NSSwitch` (shipped) | the framework's `Switch` drawn as Material 3's, upstream's (shipped) | base | base | base |
 | Segmented | `UISegmentedControl` (shipped) | `NSSegmentedControl`, select-one (shipped) | base (Material's button toggle group needs the Material Components library) | base | base | base |
 | Date and time | `UIDatePicker`, compact (proposal) | `NSDatePicker`, text field and stepper with the calendar overlay (proposal) | the framework's date and time dialogs (proposal) | base | base | base |
 | Activity spinner | `UIActivityIndicatorView` (proposal) | `NSProgressIndicator`, spinning (proposal) | indeterminate `ProgressBar` (proposal) | base | base | base |
@@ -49,16 +49,16 @@ crate's date and time picker was dropped from Koi's copy: Koi has no screen for 
 The macOS backend is type-checked (`cargo check` and `cargo clippy --target aarch64-apple-darwin`) but has not run on a
 Mac: run Settings on macOS before relying on it, and see [Verifying](#verifying).
 
-## Why Android draws Material 3's switch
+## Android's switch
 
-The framework's `android.widget.Switch` (and `SwitchCompat`) is the pre-Material 3 switch: a thin track under a
-round thumb that overhangs it. Material 3's (`MaterialSwitch`) and Material 3 Expressive's live in the Material
-Components library, a Java and resources dependency NSH's Android host does not carry, for one widget. Koi draws
-`nsh/base`'s `Switch` to Material 3 Expressive's specs instead (`conventions.drawnControls`, src/ui/switch.tsx): a
-52×32 track, outlined while off; a handle that is 16dp off, 24dp with a check on and 28dp while held, moved and grown on
-Material's fast spatial spring (`motion.ts` `expressiveSpring`, none under reduced motion); `primary` from the system's
-Material You accent (`koi-appearance`), so it matches the OS's own switches. It keeps `nsh/base`'s focus, keyboard and
-TalkBack switch role.
+Upstream's (nsh-system-controls 0.2.0, `android/java`): the framework's `android.widget.Switch`, whose touch, drag,
+motion, keyboard and TalkBack are the system's, with Material 3's track and thumb drawn over it (52×32; a 16dp thumb
+off, 24dp on, 28dp held; no icon in the thumb, as the OS's own settings), in the system's dynamic colors and the
+theme's `primary` while on, following the app's appearance (`dark`). Koi's copy registers it on NSH 0.9 and answers a
+flip the app turned down with the `checked` command, as on iOS and macOS. Its Java library ships prebuilt
+(`android/nsh-system-controls.jar`; `android/build.sh` rebuilds it). Upstream's `main` still requires NSH 0.8 and has
+no macOS backend, so Koi keeps its copy until a release built for 0.9 carries both; then Koi depends on it and drops
+the copy.
 
 ## Why Windows keeps nsh/base
 
