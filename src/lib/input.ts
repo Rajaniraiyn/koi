@@ -67,8 +67,17 @@ export function notePointer(kind: Pointer) {
   pointerNow.set(kind);
 }
 
+const pressWatchers = new Set<() => void>();
+/** Hears every press the root's listeners hear (a finger's, a pen's, a mouse button's), before the views under it take
+ * it: a surface that closes on a press outside it marks its own presses and closes on the others. Returns its stop. */
+export function onAnyPress(listener: () => void): () => void {
+  pressWatchers.add(listener);
+  return () => pressWatchers.delete(listener);
+}
+
 function touched(e: GestureResponderEvent) {
   notePointer(e.pointerType);
+  for (const watcher of pressWatchers) watcher();
   // A finger never hovers; a pen does only when it came down out of a hover. A mouse's press keeps its hover.
   if (e.pointerType === "touch" || (e.pointerType === "pen" && Date.now() - lastPenHover > penHover)) hoverSeen.set(false);
 }

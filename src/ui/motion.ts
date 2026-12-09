@@ -49,6 +49,11 @@ export const settle = 450;
  * phase, a shared element's `sharedTransition`). */
 export const structuralMove: LayoutAnimationAnimation = { type: "spring", ...structural };
 
+/** A deck of cards stacked behind its front one (the composer's tray in a short room): each card behind lifts `peek`
+ * points above the one before it and stands `shrink` smaller, so its top edge shows; `shown` stand visibly behind, the
+ * rest behind the last of them. */
+export const deck = { peek: 5, shrink: 0.04, shown: 2 };
+
 /**
  * A shared element's key (nsh's `sharedElement` / `sharedBounds`) for a move a pointer or a finger makes: none while the
  * keyboard is the input, so what a key changes lands at once (a view made then carries no key and pairs with nothing),

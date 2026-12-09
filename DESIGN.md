@@ -32,6 +32,23 @@ follows its own width, its completion list pointer × room, its keyboard etiquet
 - **Gestures** follow `direct()` and the layout's direction: the drawer and the panels page swipe for a finger or a pen,
   mirrored in right-to-left languages (`rightToLeft()`).
 
+# Composer tray
+
+The cards over the composer (`composer/tray.tsx`): the shape keys to the room, the opening to the input.
+
+| Room | Shape |
+|---|---|
+| Composer wide, room tall | Inset tab: inside the composer's corners, a pane's radius on top |
+| Composer narrow (under `ownWidths.composer`), room tall | Wrap (Dribbble's "AI Input"): the composer's full width and radius, standing on behind its top corners; a notice reads as a muted kind and its text in ink |
+| Room short (`room().height` compact), either width; two cards or more | Deck of the width's shape: the front card in the flow, the rest behind it lifted `deck.peek` and `deck.shrink` smaller, a toggle with the count at its end. A waiting or failing card is in front, else the newest. One card is no deck |
+
+| Input | Fans the deck | Stacks it |
+|---|---|---|
+| Mouse, a pen hovering | Hover; a press on the toggle (or one the hover fanned) keeps it | Leaving (a hover's fan), the toggle, Escape, a press outside |
+| Finger, pen on the glass | Tap anywhere on the deck or its toggle | The toggle, a tap outside |
+| Keyboard | The focus reaching a card's action; Return on the toggle | Escape (the focus goes to the toggle), the focus leaving, the toggle |
+| Screen reader | Not needed: every card stays in the tree in its order, behind or not; a live region says each new card | |
+
 # Add a machine
 
 - A finger or pen in a compact width opens Koi's shared bottom sheet, following the model and permission pickers (`overlayForm("form")`). The sheet slides in, follows a dismissal drag and settles or closes. Other openings use the shared dialog's fade. Both honor reduced motion.
@@ -83,7 +100,8 @@ width at once, as before. Frames: `~/Pictures/koi-references/koi/motion-2026-12-
 | Composer's controls arriving with the card | Fade in a `beat` after the height starts | UI thread | At once |
 | Send ↔ Stop, mic ↔ Send | Glyph swap: grows in from 60 % and clear over `quick` | UI thread | At once |
 | Attachment added / removed | The thumb comes in from 90 % and clear over `state`; the composer's growth glides (at once from the keyboard) | UI thread | At once |
-| Tray card arrives / leaves | Rises from behind the composer (a transform over `morph`); the stack settles on `structuralMove` where a glide would run (not while streaming, not from the keyboard); a card leaves at once (nsh has no exit motion outside a layout animation) | UI thread | At once |
+| Tray card arrives / leaves | Rises from behind the composer (a transform over `morph`, to its place in a deck); the stack settles on `structuralMove` where a glide would run (not while streaming, not from the keyboard); a card leaves at once (nsh has no exit motion outside a layout animation), and the deck closes over the gap on the same spring | UI thread | At once |
+| Tray deck fans / stacks | Frames on `structuralMove` (the tray's `animateLayout`), each card's lift and scale on `structural` from where it is (its motion), so a fan reverses mid-way; at once from the keyboard and while streaming | UI thread | At once |
 | Toast | Slides in from its edge over `morph`, leaves over `state` shrinking to 95 %; the stack's springs are nsh's. A 50 ms JS tick advances its timeouts while one shows (`ToastManager` gives no deadline to wait for) | 20 Hz timer while a toast shows | At once |
 | Popups (menus, popovers, Reveal) | `popupMotion`: from the trigger's corner, 96 % and clear | UI thread | At once |
 | Segmented control's thumb | Shared element on `structuralMove`; none from the keyboard | UI thread | At once |

@@ -1,4 +1,4 @@
-import { keymap, Text, View } from "nsh";
+import { keymap, Text, View, type ViewRef } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
 import { feedback } from "./feedback";
 import { glyph, Icon } from "./glyph";
@@ -71,21 +71,26 @@ export function Button(props: {
   icon?: string;
   disabled?: boolean;
   accessibilityLabel?: string;
+  /** It shows and hides something (a deck of cards): heard as expanded or collapsed, and drawn selected while expanded. */
+  expanded?: boolean;
   class?: string;
   shortcut?: string;
+  ref?: (node: ViewRef) => void;
 }) {
   const look = () => looks(props.variant ?? "secondary");
   const size = () => buttonFrames[props.size ?? "control"];
   return (
     <Base
       onPress={() => (props.onPress(), feedback.pressed())}
+      ref={props.ref}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={props.expanded === undefined ? undefined : { expanded: props.expanded }}
       // A filled look dims under the press; the others ripple on Android where they fill elsewhere.
       android={dims(props.variant ?? "secondary") ? undefined : press.ripple()}
       hitSlop={slopFor(size().frame) || undefined}
       tooltip={props.shortcut ? <Tip label={props.label} shortcut={props.shortcut} /> : undefined}
-      class={`${size().class} flex-row items-center justify-center rounded-(--radius-control) ${corners} ${press.give} disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
+      class={`${size().class} flex-row items-center justify-center rounded-(--radius-control) ${corners} ${press.give} aria-expanded:bg-selected disabled:opacity-40 ${focusRing} ${look()[0]} ${props.class ?? ""}`}
     >
       <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.inline} class={look()[1]} />}</If>
       {/* One line: a row of buttons wraps in a narrow room, never a button's label. Never selected with the text around

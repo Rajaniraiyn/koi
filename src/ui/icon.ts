@@ -60,6 +60,7 @@ import {
   KeyRound,
   Keyboard,
   Laptop,
+  Layers2,
   LayoutGrid,
   Link,
   ListChecks,
@@ -284,6 +285,8 @@ export const warning = draw({ sf: "exclamationmark.triangle", lucide: TriangleAl
 export const blocked = draw({ sf: "nosign", lucide: Ban });
 /** Waiting; a queued prompt. */
 export const waiting = draw({ sf: "clock", lucide: Clock });
+/** Cards stacked one behind another (the composer's tray as a deck). */
+export const stack = draw({ sf: "square.stack", lucide: Layers2 });
 export const check = draw({ sf: "checkmark", lucide: Check, cell: "✓" });
 /** Loading (`Spinner` turns it). */
 export const loading = draw({ lucide: LoaderCircle });

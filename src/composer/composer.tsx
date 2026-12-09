@@ -300,12 +300,12 @@ export function Composer(props: {
       </View>
     );
   };
-  // The tray is made of the composer's material and its sides stand inside the composer's corners, whichever they are;
-  // its own top keeps a pane's radius (`tray.tsx`).
+  // The tray is made of the composer's material. With room its sides stand inside the composer's corners and its top
+  // keeps a pane's radius; narrow, it wraps the composer, its width and radius (`tray.tsx`).
   const kind = () => (props.docked ? "bar" : "card");
   return (
     <View>
-      <ComposerTray kind={kind()} inset={radius()}>{props.tray}</ComposerTray>
+      <ComposerTray kind={kind()} radius={radius()} compact={compact()}>{props.tray}</ComposerTray>
       <Surface
         kind={kind()}
         ref={(node) => (card = node)}

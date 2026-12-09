@@ -160,10 +160,11 @@ export function Surface(props: {
   edge?: string;
   /** iOS 26: the scroll view it floats over, whose edge effect takes its shape. */
   scrollEdge?: ScrollEdgeElement;
-} & Pick<ViewProps, "ref" | "onLayout" | "accessibilityLabel" | "accessibilityLiveRegion" | "children">) {
+} & Pick<ViewProps, "ref" | "onLayout" | "onFocusIn" | "accessibilityLabel" | "accessibilityLiveRegion" | "children">) {
   const box = {
     ref: props.ref,
     onLayout: (event: { bounds: Bounds }) => props.onLayout?.(event),
+    onFocusIn: () => props.onFocusIn?.(),
     get accessibilityLabel() {
       return props.accessibilityLabel;
     },
