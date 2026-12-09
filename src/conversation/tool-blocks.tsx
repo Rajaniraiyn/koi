@@ -1,14 +1,14 @@
 // Building blocks of a tool call's detail views and hover cards.
-import { Scroll, token, Text, View } from "nsh";
+import { Scroll, signal, token, Text, View } from "nsh";
 import { DiffView, TextView } from "nsh/base";
 import { type } from "../ui/type";
 import { display } from "../theme/preferences";
 import type { ToolPart } from "../host/messages";
-import { changesOf, Counts, type FileChange } from "./file-changes";
+import { changesOf, Counts, type FileChange, quoteControl, sideLines } from "./file-changes";
+import { ToolScope, workspaceIn } from "./scope";
 import { replyImage } from "./reply-image";
 
 const frame = "overflow-hidden rounded-(--radius) border-(length:--hairline) border-border bg-card";
-const diffFit = (lines: number) => Math.min(320, Math.max(1, lines) * 20 + 2);
 
 /** A command's output: one code block, its lines as text on the block's own inset, scrolling inside it past a height
  * and sideways (or wrapping, by Appearance) rather than widening the row. */
@@ -27,10 +27,31 @@ function Output(props: { text: string }) {
 export const shell = (text: string) => <Output text={text} />;
 
 const count = (text?: string) => (text ? text.trimEnd().split("\n").length : 0);
-const diffLines = (change: FileChange) => count(change.patch) + count(change.oldValue) + count(change.newValue);
-export const Diff = (props: FileChange & { class?: string }) => (
-  <DiffView oldValue={props.oldValue} newValue={props.newValue} patch={props.patch} language={props.path} layout="unified" softWrap={display().wrapLines} fontSize={token("text-code")} class={props.class ?? frame} style={props.class ? undefined : { height: diffFit(diffLines(props)) }} />
-);
+/** Before the view lays its rows out: every line it was given in 20-point rows, which errs tall. */
+const estimate = (change: FileChange) => Math.max(1, count(change.patch) + count(change.oldValue) + count(change.newValue)) * 20;
+/** A change as tall as its rows (the hunks with their context, wrapped or not, at the reader's text size), up to a
+ * height past which it scrolls inside. The view reports its rows' height (`onScroll`'s `contentSize`) once laid out
+ * and again as it changes. */
+export function Diff(props: FileChange) {
+  const rows = signal<number>();
+  // Its lines quote into the composer of the conversation it is in (none in a lone preview).
+  const scope = ToolScope();
+  return (
+    <DiffView
+      oldValue={props.oldValue}
+      newValue={props.newValue}
+      patch={props.patch}
+      language={props.path}
+      layout="unified"
+      softWrap={display().wrapLines}
+      fontSize={token("text-code")}
+      onScroll={({ contentSize }) => rows.set(contentSize.height)}
+      renderAddAnnotation={scope && quoteControl(() => ({ host: scope.host, workspace: workspaceIn(scope) ?? "", session: scope.session }), (side) => sideLines(props, side))}
+      class={frame}
+      style={{ height: Math.min(320, (rows() ?? estimate(props)) + 2) }}
+    />
+  );
+}
 
 export const diffs = (part: ToolPart) => {
   const changes = changesOf(part).filter((change) => change.path);
@@ -47,7 +68,8 @@ export const lines = (items: string[]) => {
   return text.trim() ? <Text class="text-sm text-foreground/80">{text}</Text> : undefined;
 };
 const prose = { root: "text-sm text-foreground/80", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlock: "overflow-hidden rounded-lg border-(length:--hairline) border-border bg-card", codeBlockCode: "font-mono text-(length:--text-code)", image: replyImage };
-export const words = (markdown: string) => <TextView selectable markdown={markdown} classes={prose} />;
+/** `plain`: the text is a tool's own, often lines rather than Markdown paragraphs, so its line breaks are kept. */
+export const words = (markdown: string, plain = false) => <TextView selectable markdown={markdown} options={{ preserveLineBreaks: plain }} classes={prose} />;
 export const data = (value: unknown) => command(typeof value === "string" ? value : JSON.stringify(value, null, 2));
 export const fields = (entries: [string, unknown][]) => command(entries.map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n"));
 export const files = (paths: string[]) => (paths.length ? <Text class="font-mono text-xs text-foreground/80">{paths.join("\n")}</Text> : undefined);
@@ -91,10 +113,10 @@ export function ran(out: Extract<ToolPart, { type: "tool-bash"; state: "output-a
 /** A dynamic tool's text content as words (images left out), else its data as code. */
 export function returned(output: unknown) {
   if (output === undefined || output === null || output === "") return undefined;
-  if (typeof output === "string") return output.trim() ? words(output) : undefined;
+  if (typeof output === "string") return output.trim() ? words(output, true) : undefined;
   const blocks = Array.isArray(output) ? output.map((block) => new Map(record(block) ?? [])) : [];
   const text = blocks.flatMap((block) => (block.get("type") === "text" && typeof block.get("text") === "string" ? [String(block.get("text"))] : []));
-  if (text.length) return words(text.join("\n\n"));
+  if (text.length) return words(text.join("\n\n"), true);
   return data(output);
 }
 /** `mcp__<server>__<tool>` as `server: tool`; other names unchanged. */

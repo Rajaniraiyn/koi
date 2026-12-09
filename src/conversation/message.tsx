@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { MessageAttachments } from "../composer/attachments";
+import { ImageViewer, MessageAttachments, type Opened } from "../composer/attachments";
 import type { AgentMessage } from "../host/messages";
 import { type } from "../ui/type";
 import { small, slopFor } from "../ui/scale";
@@ -108,18 +108,34 @@ const prose = () => ({
 
 const koiLinks = [{ name: "koiChip", pattern: bareLinkPattern }, { name: "koiCard", language: cardLanguage }];
 
-/** A reply's words. A `koi://session` link alone on its line is a card, one in the text a chip; a Markdown link to one stays a link, opened the same way (`onLink`). */
-export const Words = (props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) => (
-  <TextView
-    selectable
-    onLinkPress={({ url }) => props.onLink?.(url)}
-    markdown={cardsOf(props.words.text, props.words.streaming)}
-    options={{ streaming: props.words.streaming }}
-    extensions={koiLinks}
-    renderCustom={(node) =>
-      node.name === "koiChip" ? <SessionChip url={node.text ?? ""} onLink={props.onLink} /> : node.name === "koiCard" ? <SessionCard url={(node.text ?? "").trim()} onLink={props.onLink} /> : <Text>{node.text ?? ""}</Text>
-    }
-    classes={prose()}
-    codeBlockActions={[{ id: "copy" }]}
-  />
-);
+/**
+ * A reply's words. A `koi://session` link alone on its line is a card, one in the text a chip; a Markdown link to one
+ * stays a link, opened the same way (`onLink`). While they stream, a caret marks where the next words land; an image in
+ * them opens full screen.
+ */
+export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) {
+  const opened = signal<Opened>();
+  return (
+    <>
+      <TextView
+        selectable
+        onLinkPress={({ url }) => props.onLink?.(url)}
+        onImagePress={({ image }) => opened.set({ url: image.src, name: image.alt || "Image" })}
+        markdown={cardsOf(props.words.text, props.words.streaming)}
+        options={{ streaming: props.words.streaming }}
+        streamingCaret={props.words.streaming ? <View class="ml-0.5 h-4 w-1.5 rounded-xs bg-muted-foreground" /> : undefined}
+        extensions={koiLinks}
+        renderCustom={(node) => {
+          const text = node.text ?? "";
+          if (node.name === "koiChip") return <SessionChip url={text} onLink={props.onLink} />;
+          if (node.name === "koiCard") return <SessionCard url={text.trim()} onLink={props.onLink} />;
+          return <Text>{text}</Text>;
+        }}
+        classes={prose()}
+        codeBlockActions={[{ id: "copy" }]}
+      />
+      {/* Made only while open: a session holds many replies. */}
+      <If when={opened()}>{(image) => <ImageViewer image={image()} onClose={() => opened.set(undefined)} />}</If>
+    </>
+  );
+}

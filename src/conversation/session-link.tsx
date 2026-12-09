@@ -103,6 +103,8 @@ export function SessionChip(props: { url: string; onLink?: (url: string) => void
   const spoken = () => [look().title, facts(look())?.spoken, look().place].filter(Boolean).join(", ");
   return (
     <View
+      // A selection that holds the chip copies its link.
+      copyText={props.url}
       role="button"
       focusable
       accessibilityLabel={`Open session ${look().title}`}
@@ -132,7 +134,7 @@ export function SessionCard(props: { url: string; onLink?: (url: string) => void
 
   const meta = `${type.meta} tabular-nums text-muted-foreground`;
   return (
-    <View class="h-28 max-w-xl flex-row items-stretch overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card">
+    <View copyText={props.url} class="h-28 max-w-xl flex-row items-stretch overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card">
       <Pressable
         accessibilityLabel={`Session ${look().title}`}
         accessibilityDescription={[facts(look())?.spoken, look().place, look().detail].filter(Boolean).join(", ")}

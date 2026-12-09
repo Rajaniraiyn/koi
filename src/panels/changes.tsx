@@ -1,10 +1,11 @@
 import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { ownWidths } from "../ui/space";
-import { Button as Pressable, DiffView, type DiffFile, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { Button as Pressable, DiffView, type DiffFile, type DiffLineRange, type DiffStats, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { useChatLease } from "../conversation/scope";
-import { busy as turnBusy, type ChangedFile, type Changes, type Host } from "../host";
+import { busy as turnBusy, type ChangedFile, type Changes } from "../host";
+import type { JSX } from "nsh/jsx-runtime";
 import { patchFiles } from "../host/files";
 import { queries } from "../host/queries";
 import type { AgentMessage, AgentPart } from "../host/messages";
@@ -20,7 +21,7 @@ import { gripClass, PanelBar, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { Segmented } from "../ui/segmented";
 
-import { Counts } from "../conversation/file-changes";
+import { Counts, patchLines, type QuoteTarget, quoteControl, type SideLine } from "../conversation/file-changes";
 import { focusRing, hover } from "../ui/states";
 import * as icon from "../ui/icon";
 
@@ -141,7 +142,13 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
     const now = shown();
     return now?.repo ? now : undefined;
   };
-  const total = (count: "added" | "deleted") => repo()?.files.reduce((sum, file) => sum + file[count], 0) ?? 0;
+  // The diff's own counts: it diffs each hunk's lines (an agent's edit replaces a block, its lines mostly the same),
+  // and leaves whitespace out while it is ignored.
+  const stats = signal<DiffStats>();
+  const ignoreWhitespace = signal(false);
+  // Quoted lines go to the composer shown with the panel.
+  const target = (): QuoteTarget | undefined =>
+    props.session === undefined && props.draft === undefined ? undefined : { host: props.host, workspace: workspace(), session: props.session, draft: props.draft };
 
   const width = signal(0);
   const wide = () => width() >= ownWidths.changesSplit;
@@ -165,11 +172,12 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
           {(count) => (
             <View class="flex-row items-center gap-2">
               <Text class="text-xs text-muted-foreground">{`${count()} ${count() === 1 ? "file" : "files"}`}</Text>
-              <Counts added={total("added")} removed={total("deleted")} />
+              <If when={stats()}>{(counted) => <Counts added={counted().added} removed={counted().deleted} />}</If>
             </View>
           )}
         </If>
         <View class="flex-1" />
+        <IconButton kind="chip" icon={icon.whitespace} label="Hide whitespace changes" selected={ignoreWhitespace()} onPress={() => ignoreWhitespace.set(!ignoreWhitespace())} />
         <If when={wide()}>
           <Segmented label="Diff layout" options={layouts} value={chosenLayout()} onChange={chosenLayout.set} />
         </If>
@@ -203,7 +211,19 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
               when={found().files.length}
               else={<Empty icon={icon.branch} title="No changes" detail={props.panel.turn ? "This turn edited no files." : "The working tree matches the last commit."} />}
             >
-              <Review host={props.host} workspace={workspace()} changes={found()} layout={layout()} wide={wide()} path={props.panel.path} open={props.open} />
+              <Review
+                workspace={workspace()}
+                changes={found()}
+                layout={layout()}
+                wide={wide()}
+                ignoreWhitespace={ignoreWhitespace()}
+                path={props.panel.path}
+                open={props.open}
+                onStats={stats.set}
+                // A turn's patch numbers an agent's edits one after another, not where they are in the file: its
+                // lines are quoted without numbers.
+                quote={target() && quoteControl(target, (side) => numbered(patchLines(found().patch, side), !props.panel.turn))}
+              />
             </If>
           )}
         </If>
@@ -212,14 +232,20 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
   );
 }
 
+/** `lines`, their numbers kept only when they are the file's. */
+const numbered = (lines: SideLine[], kept: boolean): SideLine[] => (kept ? lines : lines.map(({ path, text }) => ({ path, text })));
+
 function Review(props: {
-  host: Host;
   workspace: string;
   changes: Extract<Changes, { repo: true }>;
   layout: "unified" | "split";
   wide: boolean;
+  ignoreWhitespace: boolean;
   path?: string;
   open: PanelProps<ChangesData>["open"];
+  onStats: (stats: DiffStats) => void;
+  /** The control beside selected lines that quotes them into the composer; none where there is no composer. */
+  quote?: (range: DiffLineRange) => JSX.Element;
 }) {
   const diff = signal<DiffViewRef>();
   const selected = signal<string>();
@@ -288,7 +314,10 @@ function Review(props: {
           layout={props.layout}
           softWrap={props.layout === "unified" && display().wrapLines}
           fontSize={token("text-code")}
+          ignoreWhitespace={props.ignoreWhitespace}
           renderFileHeader={header}
+          renderAddAnnotation={props.quote}
+          onStatsChange={({ stats }) => props.onStats(stats)}
           class="flex-1"
         />
       </ResizablePanel>

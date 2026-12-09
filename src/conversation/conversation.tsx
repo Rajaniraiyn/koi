@@ -46,6 +46,7 @@ import { type ModelCatalog, modelCatalog } from "../composer/models";
 import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
 import { short } from "../ui/space";
+import { Contained } from "../ui/error-boundary";
 import * as icon from "../ui/icon";
 
 const permissionOf = (host: Host, id: string, session?: SessionInfo, native?: readonly NativeOption[]) =>
@@ -300,22 +301,24 @@ export function Conversation(props: { host: Host; id: string }) {
               return (
                 <ToolScope.Provider value={rowScope}>
                   <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
-                    <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
-                    <If when={wakeOf(turn().messages[0])}>{(wake) => <WakeDivider wake={wake()} />}</If>
-                    <TurnReply
-                      turn={turn()}
-                      live={busy() && last()}
-                      waiting={!!info()?.waiting}
-                      seconds={last() ? seconds() : 0}
-                      modelName={modelName()}
-                      onHide={() => position.reveal(index())}
-                      onApprove={approve}
-                      onLink={followIn}
-                    />
-                    <If when={!busy() && last() ? chat().error : undefined}>
-                      {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
-                    </If>
-                    <PendingSteers messages={turn().messages} live={busy() && last()} onInterrupt={interruptible() ? (steer) => props.host.interrupt(props.id, steer) : undefined} onError={sender.fail} />
+                    <Contained what="This turn">
+                      <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
+                      <If when={wakeOf(turn().messages[0])}>{(wake) => <WakeDivider wake={wake()} />}</If>
+                      <TurnReply
+                        turn={turn()}
+                        live={busy() && last()}
+                        waiting={!!info()?.waiting}
+                        seconds={last() ? seconds() : 0}
+                        modelName={modelName()}
+                        onHide={() => position.reveal(index())}
+                        onApprove={approve}
+                        onLink={followIn}
+                      />
+                      <If when={!busy() && last() ? chat().error : undefined}>
+                        {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
+                      </If>
+                      <PendingSteers messages={turn().messages} live={busy() && last()} onInterrupt={interruptible() ? (steer) => props.host.interrupt(props.id, steer) : undefined} onError={sender.fail} />
+                    </Contained>
                   </View>
                 </ToolScope.Provider>
               );

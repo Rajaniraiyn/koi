@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { patchFiles } from "../host/files";
 import type { AgentPart } from "../host/messages";
+import { patchLines, quoteOf } from "../conversation/file-changes";
 import { turnPatch } from "./changes";
 
 test("a turn's edits make one patch: each file once, failed calls left out", () => {
@@ -84,4 +85,15 @@ test("narrow, the file list above the diff is as tall as its rows; wide, it sits
   // Its border aside, the pane's whole width.
   await shown.waitUntil(() => shown.layout("id:wide >> label:Changed files")?.width === (shown.layout("id:wide")?.width ?? 0) - 2);
   expect(shown.shows("id:wide >> role:radio[Split]")).toBe(false);
+});
+
+test("lines selected in a patch quote with their file and their numbers there, split where the files change", () => {
+  const patch = "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -10,3 +10,4 @@ fn\n one\n-two\n+2\n three\n+four\n" +
+    "diff --git a/new.md b/new.md\nnew file mode 100644\n--- /dev/null\n+++ b/new.md\n@@ -0,0 +1,2 @@\n+hi\n+there\n";
+  const added = patchLines(patch, "new");
+  expect(added.map(({ path, number }) => `${path}:${number}`)).toEqual(["src/a.ts:10", "src/a.ts:11", "src/a.ts:12", "src/a.ts:13", "new.md:1", "new.md:2"]);
+  expect(patchLines(patch, "old").map(({ number, text }) => `${number} ${text}`)).toEqual(["10 one", "11 two", "12 three"]);
+  expect(quoteOf(added.slice(2, 5), "new")).toBe("`src/a.ts:12-13`\n```ts\nthree\nfour\n```\n\n`new.md:1`\n```md\nhi\n```");
+  // An excerpt has no numbers; a fence outgrows the backticks in the code.
+  expect(quoteOf([{ path: "b.md", text: "```x```" }], "old")).toBe("`b.md` (before the change)\n````md\n```x```\n````");
 });
