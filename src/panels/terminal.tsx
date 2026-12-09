@@ -285,7 +285,7 @@ export const terminalPanel = definePanel<TerminalData>({
   },
   tile: {
     hint: (where) => (where.host.connection ? `A shell on ${where.host.name}` : `A shell in ${nameOf(where.workspace)}`),
-    shortcut: "terminal",
+    shortcut: "koi::ToggleTerminal",
     panel: () => ({ kind: "terminal", id: newPanelId() }),
   },
 });

@@ -1,4 +1,4 @@
-import { keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { IconButton } from "../ui/button";
@@ -8,7 +8,7 @@ import { Input } from "../ui/input";
 import { controlHeight, iconSize } from "../ui/scale";
 import type { PanelKind, Tile, Where } from "./kind";
 import type { Panel } from "./kinds";
-import { keys } from "../lib/keys";
+import { labelOf } from "../lib/keys";
 import { focusRing, hover, press } from "../ui/states";
 import { Shortcut } from "../ui/shortcut";
 import { ownWidths } from "../ui/space";
@@ -59,7 +59,7 @@ export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (pan
   const rowAt = (section: number, index: number) => tiles().length + sections().slice(0, section).reduce((sum, each) => sum + each.rows.length, 0) + index;
   // Touch screens have no keys to show.
   // A keystroke means something only with a keyboard at hand: a phone's keyboard or a desktop's, not a finger's alone.
-  const shortcut = (tile: Tile<Panel>) => (tile.shortcut && hardwareKeyboard() ? keymap.label(keys[tile.shortcut]) : undefined);
+  const shortcut = (tile: Tile<Panel>) => (tile.shortcut && hardwareKeyboard() ? labelOf(tile.shortcut) : undefined);
 
   return (
     <Scroll accessibilityLabel="Launcher" class="flex-1 bg-background" contentClass="gap-5 p-4">

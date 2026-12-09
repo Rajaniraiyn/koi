@@ -2,7 +2,7 @@
 import "../app/theme";
 import { host, mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
-import { appKey } from "../lib/keys";
+import { onAction } from "../lib/keys";
 import { agentIds, permissionModesOf } from "../host";
 import { permissionModesIn } from "../harness/access";
 import type { NativeOption } from "../harness/settings";
@@ -155,7 +155,7 @@ function AdvertisedControls() {
 }
 
 const chords = signal(0);
-appKey("mod+k", () => chords.update((count) => count + 1));
+onAction("koi::Palette", () => chords.update((count) => count + 1));
 const notes = createRichEditor({});
 
 mount(() => (

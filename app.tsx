@@ -6,13 +6,15 @@
 // window is made). It opens where it was left.
 //
 // The menu bar is laid out from the commands' places (src/app/commands.ts,
-// which also binds their keystrokes): each menu's commands between the
-// system's own items, dimmed while they do not apply (no session shown, none
-// working, no dock), built again as that changes.
+// which also handles their actions), each with the key the keymap runs it
+// with (src/lib/keys.ts): each menu's commands between the system's own
+// items, dimmed while they do not apply (no session shown, none working, no
+// dock), built again as that changes.
 // Its presence outside the window (badge, tray, taskbar, hide on close, quitting while agents work): src/app/presence.ts.
 import { effect, mount } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
 import { applies, menuOf, type MenuName, run } from "./src/app/commands";
+import { keyOf } from "./src/lib/keys";
 import { App } from "./src/app/shell";
 import { hosts } from "./src/app/machines";
 import { closePressed, hidesOnClose, showPresence } from "./src/app/presence";
@@ -27,7 +29,7 @@ const separator: MenuItem = { type: "separator" };
 const items = (menu: MenuName): MenuItem[] =>
   menuOf(menu).flatMap((command) => [
     ...(command.menu?.separated ? [separator] : []),
-    { label: command.menu?.title, shortcut: command.shortcut, disabled: !applies(command), onSelect: () => void run(command) },
+    { label: command.menu?.title, shortcut: command.action && keyOf(command.action), disabled: !applies(command), onSelect: () => void run(command) },
   ]);
 
 /** macOS's menu bar. */

@@ -304,5 +304,5 @@ export const changesPanel = definePanel<ChangesData>({
   title: (panel) => (panel.turn ? "Turn changes" : "Changes"),
   data: z.object({ kind: z.literal("changes"), path: z.string().optional(), turn: z.string().optional() }),
   Content: ChangesPanel,
-  tile: { hint: () => "What git sees uncommitted, as a diff", shortcut: "changes", panel: () => ({ kind: "changes" }) },
+  tile: { hint: () => "What git sees uncommitted, as a diff", shortcut: "koi::ShowChanges", panel: () => ({ kind: "changes" }) },
 });

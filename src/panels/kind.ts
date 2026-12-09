@@ -5,7 +5,7 @@ import type { Host } from "../host";
 import type { Panel } from "./kinds";
 import type { Side } from "./layout";
 import type { z } from "zod";
-import { type keys } from "../lib/keys";
+import type { Action } from "../lib/keys";
 
 /** Where a panel shows: the workspace's machine, the workspace, and the session shown with it; none, the new session
  * (`draft`: which of the new sessions waiting, as its draft's key says). */
@@ -32,7 +32,7 @@ export type Tile<P> = {
   /** A line of what it shows. */
   hint: (where: Where) => string;
   /** The command whose keystroke opens it too, which the tile shows. */
-  shortcut?: keyof typeof keys;
+  shortcut?: Action;
   /** Whether it can open here (no plan before the agent made one, no browser in a terminal); by default it can. */
   offered?: (where: Where) => boolean;
   /** Asks for a line of text in place first (Browser's address), which `panel` gets. */

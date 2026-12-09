@@ -1,6 +1,6 @@
 // The main pane: the dock of the workspace open now, whose conversation is the session shown or
 // the draft of a new session; the welcome before there is any workspace.
-import { computed, keymap, signal, Text, untracked, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { HoverCard, Toolbar, ToolbarSeparator } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -26,7 +26,7 @@ import { hardwareKeyboard } from "../lib/input";
 import { Empty } from "../ui/empty";
 import { stacked } from "../ui/space";
 import { Draft } from "./draft";
-import { keys } from "../lib/keys";
+import { keyOf, labelOf } from "../lib/keys";
 import { pairingDialog, shown } from "./nav";
 import { pressSidebar, sidebarDocked } from "../ui/sidebar-layout";
 import { shareAnchor } from "./share";
@@ -38,8 +38,8 @@ function Leading() {
   return (
     <If when={!sidebarDocked()}>
       <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
-        <IconButton kind="bar" icon={icon.showSidebar} label="Show sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
-        <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keys.newSession} onPress={newSession} />
+        <IconButton kind="bar" icon={icon.showSidebar} label="Show sidebar" shortcut={keyOf("koi::ToggleSidebar")} onPress={pressSidebar} />
+        <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keyOf("koi::NewSession")} onPress={newSession} />
         <ToolbarSeparator class="h-(--icon-bar) w-px bg-line" />
       </Toolbar>
     </If>
@@ -177,13 +177,19 @@ function Bar() {
   );
 }
 
+/** With a keyboard at hand, how to reach everything else. */
+const paletteNote = () => {
+  const label = hardwareKeyboard() ? labelOf("koi::Palette") : undefined;
+  return label && `${label} searches sessions and runs commands`;
+};
+
 /** The welcome's pane: the band's row on the ground, the welcome an island under it. */
 function WelcomePane(props: { icon: string; title: string; detail: string; children: JSX.Element }) {
   return (
     <View class={`flex-1 ${islands() ? "" : "bg-background"}`}>
       <Bar />
       <View testID="island" desktop={{ windowDrag: false }} class={`flex-1 ${paneClass()}`} style={{ marginRight: gap(), marginBottom: gap() }}>
-        <Empty size="hero" {...props} note={hardwareKeyboard() ? `${keymap.label(keys.palette)} searches sessions and runs commands` : undefined} />
+        <Empty size="hero" {...props} note={paletteNote()} />
       </View>
     </View>
   );

@@ -1,5 +1,5 @@
-// The command palette (Mod+K): one field over every session, workspace and applicable command;
-// Mod+Shift+P opens it on the commands alone. Recently used commands come first.
+// The command palette (Mod+K): one field over every session, workspace and applicable command, each command with the
+// key the keymap runs it with; Mod+Shift+P opens it on the commands alone. Recently used commands come first.
 import { press } from "../ui/states";
 import { computed, Text, View } from "nsh";
 import { Command } from "nsh/base";
@@ -16,13 +16,14 @@ import { ago, fullTime } from "../ui/age";
 import { Tip } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { controlHeight, fieldHeight, iconSize } from "../ui/scale";
+import { keyOf } from "../lib/keys";
 import { cells } from "../lib/traits";
 import { allSessions, applies, type Command as AppCommand, registry, run } from "./commands";
 import { openSession } from "./nav";
 import { close, commandsPage, type Entry, open, page, query, show } from "./palette";
 import * as icon from "../ui/icon";
 
-const entryOf = (command: AppCommand): Entry => ({ ...command, detail: command.detail?.(), command: true, run: () => run(command) });
+const entryOf = (command: AppCommand): Entry => ({ ...command, detail: command.detail?.(), shortcut: command.action && keyOf(command.action), command: true, run: () => run(command) });
 /** The palette's groups of commands, in order. */
 const groups = ["Commands", "Current session", "Panels", "Machines"];
 const rank = (entry: Entry) => groups.indexOf(entry.group);

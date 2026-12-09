@@ -1,10 +1,11 @@
-// The app's commands: name, icon, keystroke, macOS menu place, applicability and action. The
-// palette, the menu bar (`app.tsx`) and Settings › Keyboard read them, and this module binds them.
+// The app's commands: name, icon, action, macOS menu place, applicability and run. The palette, the menu bar
+// (`app.tsx`) and Settings › Keyboard read them, with the keys the keymap (src/lib/keys.ts) resolves their actions to,
+// and this module handles their actions.
 //
-// A keystroke has one owner so it never runs twice: macOS's menu bar by default (the composer's
-// rich editor keeps keys from it, so `composerKey` binds over it) and the keymap elsewhere;
-// `binding: "keymap"` keeps it in the keymap everywhere; `binding: "component"` leaves it to a
-// component of its own. A command that does not apply is hidden, dimmed and inert.
+// A key has one owner so it never runs twice: macOS's menu bar by default (the composer's rich editor keeps keys from
+// it, so the keymap binds those over the composer alone) and the keymap elsewhere; `handler: "keymap"` keeps it in the
+// keymap everywhere; `handler: "component"` leaves the action to a component of its own. A command that does not
+// apply is hidden, dimmed and inert.
 import type { ViewRef } from "nsh";
 import { agents, busy, type Host, type SessionInfo } from "../host";
 import { permissionModesIn } from "../harness/access";
@@ -13,7 +14,7 @@ import { activeShares, conversationPlace, dockControls, moveConversation, moveTo
 import { stacked } from "../ui/space";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
-import { appKey, composerKey, keys } from "../lib/keys";
+import { type Action, keysOf, onAction } from "../lib/keys";
 import { toggleSteps } from "../conversation/disclosure";
 import { inPage, menuBar } from "../lib/traits";
 import { chooseHarness, chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
@@ -37,9 +38,10 @@ export type Command = {
   keywords?: string[];
   /** Muted words after the title, as it is now (the session's model). */
   detail?: () => string | undefined;
-  shortcut?: string;
-  /** Who binds `shortcut`: the menu bar on macOS and the keymap elsewhere, unless this says otherwise. */
-  binding?: "keymap" | "component";
+  /** The keymap's action that runs it: its key shows in the palette, the menu bar and Settings › Keyboard. */
+  action?: Action;
+  /** Who handles `action`: the menu bar on macOS and the keymap elsewhere, unless this says otherwise. */
+  handler?: "keymap" | "component";
   /** Its item in macOS's menu bar: the menu, its label in Title Case, a separator above it. */
   menu?: { in: MenuName; title: string; separated?: boolean };
   /** Not a row of the palette (the palette's own toggles). */
@@ -97,25 +99,25 @@ const docked = () => !!dockControls();
 const splits = () => docked() && !stacked();
 
 export const registry: Command[] = [
-  { id: "settings", title: "Settings", icon: icon.settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], shortcut: keys.settings, menu: { in: "Koi", title: "Settings…" }, run: () => openSettings() },
-  { id: "new-session", title: "New session", icon: icon.newChat, group: "Commands", keywords: ["create", "thread", "chat"], shortcut: keys.newSession, menu: { in: "File", title: "New Session" }, run: () => newSession() },
-  { id: "new-scratch", title: "New session without a workspace", icon: icon.scratch, group: "Commands", keywords: ["create", "scratch"], shortcut: keys.newScratch, menu: { in: "File", title: "New Session Without a Workspace" }, run: () => void startScratch() },
-  { id: "add-workspace", title: "Add a workspace…", icon: icon.addFolder, group: "Machines", keywords: ["folder", "project", "open"], shortcut: keys.addWorkspace, menu: { in: "File", title: "Add Workspace…", separated: true }, when: () => hosts().length > 0, run: () => addWorkspace() },
-  { id: "palette", title: "Command palette", icon: icon.search, group: "Commands", shortcut: keys.palette, binding: "keymap", hidden: true, menu: { in: "View", title: "Command Palette…" }, run: () => togglePalette() },
-  { id: "commands", title: "Commands", icon: icon.command, group: "Commands", shortcut: keys.commands, binding: "keymap", hidden: true, menu: { in: "View", title: "Commands…" }, run: () => showCommands() },
-  { id: "sidebar", title: "Toggle sidebar", icon: icon.sidebar, group: "Commands", keywords: ["hide", "show", "view"], shortcut: keys.sidebar, menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
-  { id: "previous", title: "Previous session", icon: icon.arrowUp, group: "Commands", keywords: ["up", "go"], shortcut: keys.previous, menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
-  { id: "next", title: "Next session", icon: icon.arrowDown, group: "Commands", keywords: ["down", "go"], shortcut: keys.next, menu: { in: "View", title: "Next Session" }, run: () => step(1) },
+  { id: "settings", title: "Settings", icon: icon.settings, group: "Commands", keywords: ["preferences", "options", "pair", "devices", "connect", "agents"], action: "koi::Settings", menu: { in: "Koi", title: "Settings…" }, run: () => openSettings() },
+  { id: "new-session", title: "New session", icon: icon.newChat, group: "Commands", keywords: ["create", "thread", "chat"], action: "koi::NewSession", menu: { in: "File", title: "New Session" }, run: () => newSession() },
+  { id: "new-scratch", title: "New session without a workspace", icon: icon.scratch, group: "Commands", keywords: ["create", "scratch"], action: "koi::NewScratch", menu: { in: "File", title: "New Session Without a Workspace" }, run: () => void startScratch() },
+  { id: "add-workspace", title: "Add a workspace…", icon: icon.addFolder, group: "Machines", keywords: ["folder", "project", "open"], action: "koi::AddWorkspace", menu: { in: "File", title: "Add Workspace…", separated: true }, when: () => hosts().length > 0, run: () => addWorkspace() },
+  { id: "palette", title: "Command palette", icon: icon.search, group: "Commands", action: "koi::Palette", handler: "keymap", hidden: true, menu: { in: "View", title: "Command Palette…" }, run: () => togglePalette() },
+  { id: "commands", title: "Commands", icon: icon.command, group: "Commands", action: "command::Toggle", handler: "keymap", hidden: true, menu: { in: "View", title: "Commands…" }, run: () => showCommands() },
+  { id: "sidebar", title: "Toggle sidebar", icon: icon.sidebar, group: "Commands", keywords: ["hide", "show", "view"], action: "koi::ToggleSidebar", menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
+  { id: "previous", title: "Previous session", icon: icon.arrowUp, group: "Commands", keywords: ["up", "go"], action: "koi::PreviousSession", menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
+  { id: "next", title: "Next session", icon: icon.arrowDown, group: "Commands", keywords: ["down", "go"], action: "koi::NextSession", menu: { in: "View", title: "Next Session" }, run: () => step(1) },
   // The keyboard's way to the side panels (VS Code's Mod+Alt+B); a pointer's are the rails' New tab, a tab dragged to
   // an edge and the palette. Empty, they open with the launcher; on a phone they are the panels' page.
-  { id: "panel", title: "Toggle side panels", icon: icon.panelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], shortcut: keys.panel, binding: "keymap", menu: { in: "View", title: "Toggle Side Panels", separated: true }, when: docked, run: () => toggleDock("right") },
-  { id: "split-right", title: "Split right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "side", "editor"], shortcut: keys.split, binding: "keymap", menu: { in: "View", title: "Split Right" }, when: splits, run: () => splitShown("right") },
+  { id: "panel", title: "Toggle side panels", icon: icon.panelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], action: "koi::ToggleSidePanels", handler: "keymap", menu: { in: "View", title: "Toggle Side Panels", separated: true }, when: docked, run: () => toggleDock("right") },
+  { id: "split-right", title: "Split right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "side", "editor"], action: "koi::SplitRight", handler: "keymap", menu: { in: "View", title: "Split Right" }, when: splits, run: () => splitShown("right") },
   { id: "split-down", title: "Split down", icon: icon.splitDown, group: "Panels", keywords: ["split", "group", "below", "editor"], menu: { in: "View", title: "Split Down" }, when: splits, run: () => splitShown("down") },
   { id: "move-right", title: "Move tab into a split on the right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("right") },
   { id: "move-down", title: "Move tab into a split below", icon: icon.splitDown, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("down") },
-  { id: "terminal", title: "Toggle terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], shortcut: keys.terminal, binding: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
-  { id: "bottom", title: "Toggle bottom panel", icon: icon.panelBottom, group: "Panels", keywords: ["dock", "hide", "show"], shortcut: keys.bottom, binding: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
-  { id: "changes", title: "Show changes", icon: icon.diff, group: "Panels", keywords: ["diff", "git", "review"], shortcut: keys.changes, binding: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },
+  { id: "terminal", title: "Toggle terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], action: "koi::ToggleTerminal", handler: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
+  { id: "bottom", title: "Toggle bottom panel", icon: icon.panelBottom, group: "Panels", keywords: ["dock", "hide", "show"], action: "koi::ToggleBottomPanel", handler: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
+  { id: "changes", title: "Show changes", icon: icon.diff, group: "Panels", keywords: ["diff", "git", "review"], action: "koi::ShowChanges", handler: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },
   { id: "files", title: "Show files", icon: icon.fileTree, group: "Panels", keywords: ["tree", "explorer", "browse"], menu: { in: "View", title: "Show Files" }, when: docked, run: () => openInShown({ kind: "files" }) },
   { id: "new-terminal", title: "New terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console"], when: docked, run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
   { id: "browser", title: "Open browser", icon: icon.web, group: "Panels", keywords: ["web", "preview", "page", "localhost"], when: docked, run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
@@ -126,19 +128,19 @@ export const registry: Command[] = [
     title: "Show or hide this turn's steps",
     icon: icon.plan,
     keywords: ["expand", "collapse", "tools", "work", "worked"],
-    shortcut: keys.steps,
+    action: "koi::ToggleSteps",
     menu: { in: "View", title: "Show or Hide Turn Steps" },
     when: (_, session) => session.hasMessages !== false,
     run: (host, session) => toggleSteps({ host, session: session.id }),
   }),
-  onSession({ id: "stop", title: "Stop the agent", icon: icon.stop, keywords: ["cancel", "interrupt"], shortcut: keys.stop, menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session.status), run: (host, session) => host.stop(session.id) }),
+  onSession({ id: "stop", title: "Stop the agent", icon: icon.stop, keywords: ["cancel", "interrupt"], action: "koi::Stop", menu: { in: "Session", title: "Stop" }, when: (_, session) => busy(session.status), run: (host, session) => host.stop(session.id) }),
   onSession({
     id: "model",
     title: "Change model…",
     icon: icon.model,
     keywords: ["llm"],
-    shortcut: keys.model,
-    binding: "component",
+    action: "koi::ChooseModel",
+    handler: "component",
     keepsOpen: true,
     menu: { in: "Session", title: "Model…", separated: true },
     detail: (_, session) => session.model ?? "Default",
@@ -205,12 +207,14 @@ export const applies = (command: Command) => command.when?.() ?? true;
 export const run = (command: Command, anchor?: ViewRef) => (applies(command) ? command.run(anchor) : undefined);
 /** The commands of `menu`, in order. */
 export const menuOf = (menu: MenuName) => registry.filter((command) => command.menu?.in === menu);
-/** The keystrokes Settings › Keyboard lists: each command's that has one. */
-export const shortcuts = () => registry.flatMap((command) => (command.shortcut ? [{ label: command.title, keys: [command.shortcut] }] : []));
+/** The keystrokes Settings › Keyboard lists: each command's that a key runs. */
+export const shortcuts = () =>
+  registry.flatMap(({ title, action }) => {
+    const keys = action ? keysOf(action) : [];
+    return keys.length ? [{ label: title, keys }] : [];
+  });
 
 for (const command of registry) {
-  const { shortcut, binding } = command;
-  if (!shortcut || binding === "component") continue;
-  const owner = menuBar && command.menu && binding !== "keymap" ? composerKey : appKey;
-  owner(shortcut, () => void run(command));
+  const { action, handler } = command;
+  if (action && handler !== "component") onAction(action, () => void run(command), { menu: menuBar && !!command.menu && handler !== "keymap" });
 }

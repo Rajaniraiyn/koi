@@ -4,12 +4,10 @@
 // the pointer without easing, as a scrub wants.
 import { signal, Text, View, type WheelEvent } from "nsh";
 import { Button, Tooltip } from "nsh/base";
-import { appKey } from "../lib/keys";
+import { onAction } from "../lib/keys";
 import { paced } from "../ui/motion";
 import { overlay } from "../ui/scale";
 import { hover } from "../ui/states";
-
-export const turnKeys = { previous: "mod+alt+up", next: "mod+alt+down" };
 
 /** Least room in points a tick keeps (natural is `h-3`, 12) before neighbors share one. */
 const leastRoom = 6;
@@ -62,8 +60,8 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
     if (from >= 0) return jump(from + by, false);
     jump(by > 0 ? 0 : last(), false);
   };
-  appKey(turnKeys.previous, () => step(-1), { when: "always" });
-  appKey(turnKeys.next, () => step(1), { when: "always" });
+  onAction("koi::PreviousMessage", () => step(-1));
+  onAction("koi::NextMessage", () => step(1));
 
   let carried = 0;
   const ticks = () => ticksOf(props.turns.length, height());

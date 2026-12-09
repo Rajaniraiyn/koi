@@ -1,9 +1,9 @@
-import { keymap, Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { Toolbar } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../app/machines";
-import { keys } from "../lib/keys";
+import { keyOf, labelOf } from "../lib/keys";
 import { openSettings, pairingDialog, search, settingsOpen } from "../app/nav";
 import { drawer, pressSidebar } from "../ui/sidebar-layout";
 import { glide } from "../ui/motion";
@@ -95,10 +95,10 @@ export function Sidebar(props: { children?: JSX.Element }) {
             {/* The field opens under the bar and the list glides down to make it room (the pointer's or the finger's change). */}
             <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => glide(() => searchOpen.set(true))} />
           </If>
-          <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keys.newSession} onPress={newSession} />
+          <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keyOf("koi::NewSession")} onPress={newSession} />
           {/* Docked beside the session it hides; the stacked layout's drawer closes by its swipe, Back, Escape or the page. */}
           <If when={!drawer()}>
-            <IconButton kind="bar" icon={icon.sidebar} label="Hide sidebar" shortcut={keys.sidebar} onPress={pressSidebar} />
+            <IconButton kind="bar" icon={icon.sidebar} label="Hide sidebar" shortcut={keyOf("koi::ToggleSidebar")} onPress={pressSidebar} />
           </If>
         </Toolbar>
       </TitleBar>
@@ -121,9 +121,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
           onPress={() => openSettings()}
           accessibilityLabel="Settings"
           trailing={
-            <If when={hardwareKeyboard()}>
-              <Shortcut label={keymap.label(keys.settings)} />
-            </If>
+            <If when={hardwareKeyboard() ? labelOf("koi::Settings") : undefined}>{(label) => <Shortcut label={label()} />}</If>
           }
         />
       </View>

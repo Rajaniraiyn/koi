@@ -2,8 +2,10 @@
 // the keyboard only when the user asks for a new prompt or keeps typing as a draft becomes its session.
 import type { InputRef } from "nsh";
 import { hardwareKeyboard } from "./input";
+import { onAction } from "./keys";
 
-/** What the composer registers: its text area, focused with the caret at the end. */
+/** What the composer registers: its text area, focused with the caret at the end. The newest composer shown is the one
+ * every request below focuses (Mod+L too: one handler for the app, never one per composer). */
 type Focusable = Pick<InputRef, "focus">;
 
 let composer: Focusable | undefined;
@@ -21,6 +23,8 @@ export function registerComposer(input: Focusable) {
     focused = false;
   };
 }
+
+onAction("koi::FocusComposer", () => composer?.focus());
 
 /** The composer shown says when it takes or loses the focus. */
 export function composerFocused(now: boolean) {

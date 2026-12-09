@@ -17,7 +17,7 @@ import { overlay, pill } from "../ui/scale";
 import { SheetHost } from "../ui/sheet";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
 import { coarse, hardwareKeyboard } from "../lib/input";
-import { browserChords, cells } from "../lib/traits";
+import { cells } from "../lib/traits";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { createDictation, DictationButton, StopDictation } from "./dictation";
 import { createField } from "./editor";
@@ -30,8 +30,6 @@ import type { ComposerSuggestions } from "./completions";
 import type { JSX } from "nsh/jsx-runtime";
 import * as icon from "../ui/icon";
 
-/** Browsers keep Mod+L for the address bar. */
-const focusKey = browserChords ? "alt+l" : "mod+l";
 /** Pill to card and back: one critically damped spring for the height; the corners stay as they are. */
 const grow = { type: "spring", stiffness: 520, damping: 2 * Math.sqrt(520), mass: 1 } as const;
 
@@ -180,7 +178,6 @@ export function Composer(props: {
     field.placeCaret("end");
   };
   cleanup(registerComposer({ focus: focusAtEnd }));
-  keymap.bind(focusKey, focusAtEnd, { when: "always" });
   let mounted = true;
   cleanup(() => { mounted = false; });
   let restoreAttachmentFocus = false;

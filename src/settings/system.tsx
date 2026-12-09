@@ -3,7 +3,9 @@ import { Icon } from "../ui/glyph";
 import { shortcuts } from "../app/commands";
 import { pairingDialog } from "../app/nav";
 import { QrCode, qrSizes } from "../app/qr-code";
-import { turnKeys } from "../conversation/turn-rail";
+import { keymapError, keymapFile, keymapFileToEdit, keysOf } from "../lib/keys";
+import { LocalFiles } from "../native/files";
+import { messageOf } from "../lib/errors";
 import { deviceName, inPage as web, hostsAgents as runsAgents } from "../lib/traits";
 import { compact } from "../ui/space";
 import { rowLarge } from "../ui/scale";
@@ -21,6 +23,7 @@ import { sendKey } from "../theme/preferences";
 import { askForget } from "../sidebar/actions";
 import { confirm } from "../ui/dialog";
 import { notify } from "../ui/toast";
+import type { JSX } from "nsh/jsx-runtime";
 import * as icon from "../ui/icon";
 
 export function Devices() {
@@ -161,9 +164,9 @@ const composerKeys = (swap: boolean): Shortcut[] => [
   { label: "New line", keys: [swap ? "enter" : "shift+enter"] },
   ...(swap ? [] : [{ label: "Send, whichever key Send with names", keys: ["mod+enter"] }]),
   { label: "Stop the running turn", keys: ["escape"] },
-  { label: "Focus the composer", keys: ["mod+l"] },
+  { label: "Focus the composer", keys: keysOf("koi::FocusComposer") },
   { label: "Previous and next prompt", keys: ["up", "down"] },
-  { label: "Previous and next message", keys: [turnKeys.previous, turnKeys.next] },
+  { label: "Previous and next message", keys: [...keysOf("koi::PreviousMessage"), ...keysOf("koi::NextMessage")] },
 ];
 
 const Keys = (props: { keys: string[] }) => (
@@ -178,9 +181,9 @@ const Keys = (props: { keys: string[] }) => (
   </View>
 );
 
-function ShortcutList(props: { title: string; list: Shortcut[] }) {
+function ShortcutList(props: { title: string; detail?: string; action?: JSX.Element; list: Shortcut[] }) {
   return (
-    <Section title={props.title}>
+    <Section title={props.title} detail={props.detail} action={props.action}>
       <Each of={props.list}>
         {(each) => (
           <Row dense label={each().label}>
@@ -192,10 +195,22 @@ function ShortcutList(props: { title: string; list: Shortcut[] }) {
   );
 }
 
+/** Opens the keymap file in the system's editor for it. */
+async function editKeymap(path: string) {
+  await keymapFileToEdit(path)
+    .then((file) => LocalFiles.open(file))
+    .catch((error) => notify(`Couldn't open keymap.json: ${messageOf(error)}`, { tone: "error" }));
+}
+
 export function Shortcuts() {
   return (
     <>
-      <ShortcutList title="App" list={shortcuts()} />
+      <ShortcutList
+        title="App"
+        detail={keymapFile && (keymapError() ? `keymap.json was not used: ${keymapError()}` : "keymap.json rebinds them the next time Koi opens.")}
+        action={<If when={keymapFile}>{(path) => <Button variant="ghost" label="Edit keymap…" onPress={() => void editKeymap(path())} />}</If>}
+        list={shortcuts()}
+      />
       <ShortcutList title="Composer" list={composerKeys(sendKey() === "mod+enter")} />
     </>
   );

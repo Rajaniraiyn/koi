@@ -74,8 +74,8 @@ test("Escape closes a list, and Return then sends; with nothing matching Return 
 
 test("Up at the start recalls the prompts sent before, Down walks back; Shift+Return breaks the line", async () => {
   const app = await openComposer();
-  // Mod+L focuses it with the caret at the end: of nothing, so at the start too.
-  await app.keyboard.press("mod+l");
+  // Focused with nothing in it, the caret is at the start (Mod+L focuses the newest composer, another one here).
+  await app.type("label:Mentions >> label:Prompt", "");
   await app.keyboard.press("up");
   await app.waitFor("text:Draft: second prompt");
   await app.keyboard.press("up");

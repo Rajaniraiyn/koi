@@ -7,7 +7,7 @@ import { agents, type Agent } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
 import { efforts, type Effort, type NativeChoice } from "../harness/settings";
 import { hardwareKeyboard } from "../lib/input";
-import { appKey } from "../lib/keys";
+import { keyOf, onAction } from "../lib/keys";
 import { MenuTrigger } from "../ui/menu";
 import { ChoiceSurface, PickerBody } from "../ui/picker";
 import { control, iconSize } from "../ui/scale";
@@ -110,7 +110,7 @@ export function ModelPicker(props: ModelPickerProps) {
     </If>
   );
   const height = () => (props.nativeEffort || levels() ? 400 : 320);
-  appKey("mod+shift+m", () => props.catalog && open.set(true), { when: "always" });
+  onAction("koi::ChooseModel", () => props.catalog && open.set(true));
   return (
     <If
       when={!!props.catalog}
@@ -138,7 +138,7 @@ export function ModelPicker(props: ModelPickerProps) {
               iconClass="text-foreground"
               label={chosen()?.label ?? props.model ?? "Model"}
               accessibilityLabel="Model"
-              tooltip={<Tip label={`Model: ${chosen()?.label ?? agents[props.agent].label}`} shortcut="mod+shift+m" />}
+              tooltip={<Tip label={`Model: ${chosen()?.label ?? agents[props.agent].label}`} shortcut={keyOf("koi::ChooseModel")} />}
               class={props.compact ? "max-w-44" : chipWidth}
               chevron
             />
