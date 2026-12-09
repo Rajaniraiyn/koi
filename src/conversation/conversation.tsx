@@ -35,11 +35,11 @@ import { QueueBar } from "./queue";
 import { StaleCache } from "./stale-cache";
 import { ToolScope, useChatLease } from "./scope";
 import { TodoCard } from "./todos";
-import { TurnRail } from "./turn-rail";
+import { type RailTurn, TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
 import { pageSize, transcript } from "./transcript";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
-import { WakeDivider, wakeLabel } from "./wake";
+import { turnLabel, WakeDivider } from "./wake";
 import { type SendIntent } from "../composer/send-controls";
 import type { RecallPrompt } from "../composer/recall";
 import { type ModelCatalog, modelCatalog } from "../composer/models";
@@ -138,9 +138,6 @@ export function Conversation(props: { host: Host; id: string }) {
   const started = computed(() => messages().length > 0);
   const turns = computed<Turn[]>((before) => turnsOf(window.messages(), before), { equals: sameTurns });
   const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
-  const heads = computed(() => turns().map(({ messages }) => messages[0]), { equals: sameMessages });
-  // A wake turn has no prompt: its rail tick says what woke the agent. Read live runs through the session index.
-  const prompts = computed(() => heads().map((message) => wakeLabel(message, { host: props.host, session: props.id })), { equals: sameStrings });
   // The prompt index covers what lies before the chat's own messages.
   const promptBefore = () => {
     const live = recentBefore();
@@ -184,7 +181,17 @@ export function Conversation(props: { host: Host; id: string }) {
   }, { equals: (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]) });
   // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
   const lastKey = computed(() => turns().at(-1)?.key);
-  const railTurns = computed(() => turnKeys().map((key, index) => ({ key, text: prompts()[index] })), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick.key === b[index].key && tick.text === b[index].text) });
+  // The rail's turns, one per head message: a streamed word changes none, and a turn's words (a wake turn's, what woke
+  // the agent) are read only while its tick shows, so a chunk costs the rail nothing however long the session.
+  const railTurnOf = new WeakMap<AgentMessage, RailTurn>();
+  const railTurn = ({ key, messages: [head] }: Turn) => {
+    const known = railTurnOf.get(head);
+    if (known) return known;
+    const made = { key, text: turnLabel(head, { host: props.host, session: props.id }) };
+    railTurnOf.set(head, made);
+    return made;
+  };
+  const railTurns = computed(() => turns().map(railTurn), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick === b[index]) });
 
   const agent = (): Agent => info()?.agent ?? defaultAgent;
   const catalog = modelCatalog(() => props.host, agent);

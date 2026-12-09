@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { pageSize } from "./transcript";
 
 type App = Awaited<ReturnType<typeof open>>;
 type Probe = { reads: number; distinct: number; ms: { stream: number[]; edit: number[]; append: number[]; type: number[] }; fetched: number[] };
@@ -84,7 +85,7 @@ for (const platform of ["macos", "android"] as const) {
   }, 180_000);
 }
 
-test("far up, Scroll to end goes back without a read, and back up the pages read are still held: only the next is read", async () => {
+test("far up, Scroll to end goes back without a read, and back up the pages read are still held: only those before them are read", async () => {
   const app = await paged("macos");
   await app.waitFor("label:Prompt", { timeout: 60_000 });
   await app.waitFor(prompts);
@@ -97,9 +98,11 @@ test("far up, Scroll to end goes back without a read, and back up the pages read
   await app.press("role:button[Scroll to end]");
   await app.waitFor("role:button[Scroll to end]", { state: "gone" });
   expect(await fetched(app)).toEqual([]);
-  // The way back up passes the pages already held; the top asks for the one before them alone.
+  // The way back up passes the pages already held; the top asks for the one before them, and on. The drag goes on from
+  // where the list is for twice the way it started from the end (nsh's `scroll`), so it pulls each page it brings in
+  // down past the top again: how many it reads is the drag's, which of them is the transcript's. None is read twice.
   await toTop(app, 1);
   const again = await fetched(app);
-  expect(again.length).toBe(1);
-  expect(first).not.toContain(again[0]);
+  expect(again.length).toBeGreaterThan(0);
+  expect(again).toEqual(again.map((_, index) => Math.min(...first) - (index + 1) * pageSize));
 }, 300_000);

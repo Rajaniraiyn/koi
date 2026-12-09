@@ -50,16 +50,20 @@ function liveWakeRuns(wake: Wake, ctx: WakeCtx): WakeRunLike[] {
   });
 }
 
-/** The marker as a line of the turn's rail and the row's label. Reads live runs through run index. */
-export function wakeLabel(message: AgentMessage, ctx?: WakeCtx) {
-  const wake = wakeOf(message);
-  if (!wake) return textOf(message);
+/** The marker as a line of the turn's rail and the row's label. Reads live runs through the session's run index. */
+function wakeLabel(wake: Wake, ctx: WakeCtx) {
   if (wake.cause === "compaction") return "Conversation compacted";
   if (wake.cause === "agent" || wake.runs.length === 0) return wakeRailLabel({ cause: wake.cause, runs: [] });
-  const runs = ctx
-    ? liveWakeRuns(wake, ctx)
-    : wake.runs.map((run) => ({ name: clipName(run.name) ?? run.name, status: statusFromMark(run.status) }));
-  return wakeRailLabel({ cause: wake.cause, runs });
+  return wakeRailLabel({ cause: wake.cause, runs: liveWakeRuns(wake, ctx) });
+}
+
+/**
+ * What the rail says for the turn `head` starts, read only while its tick shows: the prompt's words, or what woke the
+ * agent, whose runs are read live. The head's marker is read once here, so a streamed word reads no head.
+ */
+export function turnLabel(head: AgentMessage, ctx: WakeCtx): () => string {
+  const wake = wakeOf(head);
+  return wake ? () => wakeLabel(wake, ctx) : () => textOf(head);
 }
 
 export function WakeDivider(props: { wake: Wake }) {

@@ -2,7 +2,7 @@
 // current turn's is longest. Hover previews the prompt, press or wheel jumps, Mod+Alt+Up/Down step from anywhere.
 // Motion: a press glides to a near turn; steps by key or wheel land at once (a scrub plays nothing), and the ticks follow
 // the pointer without easing, as a scrub wants.
-import { signal, Text, View, type WheelEvent } from "nsh";
+import { computed, signal, Text, View, type WheelEvent } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { onAction } from "../lib/keys";
 import { paced } from "../ui/motion";
@@ -41,8 +41,11 @@ export function wheelStep(event: Pick<WheelEvent, "delta" | "deltaMode">, carrie
  * hovered one, its neighbours, the rest. */
 const tickLook = ["w-4 bg-foreground", "w-4 bg-muted-foreground", "w-3 bg-faint", "w-2 bg-faint"];
 
+/** A turn as the rail shows it: its words are read only while a tick shows them, and kept current by the reader. */
+export type RailTurn = { key: string; text: () => string };
+
 /** `onJump`'s `glide`: a press may glide there; a step by key or wheel lands at once. */
-export function TurnRail(props: { turns: { key: string; text: string }[]; current: number; onJump: (index: number, glide: boolean) => void }) {
+export function TurnRail(props: { turns: readonly RailTurn[]; current: number; onJump: (index: number, glide: boolean) => void }) {
   const height = signal(0);
   const hovered = signal<number>();
   // The last jump target; until the conversation reports a new current turn, steps continue from it so quick steps do not repeat.
@@ -84,7 +87,9 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
           {/* By place: a new turn moves every shared tick's range, and the ticks follow it in place instead of being remade. */}
           <Each of={ticks()} key="index">
             {(tick, index) => {
-              const turn = () => props.turns[turnOf(tick())];
+              // A tick reads only its own turn's words: a change of another turn, or a new one, redraws no other tick.
+              const turn = computed(() => props.turns[turnOf(tick())]);
+              const preview = computed(() => previewOf(turn()?.text() ?? ""));
               const current = () => index() === currentTick();
               // Distance from the hovered tick; neighbors lengthen like a fisheye.
               const near = () => {
@@ -94,13 +99,13 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
               const more = () => tick().last - tick().first;
               return (
                 <Button
-                  accessibilityLabel={`Jump to prompt ${turnOf(tick()) + 1}: ${previewOf(turn()?.text ?? "")}`}
+                  accessibilityLabel={`Jump to prompt ${turnOf(tick()) + 1}: ${preview()}`}
                   accessibilityState={{ selected: current() }}
                   onPress={() => jump(turnOf(tick()), true)}
                   onMouseEnter={() => hovered.set(index())}
                   tooltip={
                     <Tooltip placement="right" delay={150} offset={overlay.clear} class="max-w-72 gap-1 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2.5 py-1.5 shadow-sm">
-                      <Text class="line-clamp-4 text-xs text-popover-foreground">{previewOf(turn()?.text ?? "")}</Text>
+                      <Text class="line-clamp-4 text-xs text-popover-foreground">{preview()}</Text>
                       <If when={more()}>
                         <Text class="text-xs text-faint">{`and ${more()} more ${more() === 1 ? "prompt" : "prompts"}`}</Text>
                       </If>

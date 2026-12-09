@@ -48,6 +48,19 @@ test("prepending a page merges a split turn and preserves unchanged later turns"
   expect(turnsOf([prompt, final], after)[0]).toBe(after[1]);
 });
 
+test("an edit in an old turn makes that turn again and keeps every other, reading only its messages", () => {
+  const messages = Array.from({ length: 12 }, (_, index) => message(`m${index}`, index % 3 === 0 ? "user" : "assistant"));
+  const read = new Set<string>();
+  const counted = messages.map((each) => ({ ...each, get parts() { read.add(each.id); return each.parts; } }) as AgentMessage);
+  const before = turnsOf(counted);
+  read.clear();
+  const edited = { ...messages[4], parts: [{ type: "text", text: "changed" }] } as AgentMessage;
+  const after = turnsOf(counted.with(4, edited), before);
+  expect(after.map((turn, index) => turn === before[index])).toEqual([true, false, true, true]);
+  expect(after[1].messages[1]).toBe(edited);
+  expect([...read]).toEqual(["m5"]);
+});
+
 test("a replayed message wrapper rebuilds its turn and preserves later turns", () => {
   const prompt = message("a", "user");
   const reply = message("b", "assistant", { type: "text", text: "Hello" });
