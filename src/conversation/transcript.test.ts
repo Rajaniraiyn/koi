@@ -8,7 +8,7 @@ const store = syntheticSession(1200);
 const total = store.length;
 
 /** A session whose last `live` messages are the chat's and whose older ones come by pages, counting what it reads. */
-function fixture(options: { live?: number; keep?: number; fail?: () => boolean; online?: () => boolean } = {}) {
+function fixture(options: { live?: number; fail?: () => boolean; online?: () => boolean } = {}) {
   const first = Math.max(0, total - (options.live ?? pageSize));
   const live = signal<readonly AgentMessage[]>(store.slice(first));
   const base = signal<number | undefined>(first > 0 ? first : undefined);
@@ -33,7 +33,7 @@ function fixture(options: { live?: number; keep?: number; fail?: () => boolean; 
       return { messages, before: start > 0 ? start : undefined };
     },
   };
-  const window = transcript(source, { keep: options.keep });
+  const window = transcript(source);
   return {
     window, live, base, key, fetched,
     hold: (on: boolean) => { hold = on; if (!on) waiting.splice(0).forEach((resolve) => resolve()); },
@@ -41,18 +41,14 @@ function fixture(options: { live?: number; keep?: number; fail?: () => boolean; 
 }
 const ids = (messages: readonly AgentMessage[]) => messages.map(({ id }) => id);
 
-test("a chat longer than the window opens on its last turns only", () => {
-  const { window } = fixture({ live: total, keep: 288 });
-  expect(window.messages().length).toBeLessThanOrEqual(288 + 2);
-  expect(window.messages().at(-1)).toBe(store.at(-1));
+test("a chat opens on all its own messages, with the store's earlier ones still to read", () => {
+  const { window, live } = fixture({ live: 400 });
+  expect(window.messages()).toBe(live());
   expect(window.earlier()).toBe(true);
-  expect(window.newer()).toBe(false);
-  // It begins where a turn does.
-  expect(window.messages()[0].role === "user" || window.messages()[0].parts[0].type === "data-wake").toBe(true);
 });
 
-test("going up inside the chat takes a page at once; before it, reads the store's page before the window", async () => {
-  const { window, fetched } = fixture({ live: 96, keep: 288 });
+test("going up reads the store's page before what is held, and joins it on", async () => {
+  const { window, fetched } = fixture({ live: 96 });
   expect(window.messages().length).toBe(96);
   await window.up();
   expect(fetched).toEqual([total - 96]);
@@ -60,7 +56,7 @@ test("going up inside the chat takes a page at once; before it, reads the store'
   expect(ids(window.messages())).toEqual(ids(store.slice(total - 96 - pageSize)));
   await window.up();
   expect(fetched).toEqual([total - 96, total - 96 - pageSize]);
-  expect(window.start()).toBe(total - 96 - 2 * pageSize);
+  expect(ids(window.messages())).toEqual(ids(store.slice(total - 96 - 2 * pageSize)));
 });
 
 test("a read that is already under way is not asked again", async () => {
@@ -68,61 +64,24 @@ test("a read that is already under way is not asked again", async () => {
   hold(true);
   const first = window.up();
   void window.up();
-  expect(window.loading()).toBe("older");
+  expect(window.loading()).toBe(true);
   hold(false);
   await first;
   expect(fetched.length).toBe(1);
-  expect(window.loading()).toBe(undefined);
+  expect(window.loading()).toBe(false);
 });
 
-test("reading up through the store keeps the window within its bound: the end nearest the live chat is let go", async () => {
-  const { window, live, fetched } = fixture({ keep: 192 });
-  for (let page = 0; page < 12; page++) {
-    await window.up();
-    // The reader is at the top of what shows.
-    window.settle(0);
-  }
-  expect(fetched.length).toBe(12);
-  expect(window.messages().length).toBeLessThanOrEqual(192 + pageSize);
-  // The window lost its end: the chat's end is elsewhere, and the stream is not drawn.
-  expect(window.newer()).toBe(true);
-  const before = window.messages();
+test("reading up to the store's start holds every page, with no gap or repeat, and the stream is still drawn", async () => {
+  const { window, live, fetched } = fixture();
+  for (let page = 0; window.earlier() && page < 100; page++) await window.up();
+  expect(window.earlier()).toBe(false);
+  expect(fetched.length).toBe(Math.ceil((total - pageSize) / pageSize));
+  expect(ids(window.messages())).toEqual(ids(store));
   live.set([...live(), { id: "later", role: "assistant", parts: [{ type: "text", text: "Streaming" }] }]);
-  expect(window.messages()).toBe(before);
-});
-
-test("going down re-reads what was let go, and reaches the chat's end again", async () => {
-  const { window, live, fetched } = fixture({ keep: 192 });
-  for (let page = 0; page < 12; page++) {
-    await window.up();
-    window.settle(0);
-  }
-  const reads = fetched.length;
-  expect(window.newer()).toBe(true);
-  for (let step = 0; step < 40 && window.newer(); step++) {
-    await window.down();
-    window.settle(window.messages().length - 1);
-  }
-  expect(window.newer()).toBe(false);
-  expect(fetched.length).toBeGreaterThan(reads);
-  expect(window.messages().at(-1)).toBe(live().at(-1));
-  expect(window.messages().length).toBeLessThanOrEqual(192 + pageSize);
-  // What it shows is the store's own messages, in order, with no gap or repeat.
-  const shown = ids(window.messages());
-  expect(shown).toEqual(ids(store.slice(total - shown.length)));
-});
-
-test("latest lets go of every page and puts the window back on the chat's end", async () => {
-  const { window, live } = fixture({ keep: 192 });
-  for (let page = 0; page < 12; page++) {
-    await window.up();
-    window.settle(0);
-  }
-  expect(window.held().length).toBeGreaterThan(0);
-  window.latest();
-  expect(window.held().length).toBe(0);
-  expect(window.newer()).toBe(false);
-  expect(window.messages()).toBe(live());
+  expect(window.messages().at(-1)?.id).toBe("later");
+  // Nothing is left to read.
+  await window.up();
+  expect(fetched.length).toBe(Math.ceil((total - pageSize) / pageSize));
 });
 
 test("a read that returns after the session changed is dropped", async () => {
@@ -133,7 +92,7 @@ test("a read that returns after the session changed is dropped", async () => {
   hold(false);
   await read;
   expect(window.held().length).toBe(0);
-  expect(window.loading()).toBe(undefined);
+  expect(window.loading()).toBe(false);
 });
 
 test("a failed read says why, keeps the window, and a retry reads it again", async () => {
@@ -162,33 +121,24 @@ test("offline, a read is not made; it is made once the machine is back", async (
   expect(window.error()).toBe(undefined);
 });
 
-test("a message in a page that is not held is read into the window", async () => {
-  const { window, fetched } = fixture({ keep: 192 });
-  const target = 100;
-  const found = await window.reveal(target);
-  expect(found?.id).toBe(store[target].id);
-  expect(fetched.length).toBe(1);
-  expect(window.messages().length).toBeLessThanOrEqual(pageSize);
-  expect(window.newer()).toBe(true);
-  // A message in the window is found where it is.
-  expect((await window.reveal(target))?.id).toBe(store[target].id);
-  expect(fetched.length).toBe(1);
-  // And the reader can go on down to the chat.
-  for (let step = 0; step < 60 && window.newer(); step++) await window.down();
-  expect(window.newer()).toBe(false);
-});
-
-test("a chat whose window slides forward keeps the messages that slid out", () => {
-  const { window, live, base } = fixture({ live: 96, keep: 288 });
+test("a chat that slides forward keeps the messages that slid out, and a read under way still joins on", async () => {
+  const { window, live, base, hold, fetched } = fixture({ live: 96 });
+  hold(true);
+  const read = window.up();
   const slid = live().slice(0, 10);
   live.set(live().slice(10));
   base.set(total - 96 + 10);
   const shown = window.messages();
   expect(shown.slice(0, 10)).toEqual(slid);
   expect(shown.length).toBe(96);
+  hold(false);
+  await read;
+  expect(fetched).toEqual([total - 96]);
+  expect(ids(window.messages())).toEqual(ids(store.slice(total - 96 - pageSize)));
+  expect(window.loading()).toBe(false);
 });
 
-test("another chat starts the window over", async () => {
+test("another chat starts over", async () => {
   const { window, live, key } = fixture({ live: 96 });
   await window.up();
   expect(window.held().length).toBe(pageSize);

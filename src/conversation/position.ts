@@ -1,6 +1,7 @@
 // Scroll state of a conversation. A roomy window reopens a session where it was left; a stacked one opens at the end.
-// `reading` is the first row on screen, or the last turn at the end.
-import { effect, type ListRef, reduceMotion, signal, untracked } from "nsh";
+// `reading` is the first row on screen, or the last turn at the end: the list reports which rows show as that changes
+// (`onViewable`), and the place a roomy window reopens at is measured once a scroll comes to rest.
+import { cleanup, effect, type ListRef, reduceMotion, signal, untracked, type ViewToken } from "nsh";
 import { hover } from "../lib/input";
 import { stacked } from "../ui/space";
 
@@ -13,6 +14,8 @@ const nearTurns = 3;
 
 type Place = { row: string; offset: number } | "end";
 const places = new Map<string, Place>();
+/** Ms a scroll rests before the place it left is measured, to reopen at. */
+const rest = 150;
 /** A stacked window opens a session at its end; a roomy one where it was left. */
 const keepsPlace = () => !stacked();
 /** The turn rail's ticks are too small for a finger: where a pointer hovers only. */
@@ -21,8 +24,6 @@ export const railed = hover;
 export function conversationPosition(options: {
   key: string;
   turns: () => readonly string[];
-  /** Brings the list's data back to the conversation's end, where the stream is, when a window on it stopped short. */
-  latest?: () => void;
 }) {
   let list: ListRef | undefined;
   const away = signal(false);
@@ -39,7 +40,6 @@ export function conversationPosition(options: {
   // Where the last scroll left the list: how far its end is, in screens.
   let screensFromEnd = 0;
   const toEnd = () => {
-    options.latest?.();
     list?.scrollToEnd({ animated: animated() && screensFromEnd <= nearScreens });
   };
   /**
@@ -54,19 +54,23 @@ export function conversationPosition(options: {
     awaited = undefined;
     untracked(toEnd);
   });
+  /** The first row on screen, as the list last reported it. */
+  let first = untracked(reading);
+  const settleReading = () => reading.set(following() ? untracked(options.turns).length - 1 : first);
+  // The place a roomy window reopens at: measured once a scroll rests, the latest scroll's only.
+  let resting: ReturnType<typeof setTimeout> | undefined;
   let measuring = 0;
-  const measure = (atEnd: boolean) => {
-    const keeps = keepsPlace();
-    if (!keeps && !railed()) return;
+  cleanup(() => clearTimeout(resting));
+  const keepPlace = (atEnd: boolean) => {
+    clearTimeout(resting);
+    if (!keepsPlace()) return;
     const asked = ++measuring;
-    if (atEnd && keeps) places.set(options.key, "end");
-    void list?.measureScrollPosition().then((position) => {
+    if (atEnd) return places.set(options.key, "end");
+    resting = setTimeout(() => void list?.measureScrollPosition().then((position) => {
       if (!position || asked !== measuring) return;
-      const turns = untracked(options.turns);
-      const row = turns[position.index];
-      reading.set(atEnd ? turns.length - 1 : position.index);
-      if (keeps && !atEnd && row !== undefined) places.set(options.key, { row, offset: position.offset });
-    });
+      const row = untracked(options.turns)[position.index];
+      if (row !== undefined) places.set(options.key, { row, offset: position.offset });
+    }), rest);
   };
   return {
     away,
@@ -83,7 +87,14 @@ export function conversationPosition(options: {
       screensFromEnd = size.height > 0 ? fromEnd / size.height : 0;
       away.set(fromEnd > size.height);
       following.set(fromEnd <= follow);
-      measure(fromEnd <= follow);
+      settleReading();
+      keepPlace(fromEnd <= follow);
+    },
+    /** The list's `onViewableItemsChange`: the first row that shows is the one being read. */
+    onViewable({ viewableItems }: { viewableItems: ViewToken<unknown>[] }) {
+      if (!viewableItems.length) return;
+      first = Math.min(...viewableItems.map((token) => token.index));
+      settleReading();
     },
     toEnd,
     /** Goes to the end, and to the new turn once it is in; `sent` is whether the prompt went, else none is awaited. */

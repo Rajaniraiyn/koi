@@ -1,10 +1,10 @@
 // A very long session over a fake host (never a real agent): `syntheticSession`'s messages, kept as a store the host pages
 // through as the real one does (the last `live` messages are the chat's, older ones come by `history(session, before)`).
-// Storage: `session` is "total,live,delay,keep": messages in the store, messages the chat holds (0: all of them), ms a
-// page read takes, and the most messages the window holds. Buttons drive the actions a budget or a windowing test measures; "Report" stores `probe`:
+// Storage: `session` is "total,live,delay": messages in the store, messages the chat holds (0: all of them), and ms a
+// page read takes. Buttons drive the actions a budget or a windowing test measures; "Report" stores `probe`:
 // `reads` (reads of any message's parts since "Reset", the projections' work), `distinct` (messages read), `ms` (the
 // last stream chunk's and old-call edit's own time), `fetched` (the cursors read, in order), `held` (messages held by
-// the host's pages this view has been given: what a view must let go).
+// the host's pages this view has been given).
 import { mount, signal, Storage, Text, View } from "nsh";
 import { Button } from "../ui/button";
 import type { Host } from "../host";
@@ -14,7 +14,7 @@ import { previewHost } from "../preview";
 import { Conversation } from "./conversation";
 import { syntheticSession, turnMessages } from "./synthetic";
 
-const [total = 3000, liveCount = 0, delay = 0, keep] = ((await Storage.getItem("session")) ?? "").split(",").filter(Boolean).map(Number);
+const [total = 3000, liveCount = 0, delay = 0] = ((await Storage.getItem("session")) ?? "").split(",").filter(Boolean).map(Number);
 const pageSize = 48;
 const store = syntheticSession(total);
 const first = liveCount > 0 ? Math.max(0, store.length - liveCount) : 0;
@@ -122,6 +122,6 @@ mount(() => (
       <Button label="Go online" onPress={() => offline.set(false)} />
       <Text>{`Offline ${offline()}`}</Text>
     </View>
-    <If when={session()}>{(id) => <Conversation host={host} id={id()} keep={keep} />}</If>
+    <If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If>
   </View>
 ));

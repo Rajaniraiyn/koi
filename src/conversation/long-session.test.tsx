@@ -55,9 +55,9 @@ test("measure: a long session's keystroke, stream chunk and old-call edit", asyn
 }, 600_000);
 
 const prompts = "text:/^(Question|Run the checks, round|Review part|Split part|Ask me about|Look at this screenshot) \\d+/";
-const paged = (platform: "macos" | "android", keep = "") => open("./long-session.preview.tsx", platform === "macos"
-  ? { platform, width: 1100, height: 900, reducedMotion: true, storage: { session: `3000,48,0,${keep}` } }
-  : { platform, width: 400, height: 800, reducedMotion: true, storage: { session: `3000,48,0,${keep}` } });
+const paged = (platform: "macos" | "android") => open("./long-session.preview.tsx", platform === "macos"
+  ? { platform, width: 1100, height: 900, reducedMotion: true, storage: { session: "3000,48,0" } }
+  : { platform, width: 400, height: 800, reducedMotion: true, storage: { session: "3000,48,0" } });
 
 const fetched = async (app: App) => (await probe(app)).fetched;
 
@@ -84,20 +84,22 @@ for (const platform of ["macos", "android"] as const) {
   }, 180_000);
 }
 
-test("far up the end is let go, Scroll to end brings it back, and the pages are read again on the way up", async () => {
-  const app = await paged("macos", "96");
+test("far up, Scroll to end goes back without a read, and back up the pages read are still held: only the next is read", async () => {
+  const app = await paged("macos");
   await app.waitFor("label:Prompt", { timeout: 60_000 });
   await app.waitFor(prompts);
   expect(app.shows("role:button[Scroll to end]")).toBe(false);
   await toTop(app, 4);
   const first = await fetched(app);
   expect(first.length).toBe(4);
-  // The window kept to its bound, so it no longer reaches the chat's end.
   await app.waitFor("role:button[Scroll to end]");
+  await app.press("role:button[Reset]");
   await app.press("role:button[Scroll to end]");
   await app.waitFor("role:button[Scroll to end]", { state: "gone" });
-  await app.press("role:button[Reset]");
-  await toTop(app, 2);
-  // The pages nearest the end were let go, not kept: the first of them is read again.
-  expect(await fetched(app)).toEqual(first.slice(0, 2));
+  expect(await fetched(app)).toEqual([]);
+  // The way back up passes the pages already held; the top asks for the one before them alone.
+  await toTop(app, 1);
+  const again = await fetched(app);
+  expect(again.length).toBe(1);
+  expect(first).not.toContain(again[0]);
 }, 300_000);

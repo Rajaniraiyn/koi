@@ -71,25 +71,19 @@ const sameMessages = (a: readonly AgentMessage[], b: readonly AgentMessage[]) =>
 type HistoryScope = { host: Host; id: string; before: number };
 
 /**
- * Where the window's older (`way` "older", above the first turn) or newer end has more: a quiet line while a read runs, and,
- * where one failed or the machine is out of reach, the one button that stands in for the reader's own scrolling.
- * It keeps its height while there is more, so it coming and going never moves the turns.
+ * Above the first turn, while the store has earlier messages: a quiet line while a read runs, and, where one failed or
+ * the machine is out of reach, the one button that stands in for the reader's own scrolling. It keeps its height while
+ * there is more, so it coming and going never moves the turns.
  */
-function Reading(props: { way: "older" | "newer"; window: ReturnType<typeof transcript> }) {
-  const more = () => (props.way === "older" ? props.window.earlier() : props.window.newer());
-  const failed = () => {
-    const error = props.window.error();
-    return error?.direction === props.way ? error : undefined;
-  };
-  const running = () => props.window.loading() === props.way;
+function Earlier(props: { window: ReturnType<typeof transcript> }) {
   return (
-    <If when={more()}>
+    <If when={props.window.earlier()}>
       <View class="h-10 items-center justify-center">
-        <If when={failed()} else={<If when={running()}><Text class="text-xs text-muted-foreground">{`Loading ${props.way} messages…`}</Text></If>}>
+        <If when={props.window.error()} else={<If when={props.window.loading()}><Text class="text-xs text-muted-foreground">Loading older messages…</Text></If>}>
           {(error) => (
             <View class="items-center">
               <Button
-                accessibilityLabel={`Retry loading ${props.way === "older" ? "earlier" : "newer"} messages`}
+                accessibilityLabel="Retry loading earlier messages"
                 onPress={() => void props.window.retry()}
                 class={`${small} items-center justify-center rounded-full px-3 ${hover("hover:bg-accent")} ${focusRing}`}
               >
@@ -104,8 +98,7 @@ function Reading(props: { way: "older" | "newer"; window: ReturnType<typeof tran
   );
 }
 
-/** `keep`: the most messages the window holds once settled (default six pages). */
-export function Conversation(props: { host: Host; id: string; keep?: number }) {
+export function Conversation(props: { host: Host; id: string }) {
   useChatLease(() => props.host, () => props.id);
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
@@ -113,8 +106,8 @@ export function Conversation(props: { host: Host; id: string; keep?: number }) {
   const recentBefore = () => props.host.historyBefore?.(props.id);
   let disposed = false;
   cleanup(() => { disposed = true; });
-  // The messages the conversation holds and draws: a window on the chat and the store's pages, never all of a long
-  // session (`transcript.ts`). It reads older pages as the reader nears the top and lets go of those far from them.
+  // The messages the conversation draws: the chat's, and the store's pages before them, read as the reader nears the top
+  // (`transcript.ts`).
   const window = transcript({
     live: messages,
     base: recentBefore,
@@ -125,7 +118,7 @@ export function Conversation(props: { host: Host; id: string; keep?: number }) {
       return read && ((before) => read(id, before));
     },
     online: () => props.host.connection?.() !== "offline",
-  }, { keep: props.keep });
+  });
   // A paired host's recent window can move forward when a turn starts, or the session changes: its prompt index starts over.
   effect(() => {
     void [props.host, props.id, recentBefore()];
@@ -210,7 +203,7 @@ export function Conversation(props: { host: Host; id: string; keep?: number }) {
     void selectRun(props.host, props.id, next, model).catch((error) => sender.fail(messageOf(error))).finally(() => { selecting = false; });
   };
 
-  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys, latest: window.latest });
+  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys });
   const seconds = turnClock(messages, busy);
   const floating = () => started() && floats;
   const dock = signal(0);
@@ -284,13 +277,11 @@ export function Conversation(props: { host: Host; id: string; keep?: number }) {
             maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() }}
             estimatedItemSize={240}
             onScroll={position.onScroll}
+            onViewableItemsChange={position.onViewable}
             onRefresh={window.earlier() ? () => void window.up() : undefined}
             onLoadMoreAtStart={() => void window.up()}
             loadMoreAtStartThreshold={2}
-            onLoadMore={() => void window.down()}
-            loadMoreThreshold={1.5}
-            header={() => <Reading way="older" window={window} />}
-            footer={() => <Reading way="newer" window={window} />}
+            header={() => <Earlier window={window} />}
             scrollEventThrottle={50}
             keyboardDismissMode={conventions.keyboardDismiss}
             contentStyle={{ paddingTop: top, paddingBottom: under(), gap: between }}
@@ -342,7 +333,7 @@ export function Conversation(props: { host: Host; id: string; keep?: number }) {
           {/* Behind the composer: from the page's bottom edge up to the dock's top. */}
           <ProgressiveBlur class="absolute inset-0" />
         </If>
-        <If when={started() && (position.away() || window.newer())}>
+        <If when={started() && position.away()}>
           <View class="absolute inset-x-0 bottom-full items-center pb-2" style={{ pointerEvents: "box-none" }}>
             <Button
               accessibilityLabel="Scroll to end"
