@@ -1,15 +1,14 @@
 // Links in an agent's reply. Files resolve against the session's workspace on the agent's machine
 // and open in a file panel; dev-server pages open in the browser panel; web and mail links open in
-// their app. `openExternally` opens a file in the system's default app via its own opener, since nsh
-// has no call for local files (`nsh.json` grants it); runnable files are shown in their folder
-// instead, and a mirror's file is not here, so its path is copied.
+// their app. `openExternally` opens a file in the system's default app and `revealExternally` shows it in the file
+// manager, through nsh's file requests (`koi-files`); runnable files are shown in their folder instead, and a mirror's
+// file is not here, so its path is copied.
 import { Clipboard, openUrl } from "nsh";
-import { run } from "process";
 import type { Host } from "../host";
 import { newPanelId, openInShown, shownPanels } from "../panels";
 import { notify } from "../ui/toast";
-import { folderOf, isAbsolute, nameOf, normalize } from "../lib/path";
-import { fileManager } from "../lib/traits";
+import { isAbsolute, nameOf, normalize } from "../lib/path";
+import { LocalFiles } from "../native/files";
 import { targetFrom, targetOfLink } from "../lib/session-link";
 import { openRequested } from "./intent";
 
@@ -89,25 +88,12 @@ export const unreachable = (host: Pick<Host, "connection" | "address">, url: str
 /** Files the system would run rather than show: opened, they would act. Shown in their folder instead. */
 const runs = /\.(app|command|tool|sh|bash|zsh|fish|desktop|appimage|run|bin|exe|msi|bat|cmd|com|ps1|vbs|js|jse|wsf|lnk|scpt|jar|py|pl|rb)$/i;
 
-/** The system's opener for `path`: open it in its default app, or (`reveal`) show it in its folder. */
-function opener(path: string, reveal: boolean): [string, string[]] {
-  if (fileManager === "finder") return ["open", reveal ? ["-R", path] : [path]];
-  if (fileManager === "explorer") return ["explorer", [`/select,${path.replaceAll("/", "\\")}`]];
-  return ["gio", ["open", reveal ? folderOf(path) : path]];
-}
-
-/** Opens the file at `path` on this machine, or says why it could not. */
-async function openFile(path: string, home: string) {
+/** Opens the file at `path` on this machine (a runnable one, or one with no extension, shown in its folder), or says
+ * why it could not. */
+async function openFile(path: string) {
   const name = nameOf(path);
   const reveal = !/\.[^./]+$/.test(name) || runs.test(name);
-  const [command, args] = opener(path, reveal);
-  try {
-    const { code, stderr } = await run(command, args, { cwd: home, timeoutMs: 10_000 });
-    // Explorer reports failure even when it showed the file.
-    if (code !== 0 && fileManager !== "explorer") throw new Error(stderr);
-  } catch {
-    notify(`Couldn't open ${name}`, { tone: "error" });
-  }
+  await (reveal ? LocalFiles.reveal(path) : LocalFiles.open(path)).catch(() => notify(`Couldn't open ${name}`, { tone: "error" }));
 }
 
 /** Shows `path`, a file or folder of `host`'s machine, in the system's file manager there (Finder, Explorer, the desktop's); a mirror's path is copied, as `openExternally` does. */
@@ -116,13 +102,7 @@ export async function revealExternally(host: Host, path: string) {
     await Clipboard.writeText(path);
     return notify(`${nameOf(path)} is on ${host.name} · Path copied`);
   }
-  const [command, args] = opener(path, true);
-  try {
-    const { code, stderr } = await run(command, args, { cwd: host.home, timeoutMs: 10_000 });
-    if (code !== 0 && fileManager !== "explorer") throw new Error(stderr);
-  } catch {
-    notify(`Couldn't show ${nameOf(path)}`, { tone: "error" });
-  }
+  await LocalFiles.reveal(path).catch(() => notify(`Couldn't show ${nameOf(path)}`, { tone: "error" }));
 }
 
 /** Opens `url` in the system's browser (or mail app), or says why it could not. */
@@ -138,7 +118,7 @@ export async function openExternally(host: Host, path: string) {
     await Clipboard.writeText(path);
     return notify(`${nameOf(path)} is on ${host.name} · Path copied`);
   }
-  await openFile(path, host.home);
+  await openFile(path);
 }
 
 /** Opens the session a `koi://session` link names, in the app (never the OS), as the viewing `host` means its machine. */

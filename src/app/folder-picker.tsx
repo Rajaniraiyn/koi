@@ -9,7 +9,8 @@ import { picking } from "./nav";
 import { Toggle, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { AlertCircle, ChevronRight, Eye, EyeOff, Folder, FolderOpen } from "nsh-icon-lucide";
-import { FolderPicker as SystemDialog } from "../native/folder-picker";
+import { LocalFiles } from "../native/files";
+import { notify } from "../ui/toast";
 import type { Host } from "../host";
 import { local } from "./machines";
 import { Button, inDialogOrder, Tip } from "../ui/button";
@@ -25,7 +26,7 @@ import { cells } from "../lib/traits";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
 
-const hasSystemDialog = (host: Host) => host === local && !cells && SystemDialog.available();
+const hasSystemDialog = (host: Host) => host === local && !cells && LocalFiles.canPickFolder();
 
 /** Whether this machine's own folders can be chosen in the system's dialog: a desktop (a touch screen on it makes no difference), not a terminal. */
 export const canBrowseLocal = () => !!local && hasSystemDialog(local);
@@ -37,7 +38,7 @@ export async function browseLocal(from?: string): Promise<string | undefined> {
     picking.set(local);
     return;
   }
-  const picked = await SystemDialog.pick("Add a workspace", from ?? local.home);
+  const picked = await LocalFiles.pickFolder("Add a workspace", from ?? local.home);
   if (!picked) return;
   await local.addWorkspace(picked);
   return picked;
@@ -149,7 +150,7 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
 
   const choose = (path = chosen()) => (props.onChoose(path), props.onClose());
   const browse = async () => {
-    const picked = await SystemDialog.pick("Add a workspace", folder());
+    const picked = await LocalFiles.pickFolder("Add a workspace", folder()).catch((error: unknown) => void notify(`Couldn't open the folder dialog: ${messageOf(error)}`, { tone: "error" }));
     if (picked) choose(picked);
   };
   // Tab completes while the path has the focus and there is a completion; else it moves the focus on.

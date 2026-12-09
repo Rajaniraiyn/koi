@@ -6,7 +6,7 @@ const palette = "label:Command palette";
 
 /** The app on a desktop with /tmp added as a workspace: the system's folder dialog (a stand-in) chooses it. */
 async function withWorkspace() {
-  const app = await open("../../app.tsx", { ...desktop.macos, modules: { "koi-folder-picker": { "FolderPicker.pick": () => "/tmp" } } });
+  const app = await open("../../app.tsx", { ...desktop.macos, modules: { "koi-files": { "LocalFiles.pickFolder": () => "/tmp" } } });
   await app.press("role:button[Add workspace] >> nth=0");
   await app.waitFor("text:tmp");
   return app;

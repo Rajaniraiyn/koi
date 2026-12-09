@@ -63,7 +63,7 @@ export function createDictation(props: { text: () => string; onText: (text: stri
     /** How many characters at the end of the text are still provisional (none while it does not listen). */
     provisional: () => (listening() ? heard().length : 0),
     start: () => {
-      // NSH 0.8.1's bare AppKit host has no speech usage description in its signed metadata.
+      // NSH's bare AppKit development host (an app with its own nshm) has no speech usage description in its metadata.
       // macOS terminates the host when the native recognizer requests authorization there.
       if (HostProcess.isBareMacosDevHost()) {
         notify("Open the packaged Koi app to use dictation on macOS.", { tone: "error" });

@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = "0.8.1"
+nsh-core = "0.9.0"
 async-channel = "2"
 
 # The desktops' pseudo-terminals (openpty, ConPTY); elsewhere nothing spawns.

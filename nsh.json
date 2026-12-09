@@ -36,9 +36,6 @@
         "opencode",
         "git",
         "ssh",
-        "gio",
-        "open",
-        "explorer",
         "sh",
         "bash",
         "zsh",
@@ -123,8 +120,8 @@
     "koi-lan": {
       "path": "ext/koi-lan"
     },
-    "koi-folder-picker": {
-      "path": "ext/koi-folder-picker"
+    "koi-files": {
+      "path": "ext/koi-files"
     },
     "koi-pty": {
       "path": "ext/koi-pty"
@@ -138,7 +135,7 @@
     "nsh-icon": "^0.2.4",
     "nsh-icon-lucide": "^0.2.4",
     "nsh-extra": {
-      "version": "^0.8.1",
+      "version": "^0.9.0",
       "features": [
         "speech",
         "share",

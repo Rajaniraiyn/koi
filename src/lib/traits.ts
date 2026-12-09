@@ -42,8 +42,6 @@ export const menuBar = os === "macos";
 export const deviceName = platform.name;
 /** A phone's or tablet's OS (iOS, Android), whatever its window holds: it has a camera and drives other machines. */
 export const handheld = os === "ios" || os === "android";
-/** What opens a file and shows it in its folder here: Finder's `open`, Explorer, else the desktop's (`gio`). */
-export const fileManager: "finder" | "explorer" | "desktop" = os === "macos" ? "finder" : os === "windows" ? "explorer" : "desktop";
 /** Haptic feedback exists (iOS and Android; a touch laptop has none). */
 export const haptics = platform.select({ ios: true, android: true, default: false }) ?? false;
 

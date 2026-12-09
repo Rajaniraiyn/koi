@@ -2,10 +2,10 @@ import { type App, expect, open, test } from "nsh/test";
 import { until } from "./src/sync/testing";
 
 const desktop = { platform: "macos", width: 1100, height: 720 } as const;
-/** The system's folder dialog (`koi-folder-picker`), answering `path`; without one it fails, and the tree stands in. */
+/** The system's folder dialog (`koi-files`), answering `path`; without one it fails, and the tree stands in. */
 const folderDialog = (path?: string) => ({
-  "koi-folder-picker": {
-    "FolderPicker.pick": () => {
+  "koi-files": {
+    "LocalFiles.pickFolder": () => {
       if (!path) throw new Error("no dialog");
       return path;
     },

@@ -8,7 +8,7 @@ NSH_HOME = "{{ xdg_data_home }}/nsh" # ~/.local/share/nsh on Linux and macOS, %L
 android-sdk = "./.mise/plugins/android-sdk"
 
 [tools]
-"github:longbridge/nsh" = "0.8.1"
+"github:longbridge/nsh" = "0.9.0"
 rust = { version = "latest", profile = "minimal" } # nsh builds ext/'s Rust into the app's host
 
 [tasks]
