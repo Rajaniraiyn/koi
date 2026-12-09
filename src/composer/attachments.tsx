@@ -19,6 +19,8 @@ import { Reveal } from "../ui/reveal";
 
 type Add = (files: Attachment[]) => void;
 type Source = "files" | "library" | "camera";
+/** Each source's system picker, for at most `count` files. */
+const pickers: Record<Source, (count: number) => Promise<Attachment[]>> = { files: pickFiles, library: pickImages, camera: () => takePhoto() };
 
 /** Attachment sources use the system's file and photo pickers. */
 export function AttachButton(props: { count: number; onAttach: Add; onActiveChange: (active: boolean) => void; disabled?: boolean }) {
@@ -42,7 +44,7 @@ export function AttachButton(props: { count: number; onAttach: Add; onActiveChan
     try {
       const count = room();
       if (count <= 0) return notify(`A prompt takes at most ${attachmentLimits.count} attachments`, { tone: "error" });
-      const files = await (from === "files" ? pickFiles(count) : from === "camera" ? takePhoto() : pickImages(count));
+      const files = await pickers[from](count);
       if (files.length) onAttach(files);
     } catch (error) {
       notify(messageOf(error), { tone: "error" });

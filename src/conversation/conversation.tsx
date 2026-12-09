@@ -1,8 +1,8 @@
-import { messageOf } from "../lib/errors";
-import { selectRun } from "../composer/selection";
 // One session. The composer floats over the scrolling conversation (below it in a terminal). Chat state shares
 // unchanged parts and publishes at most every 50 ms (`src/host/chat-state.ts`); derived values use `computed` with
 // equality and lists are keyed, so a streamed word reaches only its own text view.
+import { messageOf } from "../lib/errors";
+import { selectRun } from "../composer/selection";
 import { cleanup, computed, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -211,6 +211,11 @@ export function Conversation(props: { host: Host; id: string }) {
   // The list scrolls under the floating composer: its content ends the dock's height (and a gap) above the bottom.
   const under = () => (floating() ? dock() + token("pane-inset") : bottom);
   const keyboard = () => keyboardFrame().height;
+  /** The composer floats over the turns, sits under them (a terminal), or stands in the middle of a session not started. */
+  const dockPlace = () => {
+    if (floating()) return "absolute inset-x-0 bottom-0";
+    return started() ? "" : "flex-1 justify-center";
+  };
   // A soft keyboard in a short window (a phone on its side) leaves room for the composer alone: what sits over it
   // waits for the keyboard to go.
   const cramped = () => short() && keyboard() > 0;
@@ -327,7 +332,7 @@ export function Conversation(props: { host: Host; id: string }) {
       <View
         onLayout={({ bounds }) => dock.set(bounds.size.height)}
         style={{ pointerEvents: "box-none", paddingBottom: keyboard() || undefined }}
-        class={`${keyboard() ? "" : "pb-[env(safe-area-inset-bottom)]"} ${floating() ? "absolute inset-x-0 bottom-0" : started() ? "" : "flex-1 justify-center"}`}
+        class={`${keyboard() ? "" : "pb-[env(safe-area-inset-bottom)]"} ${dockPlace()}`}
       >
         <If when={floating()}>
           {/* Behind the composer: from the page's bottom edge up to the dock's top. */}

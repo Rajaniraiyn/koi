@@ -31,6 +31,9 @@ const actions = [
   { types: ["tool-webSearch", "tool-WebFetch"], say: (n: number) => `searched the web ${n === 1 ? "once" : `${n} times`}` },
 ];
 
+/** The clauses are English, so they are joined as English joins them ("a, b, and c"). */
+const englishList = new Intl.ListFormat("en", { type: "conjunction" });
+
 /** The two weightiest actions, then the rest as other tools. Edits count files, not calls. */
 export function summary(steps: Step[]) {
   const tools = steps.filter(isTool);
@@ -43,7 +46,7 @@ export function summary(steps: Step[]) {
   const named = done.slice(0, 2);
   const others = tools.length - named.reduce((sum, action) => sum + action.calls, 0);
   const clauses = [...named.map((action) => action.text), ...(others ? [`used ${others} other tool${others === 1 ? "" : "s"}`] : [])];
-  const text = clauses.length > 1 ? `${clauses.slice(0, -1).join(", ")} and ${clauses.at(-1)}` : clauses[0];
+  const text = englishList.format(clauses);
   return text[0].toUpperCase() + text.slice(1);
 }
 

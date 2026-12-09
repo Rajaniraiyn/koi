@@ -97,8 +97,13 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     if (!items().length) note.set(`Asking ${source.agent} for its commands…`);
     void loaded.then(({ all, failure }) => {
       const offered = all.filter((each) => each.kind !== "agent");
+      /** Why no command shows: the agent offers none, or none matches. */
+      const commandsNote = (offers: number, shown: number) => {
+        if (!offers) return `No commands from ${source.agent}`;
+        if (!shown) return `No commands match /${now.query}`;
+      };
       const rows = ranked(offered, now.query, (each) => each.name).map((match) => commandRow(editor, match));
-      show(query, rows, true, failure ?? (!offered.length ? `No commands from ${source.agent}` : !rows.length ? `No commands match /${now.query}` : undefined));
+      show(query, rows, true, failure ?? commandsNote(offered.length, rows.length));
     });
   };
 
@@ -120,9 +125,10 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
     );
     let first: Row[] | undefined;
     let rest: Awaited<typeof fileRows> | undefined;
+    const filesNote = () => (now.query ? `No files match ${now.query}` : "No files");
     const update = () => {
       const rows = [...(first ?? []), ...(rest?.rows ?? [])];
-      const said = rest?.failure ?? (!rest ? "Searching files…" : !rows.length && first ? (now.query ? `No files match ${now.query}` : "No files") : undefined);
+      const said = rest ? rest.failure ?? (first && !rows.length ? filesNote() : undefined) : "Searching files…";
       // Until the files come, rows shown for the query before stay rather than blink away.
       if (rows.length || rest || !items().length) show(query, rows, Boolean(first && rest), said);
     };

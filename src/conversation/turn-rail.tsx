@@ -39,6 +39,10 @@ export function wheelStep(event: Pick<WheelEvent, "delta" | "deltaMode">, carrie
   return { steps: steps || 0, carried: total - steps * travel };
 }
 
+/** A tick by how near the reader is: the turn being read, then by its distance from the hovered one (a fisheye): the
+ * hovered one, its neighbours, the rest. */
+const tickLook = ["w-4 bg-foreground", "w-4 bg-muted-foreground", "w-3 bg-faint", "w-2 bg-faint"];
+
 /** `onJump`'s `glide`: a press may glide there; a step by key or wheel lands at once. */
 export function TurnRail(props: { turns: { key: string; text: string }[]; current: number; onJump: (index: number, glide: boolean) => void }) {
   const height = signal(0);
@@ -55,7 +59,8 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
     if (props.turns.length < 2) return;
     const from = aim?.from === props.current ? aim.to : props.current;
     // Nothing read yet: Down goes to the first turn.
-    jump(from < 0 ? (by > 0 ? 0 : last()) : from + by, false);
+    if (from >= 0) return jump(from + by, false);
+    jump(by > 0 ? 0 : last(), false);
   };
   appKey(turnKeys.previous, () => step(-1), { when: "always" });
   appKey(turnKeys.next, () => step(1), { when: "always" });
@@ -105,11 +110,7 @@ export function TurnRail(props: { turns: { key: string; text: string }[]; curren
                   }
                   class="h-3 min-h-0 shrink justify-center"
                 >
-                  <View
-                    class={`h-0.5 rounded-full ${current() ? "bg-foreground" : near() === 0 ? "bg-muted-foreground" : "bg-faint"} ${
-                      current() || near() === 0 ? "w-4" : near() === 1 ? "w-3" : "w-2"
-                    }`}
-                  />
+                  <View class={`h-0.5 rounded-full ${tickLook[current() ? 0 : 1 + Math.min(near(), 2)]}`} />
                 </Button>
               );
             }}

@@ -32,7 +32,11 @@ export function Row(props: {
   card?: JSX.Element;
   menu?: { items: MenuAction[]; onSelect: (id: string) => void };
 }) {
-  const tone = () => statusTone[props.failed ? "failed" : props.waiting ? "waiting" : "none"];
+  // Failing outranks waiting.
+  const tone = () => {
+    if (props.failed) return statusTone.failed;
+    return props.waiting ? statusTone.waiting : statusTone.none;
+  };
   const line = () => (
     <Pressable
       onPress={() => props.onToggle?.()}

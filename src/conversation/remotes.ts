@@ -25,5 +25,6 @@ export type Reach = "connected" | "offline" | "unlisted";
  */
 export function machineOf(session: Host | undefined, hostId: string): { host?: Host; reach: Reach } {
   const host = hostId === thisHost ? session : (remoteHost(hostId) ?? (session?.id === hostId ? session : undefined));
-  return { host, reach: !host ? "unlisted" : host.connection?.() === "offline" ? "offline" : "connected" };
+  if (!host) return { reach: "unlisted" };
+  return { host, reach: host.connection?.() === "offline" ? "offline" : "connected" };
 }

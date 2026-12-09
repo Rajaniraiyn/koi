@@ -66,6 +66,12 @@ export const summaryOf = (todos: Todo[]) => {
 
 const marks: Record<TodoStatus, string> = { pending: Circle, in_progress: CircleDot, completed: CircleCheck };
 const said: Record<TodoStatus, string> = { pending: "To do", in_progress: "In progress", completed: "Done" };
+/** Each status's mark and words: the step under way stands out, the done ones step back. */
+const ink: Record<TodoStatus, { mark: string; text: string }> = {
+  pending: { mark: "text-faint", text: "text-foreground/80" },
+  in_progress: { mark: "text-primary", text: "font-medium text-foreground" },
+  completed: { mark: "text-up", text: "text-muted-foreground line-through" },
+};
 
 export function TodoList(props: { todos: Todo[] }) {
   const eased = `transition-colors ${paced.state} motion-reduce:transition-none`;
@@ -74,8 +80,8 @@ export function TodoList(props: { todos: Todo[] }) {
       <Each of={props.todos} key="index">
         {(todo) => (
           <View accessibilityLabel={`${said[todo().status]}: ${todo().text}`} class="flex-row items-start gap-2">
-            <Icon icon={marks[todo().status]} size={iconSize.inline} class={`mt-0.5 ${eased} ${todo().status === "in_progress" ? "text-primary" : todo().status === "completed" ? "text-up" : "text-faint"}`} />
-            <Text class={`shrink text-sm ${eased} ${todo().status === "completed" ? "text-muted-foreground line-through" : todo().status === "in_progress" ? "font-medium text-foreground" : "text-foreground/80"}`}>
+            <Icon icon={marks[todo().status]} size={iconSize.inline} class={`mt-0.5 ${eased} ${ink[todo().status].mark}`} />
+            <Text class={`shrink text-sm ${eased} ${ink[todo().status].text}`}>
               {todo().text}
             </Text>
           </View>

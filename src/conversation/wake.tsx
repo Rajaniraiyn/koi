@@ -16,7 +16,7 @@ import { Glyph, Icon } from "../ui/glyph";
 import { iconSize, row, smallHeight } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
 import { active, agentStatus, nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun, wakeRunMs } from "./agents";
-import { AgentMark, panelOf } from "./agents-row";
+import { AgentMark, panelOf, toneClass } from "./agents-row";
 import { disclosure } from "./disclosure";
 import { agentsOf, said, ticking } from "./runs";
 import { ToolScope } from "./scope";
@@ -81,7 +81,7 @@ export function WakeDivider(props: { wake: Wake }) {
     openPanel(scope.host, scope.session, found.node ? panelOf(found.node, scope.rowMessages) : { kind: "subagent", toolCallId: found.id, turn: scope.rowMessages?.() });
   };
   const failed = () => ended().some((run) => run.status === "failed" || run.status === "unreachable");
-  const tone = (status: AgentStatus) => (status === "failed" ? "text-destructive" : status === "blocked" || status === "unreachable" || status === "waiting" ? "text-warn" : "text-muted-foreground");
+  const tone = (status: AgentStatus) => toneClass[statusTable[status].text];
   const pressable = `min-w-0 shrink flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`;
   const when = () => timeAt(props.wake.at, Date.now());
   const several = runs.length > 1;

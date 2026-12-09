@@ -81,7 +81,10 @@ function Choices(props: { question: Question; field: Field; onSubmit: () => void
   const question = props.question;
   const field = props.field;
   const toggle = (label: string) =>
-    field.picked.update((now) => (now.includes(label) ? now.filter((each) => each !== label) : question.multiSelect ? [...now, label] : [label]));
+    field.picked.update((now) => {
+      if (now.includes(label)) return now.filter((each) => each !== label);
+      return question.multiSelect ? [...now, label] : [label];
+    });
   const preview = () => question.options.find((option) => field.picked().includes(option.label))?.preview;
   return (
     <View class="gap-1">

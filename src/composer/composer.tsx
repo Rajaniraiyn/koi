@@ -249,7 +249,11 @@ export function Composer(props: {
 
   // Content/state: listening says so where the words will land, as the phones' assistants do. Each is one short line: the
   // pill's field on a phone is about 190 points across, and a placeholder that wraps there reads as text, not a hint.
-  const placeholder = () => (dictation.listening() ? placeholders.listening : !props.busy ? placeholders.idle : followUp() === "queue" ? placeholders.queue : placeholders.steer);
+  const placeholder = () => {
+    if (dictation.listening()) return placeholders.listening;
+    if (!props.busy) return placeholders.idle;
+    return followUp() === "queue" ? placeholders.queue : placeholders.steer;
+  };
   const attachButton = () => (
     <If when={props.attachments}>
       <AttachButton count={files().length} onAttach={attach} onActiveChange={attachmentActive} />

@@ -24,7 +24,8 @@ export type ModelName = (id: string, harness?: string) => string;
  */
 export type DelegatedUsage = { hostId: string; machineName: string; totalTokens?: number; costUsd?: number };
 
-const plus = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : a + b);
+/** The sum of what is known; none when neither is. */
+const plus = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0));
 
 /** The delegated runs (`data-subagent` parts of origin `delegated`) in `messages` that reported usage, summed by machine. */
 export function delegatedUsage(messages: readonly AgentMessage[]): DelegatedUsage[] {

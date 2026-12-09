@@ -42,7 +42,8 @@ import { compact as tokens, dollars } from "./usage";
 /** The deepest level a card indents to; below it a card keeps that indent and names its level. */
 export const indentLevels = 3;
 
-const toneClass: Record<Tone, string> = { muted: "text-muted-foreground", warn: "text-warn", danger: "text-destructive", up: "text-up" };
+/** Each tone's ink, for every view that colors a status. */
+export const toneClass: Record<Tone, string> = { muted: "text-muted-foreground", warn: "text-warn", danger: "text-destructive", up: "text-up" };
 
 /** In a box an inline icon wide, so titles after marks of different optical sizes line up. A shape as well as a tone, so color is never the only cue; running, the one status that moves, spins. */
 export function AgentMark(props: { status: AgentStatus }) {

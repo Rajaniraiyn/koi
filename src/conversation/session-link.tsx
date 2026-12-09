@@ -44,7 +44,11 @@ type Look = {
   node?: AgentNode;
 };
 
-const sessionStatus = (info: SessionInfo): AgentStatus => (info.waiting ? "blocked" : busy(info.status) ? "running" : info.status === "error" ? "failed" : "done");
+function sessionStatus(info: SessionInfo): AgentStatus {
+  if (info.waiting) return "blocked";
+  if (busy(info.status)) return "running";
+  return info.status === "error" ? "failed" : "done";
+}
 
 /** The link's session as this device knows it. */
 function useLook(url: () => string) {
@@ -65,9 +69,11 @@ function useLook(url: () => string) {
     const owner = host();
     const node = nodes().find((each) => each.run.info?.remote?.sessionId === named.session);
     const info = owner?.sessions().find((each) => each.id === named.session);
-    const place = [owner?.name ?? named.host, named.workspace ? nameOf(named.workspace) : ""].filter(Boolean).join(" · ");
+    /** Where the session is: its machine (a run's own, when it names one), then its workspace. */
+    const placeOn = (machine: string) => [machine, named.workspace && nameOf(named.workspace)].filter(Boolean).join(" · ");
+    const place = placeOn(owner?.name ?? named.host);
     if (node) {
-      return { title: node.title, status: node.status, harness: node.harness, model: node.model, place: node.machine ? `${node.machine.name}${named.workspace ? ` · ${nameOf(named.workspace)}` : ""}` : place, detail: node.detail ?? "", node };
+      return { title: node.title, status: node.status, harness: node.harness, model: node.model, place: node.machine ? placeOn(node.machine.name) : place, detail: node.detail ?? "", node };
     }
     if (info) return { title: info.title || "Session", status: sessionStatus(info), harness: info.agent, model: info.model, place, detail: "" };
     if (!owner || owner.connection?.() === "offline") return { title: `Session on ${owner ? owner.name : named.host}`, place, detail: `${owner ? owner.name : "That machine"} isn't connected` };
@@ -89,9 +95,12 @@ const Mark = (props: { harness?: string; class?: string }) => (
 );
 
 /** A link in running text: the harness mark, the title and the status. */
+/** What a status says and how it looks; none while the session's status is unknown. */
+const facts = (look: { status?: AgentStatus }) => (look.status ? statusTable[look.status] : undefined);
+
 export function SessionChip(props: { url: string; onLink?: (url: string) => void }) {
   const { look } = useLook(() => props.url);
-  const spoken = () => [look().title, look().status ? statusTable[look().status ?? "done"].spoken : "", look().place].filter(Boolean).join(", ");
+  const spoken = () => [look().title, facts(look())?.spoken, look().place].filter(Boolean).join(", ");
   return (
     <View
       role="button"
@@ -114,26 +123,26 @@ export function SessionChip(props: { url: string; onLink?: (url: string) => void
 /** A link alone on its line: the session as a card of one fixed height. */
 export function SessionCard(props: { url: string; onLink?: (url: string) => void }) {
   const { look } = useLook(() => props.url);
-  const going = () => !!look().status && statusTable[look().status ?? "done"].active;
+  const going = () => !!facts(look())?.active;
   const now = ticking(going);
   const took = () => {
     const node = look().node;
     return node ? tookOf(node, now()) : undefined;
   };
-  const facts = () => (look().status ? statusTable[look().status ?? "done"] : undefined);
+
   const meta = `${type.meta} tabular-nums text-muted-foreground`;
   return (
     <View class="h-28 max-w-xl flex-row items-stretch overflow-hidden rounded-(--radius-pane) border-(length:--hairline) border-border bg-card">
       <Pressable
         accessibilityLabel={`Session ${look().title}`}
-        accessibilityDescription={[facts()?.spoken, look().place, look().detail].filter(Boolean).join(", ")}
+        accessibilityDescription={[facts(look())?.spoken, look().place, look().detail].filter(Boolean).join(", ")}
         onPress={() => props.onLink?.(props.url)}
         class={`min-w-0 flex-1 justify-between gap-1 px-3 py-2 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
       >
         <View class="flex-row items-center gap-2">
           <If when={look().status} else={<Mark harness={look().harness} />}>{(status) => <AgentMark status={status()} />}</If>
           <Text class={`line-clamp-1 min-w-0 flex-1 ${type.label} font-medium text-foreground`}>{look().title}</Text>
-          <If when={facts()}>{(fact) => <Text class={`shrink-0 ${type.meta} ${toneClass[fact().text]}`}>{fact().label}</Text>}</If>
+          <If when={facts(look())}>{(fact) => <Text class={`shrink-0 ${type.meta} ${toneClass[fact().text]}`}>{fact().label}</Text>}</If>
           <If when={took()}>{(time) => <Text class={`shrink-0 ${meta}`}>{time()}</Text>}</If>
         </View>
         <View class="flex-row items-center gap-1.5">
