@@ -191,6 +191,10 @@ function richField(input: FieldInput): Field {
         autoFocus={autoFocus}
         placeholder={view.placeholder}
         accessibilityLabel="Prompt"
+        // Input axis: a soft keyboard corrects and capitalizes the prompt as every messenger's field does; a hardware
+        // keyboard types it as written (paths, code, straight quotes).
+        autoCorrect={!hardwareKeyboard()}
+        autoCapitalize={hardwareKeyboard() ? "none" : "sentences"}
         onFocus={view.onFocus}
         onBlur={view.onBlur}
         onSelectionChange={({ selection }) => caret.set({ from: selection.from, to: selection.to })}
