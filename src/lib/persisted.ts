@@ -14,7 +14,19 @@ const read = async <T>(key: string, schema: z.ZodType<T>): Promise<T | undefined
     return undefined;
   }
 };
-const write = (key: string, value: unknown) => Storage.setItem(key, JSON.stringify(value)).catch(() => {});
+// A refused write (Storage past its 5 MB) leaves the value in memory for this run; it is said, not thrown.
+const write = (key: string, value: unknown) => Storage.setItem(key, JSON.stringify(value)).catch((error: unknown) => console.warn(`Could not keep ${key}:`, error));
+
+/** Calls `flush` as the app leaves the foreground (a phone backgrounding it, a switch to another window) and as a
+ * desktop app quits, so writes that wait on a timer are not lost. */
+export function beforeLeaving(flush: () => Promise<void> | undefined) {
+  effect(() => {
+    if (lifecycle() !== "active") void flush();
+  });
+  // Quitting a desktop app from its focused window (Ctrl+Q, Command-Q, the tray) leaves `lifecycle()` active: nsh
+  // awaits a quit listener's promise (up to 200 ms), long enough for a write.
+  if (!handheld) Application.on("quit", () => flush());
+}
 
 export type Persisted<T> = Signal<T> & {
   /** Resolves once the kept value (if any) is in. */
@@ -79,13 +91,7 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
     return saving;
   };
   const flush = () => (timer === undefined ? saving : save());
-  // Leaving the app (a phone backgrounding it, a switch to another window) writes what waits.
-  effect(() => {
-    if (lifecycle() !== "active") void flush();
-  });
-  // Quitting a desktop app from its focused window (Ctrl+Q, Command-Q, the tray) leaves `lifecycle()` active: nsh
-  // awaits a quit listener's promise (up to 200 ms), long enough for the write.
-  if (!handheld) Application.on("quit", () => flush());
+  beforeLeaving(flush);
   return {
     get: (name: string) => entry(name)(),
     set(name: string, next: V | undefined) {

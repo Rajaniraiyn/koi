@@ -21,6 +21,33 @@ test("a shell that exits says how, and Restart starts another in the same panel"
   await app.press("role:button[Restart]");
   await app.waitFor("text:/^Shells 2,/");
   await app.waitFor("text:The shell exited with code 3", { state: "gone" });
+  // Below what the last one printed.
+  await app.waitFor("text:── Restarted ──");
+  expect(app.shows("text:$ exit 3")).toBe(true);
+});
+
+test("relaunched, a terminal comes back as a live shell in the folder it was in, below what the last one printed", async () => {
+  const app = await open("./terminal.preview.tsx", desktop.linux);
+  await app.waitFor("text:Started in /work");
+  await app.type("label:Terminal", "cd /work/src/app\n");
+  await app.type("label:Terminal", "echo before\n");
+  await app.waitFor("text:$ echo before");
+  // The host keeps a terminal a beat after its output stops (and as the app quits).
+  await app.wait(1500);
+  await app.press("role:button[Hide panel]");
+  await app.press("role:button[Relaunch]");
+  await app.press("role:button[Show panel]");
+  await app.waitFor("text:Started in /work, /work/src/app");
+  await app.waitFor("text:── Session restored ──");
+  await app.waitFor("text:Title app in /work/src/app");
+  await app.type("label:Terminal", "echo after\n");
+  await app.waitFor("text:$ echo after");
+  const texts = app.texts();
+  const [before, divider, after] = ["$ echo before", "── Session restored ──", "$ echo after"].map((text) => texts.indexOf(text));
+  expect(before).toBeGreaterThan(-1);
+  expect(before).toBeLessThan(divider);
+  expect(divider).toBeLessThan(after);
+  expect(app.shows("text:/The shell/")).toBe(false);
 });
 
 test("a shell that exits cleanly closes its panel", async () => {

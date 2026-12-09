@@ -1,7 +1,7 @@
 // Test-only app: a terminal panel over a made-up shell that sets a title, echoes input, goes to a folder on `cd <path>`
 // and ends on `exit <code>`.
 // Lines show what the host's shells were asked; buttons hide, collapse (to no height, still mounted, as a hidden dock
-// keeps it) and close the panel.
+// keeps it) and close the panel, and relaunch: the panel shown again by a host made anew, as the next launch's is.
 import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -52,7 +52,10 @@ async function madeUpShell(cwd: string, cols: number, rows: number): Promise<Pty
   };
 }
 
-const host = previewHost({ system: { ...localSystem(), spawnShell: madeUpShell } });
+const launch = () => previewHost({ system: { ...localSystem(), spawnShell: madeUpShell } });
+const host = launch();
+/** This launch's host: the same machine (its id) as the first's, with none of its shells. */
+const current = signal(host);
 const panel: Panel = { kind: "terminal", id: "t1" };
 const where = { host, workspace: "/work" };
 const key = keyIn(where, panel);
@@ -89,6 +92,7 @@ mount(() => (
       <Action label={hidden() ? "Show panel" : "Hide panel"} onPress={() => hidden.set(!hidden())} />
       <Action label={collapsed() ? "Expand panel" : "Collapse panel"} onPress={() => collapsed.set(!collapsed())} />
       <Action label="Close panel" onPress={close} />
+      <Action label="Relaunch" onPress={() => current.set(launch())} />
     </View>
     <Text>{`Started in ${started().join(", ")}`}</Text>
     <Text>{`Shells ${started().length}, ended ${killed()}`}</Text>
@@ -96,7 +100,7 @@ mount(() => (
     <Text>{`Title ${title()}`}</Text>
     <Text>{`Typed [${JSON.stringify(typed())}]`}</Text>
     <View class={collapsed() ? "h-0 w-0 overflow-hidden" : "flex-1"}>
-      <If when={shown()}>{(it) => <TerminalPanel host={host} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} {...panelActions(() => where, key)} />}</If>
+      <If when={shown()}>{(it) => <TerminalPanel host={current()} workspace="/work" session={it().id} panel={{ kind: "terminal", id: "t1" }} {...panelActions(() => where, key)} />}</If>
     </View>
   </View>
 ));

@@ -1,5 +1,6 @@
 // A shell on the workspace's machine (`host.openTerminal`), so a phone types into a desktop's shell. The shell
-// outlives its view (the host keeps its output tail); closing the panel ends it (`closed`).
+// outlives its view (the host keeps its output tail) and the app (the host keeps that tail and its folder, and the next
+// launch's shell starts there below it); closing the panel ends it (`closed`).
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -18,11 +19,12 @@ import * as icon from "../ui/icon";
 type TerminalData = { kind: "terminal"; id: string };
 
 const placeOf = (where: Where, panel: TerminalData) => `${where.host.id}\n${where.workspace}\n${panel.id}`;
-/** The host's terminal each panel shows, by place, for a panel shown again to attach to, here or in a later launch (one
- * the host no longer has says it ended). */
+/** The id of the host's terminal each panel shows, by place, chosen by the panel before its shell starts (so closing it
+ * then ends it): what a panel shown again opens, here or in a later launch. */
 const opened = persistedRecord("terminals", z.string(), 400);
-/** Panels closed before their shell started: the shell ends as it starts. */
-const closedEarly = new Set<string>();
+/** The same, for a new session's draft: drafts end with the launch, so theirs is not kept. The session the draft
+ * becomes takes it over (`carryDraft` keeps the panel's id, so its place). */
+const drafted = new Map<string, string>();
 
 /** What Ctrl and a key send: the control character (Ctrl+C is ETX), or the key itself when it has none. */
 export function withControl(data: string): string {
@@ -60,7 +62,10 @@ const exitMessage = (code: number | null) => (code === null ? "The shell was end
 export function TerminalPanel(props: PanelProps<TerminalData>) {
   const at = placeOf(props, props.panel);
   let view: TerminalRef | undefined;
-  const id = signal(opened.get(at));
+  /** The terminal this view shows, once open. */
+  const id = signal<string>();
+  /** A panel new to its place, not one shown again or brought back by a launch: read before it is given a terminal. */
+  const fresh = opened.loaded.then(() => !opened.get(at) && !drafted.has(at));
   const exit = signal<{ code: number | null }>();
   const failure = signal<string>();
   const control = signal(false);
@@ -99,23 +104,22 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     exit.set(undefined);
     try {
       const asked = size;
-      // The shell of an earlier launch, if it is kept: attaching says whether the host still has it.
       await opened.loaded;
-      const earlier = opened.get(at);
-      if (earlier && !id()) {
-        id.set(earlier);
-        quietly(props.host.resizeTerminal(earlier, asked.cols, asked.rows));
-        if (live) attach(earlier);
-        return;
-      }
-      const terminal = await props.host.openTerminal(props.workspace, asked.cols, asked.rows);
-      // The panel closed while it started: nothing shows it.
-      if (closedEarly.delete(at)) return quietly(props.host.closeTerminal(terminal));
-      opened.set(at, terminal);
+      // Gone meanwhile (hidden, moved, closed): a view shown again starts it.
+      if (!live) return;
+      // The panel's shell (running, or one to bring back below its output), else a new one.
+      const terminal = opened.get(at) ?? drafted.get(at) ?? crypto.randomUUID();
+      if (props.session) {
+        opened.set(at, terminal);
+        drafted.delete(at);
+      } else drafted.set(at, terminal);
+      // Told its session, so the shell's tail is archived with it.
+      await props.host.openTerminal(props.workspace, asked.cols, asked.rows, terminal, props.session);
+      if (!live) return;
       id.set(terminal);
       // Resized while it started.
       if (size !== asked) quietly(props.host.resizeTerminal(terminal, size.cols, size.rows));
-      if (live) attach(terminal);
+      attach(terminal);
     } catch (error) {
       failure.set(messageOf(error));
     } finally {
@@ -123,10 +127,8 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
     }
   }
 
+  // The same terminal again: a new shell below the last one's output.
   function restart() {
-    const ended = id();
-    if (ended) quietly(props.host.closeTerminal(ended));
-    opened.set(at, undefined);
     id.set(undefined);
     unsubscribe();
     view?.reset();
@@ -137,7 +139,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
   // The view measured nothing since it last drew the shell's screen whole (see `resized`).
   let collapsed = false;
 
-  // The first size starts the shell, or reattaches the one the panel had; later sizes resize it.
+  // The first size opens the panel's shell; later sizes resize it.
   function resized(cols: number, rows: number) {
     // A hidden or collapsed panel measures nothing (a hidden dock keeps its panels mounted): the shell keeps the last
     // good size (and never starts at none). The view does not: it redraws its screen at a cell, every row cut to its
@@ -147,15 +149,15 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       collapsed = true;
       return;
     }
-    const first = !size;
     const redraw = collapsed;
     collapsed = false;
     size = { cols, rows };
     const terminal = id();
     if (!terminal) return void start();
     quietly(props.host.resizeTerminal(terminal, cols, rows));
-    if (redraw) view?.reset();
-    if (first || redraw) attach(terminal);
+    if (!redraw) return;
+    view?.reset();
+    attach(terminal);
   }
 
   function send(data: string) {
@@ -197,8 +199,10 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       <Terminal
         ref={(ref) => {
           view = ref;
-          // Desktops focus a new terminal; one shown again keeps the focus where it is, unless asked (Mod+`).
-          if (untracked(hardwareKeyboard) && !id()) ref.focus();
+          // Desktops focus a new terminal; one shown again (or brought back) keeps the focus where it is, unless asked (Mod+`).
+          void fresh.then((isNew) => {
+            if (isNew && live && untracked(hardwareKeyboard)) ref.focus();
+          });
           unfocusable();
           unfocusable = props.focusable(() => ref.focus());
         }}
@@ -272,10 +276,12 @@ export const terminalPanel = definePanel<TerminalData>({
   Content: TerminalPanel,
   closed: (panel, where) => {
     const at = placeOf(where, panel);
-    const terminal = opened.get(at);
-    opened.set(at, undefined);
-    if (terminal) quietly(where.host.closeTerminal(terminal));
-    else closedEarly.add(at);
+    void opened.loaded.then(() => {
+      const terminal = opened.get(at) ?? drafted.get(at);
+      opened.set(at, undefined);
+      drafted.delete(at);
+      if (terminal) quietly(where.host.closeTerminal(terminal));
+    });
   },
   tile: {
     hint: (where) => (where.host.connection ? `A shell on ${where.host.name}` : `A shell in ${nameOf(where.workspace)}`),

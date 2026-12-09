@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { createHost, type TerminalEvent } from "../host";
+import { type KeptTerminal, type TerminalKeeper, terminals } from "../host/terminals";
 import { localSystem } from "../host/system";
 import type { Pty } from "../native/pty";
 import { type Admit, type Channel, connect, serve } from ".";
@@ -10,7 +11,7 @@ const admit: Admit = (secret) => (secret === "token" ? "token" : undefined);
 
 /** Shells that never run: each records what it is sent, and writes and exits when the test says. */
 function fakeShells() {
-  const made: { cwd: string; size: [number, number]; typed: string[]; killed: boolean; write(data: string): void; exit(code: number | null): void }[] = [];
+  const made: { cwd: string; size: [number, number]; typed: string[]; killed: boolean; folder?: string; write(data: string): void; exit(code: number | null): void }[] = [];
   const spawnShell = async (cwd: string, cols: number, rows: number): Promise<Pty> => {
     const data = new Set<(data: string) => void>();
     const exits = new Set<(code: number | null) => void>();
@@ -19,6 +20,7 @@ function fakeShells() {
       size: [cols, rows] as [number, number],
       typed: [] as string[],
       killed: false,
+      folder: undefined as string | undefined,
       write: (text: string) => data.forEach((listener) => listener(text)),
       exit: (code: number | null) => exits.forEach((listener) => listener(code)),
     };
@@ -27,6 +29,7 @@ function fakeShells() {
       write: (text) => void shell.typed.push(text),
       resize: (cols, rows) => void (shell.size = [cols, rows]),
       kill: () => void (shell.killed = true),
+      folder: () => shell.folder,
       onData: (listener) => (data.add(listener), () => void data.delete(listener)),
       onExit: (listener) => (exits.add(listener), () => void exits.delete(listener)),
     };
@@ -185,4 +188,88 @@ test("terminal resume keeps live output once when a pruned tail precedes a delay
   } finally {
     remote.close();
   }
+});
+
+/** A keeper in memory, as the app's data folder keeps terminals between launches. */
+function memoryKeeper() {
+  const files = new Map<string, KeptTerminal>();
+  const keeper: TerminalKeeper = {
+    load: async (id) => files.get(id),
+    list: async () => [...files],
+    save: async (id, kept) => void files.set(id, kept),
+    remove: async (id) => void files.delete(id),
+  };
+  return { files, keeper };
+}
+
+test("a terminal the app quit under comes back as a new shell in its last folder, below its output, its offsets going on", async () => {
+  const kept = memoryKeeper();
+  const shells = fakeShells();
+  const first = terminals(shells.spawnShell, kept.keeper);
+  const id = await first.open("/work", 80, 24);
+  shells.made[0].folder = "/work/src";
+  shells.made[0].write("$ cd src\r\n$ ");
+  // Kept a beat after the output.
+  await until(() => kept.files.has(id));
+  expect(kept.files.get(id)).toEqual({ folder: "/work/src", end: 12, output: "$ cd src\r\n$ " });
+
+  // The next launch: the first one's shells are gone.
+  const next = terminals(shells.spawnShell, kept.keeper);
+  expect(await next.open("/work", 100, 30, id)).toBe(id);
+  expect(shells.made[1]).toMatchObject({ cwd: "/work/src", size: [100, 30] });
+  const view = record();
+  const folders: string[] = [];
+  next.subscribe(id, (event) => ("folder" in event ? folders.push(event.folder) : view.listener(event)));
+  expect(view.heard.text).toMatch(/^\$ cd src\r\n\$ \x1b.*── Session restored ──\x1b\[0m\r\n$/s);
+  expect(folders).toEqual(["/work/src"]);
+  // A device that saw the first shell's output gets only what followed it.
+  const device = record();
+  next.subscribe(id, device.listener, 12);
+  expect(device.heard.text.startsWith("\x1b\\")).toBe(true);
+  shells.made[1].write("$ ");
+  expect(view.heard.text.endsWith("── Session restored ──\x1b[0m\r\n$ ")).toBe(true);
+  // Opened again while it runs, it is the same shell.
+  expect(await next.open("/work", 90, 20, id)).toBe(id);
+  expect(shells.made).toHaveLength(2);
+  expect(shells.made[1].size).toEqual([90, 20]);
+});
+
+test("a folder gone since falls back to the workspace; an unknown id is a new shell; closing forgets what is kept", async () => {
+  const kept = memoryKeeper();
+  kept.files.set("gone", { folder: "/deleted", end: 3, output: "old" });
+  const shells = fakeShells();
+  const spawn = (cwd: string, cols: number, rows: number) => (cwd === "/deleted" ? Promise.reject(new Error("ENOENT")) : shells.spawnShell(cwd, cols, rows));
+  const host = terminals(spawn, kept.keeper);
+  await host.open("/work", 80, 24, "gone");
+  expect(shells.made[0].cwd).toBe("/work");
+  await host.open("/work", 80, 24, "unknown");
+  const fresh = record();
+  host.subscribe("unknown", fresh.listener);
+  expect(fresh.heard.text).toBe("");
+  host.close("gone");
+  await until(() => !kept.files.has("gone"));
+  expect(shells.made[0].killed).toBe(true);
+  await expect(host.open("/work", 80, 24, "../escape")).rejects.toThrow();
+});
+
+test("an ended terminal opened again restarts below its output; one closed while it starts ends as it starts", async () => {
+  const shells = fakeShells();
+  const host = terminals(shells.spawnShell);
+  const id = await host.open("/work", 80, 24);
+  shells.made[0].write("$ false\r\n");
+  shells.made[0].exit(1);
+  const view = record();
+  host.subscribe(id, view.listener);
+  expect(view.heard.exit).toBe(1);
+  await host.open("/work", 80, 24, id);
+  expect(shells.made).toHaveLength(2);
+  shells.made[1].write("$ ");
+  expect(view.heard.text).toMatch(/^\$ false\r\n.*── Restarted ──.*\$ $/s);
+  host.write(id, "ls\r");
+  expect(shells.made[1].typed).toEqual(["ls\r"]);
+
+  const starting = host.open("/work", 80, 24, "early");
+  host.close("early");
+  await expect(starting).rejects.toThrow();
+  expect(shells.made[2].killed).toBe(true);
 });

@@ -17,7 +17,7 @@ import { createSessions, type SessionInfo, type ConfirmedSelection } from "./ses
 import type { HistoryPage, PromptPage, SessionStorage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
 import { hostStorage } from "./storage";
 import { localSystem, type System } from "./system";
-import { type TerminalEvent, terminals } from "./terminals";
+import { keptTerminals, type TerminalEvent, terminals } from "./terminals";
 import { createWorkspaces, folders, scratchPath } from "./workspaces";
 import { accessOfMode, permissionModesIn } from "../harness/access";
 import { createLedger } from "./delegate/ledger";
@@ -124,12 +124,16 @@ export type Actions = {
   readFile(path: string): Promise<FileContent>;
   /** `workspace`'s uncommitted changes as git sees them (untracked files as added), or that it is no git repository. */
   changes(workspace: string): Promise<Changes>;
-  /** Starts a shell of `cols` by `rows` in `workspace`, on this machine: its id. Fails where the machine runs no shells. */
-  openTerminal(workspace: string, cols: number, rows: number): Promise<string>;
+  /**
+   * The shell `id` names on this machine, `cols` by `rows`: running, as it is; else (ended, or an earlier launch's) a new
+   * one in the folder it was last in, below what it printed; else a new one in `workspace`. Its id (a new one's without
+   * `id`). Fails where the machine runs no shells.
+   */
+  openTerminal(workspace: string, cols: number, rows: number, id?: string, session?: string): Promise<string>;
   /** Types `data` (keys, a paste) into the terminal. */
   writeTerminal(id: string, data: string): Promise<void>;
   resizeTerminal(id: string, cols: number, rows: number): Promise<void>;
-  /** Ends the terminal's shell and forgets it. */
+  /** Ends the terminal's shell and forgets it, what is kept of it for later launches too. */
   closeTerminal(id: string): Promise<void>;
   /** The files in `workspace` whose paths match `query`, best first (at most `limit`): the composer's `@` mentions. */
   findFiles(workspace: string, query: string, limit?: number): Promise<FileMatch[]>;
@@ -286,7 +290,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     await sessions.ready;
     if (!sessions.info(id)) throw new Error(`No session ${id}`);
   }
-  const shells = terminals(system.spawnShell);
+  const shells = terminals(system.spawnShell, keptTerminals(id));
   // A turn ended: a system that does not watch files reads its workspace again.
   sessions.onEnd((id) => {
     const session = sessions.info(id);
