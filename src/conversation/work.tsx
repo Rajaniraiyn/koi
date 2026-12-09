@@ -12,6 +12,7 @@ import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
 import { disclosure, reveals, stepsOpen } from "./disclosure";
 import { running } from "./fold";
+import { recent } from "./recent";
 import { replyImage } from "./reply-image";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
@@ -54,7 +55,7 @@ export function summary(steps: Step[]) {
 export const thought = { root: "text-sm text-muted-foreground", code: "rounded-sm bg-muted px-1 font-mono text-xs", codeBlockCode: "font-mono text-(length:--text-code)", image: replyImage };
 
 /** When each thought was seen going and ended, by session and step id: a thought read back from history has no time to tell. */
-const thoughts = new Map<string, { from: number; to?: number }>();
+const thoughts = recent<string, { from: number; to?: number }>(256);
 
 /** `id` keeps its open state: unique in the session. While it streams it is the running row, with the seconds it has taken; done, the time it took. */
 function Thought(props: { step: ReasoningUIPart; id: string }) {
@@ -66,7 +67,7 @@ function Thought(props: { step: ReasoningUIPart; id: string }) {
   const key = `${scope?.session ?? ""}:${props.id}`;
   const took = () => {
     const at = now();
-    const span = thoughts.get(key) ?? (streaming() ? thoughts.set(key, { from: at }).get(key) : undefined);
+    const span = thoughts.get(key) ?? (streaming() ? thoughts.set(key, { from: at }) : undefined);
     if (!span) return undefined;
     if (!streaming()) span.to ??= at;
     const seconds = Math.floor(((span.to ?? at) - span.from) / 1000);

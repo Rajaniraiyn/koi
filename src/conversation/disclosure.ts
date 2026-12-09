@@ -4,18 +4,17 @@
 // explicit choices are kept; without one, the caller's default holds.
 import { cleanup, type Signal, signal } from "nsh";
 import { display } from "../theme/preferences";
+import { recent } from "./recent";
 import type { ToolScope } from "./scope";
 
 type Scope = ReturnType<typeof ToolScope>;
 
-// One signal per session, so a toggle redraws only that session's rows.
-const sessions = new Map<string, Signal<Record<string, boolean>>>();
+// One signal per session, so a toggle redraws only that session's rows; the recent sessions' only.
+const sessions = recent<string, Signal<Record<string, boolean>>>(64);
 const keyOf = (scope: Scope) => (scope ? `${scope.host.id}\n${scope.session}` : "");
 const choicesOf = (scope: Scope) => {
   const key = keyOf(scope);
-  let found = sessions.get(key);
-  if (!found) sessions.set(key, (found = signal<Record<string, boolean>>({})));
-  return found;
+  return sessions.get(key) ?? sessions.set(key, signal<Record<string, boolean>>({}));
 };
 
 /** The session's choices: `opened(id)` is the explicit one, if any; `choose` sets it. */

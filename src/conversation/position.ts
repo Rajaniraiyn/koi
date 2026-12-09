@@ -4,6 +4,7 @@
 import { cleanup, effect, type ListRef, reduceMotion, signal, untracked, type ViewToken } from "nsh";
 import { hover } from "../lib/input";
 import { stacked } from "../ui/space";
+import { recent } from "./recent";
 
 /** Pixels from the end within which the list keeps following a growing reply. */
 export const follow = 48;
@@ -13,7 +14,8 @@ const nearScreens = 2;
 const nearTurns = 3;
 
 type Place = { row: string; offset: number } | "end";
-const places = new Map<string, Place>();
+/** Where each recent session was left. */
+const places = recent<string, Place>(64);
 /** Ms a scroll rests before the place it left is measured, to reopen at. */
 const rest = 150;
 /** A stacked window opens a session at its end; a roomy one where it was left. */
@@ -65,7 +67,7 @@ export function conversationPosition(options: {
     clearTimeout(resting);
     if (!keepsPlace()) return;
     const asked = ++measuring;
-    if (atEnd) return places.set(options.key, "end");
+    if (atEnd) return void places.set(options.key, "end");
     resting = setTimeout(() => void list?.measureScrollPosition().then((position) => {
       if (!position || asked !== measuring) return;
       const row = untracked(options.turns)[position.index];
