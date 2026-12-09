@@ -29,8 +29,13 @@ export function installId(): Promise<string> {
   return id;
 }
 
-/** Serves `host` at `port` (or a free one if taken). `secret` is admitted only from local connections and written to the rendezvous file when the app has a data dir. */
-export function listen(host: LocalHost, port = defaultPort) {
+/** Whether this run keeps what it is given (a data dir): the installed app does; a test or a preview keeps nothing. */
+const keeps = typeof process !== "undefined" && process.dataDir !== null;
+
+/** Serves `host` at `port` (or a free one if taken). `secret` is admitted only from local connections and written to the rendezvous file when the app has a data dir.
+ * The usual port belongs to a Koi that keeps its pairings: a run without a data dir takes a free one, or the devices
+ * paired with the installed app would reach it, be refused and count themselves unpaired. */
+export function listen(host: LocalHost, port = keeps ? defaultPort : 0) {
   const pairing = signal<Pairing>();
   const watchers = new Set<() => void>();
   const feed: PairingFeed = { current: pairing, observe: (watcher) => (watchers.add(watcher), () => void watchers.delete(watcher)) };
@@ -70,7 +75,7 @@ export function listen(host: LocalHost, port = defaultPort) {
     }
     address = `${LanServer.address() ?? "localhost"}:${server.port}`;
     renew();
-    if (typeof process !== "undefined" && process.dataDir !== null) {
+    if (keeps) {
       try {
         server.advertise(self, secret);
       } catch (error) {
