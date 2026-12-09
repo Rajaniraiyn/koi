@@ -21,8 +21,12 @@ export type Hello = Lists & {
 };
 
 export type Remote = Actions & {
-  /** Pairs with a pairing code, or reconnects with the token an earlier hello gave. */
-  hello(secret: string): Promise<Hello>;
+  /**
+   * Pairs with a pairing code, or reconnects with the token an earlier hello gave. `install`: the id of the Koi the device
+   * paired with; a different one answers `anotherKoi` before judging the secret, so only that Koi's refusal unpairs. A Koi
+   * older than `install` ignores it and judges the secret as before.
+   */
+  hello(secret: string, install?: string): Promise<Hello>;
   /** The chat's recent messages and cursor for an older page. While a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. */
   resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string; before?: number }>;
   unfollowChat(session: string): Promise<void>;
@@ -102,3 +106,6 @@ export type Event =
 
 export const refusal = "Wrong or expired pairing code";
 export const refused = (error: unknown) => error instanceof Error && error.message === refusal;
+/** A different Koi than the one asked for answered: the machine is not at this route now, which says nothing of its pairing. */
+export const anotherKoi = "Another Koi answered in its place";
+export const answeredByAnother = (error: unknown) => error instanceof Error && error.message === anotherKoi;

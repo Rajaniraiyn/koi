@@ -3,7 +3,7 @@ import type { AgentChunk } from "../host/messages";
 import { isWithin } from "../lib/path";
 import { answer, type Channel } from "./rpc";
 import type { PairingFeed } from "../host/pairing";
-import { type Event, type Lists, refusal, type Remote, remoteNames } from "./protocol";
+import { anotherKoi, type Event, type Lists, refusal, type Remote, remoteNames } from "./protocol";
 
 /** Decides a hello: the token to reconnect with, or none for a wrong secret. `local`: the connection is from this machine's loopback. */
 export type Admit = (secret: string, local: boolean) => string | undefined;
@@ -46,7 +46,9 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
 
   const remote: Remote = {
     ...host,
-    async hello(secret) {
+    async hello(secret, install) {
+      // Asked for another install: not ours to judge the secret, nor count it a wrong guess.
+      if (install !== undefined && install !== id) throw new Error(anotherKoi);
       const token = admit(secret, local);
       if (!token) throw new Error(refusal);
       await host.ready;

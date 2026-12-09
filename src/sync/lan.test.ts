@@ -125,6 +125,19 @@ test("guessing codes renews the code", async () => {
   expect(pairing()?.code).not.toBe(code);
 });
 
+test("a device asking for another install is told so, with its secret unjudged: no wrong guess counted, the install's own refusal stands", async () => {
+  const { pairing, loopback, code } = await started();
+  const mine = await connect(await openChannel(loopback), code);
+  mine.close();
+  const asking = (secret: string, install: string) => openChannel(loopback).then((channel) => connect(channel, secret, { install })).then((host) => (host.close(), ""), (error: Error) => error.message);
+  for (let i = 0; i < 10; i++) expect(await asking(`guess${i}`, "another-install")).toBe("Another Koi answered in its place");
+  const next = pairing()?.code;
+  expect(next).not.toBe(code); // the pairing renewed it, the asking did not
+  expect(await asking("stale", mine.id)).toBe("Wrong or expired pairing code");
+  expect(pairing()?.code).toBe(next);
+  expect(await asking(mine.token, mine.id)).toBe("");
+});
+
 test("a device that reconnects mid-turn, and one that opens the session mid-turn, both end with the host's chat", async () => {
   const host = createHost("desk", "desk", slowHarnesses(60, 10));
   const { loopback, code } = await started(host);

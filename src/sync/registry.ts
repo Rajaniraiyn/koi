@@ -1,7 +1,8 @@
 // Keeps and reaches the machines, each through its kind's transport. A lost connection is retried with backoff a bounded
 // number of times (`reconnecting`, calls wait), then goes `offline` (calls fail) until a user action or resume retries.
 // A Koi refusing its token is `unpaired`; an SSH machine needing a password or host key waits for `signIn`.
-// A Koi kept under a route id takes its hello's id once reached, merging with any machine already kept under it.
+// A Koi kept under a route id takes its hello's id once reached, merging with any machine already kept under it; from
+// then on only that install can refuse it. Another Koi answering at its address is a machine not there: retried.
 import { computed, signal } from "nsh";
 import { z } from "zod";
 import type { Host } from "../host";
@@ -17,6 +18,7 @@ import {
   type Reached,
   type ReachOptions,
   type MachineRoute,
+  routeId,
   SignInRequired,
   type Transports,
 } from "./machine";
@@ -26,18 +28,6 @@ const maxAttempts = 6;
 
 /** 1 s doubling to 30 s, jittered between half and all of it. */
 export const backoff = (attempt: number) => Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1)) * (0.5 + Math.random() / 2);
-
-/** The id a Koi is kept under until its hello names it. */
-export function routeId(route: MachineRoute): string {
-  switch (route.via) {
-    case "lan":
-      return `lan:${route.address}`;
-    case "ssh":
-      return `koi-ssh:${route.target}`;
-    case "here":
-      return "here";
-  }
-}
 
 /** A machine's name until its hello names it. */
 export function routeName(route: MachineRoute): string {
@@ -174,7 +164,7 @@ export function createRegistry(options: {
     if (retrying) entry.timer = setTimeout(() => ((entry.timer = undefined), void tryOnce(entry.id).catch(() => {})), delay(++entry.attempt)); // a failure schedules the next try itself
   }
 
-  /** Reaches kept machine `id`; a failure schedules the next try unless the machine refused this device (unpaired, or awaiting sign-in). */
+  /** Reaches kept machine `id`; a failure schedules the next try unless the machine itself refused this device (unpaired, or awaiting sign-in). */
   async function tryOnce(id: string, options: ReachOptions = {}) {
     const machine = kept(id);
     if (!machine) throw new Error(`No machine ${id} is kept`);

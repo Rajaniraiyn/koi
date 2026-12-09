@@ -15,8 +15,8 @@ import { deviceName, hostsAgents, inPage } from "../lib/traits";
 import { sshTargets as configuredTargets } from "../ssh/config";
 import { koiRoute, probeKoi, sshTransport } from "../ssh/transport";
 import { notify } from "../ui/toast";
-import { type Machine, type MachineEntry, type MachineState, type MachineStore, type MachineRoute, type SshMode, sshId } from "../sync/machine";
-import { createRegistry, machineStore, routeId, routeName, webMachineStore } from "../sync/registry";
+import { type Machine, type MachineEntry, type MachineState, type MachineStore, type MachineRoute, routeId, type SshMode, sshId } from "../sync/machine";
+import { createRegistry, machineStore, routeName, webMachineStore } from "../sync/registry";
 import { defaultPort, listen } from "../sync/pairing-server";
 import { koiTransport, lanRoute } from "../sync/transports";
 

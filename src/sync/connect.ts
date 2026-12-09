@@ -5,7 +5,7 @@ import { Chat } from "../host/chat-state";
 import type { AgentChunk, AgentMessage } from "../host/messages";
 import { Scrollback } from "../host/terminals";
 import type { Pairing } from "../host/pairing";
-import { actionNames, remoteNames, type Event, type Lists, type Remote, type StreamFrame } from "./protocol";
+import { actionNames, anotherKoi, remoteNames, type Event, type Lists, type Remote, type StreamFrame } from "./protocol";
 import { type Channel, caller, methods } from "./rpc";
 
 export class OfflineError extends Error {
@@ -74,8 +74,12 @@ export type Mirror = Host & {
 type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number; gone: Signal<boolean>; lastRead: number; idle?: ReturnType<typeof setTimeout> };
 type IncomingStream = { channel: Channel; session: string; stream: ReadableStreamDefaultController<AgentChunk>; sequence: number; end(): void };
 
-/** Mirrors the paired host on `channel`. After a close, calls wait for `reconnect` until `setRetrying(false)` makes it offline; `retry` backs its Reconnect action. */
-export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number } = {}): Promise<Mirror> {
+/**
+ * Mirrors the paired host on `channel`. After a close, calls wait for `reconnect` until `setRetrying(false)` makes it
+ * offline; `retry` backs its Reconnect action. `install`: the Koi it must be (a kept machine's id), else any; reconnects
+ * hold to the first hello's.
+ */
+export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number; install?: string } = {}): Promise<Mirror> {
   const idleChat = options.idleChat ?? 60_000;
   const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, index) => item === b[index]);
   const workspaces = signal<string[]>([], { equals: sameItems });
@@ -219,8 +223,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
     },
   });
 
-  // With `id`, refuses a host that is not the same Koi.
-  async function attach(channel: Channel, secret: string, id?: string) {
+  // With `install`, fails with `anotherKoi` when a different Koi answers, whether it tells (it was asked for `install`) or not.
+  async function attach(channel: Channel, secret: string, install?: string) {
     const openedAt = closeCount;
     let ended = false;
     let pending: { lists?: Lists; pairing?: Extract<Event, { event: "pairing" }> } | undefined = {};
@@ -239,14 +243,14 @@ export async function connect(channel: Channel, secret: string, options: { retry
       if (connection() === "connected") settle("reconnecting");
       closeListeners.forEach((listener) => listener());
     });
-    const hello = await rpc.remote.hello(secret);
+    const hello = await rpc.remote.hello(secret, install);
     if (ended || openedAt !== closeCount) {
       channel.close();
       throw new Error(lost());
     }
-    if (id !== undefined && hello.id !== id) {
+    if (install !== undefined && hello.id !== install) {
       channel.close();
-      throw new Error(`${hello.name} answered in place of ${name}`);
+      throw new Error(anotherKoi);
     }
     const previous = current?.channel;
     current = { channel, ...rpc };
@@ -274,7 +278,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     return hello;
   }
 
-  const hello = await attach(channel, secret);
+  const hello = await attach(channel, secret, options.install);
   function openChat(session: string): MirroredChat {
     const existing = chats.get(session);
     if (existing) return existing;

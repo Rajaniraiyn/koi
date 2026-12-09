@@ -42,7 +42,7 @@ test("a line stream that is not the same Koi is refused on reconnect, and closin
   const mirror = await connect(linesChannel(lineStream(createHost("this", "far", echoHarnesses), admit, "far-koi").stream), "first");
   const other = lineStream(createHost("this", "other", echoHarnesses), admit, "other-koi");
   const failure = await mirror.reconnect(linesChannel(other.stream), "first").then(() => "", (error: Error) => error.message);
-  expect(failure).toBe("other answered in place of far");
+  expect(failure).toBe("Another Koi answered in its place");
   let ended = false;
   const channel = linesChannel(lineStream(createHost("this", "far", echoHarnesses), admit).stream);
   channel.onClose(() => (ended = true));

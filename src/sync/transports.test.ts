@@ -18,8 +18,13 @@ function koi() {
   const transport = koiTransport({
     async lan(address) {
       state.opened.push(`lan ${address}`);
-      if (!state.up || address !== "desk:1") throw new Error(`Could not reach ${address}`);
       const [here, there] = loopback();
+      // Another install on the usual port, which knows no token.
+      if (address === "stranger:1") {
+        serve(createHost("other", "other", echoHarnesses), here, () => undefined, { id: "other-id" });
+        return there;
+      }
+      if (!state.up || address !== "desk:1") throw new Error(`Could not reach ${address}`);
       serve(host, here, admit, { id: "desk-id" });
       return there;
     },
@@ -91,4 +96,16 @@ test("when no route opens, the one that asks the user to sign in says so", async
   expect(failure instanceof SignInRequired).toBe(true);
   const only: KoiMachine = { ...machine, routes: [{ via: "lan", address: "gone:1" }] };
   expect(await transport.reach(only).then(() => "", messageOf)).toBe("Could not reach gone:1");
+});
+
+test("a route where another Koi answers is passed over: its refusal is not the machine's, and the next route reaches it", async () => {
+  const { state, transport } = koi();
+  const machine: KoiMachine = { id: "desk-id", kind: "koi", name: "desk", routes: [{ via: "lan", address: "stranger:1" }, { via: "lan", address: "desk:1" }], token: "token" };
+  const reached = await transport.reach(machine);
+  expect([state.opened, reached.host.id]).toEqual([["lan stranger:1", "lan desk:1"], "desk-id"]);
+  reached.close();
+  const only: KoiMachine = { ...machine, routes: [{ via: "lan", address: "stranger:1" }] };
+  expect(await transport.reach(only).then(() => "", messageOf)).toBe("Another Koi answered in its place");
+  // Kept under its route (never named by a hello), any Koi there is the machine, and its refusal stands.
+  expect(await transport.reach({ ...only, id: "lan:stranger:1" }).then(() => "", messageOf)).toBe("Wrong or expired pairing code");
 });

@@ -24,6 +24,21 @@ export type SshMachine = Extract<Machine, { kind: "ssh" }>;
 
 export const sshId = (target: string) => `ssh:${target}`;
 
+/** The id a Koi is kept under until its hello names it. */
+export function routeId(route: MachineRoute): string {
+  switch (route.via) {
+    case "lan":
+      return `lan:${route.address}`;
+    case "ssh":
+      return `koi-ssh:${route.target}`;
+    case "here":
+      return "here";
+  }
+}
+
+/** The install a kept Koi is: its hello's id, once one named it; none while it is kept under a route's id (any Koi there will do). */
+export const installOf = (machine: KoiMachine): string | undefined => (machine.routes.some((route) => routeId(route) === machine.id) ? undefined : machine.id);
+
 /** `unpaired`: the machine refused the token and waits for a new code. `signIn.terminal`: where ssh asks while a sign-in runs. */
 export type MachineState = { host?: Host; error?: string; retrying?: boolean; unpaired?: boolean; signIn?: { terminal?: Pty } };
 

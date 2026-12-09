@@ -3,8 +3,8 @@ import { UrlScheme } from "nsh";
 import { connect as connectSocket } from "websocket";
 import { messageOf } from "../lib/errors";
 import { inPage } from "../lib/traits";
-import { type Channel, connect } from ".";
-import { type KoiMachine, type Reached, type ReachOptions, type MachineRoute, SignInRequired, type Transport } from "./machine";
+import { answeredByAnother, type Channel, connect } from ".";
+import { installOf, type KoiMachine, type Reached, type ReachOptions, type MachineRoute, SignInRequired, type Transport } from "./machine";
 
 /** A `Channel` over the WebSocket at `url`. */
 export async function openChannel(url: string): Promise<Channel> {
@@ -44,16 +44,34 @@ export function lanRoute(address: string): Promise<Channel> {
   });
 }
 
-/** The first route that opens carries the machine, with the secret from `ReachOptions` (a pairing code), else the route's, else the machine's token. */
+/**
+ * The first route that opens and answers as the machine carries it, with the secret from `ReachOptions` (a pairing code),
+ * else the route's, else the machine's token. A route where another Koi answers is passed over: the machine may be on
+ * the next one, or back at this one later.
+ */
 export function koiTransport(routes: KoiRoutes, available = true): Transport<KoiMachine> {
-  async function open(machine: KoiMachine, options: Pick<ReachOptions, "signIn">): Promise<{ channel: Channel; secret?: string; route: MachineRoute }> {
+  async function opened(route: MachineRoute, options: Pick<ReachOptions, "signIn">): Promise<{ channel: Channel; secret?: string }> {
+    if (route.via === "lan") return { channel: await routes.lan(route.address) };
+    if (route.via === "ssh") return routes.ssh(route.target, options);
+    return routes.here();
+  }
+
+  /** `attach` takes up the first route that opens, unless another Koi answers there; then the next is tried. */
+  async function through<T>(machine: KoiMachine, options: Pick<ReachOptions, "signIn">, attach: (channel: Channel, secret: string | undefined, route: MachineRoute) => Promise<T>): Promise<T> {
     const failures: unknown[] = [];
     for (const route of machine.routes) {
+      let open: { channel: Channel; secret?: string };
       try {
-        if (route.via === "lan") return { channel: await routes.lan(route.address), route };
-        if (route.via === "ssh") return { ...(await routes.ssh(route.target, options)), route };
-        return { ...(await routes.here()), route };
+        open = await opened(route, options);
       } catch (error) {
+        failures.push(error);
+        continue;
+      }
+      try {
+        return await attach(open.channel, open.secret, route);
+      } catch (error) {
+        open.channel.close();
+        if (!answeredByAnother(error)) throw error;
         failures.push(error);
       }
     }
@@ -64,23 +82,17 @@ export function koiTransport(routes: KoiRoutes, available = true): Transport<Koi
   return {
     available,
     async reach(machine, options = {}): Promise<Reached> {
-      const first = await open(machine, options);
-      const mirror = await connect(first.channel, options.secret ?? first.secret ?? machine.token ?? "", { retry: options.retry }).catch((error: unknown) => {
-        first.channel.close();
-        throw error;
-      });
-      const token = first.route.via === "lan" ? mirror.token : machine.token;
+      const install = installOf(machine);
+      const { mirror, route } = await through(machine, options, async (channel, secret, route) => ({
+        mirror: await connect(channel, options.secret ?? secret ?? machine.token ?? "", { retry: options.retry, install }),
+        route,
+      }));
+      const token = route.via === "lan" ? mirror.token : machine.token;
       return {
         host: mirror,
-        token: first.route.via === "lan" ? mirror.token : undefined,
+        token: route.via === "lan" ? mirror.token : undefined,
         onClose: (listener) => mirror.onClose(listener),
-        async reconnect(again = {}) {
-          const next = await open(machine, again);
-          await mirror.reconnect(next.channel, next.secret ?? token).catch((error: unknown) => {
-            next.channel.close();
-            throw error;
-          });
-        },
+        reconnect: (again = {}) => through(machine, again, (channel, secret) => mirror.reconnect(channel, secret ?? token)),
         setRetrying: (retrying) => mirror.setRetrying(retrying),
         close: () => mirror.close(),
       };

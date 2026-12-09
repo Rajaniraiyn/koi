@@ -14,14 +14,18 @@ const admit: Admit = (secret) => (secret === "424242" || secret === "token" ? "t
 
 /** Kois on a pretend network: each address serves its host while `up`; `set(address, false)` cuts every connection to it. */
 function network() {
-  const machines = new Map<string, { host: ReturnType<typeof createHost>; up: boolean; open: Channel[] }>();
+  const machines = new Map<string, { host: ReturnType<typeof createHost>; admit: Admit; up: boolean; open: Channel[] }>();
   const opened: string[] = [];
   return {
     /** A Koi named `name` (its id too) at `addresses`: several addresses are one Koi reached several ways. */
     add(name: string, ...addresses: string[]) {
       const host = createHost(name, name, echoHarnesses);
-      for (const address of addresses) machines.set(address, { host, up: true, open: [] });
+      for (const address of addresses) machines.set(address, { host, admit, up: true, open: [] });
       return host;
+    },
+    /** A Koi named `name` at `address` that paired with nothing here: it refuses every token (a test run on the usual port). */
+    stranger(name: string, address: string) {
+      machines.set(address, { host: createHost(name, name, echoHarnesses), admit: () => undefined, up: true, open: [] });
     },
     set(address: string, up: boolean) {
       const machine = machines.get(address);
@@ -36,7 +40,7 @@ function network() {
       const machine = machines.get(address);
       if (!machine?.up) throw new Error(`Could not reach ${address}`);
       const [here, there] = loopback();
-      serve(machine.host, here, admit);
+      serve(machine.host, here, machine.admit);
       machine.open.push(here);
       return there;
     },
@@ -197,6 +201,43 @@ test("a machine that forgot this device refuses its token: it stays listed as un
   expect(host.connection?.()).toBe("connected");
   expect(machines.states()["desk"]?.unpaired).toBe(false);
   expect(saved.at(-1)).toEqual([desk("token")]);
+});
+
+test("another Koi refusing at a machine's address does not unpair it: it is retried, and reached once back there", async () => {
+  const net = network();
+  net.stranger("test-run", "a:1"); // took the port the machine paired on
+  const { store } = memoryMachines([desk()]);
+  const machines = registry(net, store, { delay: () => 5, attempts: 1000 });
+  await until(() => net.opened.length >= 3);
+  expect(machines.states()["desk"]).toMatchObject({ error: "Another Koi answered in its place", retrying: true });
+  expect(machines.states()["desk"]?.unpaired).toBeFalsy();
+  net.add("desk", "a:1");
+  await until(() => machines.states()["desk"]?.host?.connection?.() === "connected");
+  expect(machines.states()["desk"]).toMatchObject({ unpaired: false, error: undefined });
+  expect(machines.machines()).toEqual([desk()]);
+});
+
+test("a Koi kept under its address learns its id from its first hello; from then on another Koi there cannot unpair it", async () => {
+  const net = network();
+  net.add("desk", "a:1");
+  const { store } = memoryMachines([lanKoi("a:1", "token")]);
+  const machines = registry(net, store, { delay: () => 5, attempts: 1000 });
+  await until(() => machines.states()["desk"]?.host?.connection?.() === "connected");
+  expect(machines.machines()).toEqual([desk()]);
+
+  // The machine quits and a stranger takes its port: the connection is lost, retried, and refused by the stranger alone.
+  net.set("a:1", false);
+  net.stranger("test-run", "a:1");
+  await until(() => machines.states()["desk"]?.error === "Another Koi answered in its place");
+  expect(machines.states()["desk"]).toMatchObject({ retrying: true });
+  expect(machines.states()["desk"]?.unpaired).toBeFalsy();
+  const host = machines.states()["desk"]?.host;
+  expect(host?.connection?.()).toBe("reconnecting");
+
+  // Back at its address, the same mirror carries on.
+  net.add("desk", "a:1");
+  await until(() => host?.connection?.() === "connected");
+  expect(machines.states()["desk"]?.unpaired).toBe(false);
 });
 
 test("a pairing an older Koi kept takes the id its hello gives, merging with the machine kept under it", async () => {
