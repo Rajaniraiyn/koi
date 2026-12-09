@@ -2,7 +2,6 @@
 // `ModelBrowser` in a popover sized to the window (flipping above or below, its list scrolling in a short one); for a
 // finger in a compact room, `ModelSections` in the sheet. An active turn keeps its harness.
 import { computed, effect, signal, Text, untracked, View } from "nsh";
-import { Slider } from "nsh/base";
 import { agents, type Agent } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
 import { efforts, type Effort, type NativeChoice } from "../harness/settings";
@@ -12,7 +11,7 @@ import { MenuTrigger } from "../ui/menu";
 import { ChoiceSurface, PickerBody } from "../ui/picker";
 import { control, iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { focusRing } from "../ui/states";
+import { EffortSlider, type EffortSliderProps } from "./effort-slider";
 import { ModelBrowser, ModelSections } from "./model-list";
 import { type AgentIssues, defaultModelOf, type ModelCatalog, type LoadModels } from "./models";
 import { Tip } from "../ui/button";
@@ -37,43 +36,11 @@ export type ModelPickerProps = {
   onClose?: () => void;
 };
 
-function ModelEffort<Id extends string>(props: { name: string; value: Id; stops: readonly { id: Id; label: string }[]; onChange: (value: Id) => void }) {
-  const drag = signal<number>();
-  effect(() => { props.value; props.stops; drag.set(undefined); });
-  const index = () => drag() ?? Math.max(0, props.stops.findIndex(({ id }) => id === props.value));
-  const label = () => props.stops[index()]?.label;
-  const choose = (at: number) => {
-    const stop = props.stops[at];
-    if (!stop) return;
-    drag.set(at);
-    if (stop.id !== props.value) props.onChange(stop.id);
-  };
+/** The effort slider in the picker, below its list or its sections, across a hairline. */
+function ModelEffort<Id extends string>(props: EffortSliderProps<Id>) {
   return (
     <View class="shrink-0 items-center border-t-(length:--hairline) border-line px-4 pb-1 pt-3">
-      <View class="w-full max-w-64">
-        <View class="flex-row flex-wrap items-center justify-between gap-x-2">
-          <Text class="text-sm font-medium text-foreground">{props.name}</Text>
-          <Text class="text-sm text-muted-foreground">{label()}</Text>
-        </View>
-        <View class="relative">
-          <View class="pointer-events-none absolute inset-0 justify-center">
-            <View class="h-8 rounded-full bg-input" />
-          </View>
-          <Slider
-            testID="model-effort"
-            accessibilityLabel={`${props.name}: ${label()}`}
-            min={0}
-            max={props.stops.length - 1}
-            step={1}
-            value={index()}
-            onChange={({ value }) => typeof value === "number" && drag.set(value)}
-            onChangeEnd={({ value }) => typeof value === "number" && choose(value)}
-            trackClass="h-(--target) min-h-10 justify-center px-4"
-            indicatorClass="h-8"
-            thumbClass={`size-6 rounded-full bg-white shadow-sm data-dragging:shadow-md ${focusRing}`}
-          />
-        </View>
-      </View>
+      <EffortSlider name={props.name} value={props.value} stops={props.stops} onChange={props.onChange} />
     </View>
   );
 }
@@ -102,9 +69,13 @@ export function ModelPicker(props: ModelPickerProps) {
     const available = levels();
     return available && efforts.filter(({ id }) => id === "provider-default" || available.includes(id));
   });
+  const reasoning = computed(() => {
+    const choices = stops();
+    return choices && props.effort && { ...props.effort, stops: choices };
+  });
   const effort = () => (
     <If when={props.nativeEffort} else={
-      <If when={stops()}>{(choices) => <ModelEffort<Effort> name="Reasoning effort" value={props.effort!.value} stops={choices()} onChange={props.effort!.onChange} />}</If>
+      <If when={reasoning()}>{(chosen) => <ModelEffort<Effort> name="Reasoning effort" value={chosen().value} stops={chosen().stops} onChange={chosen().onChange} />}</If>
     }>
       {(native) => <ModelEffort name={native().option.label} value={native().option.value} stops={native().option.choices} onChange={native().onChange} />}
     </If>
