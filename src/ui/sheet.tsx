@@ -5,7 +5,7 @@
 // scrim, Back and Escape close it. Android's sheets are opaque, Material's surface container (a sheet's popup draws no
 // backdrop blur there, so the translucent material would show the page through it); elsewhere it is the sheet
 // material. In a wide room it is no wider than Material's sheets (640), centered, rather than a strip across the window.
-import { cleanup, context, effect, keymap, safeArea, signal, type Signal, windowSize } from "nsh";
+import { cleanup, context, effect, keymap, safeArea, signal, type Signal, View, windowSize } from "nsh";
 import { Sheet, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { opaqueSheets } from "../lib/traits";
@@ -86,7 +86,9 @@ export function BottomSheet(props: {
       footer={props.footer}
       closeOnSwipe
       grabber
-      grabberClass="mx-auto mt-2 mb-1 h-1 w-9 rounded-full bg-faint"
+      // The grabber takes the drag across the sheet's top edge; the handle drawn in it is the systems' small one.
+      grabberClass="w-full items-center pt-2 pb-1"
+      grabberContent={<View class="h-1 w-9 rounded-full bg-faint" />}
       grabberAccessibilityLabel={`${props.accessibilityLabel} sheet height`}
       popupClass={`mx-auto w-full max-w-160 overflow-hidden pb-[env(safe-area-inset-bottom)] ${surface().class}`}
       popupStyle={{ ...surface().style, ...sheetCorners(), maxHeight: Math.min(props.maxHeight ?? Infinity, Math.max(0, windowSize().height - safeArea().top)) }}
