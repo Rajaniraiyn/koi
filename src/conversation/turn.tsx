@@ -91,15 +91,17 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
   return (
     <View class="gap-2">
       <If when={props.section.steer}>{(steer) => <Bubble text={steer().text} />}</If>
+      <Each of={props.section.blocks} key={(block) => block.key}>
+        {(block) => <BlockView block={block()} onHide={props.onHide} onApprove={props.onApprove} onLink={props.onLink} />}
+      </Each>
+      {/* Last, where the reply grows: the eye follows the newest step down to what is still going on, as a terminal's
+          prompt waits under its output. */}
       <If when={props.live}>
         <View accessibilityLabel={status()} accessibilityState={{ busy: true }} class={`${smallHeight} flex-row items-center gap-2`}>
           <Spinner size={iconSize.inline} />
           <Text class="text-sm text-muted-foreground tabular-nums">{status()}</Text>
         </View>
       </If>
-      <Each of={props.section.blocks} key={(block) => block.key}>
-        {(block) => <BlockView block={block()} onHide={props.onHide} onApprove={props.onApprove} onLink={props.onLink} />}
-      </Each>
     </View>
   );
 }
