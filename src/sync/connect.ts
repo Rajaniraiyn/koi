@@ -80,13 +80,19 @@ export async function connect(channel: Channel, secret: string, options: { retry
   const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, index) => item === b[index]);
   const workspaces = signal<string[]>([], { equals: sameItems });
   const sessions = signal<SessionInfo[]>([], { equals: sameItems });
+  const archived = signal<SessionInfo[]>([], { equals: sameItems });
   // A list arrives whole, as fresh objects: a session unchanged keeps its object, so only rows that changed rerun.
+  // Archived sessions come in it, told apart by `archived`.
   const setSessions = (now: SessionInfo[]) => {
-    const was = new Map(untracked(sessions).map((session) => [session.id, session]));
-    sessions.set(now.map((next) => {
+    const was = new Map([...untracked(sessions), ...untracked(archived)].map((session) => [session.id, session]));
+    const kept = now.map((next) => {
       const previous = was.get(next.id);
       return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
-    }));
+    });
+    batch(() => {
+      sessions.set(kept.filter((session) => session.archived === undefined));
+      archived.set(kept.filter((session) => session.archived !== undefined).sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0)));
+    });
   };
   const pairing = signal<Pairing>();
   const chats = new Map<string, MirroredChat>();
@@ -326,6 +332,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     pairing,
     workspaces,
     sessions,
+    archived,
     historyBefore: (session) => chats.get(session)?.before(),
     async history(session, before) {
       await ready();

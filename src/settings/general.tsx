@@ -8,7 +8,7 @@ import { type Agent, agentIds, agents, type DefaultsChange, type Host, permissio
 import { harnessIcon } from "../ui/harness-icon";
 import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
-import { hosts } from "../app/machines";
+import { hosts, local } from "../app/machines";
 import { askToNotify } from "../app/notify";
 import { keepInTray, launchAtLogin, offersTray } from "../app/presence";
 import { systemWindows } from "../lib/traits";
@@ -80,11 +80,35 @@ export function General() {
           </If>
         </Section>
       </If>
+      {/* The machine whose sessions these are runs the rule, so only this machine's is set here. */}
+      <If when={local?.autoArchive}>{(rule) => <AutoArchive rule={rule()} />}</If>
       {/* Platform class: a desktop whose windows are the app's own. */}
       <If when={systemWindows}>
         <ThisComputer />
       </If>
     </>
+  );
+}
+
+const archiveAfter = [
+  { id: "0", label: "Never" },
+  { id: "7", label: "After a week" },
+  { id: "30", label: "After a month" },
+  { id: "90", label: "After three months" },
+] as const;
+
+/** "Archive idle sessions": off by default; an archived session keeps everything and comes back from the sidebar's Archived. */
+function AutoArchive(props: { rule: { days(): number; setDays(days: number): void } }) {
+  return (
+    <Section title="Archive" detail="Archived sessions leave the sidebar and keep everything, compressed. Bring one back from Archived.">
+      <MenuRow
+        label="Archive idle sessions"
+        detail="Sessions on this computer with no activity for this long."
+        options={archiveAfter}
+        value={archiveAfter.find((option) => Number(option.id) === props.rule.days())?.id ?? "0"}
+        onChange={(id) => props.rule.setDays(Number(id))}
+      />
+    </Section>
   );
 }
 

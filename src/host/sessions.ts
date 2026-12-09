@@ -45,6 +45,8 @@ export type SessionInfo = {
   updated: number;
   /** Prompts waiting for the running turn to end; the first goes next. */
   queue: QueuedPrompt[];
+  /** Ms since the epoch it was archived at: out of the sidebar, its transcript compressed until it is unarchived. */
+  archived?: number;
 };
 
 /** A prompt queued while a turn ran; the host keeps it, so it goes on with no device connected. */
@@ -161,9 +163,17 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   }) : Promise.resolve();
   void ready.catch((error) => console.error("Could not load sessions:", error));
 
+  /** Tells the agent's runtime a session was archived or unarchived where it keeps its own record (Codex's threads). */
+  async function nativeArchive({ id, agent }: SessionInfo, archived: boolean) {
+    const resume = resumes.get(id);
+    if (!resume || resume.harnessId !== harnesses[agent].harness.harnessId) return;
+    await harnesses[agent].harness.archive?.(sandbox, resume.data, archived).catch((error) => console.error("Could not archive the agent's own record:", error));
+  }
+
   function open(id: string): Entry {
     const session = info(id);
     if (!session) throw new Error(`No session ${id}`);
+    if (session.archived !== undefined) throw new Error("That session is archived: unarchive it first");
     return chats.get(id) ?? start(id, session.workspace, session.agent);
   }
 
@@ -509,6 +519,45 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       } finally {
         removing.delete(id);
       }
+    },
+    /**
+     * Archives an idle session: its agent process closes, its chat leaves memory, and its transcript with `extra` (what
+     * the host keeps beside it) is compressed into one blob (kept as it is where the host keeps no sessions).
+     */
+    async archive(id: string, extra: string) {
+      await ready;
+      const session = info(id);
+      if (!session) throw new Error(`No session ${id}`);
+      if (session.archived !== undefined) return;
+      const entry = chats.get(id);
+      if (busy(session.status) || session.background || entry?.transport.running()) throw new Error("Stop the session's turn before archiving it");
+      if (entry) await flush(id);
+      const archived = { ...session, archived: Date.now() };
+      await storage?.archive(archived, resumes.get(id), overrides.get(id), extra);
+      // Read from the database again once unarchived.
+      if (storage) restored.set(id, undefined);
+      void nativeArchive(session, true);
+      clearTimeout(entry?.timer);
+      runtimes.get(id)?.close();
+      runtimes.delete(id);
+      chats.delete(id);
+      managed.delete(id);
+      patches.delete(id);
+      list.update((all) => all.map((each) => (each.id === id ? archived : each)));
+      events.tell({ type: "lists" });
+    },
+    /** Restores an archived session exactly as it was; answers the `extra` it was archived with. */
+    async unarchive(id: string) {
+      await ready;
+      const session = info(id);
+      if (!session) throw new Error(`No session ${id}`);
+      if (session.archived === undefined) return "";
+      const { archived: _archived, ...live } = session;
+      const extra = (await storage?.unarchive(live, resumes.get(id), overrides.get(id))) ?? "";
+      void nativeArchive(session, false);
+      list.update((all) => all.map((each) => (each.id === id ? live : each)));
+      events.tell({ type: "lists" });
+      return extra;
     },
     /** Writes a delegated run's record into the reply that holds it (or the turn's, while it runs). */
     reportRun: (id: string, run: string, record: Subagent) => withSession(id, async () => open(id).transport.reportRun({ type: "koi-subagent", toolCallId: run, ...record })),

@@ -214,6 +214,8 @@ export type Harness<TOOLS extends ToolSet = ToolSet> = Omit<HarnessV1<TOOLS>, "d
   health(sandbox: SandboxSession, workDir?: string, options?: HarnessOptions): Promise<Health>;
   /** What the agent offers after `/` in `workDir`: nothing billed, no session needed. */
   commands(sandbox: SandboxSession, workDir: string, options?: HarnessOptions): Promise<SlashCommand[]>;
+  /** Archives (or with `archived` false, unarchives) the runtime's own record of a session, from its resume state's `data`, where the runtime keeps one (Codex's `thread/archive`). */
+  archive?(sandbox: SandboxSession, data: unknown, archived: boolean): Promise<void>;
 };
 
 type Features<MODE extends string, STATE extends JSONObject> = Pick<HarnessV1, "supportsBuiltinToolApprovals" | "supportsBuiltinToolFiltering"> & {
@@ -233,6 +235,7 @@ type Features<MODE extends string, STATE extends JSONObject> = Pick<HarnessV1, "
   nativeModes?: boolean;
   health?: Harness["health"];
   commands?: Harness["commands"];
+  archive?: Harness["archive"];
 };
 type Start<MODE extends string, STATE extends JSONObject> = (options: HarnessV1StartOptions, resumed: STATE | undefined, events: SessionEvents) => Adapter<MODE, STATE>;
 
@@ -272,6 +275,7 @@ export function defineHarness<MODE extends string, STATE extends JSONObject>(
     nativeModes: features.nativeModes,
     health: features.health ?? (async () => ({ installed: true, message: "Ready" })),
     commands: features.commands ?? (async () => []),
+    archive: features.archive,
     async doStart(options) {
       const { resumeFrom } = options;
       if (options.continueFrom || resumeFrom?.continueFrom) throw unsupported("continue a suspended turn");

@@ -92,6 +92,7 @@ const descriptor = z.object({
   resume: z.object({ type: z.literal("resume-session"), specificationVersion: z.literal("harness-v1"), harnessId: z.string(), data: z.json() }).optional(),
   overrides: optionsSchema.optional(),
   error: z.string().optional(),
+  archived: z.number().optional(),
 });
 
 function readSession({ id, workspace, updated, payload }: StoredSession) {
@@ -102,7 +103,7 @@ function readSession({ id, workspace, updated, payload }: StoredSession) {
   const status = interrupted ? "error" : data.status;
   return {
     info: { id, workspace, updated, agent: data.agent, title: data.title, status, hasMessages: data.hasMessages, cache: data.cache, model: data.model, effort: data.effort,
-      permissionMode: data.permissionMode, waiting: false, queue: [] } satisfies SessionInfo,
+      permissionMode: data.permissionMode, archived: data.archived, waiting: false, queue: [] } satisfies SessionInfo,
     resume: data.resume,
     overrides: data.overrides,
     error: interrupted ? "The host stopped while this turn was running." : data.error,
@@ -110,8 +111,8 @@ function readSession({ id, workspace, updated, payload }: StoredSession) {
 }
 
 function sessionRow(info: SessionInfo, resume?: NativeResume, overrides?: HarnessOptions, error?: string): StoredSession {
-  const { id, workspace, updated, agent, title, status, hasMessages, cache, model, effort, permissionMode } = info;
-  const payload = JSON.stringify({ version: 1, agent, title, status, hasMessages, cache, model, effort, permissionMode, resume, overrides, error });
+  const { id, workspace, updated, agent, title, status, hasMessages, cache, model, effort, permissionMode, archived } = info;
+  const payload = JSON.stringify({ version: 1, agent, title, status, hasMessages, cache, model, effort, permissionMode, archived, resume, overrides, error });
   return { id, workspace, updated, payload };
 }
 
@@ -208,6 +209,15 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
         store.claimFollowUp(scope, sessionRow(info, resume, overrides), messageUpdate(message, ordinal)),
     },
     remove: (id: string) => store.remove(scope, id),
+    /**
+     * Archives the session as `info` says (`archived` set): its messages and `extra` (what the host keeps beside them)
+     * become one compressed blob. Answers the bytes before and after.
+     */
+    archive: (info: SessionInfo, resume: NativeResume | undefined, overrides: HarnessOptions | undefined, extra: string) =>
+      store.archive(scope, sessionRow(info, resume, overrides), extra),
+    /** Restores an archived session's messages exactly, saving `info`; answers the `extra` it was archived with. */
+    unarchive: (info: SessionInfo, resume: NativeResume | undefined, overrides: HarnessOptions | undefined) =>
+      store.unarchive(scope, sessionRow(info, resume, overrides)),
     /** The host's records of `kind` (`keptRecords`). */
     records: (kind: string) => ({
       list: () => store.records(scope, kind),

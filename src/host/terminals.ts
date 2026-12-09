@@ -302,5 +302,25 @@ export function terminals(spawn: (cwd: string, cols: number, rows: number) => Pr
       return () => void found.listeners.delete(listener);
     },
     end: (id: string) => open.get(id)?.output.end ?? 0,
+    /**
+     * Takes the terminals of `session` out for its archive: each running one's shell ends, and what each kept (its
+     * folder and tail) is answered by id and kept here no more. `restore` puts them back.
+     */
+    async archive(session: string): Promise<Record<string, KeptTerminal>> {
+      const taken: Record<string, KeptTerminal> = {};
+      for (const [id, running] of [...open]) {
+        if (running.session !== session) continue;
+        taken[id] = keptOf(running);
+        close(id);
+      }
+      for (const [id, kept] of (await keeper?.list()) ?? []) {
+        if (kept.session !== session || taken[id]) continue;
+        taken[id] = kept;
+        await keeper?.remove(id);
+      }
+      return taken;
+    },
+    /** Keeps an unarchived session's terminals again: each comes back below its tail when its panel opens it. */
+    restore: (kept: Record<string, KeptTerminal>) => Promise.all(Object.entries(kept).map(([id, terminal]) => keeper?.save(id, terminal))),
   };
 }

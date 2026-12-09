@@ -3,7 +3,7 @@ import type { Host, SessionInfo } from "../host";
 import { messageOf } from "../lib/errors";
 import type { MachineEntry } from "../sync/machine";
 import { forgetMachine } from "../app/machines";
-import { closeSession } from "../app/nav";
+import { closeSession, openSession } from "../app/nav";
 import { forgetDraft, forgetSession } from "../panels";
 import { discardDraft, discardDraftsIn, forgetDraftsOf, isLarge, type NewDraft } from "../composer/drafts";
 import { forgetTerminalPanelsOf } from "../panels/terminal";
@@ -27,6 +27,27 @@ export async function deleteSession(host: Host, session: SessionInfo) {
   discardDraft(host, session.id);
 }
 
+/** Archives a session: it leaves the list for the Archived view, keeping everything (`Actions.archiveSession`). */
+export async function archiveSession(host: Host, session: SessionInfo) {
+  closeSession(host, session.id);
+  try {
+    await host.archiveSession(session.id);
+    notify(`Archived “${session.title}”`);
+  } catch (error) {
+    notify(messageOf(error), { tone: "error" });
+  }
+}
+
+/** Brings an archived session back and opens it. */
+export async function unarchiveSession(host: Host, session: SessionInfo) {
+  try {
+    await host.unarchiveSession(session.id);
+    openSession(host, session.id);
+  } catch (error) {
+    notify(messageOf(error), { tone: "error" });
+  }
+}
+
 /** `anchor` is where the menu opened, so a share popover points there. */
 export const share = (host: Host, session: SessionInfo, anchor?: ViewRef) => shareSession(host, session, anchor).catch((error) => notify(messageOf(error), { tone: "error" }));
 
@@ -34,6 +55,7 @@ export const sessionActions = [
   { id: "new", label: "New session in this workspace", icon: icon.newChat },
   { id: "copy", label: "Copy workspace path", icon: icon.copy },
   { id: "share", label: "Share transcript", icon: icon.share },
+  { id: "archive", label: "Archive session", icon: icon.archive, separated: true },
   { id: "delete", label: "Delete session…", icon: icon.remove, destructive: true, separated: true },
 ] as const satisfies readonly MenuAction[];
 type SessionActionId = (typeof sessionActions)[number]["id"];
@@ -42,6 +64,7 @@ export function runSessionAction(host: Host, session: SessionInfo, id: SessionAc
   if (id === "delete") return deleteSession(host, session);
   if (id === "copy") return copyPath(session.workspace);
   if (id === "share") return share(host, session, anchor);
+  if (id === "archive") return archiveSession(host, session);
   return startIn(targetOf(host, session));
 }
 

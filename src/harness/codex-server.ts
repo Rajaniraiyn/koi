@@ -1,6 +1,6 @@
 // A `codex app-server` over JSON-RPC on a sandbox's stdio, and what it says of itself.
 import type { ClientRequest, InitializeResponse, ServerNotification, ServerRequest } from "./codex-protocol";
-import type { GetAccountResponse, ModelListResponse, SkillsListResponse, ThreadCompactStartResponse, ThreadResumeResponse, ThreadStartResponse, ThreadUnsubscribeResponse, TurnInterruptResponse, TurnStartResponse, TurnSteerResponse } from "./codex-protocol/v2";
+import type { GetAccountResponse, ModelListResponse, SkillsListResponse, ThreadArchiveResponse, ThreadCompactStartResponse, ThreadResumeResponse, ThreadUnarchiveResponse, ThreadStartResponse, ThreadUnsubscribeResponse, TurnInterruptResponse, TurnStartResponse, TurnSteerResponse } from "./codex-protocol/v2";
 import type { Health } from "./define";
 import { joinCommand, lines, type SandboxSession } from "./sandbox";
 import { apiBaseURLSchema, type HarnessOption, type HarnessOptions, optionSchema } from "./settings";
@@ -15,6 +15,8 @@ type Responses = {
   "thread/start": ThreadStartResponse;
   "thread/resume": ThreadResumeResponse;
   "thread/unsubscribe": ThreadUnsubscribeResponse;
+  "thread/archive": ThreadArchiveResponse;
+  "thread/unarchive": ThreadUnarchiveResponse;
   "thread/compact/start": ThreadCompactStartResponse;
   "turn/start": TurnStartResponse;
   "turn/steer": TurnSteerResponse;

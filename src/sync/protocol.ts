@@ -70,6 +70,8 @@ export const actionNames = {
   readFile: true,
   changes: true,
   openTerminal: true,
+  archiveSession: true,
+  unarchiveSession: true,
   writeTerminal: true,
   resizeTerminal: true,
   closeTerminal: true,

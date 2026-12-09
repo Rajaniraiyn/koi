@@ -20,7 +20,7 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
   await app.waitUntil(() => inSidebar(app));
   await app.waitFor("label:Session actions");
   await app.rightClick(row);
-  expect(app.menu()?.map((entry) => entry.label)).toEqual(["New session in this workspace", "Copy workspace path", "Share transcript", "Delete session…"]);
+  expect(app.menu()?.map((entry) => entry.label)).toEqual(["New session in this workspace", "Copy workspace path", "Share transcript", "Archive session", "Delete session…"]);
   expect(app.shows("role:menuitem[Delete session…]")).toBe(false);
   let asked = "";
   app.onDialog((dialog) => ((asked = dialog.title ?? ""), "Delete"));

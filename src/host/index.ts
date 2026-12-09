@@ -1,5 +1,5 @@
 // One machine's agents: its workspaces and their sessions. Clients, here or on another device, use `Host`.
-import type { Accessor } from "nsh";
+import { type Accessor, computed } from "nsh";
 import { withNativeValue, type Effort, type NativeOption, type OptionValue } from "../harness/settings";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
 import type { QuestionReply } from "../harness/question";
@@ -29,6 +29,7 @@ import { createTarget } from "./delegate/target";
 import { delegationInstructions, delegationTools } from "./delegate/tools";
 import { sessionTools } from "./tools";
 import { createWorktrees, type Worktrees } from "./worktree";
+import { createArchive } from "./archive";
 
 export { agentIds, agents, defaultAgent, interruptsOf, permissionModesOf } from "./agents";
 export type { Agent, Harnesses } from "./agents";
@@ -52,6 +53,14 @@ export type Actions = {
   folders(path: string, hidden?: boolean): Promise<string[]>;
   addWorkspace(path: string): Promise<void>;
   removeSession(session: string): Promise<void>;
+  /**
+   * Archives an idle session: it leaves the session list for `archived`, keeping everything, its transcript and its
+   * terminals' tails compressed into one blob, its agent's own record archived where the runtime keeps one, and its
+   * isolated checkout removed when clean (kept, flagged, when it holds work).
+   */
+  archiveSession(session: string): Promise<void>;
+  /** Brings an archived session back exactly as it was. */
+  unarchiveSession(session: string): Promise<void>;
   removeWorktree(path: string, opts?: { discard?: boolean }): Promise<{ removed: boolean; reason?: string }>;
   removeWorkspace(path: string): Promise<void>;
   /** A session in `workspace`, with its `workspaceDefaults`. */
@@ -166,7 +175,10 @@ export type Host = Omit<Actions, "changes"> & {
    */
   address?: string;
   workspaces: Accessor<string[]>;
+  /** The sessions, archived ones apart (`archived`). */
   sessions: Accessor<SessionInfo[]>;
+  /** The archived sessions, most recently archived first: the Archived view's. */
+  archived?: Accessor<SessionInfo[]>;
   /** A session's chat, read reactively. */
   chat(session: string): ChatView;
   /** Pins a view's in-memory chat until cleanup. Agent execution belongs to the host. */
@@ -275,6 +287,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     // Startup orphan sweep (only Koi-root markers). Grace period avoids racing a just-created checkout.
     await worktrees.sweep({ ownerGone: (session) => !sessions.info(session), autoRemoveClean: policy.autoRemoveClean() }).catch(() => {});
     if (links) delegation.resume();
+    await archive.applyRule();
   });
   void ready.catch(() => {});
   const prompts = createPrompts(sessions, sessionStorage?.queue, (id) => {
@@ -291,6 +304,11 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     if (!sessions.info(id)) throw new Error(`No session ${id}`);
   }
   const shells = terminals(system.spawnShell, keptTerminals(id));
+  const archive = createArchive({ storage, sessions, shells, worktrees });
+  // A session's change wakes the list it is in only when that list holds other sessions or another order.
+  const sameItems = (a: readonly SessionInfo[], b: readonly SessionInfo[]) => a.length === b.length && a.every((item, index) => item === b[index]);
+  const live = computed(() => sessions.list().filter((session) => session.archived === undefined), { equals: sameItems });
+  const archived = computed(() => sessions.list().filter((session) => session.archived !== undefined).sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0)), { equals: sameItems });
   // A turn ended: a system that does not watch files reads its workspace again.
   sessions.onEnd((id) => {
     const session = sessions.info(id);
@@ -335,10 +353,12 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       // Auto cleanup any owned isolated checkout (safe/no-op if missing).
       void worktrees.sweep({ graceMs: 0, ownerGone: (session) => session === id, autoRemoveClean: policy.autoRemoveClean() }).catch(() => {});
     },
+    archiveSession: archive.archive,
+    unarchiveSession: archive.unarchive,
     async removeWorktree(path, opts) {
       // Never remove a checkout a live session uses.
-      const live = sessions.list().some((s) => s.workspace === path);
-      if (live) return { removed: false, reason: "A live session is using this checkout" };
+      const inUse = sessions.list().some((s) => s.archived === undefined && s.workspace === path);
+      if (inUse) return { removed: false, reason: "A live session is using this checkout" };
       return await worktrees.remove(path, opts);
     },
     send: (id, text, files) => update(id, () => prompts.send(id, text, files)),
@@ -432,7 +452,10 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     name,
     home,
     workspaces: workspaces.list,
-    sessions: sessions.list,
+    sessions: live,
+    archived,
+    /** "Archive idle sessions after N days" for this machine; changed here, never over the network. */
+    autoArchive: archive.autoArchive,
     ready,
     chat: sessions.chat,
     retainChat: sessions.retainChat,

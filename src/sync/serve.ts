@@ -20,7 +20,8 @@ type FollowedChat = {
 
 /** Serves `host` on `channel` once its hello is admitted. A device may read files only in the host's home folder and workspaces. */
 export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = host.id, local = false, pairing, address }: ServeOptions = {}) {
-  const lists = (): Lists => ({ workspaces: host.workspaces(), sessions: host.sessions() });
+  // Archived sessions travel in the same list, told apart by `archived`: the device splits them again.
+  const lists = (): Lists => ({ workspaces: host.workspaces(), sessions: [...host.sessions(), ...(host.archived?.() ?? [])] });
   const stops = new Set<() => void>();
   const following = new Map<string, FollowedChat>();
   const terminals = new Map<string, () => void>();

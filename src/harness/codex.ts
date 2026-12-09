@@ -602,6 +602,15 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
       lifecycleStateSchema,
       permissionModes: codexPermissionModes,
       health: (sandbox, _, options) => health(sandbox, codexLaunchCommand(options)),
+      async archive(sandbox, data, archived) {
+        const threadId = lifecycleStateSchema.safeParse(data).data?.threadId;
+        if (!threadId) return;
+        const codex = await server(sandbox, codexLaunchCommand());
+        // A thread Codex never saved has nothing to archive.
+        await (archived ? codex.request("thread/archive", { threadId }) : codex.request("thread/unarchive", { threadId })).catch((error) => {
+          if (!neverSaved(error) && !notLoaded(error)) throw error;
+        });
+      },
       async commands(sandbox, workDir, options) {
         const skills = await skillsIn(await server(sandbox, codexLaunchCommand(options)), workDir);
         return skills.map((skill): SlashCommand => ({ name: skill.name, description: skill.interface?.shortDescription ?? skill.shortDescription ?? (skill.description || undefined), kind: "skill" }));
