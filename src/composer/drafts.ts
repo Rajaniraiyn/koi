@@ -20,8 +20,11 @@ const entry = z.object({
   place: z.string().optional(),
 });
 
+/** The longest draft kept between launches: Storage holds 5 MB for everything, so a larger paste lasts this run only. */
+const keptLength = 256 * 1024;
+
 // Keyed per place so a keystroke wakes that composer and its sidebar row only; written a beat after the last one.
-const drafts = persistedRecord("drafts", entry, 300);
+const drafts = persistedRecord("drafts", entry, 300, { keeps: (draft) => draft.text.length <= keptLength });
 
 const name = (host: Host, key: string) => `${host.id}\n${key}`;
 const newPrefix = "new\n";
@@ -100,6 +103,9 @@ export function newDrafts(host: Host): NewDraft[] {
 export function discardDraftsIn(host: Host, path: string) {
   for (const draft of newDrafts(host)) if (draft.path === path) discardDraft(host, draft.key);
 }
+
+/** Every draft typed for a machine the user forgot. */
+export const forgetDraftsOf = (hostId: string) => drafts.forget((at) => at.startsWith(`${hostId}\n`));
 
 /** Resolves once the kept drafts are in. */
 export const draftsLoaded = drafts.loaded;

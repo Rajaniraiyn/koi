@@ -40,8 +40,11 @@ export function createCatalog(storage: HostStorage, harnesses: RegisteredHarness
     probe(async () => harnesses[agent].harness.models(sandbox, home, await options(agent)))));
   const checks = eachAgent((agent) => storage.remembered(`health:${agent}`, healthSchema, () =>
     probe(async () => harnesses[agent].harness.health(sandbox, home, await options(agent))).catch((error): Health => ({ installed: false, message: messageOf(error) }))));
-  const health = storage.remembered("health", healthsSchema, (): Promise<Record<Agent, Health>> =>
-    gatherAgents((agent) => checks[agent].refresh()));
+  // Every agent's health is its own check's: kept once, by agent, not again as a whole.
+  const health = {
+    get: (fresh?: boolean) => gatherAgents((agent) => checks[agent].get(fresh)),
+    refresh: () => gatherAgents((agent) => checks[agent].refresh()),
+  };
   const signInFailures = new Map<Agent, Health>();
   const commands = new Map<string, { fingerprint: string; list: Promise<SlashCommand[]> }>();
   return {

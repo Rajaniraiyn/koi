@@ -5,7 +5,9 @@ import type { MachineEntry } from "../sync/machine";
 import { forgetMachine } from "../app/machines";
 import { closeSession } from "../app/nav";
 import { forgetDraft, forgetSession } from "../panels";
-import { discardDraft, discardDraftsIn, isLarge, type NewDraft } from "../composer/drafts";
+import { discardDraft, discardDraftsIn, forgetDraftsOf, isLarge, type NewDraft } from "../composer/drafts";
+import { forgetTerminalPanelsOf } from "../panels/terminal";
+import { forgetHost } from "../host/storage";
 import { shareSession } from "../app/share";
 import { confirm } from "../ui/dialog";
 import type { MenuAction } from "../ui/menu";
@@ -83,5 +85,10 @@ export const machineActions = [{ id: "forget", label: "Forget this machine…", 
 const forgetNotes = { this: "", koi: "Pair again with a new code from that machine.", ssh: "Add it again to use it; its sessions kept on this device stay." };
 
 export async function askForget(machine: Pick<MachineEntry, "id" | "name" | "kind">) {
-  if (await confirm(`Forget ${machine.name}?`, "Forget", forgetNotes[machine.kind])) forgetMachine(machine.id);
+  if (!(await confirm(`Forget ${machine.name}?`, "Forget", forgetNotes[machine.kind]))) return;
+  await forgetMachine(machine.id);
+  // An SSH machine's sessions, which this device ran, stay with their drafts and terminals for when it is added again;
+  // only the answers kept about it go. Of any other, everything this device kept of it goes (`forgetHost`).
+  if (machine.kind === "ssh") return forgetHost(machine.id, { keepSessions: true });
+  await Promise.all([forgetHost(machine.id), forgetDraftsOf(machine.id), forgetTerminalPanelsOf(machine.id)]);
 }

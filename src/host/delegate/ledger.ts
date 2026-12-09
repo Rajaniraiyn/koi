@@ -1,10 +1,12 @@
-// The delegating machine's record of its tasks, kept across restarts: enough to retry a start, follow a child, finish
-// the run record, tell whether the agent has its result, and finish a cancel. The transcript is never here; it lives on
-// the child's machine.
+// The delegating machine's record of its tasks, kept across restarts in the session database (a record each, written
+// as it changes): enough to retry a start, follow a child, finish the run record, tell whether the agent has its result,
+// and finish a cancel. The transcript is never here; it lives on the child's machine. A session's finished tasks go
+// with the session (`forget`).
+import { untracked } from "nsh";
 import { z } from "zod";
 import { accessSchema } from "../../harness/access";
 import { checkoutSchema } from "../worktree";
-import type { HostStorage } from "../storage";
+import { keptRecords, type SessionStorage } from "../session-store";
 
 const usageSchema = z.object({ totalTokens: z.number().optional(), costUsd: z.number().optional(), durationMs: z.number().optional() });
 
@@ -38,22 +40,25 @@ export const taskSchema = z.object({
 });
 export type Task = z.infer<typeof taskSchema>;
 
-export function createLedger(storage: HostStorage) {
-  const kept = storage.persisted("tasks", [], z.array(taskSchema));
-  const find = (id: string) => kept().find((task) => task.id === id);
+export function createLedger(storage: SessionStorage | undefined) {
+  const kept = keptRecords(storage, "task", taskSchema);
+  const all = () => kept.all();
   return {
     loaded: kept.loaded,
-    all: () => kept(),
-    find,
+    all,
+    find: kept.get,
     /** The task `clientRequestId` made in `session`: a repeated call finds it. */
-    byRequest: (session: string, clientRequestId: string) => kept().find((task) => task.session === session && task.clientRequestId === clientRequestId),
-    add: (task: Task) => kept.update((all) => [...all, task]),
+    byRequest: (session: string, clientRequestId: string) => all().find((task) => task.session === session && task.clientRequestId === clientRequestId),
+    add: (task: Task) => kept.set(task.id, task),
     update(id: string, patch: Partial<Task>) {
-      kept.update((all) => all.map((task) => (task.id === id ? { ...task, ...patch } : task)));
-      return find(id);
+      const task = untracked(() => kept.get(id));
+      if (task) kept.set(id, { ...task, ...patch });
+      return kept.get(id);
     },
-    /** Finished tasks of sessions that no longer exist are dropped. */
-    forget: (keep: (task: Task) => boolean) => kept.update((all) => all.filter(keep)),
+    /** Drops the tasks `keep` says no to (finished tasks of a session that is gone). */
+    forget(keep: (task: Task) => boolean) {
+      for (const task of untracked(all)) if (!keep(task)) kept.remove(task.id);
+    },
   };
 }
 export type Ledger = ReturnType<typeof createLedger>;

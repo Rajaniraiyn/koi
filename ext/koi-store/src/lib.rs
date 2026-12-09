@@ -151,6 +151,20 @@ pub struct SessionFollowUp {
     pub follow_up: FollowUp,
 }
 
+/// A record a host keeps by kind and id (`SessionStore.putRecord`): its JSON payload.
+#[derive(JsObject)]
+pub struct StoredRecord {
+    pub id: String,
+    pub payload: String,
+}
+
+/// What an archive took: the session's cold data in bytes before and after compression.
+#[derive(JsObject)]
+pub struct ArchiveSize {
+    pub before: f64,
+    pub after: f64,
+}
+
 #[native_module("koi-store")]
 fn native(registry: &mut Registry) {
     registry.class::<SessionStore>();
@@ -252,6 +266,36 @@ impl SessionStore {
         self.run(move |db| db.remove(scope, id))
     }
 
+    /// Everything kept for `scope` (a machine the user forgot): its sessions with all they hold, and its records.
+    pub fn remove_scope(&self, scope: String) -> Later<()> {
+        self.run(move |db| db.remove_scope(scope))
+    }
+
+    /// The records of `kind`, in the order first written.
+    pub fn records(&self, scope: String, kind: String) -> Later<Vec<StoredRecord>> {
+        self.run(move |db| db.records(scope, kind))
+    }
+
+    /// Writes one record (up to 256 KiB), replacing the one of its id.
+    pub fn put_record(&self, scope: String, kind: String, record: StoredRecord) -> Later<()> {
+        self.run(move |db| db.put_record(scope, kind, record))
+    }
+
+    /// Removes the record `id` of `kind` in `scope`; nothing when there is none.
+    pub fn remove_record(&self, scope: String, kind: String, id: String) -> Later<()> {
+        self.run(move |db| db.remove_record(scope, kind, id))
+    }
+
+    /// Saves `row` and compresses the session's messages with `extra` into one blob in place of their rows.
+    pub fn archive(&self, scope: String, row: StoredSession, extra: String) -> Later<ArchiveSize> {
+        self.run(move |db| db.archive(scope, row, extra))
+    }
+
+    /// Restores an archived session's messages exactly, saves `row`, and answers the `extra` it was archived with.
+    pub fn unarchive(&self, scope: String, row: StoredSession) -> Later<String> {
+        self.run(move |db| db.unarchive(scope, row))
+    }
+
     /// Transcript messages newest first, before the given exclusive ordinal.
     pub fn messages(&self, scope: String, id: String, before: Option<u32>, limit: Option<u32>) -> Later<MessagePage> {
         self.run(move |db| db.messages(scope, id, before, limit))
@@ -343,6 +387,24 @@ impl WebConnection {
         match *self {}
     }
     fn usage(&self, _: String, _: String) -> Result<UsageReport, JsError> {
+        match *self {}
+    }
+    fn remove_scope(&self, _: String) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn records(&self, _: String, _: String) -> Result<Vec<StoredRecord>, JsError> {
+        match *self {}
+    }
+    fn put_record(&self, _: String, _: String, _: StoredRecord) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn remove_record(&self, _: String, _: String, _: String) -> Result<(), JsError> {
+        match *self {}
+    }
+    fn archive(&self, _: String, _: StoredSession, _: String) -> Result<ArchiveSize, JsError> {
+        match *self {}
+    }
+    fn unarchive(&self, _: String, _: StoredSession) -> Result<String, JsError> {
         match *self {}
     }
     fn usage_overview(&self, _: String, _: UsageFilter) -> Result<UsageOverview, JsError> {

@@ -1,4 +1,6 @@
-// JSON state kept in nsh's `Storage`: `persisted` signals and `remembered` stale-while-revalidate answers.
+// JSON state kept in nsh's `Storage`: `persisted` signals, `persistedRecord`s of entries, and `remembered`
+// stale-while-revalidate answers. Storage is one JSON file of at most 5 MB, rewritten whole after each change: it is for
+// small preferences and small per-device state only (docs/state.md says what goes where).
 import { effect, lifecycle, type Signal, signal, Storage, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { z } from "zod";
@@ -53,9 +55,10 @@ export function persisted<T>(key: string, initial: T, schema: z.ZodType<T>): Per
  * A record kept in Storage under `key` (a JSON object of `value`s) with one signal per entry, so reading an entry wakes
  * only what reads it. Writes reach Storage `delay` ms after the last one, at once on `flush()` and whenever the app
  * leaves the foreground; setting an entry to `undefined` removes it. A write before the kept record loads wins over
- * the kept entry of the same name; the others load alongside it.
+ * the kept entry of the same name; the others load alongside it. An entry `keeps` says no to (one too large for
+ * Storage) lasts this run only.
  */
-export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: number) {
+export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: number, { keeps = () => true }: { keeps?: (value: V) => boolean } = {}) {
   const entries = new Map<string, Signal<V | undefined>>();
   const entry = (name: string) => {
     const known = entries.get(name);
@@ -84,7 +87,7 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
     saving = loaded.then(() => {
       const kept = [...entries].flatMap(([name, each]) => {
         const now = untracked(each);
-        return now === undefined ? [] : [[name, now]];
+        return now === undefined || !keeps(now) ? [] : [[name, now]];
       });
       return write(key, Object.fromEntries(kept));
     });
@@ -92,14 +95,19 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
   };
   const flush = () => (timer === undefined ? saving : save());
   beforeLeaving(flush);
+  const set = (name: string, next: V | undefined) => {
+    touched.add(name);
+    entry(name).set(next);
+    know([name]);
+    timer ??= setTimeout(save, delay);
+  };
   return {
     get: (name: string) => entry(name)(),
-    set(name: string, next: V | undefined) {
-      touched.add(name);
-      entry(name).set(next);
-      know([name]);
-      timer ??= setTimeout(save, delay);
-    },
+    set,
+    /** Removes every entry whose name `match` takes (all a forgotten machine's), once the kept ones are in. */
+    forget: (match: (name: string) => boolean) => loaded.then(() => {
+      for (const name of untracked(known)) if (match(name) && untracked(entry(name)) !== undefined) set(name, undefined);
+    }),
     /** The names that hold a value now; reading it tracks every entry. */
     keys: () => known().filter((name) => entry(name)() !== undefined),
     flush,

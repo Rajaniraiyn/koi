@@ -25,6 +25,8 @@ const opened = persistedRecord("terminals", z.string(), 400);
 /** The same, for a new session's draft: drafts end with the launch, so theirs is not kept. The session the draft
  * becomes takes it over (`carryDraft` keeps the panel's id, so its place). */
 const drafted = new Map<string, string>();
+/** Forgets which terminal each panel on a machine the user forgot showed (the machine kept their tails; it let them go). */
+export const forgetTerminalPanelsOf = (hostId: string) => opened.forget((at) => at.startsWith(`${hostId}\n`));
 
 /** What Ctrl and a key send: the control character (Ctrl+C is ETX), or the key itself when it has none. */
 export function withControl(data: string): string {

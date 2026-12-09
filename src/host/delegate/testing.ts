@@ -153,7 +153,7 @@ export async function solo(options: { codex?: HarnessModel[]; claude?: HarnessMo
   /** What the last launch kept of the catalog, as the machine had it before this launch's probes answer: health of all agents, and models by agent. */
   kept?: { health?: Partial<Record<Agent, Health>>; models?: Partial<Record<Agent, HarnessModel[]>> } } = {}) {
   const n = ++machines;
-  if (options.kept?.health) await Storage.setItem(`host:solo-${n}:health`, JSON.stringify(options.kept.health));
+  for (const [agent, health] of Object.entries(options.kept?.health ?? {})) await Storage.setItem(`host:solo-${n}:health:${agent}`, JSON.stringify(health));
   for (const [agent, models] of Object.entries(options.kept?.models ?? {})) await Storage.setItem(`host:solo-${n}:models:${agent}`, JSON.stringify(models));
   const agent = caller(options.codex ?? []);
   const fake = fakeSystem({ home: "/home/a", script: remotesScript({ "/a": "git@github.com:Me/Repo.git" }) }).system;
@@ -211,9 +211,10 @@ export async function contractSnapshot() {
 export const stubDelegation = (delegated: string[] = []) => {
   const id = `stub-${++stubs}`;
   const storage = hostStorage(id);
-  const local = createHost(id, "Me", plainHarnesses, fakeSystem({ home: "/home/me" }).system, sessionStore(id, SessionStore.inMemory()));
+  const kept = sessionStore(id, SessionStore.inMemory());
+  const local = createHost(id, "Me", plainHarnesses, fakeSystem({ home: "/home/me" }).system, kept);
   return createDelegation({
-    self: { id, name: "Me" }, hosts: () => [], local: () => local, ledger: createLedger(storage), policy: createPolicy(storage), isDelegated: (session) => delegated.includes(session),
+    self: { id, name: "Me" }, hosts: () => [], local: () => local, ledger: createLedger(kept), policy: createPolicy(storage), isDelegated: (session) => delegated.includes(session),
     bridge: { workspaceOf: () => "/w", access: () => "full", callerOf: () => undefined, workspaceIdentity: async () => undefined, report: async () => {}, ended: async () => {}, acknowledge() {} },
   });
 };

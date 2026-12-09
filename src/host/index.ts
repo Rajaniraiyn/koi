@@ -216,7 +216,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     return defaults.of().agents[agent].options;
   });
   const workspaces = createWorkspaces(storage, events);
-  const ledger = createLedger(storage);
+  const ledger = createLedger(sessionStorage);
   const policy = createPolicy(storage);
   const sessions = createSessions(harnesses, system, events, defaults, sessionStorage, catalog, {
     tools: (session, workspace) => sessionTools(workspace, links && !target.isDelegated(session) ? delegationTools(delegation, session) : {}),
@@ -225,7 +225,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
   });
   const worktrees = createWorktrees({ system, clone: policy.cloneCheckouts });
   const target = createTarget({
-    storage, system, harnesses, workspaces: workspaces.list, defaults, catalog, sessions, cloneCheckouts: policy.cloneCheckouts, worktrees,
+    storage: sessionStorage, system, harnesses, workspaces: workspaces.list, defaults, catalog, sessions, cloneCheckouts: policy.cloneCheckouts, worktrees,
     ready: Promise.all([sessions.ready, workspaces.loaded]).then(() => {}),
     actions: {
       createSession: (workspace) => actions.createSession(workspace),
@@ -329,6 +329,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     },
     async removeSession(id) {
       delegation.forget(id);
+      target.forget(id);
       await sessions.remove(id);
       prompts.forget(id);
       // Auto cleanup any owned isolated checkout (safe/no-op if missing).

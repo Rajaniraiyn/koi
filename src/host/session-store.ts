@@ -1,5 +1,6 @@
 import { SessionStore, type PromptSummary, type ReportedUsage, type StoredSession, type UsageTotals as NativeUsageTotals } from "koi-store";
 import { isDataUIPart, safeValidateUIMessages } from "ai";
+import { signal } from "nsh";
 import { z } from "zod";
 import type { HarnessV1StartOptions } from "@ai-sdk/harness";
 import { isAgent } from "./agents";
@@ -207,6 +208,71 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
         store.claimFollowUp(scope, sessionRow(info, resume, overrides), messageUpdate(message, ordinal)),
     },
     remove: (id: string) => store.remove(scope, id),
+    /** The host's records of `kind` (`keptRecords`). */
+    records: (kind: string) => ({
+      list: () => store.records(scope, kind),
+      put: (id: string, value: unknown) => store.putRecord(scope, kind, { id, payload: JSON.stringify(value) }),
+      remove: (id: string) => store.removeRecord(scope, kind, id),
+    }),
+  };
+}
+
+/** Everything this device keeps of the host `scope` in the session database: for a machine the user forgot. */
+export const forgetStoredHost = (scope: string) => (SessionStore.available() ? (database ??= new SessionStore()).removeScope(scope) : Promise.resolve());
+
+export type KeptRecords<T> = {
+  /** Resolves once the kept records are in. */
+  loaded: Promise<void>;
+  /** Every record, in the order first written; reading it tracks them all. */
+  all(): readonly T[];
+  get(id: string): T | undefined;
+  /** Writes `value` under `id` now (in memory at once, to the database in the background). */
+  set(id: string, value: T): void;
+  remove(id: string): void;
+};
+
+/**
+ * A host's small structured records of `kind` (a delegation ledger): all read once, held in memory for synchronous
+ * reads, each change written through to the session database by itself. Without one (the web, a host kept nowhere)
+ * they last this run. A record the schema no longer reads is dropped (no migrations).
+ */
+export function keptRecords<T>(storage: SessionStorage | undefined, kind: string, schema: z.ZodType<T>): KeptRecords<T> {
+  const kept = signal<ReadonlyMap<string, T>>(new Map());
+  const store = storage?.records(kind);
+  const touched = new Set<string>();
+  // One write at a time, in the order made: the database runs each call on a pool, where two could pass each other.
+  let writing = Promise.resolve();
+  const written = (task: () => Promise<void>) => {
+    writing = writing.then(task).catch((error) => console.error(`Could not keep a ${kind} record:`, error));
+  };
+  const loaded = store ? store.list().then((rows) => {
+    const read = new Map<string, T>();
+    for (const { id, payload } of rows) {
+      const parsed = schema.safeParse(parseJson(payload));
+      if (parsed.success) read.set(id, parsed.data);
+      else written(() => store.remove(id));
+    }
+    // A write before the kept records came wins over the kept one of its id.
+    kept.update((now) => new Map([...[...read].filter(([id]) => !touched.has(id)), ...now]));
+  }) : Promise.resolve();
+  return {
+    loaded,
+    all: () => [...kept().values()],
+    get: (id) => kept().get(id),
+    set(id, value) {
+      touched.add(id);
+      kept.update((all) => new Map(all).set(id, value));
+      if (store) written(() => store.put(id, value));
+    },
+    remove(id) {
+      touched.add(id);
+      kept.update((all) => {
+        const next = new Map(all);
+        next.delete(id);
+        return next;
+      });
+      if (store) written(() => store.remove(id));
+    },
   };
 }
 export type SessionStorage = ReturnType<typeof sessionStore>;

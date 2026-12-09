@@ -8,8 +8,8 @@ use nsh_core::prelude::JsError;
 use rusqlite::{Connection, OptionalExtension, Row, Rows, TransactionBehavior, params};
 
 use crate::{
-    FollowUp, MessagePage, MessageUpdate, PromptPage, PromptSummary, SessionCursor, SessionFollowUp, SessionPage, StoredMessage, StoredSession, UsageDay,
-    UsageFilter, UsageModel, UsageOverview, UsageReport, UsageTotals,
+    ArchiveSize, FollowUp, MessagePage, MessageUpdate, PromptPage, PromptSummary, SessionCursor, SessionFollowUp, SessionPage, StoredMessage, StoredRecord,
+    StoredSession, UsageDay, UsageFilter, UsageModel, UsageOverview, UsageReport, UsageTotals,
 };
 
 const PAGE_BYTES: usize = 1024 * 1024;
@@ -19,7 +19,11 @@ const MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 const BATCH_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PAGE_ROWS: u32 = 256;
 const MAX_WRITE_ROWS: usize = 256;
-const SCHEMA_VERSION: u32 = 4;
+const SCHEMA_VERSION: u32 = 5;
+/// A kept record (a delegation task) is small: a transcript is never one.
+const RECORD_BYTES: usize = 256 * 1024;
+/// zstd's level for archives: slow to write, as an archive is written once and rarely read.
+const ARCHIVE_LEVEL: i32 = 19;
 const MAX_USAGE_MODELS: usize = 100;
 
 const USAGE_TOTALS: &str = "COUNT(*), SUM(input_tokens), SUM(output_tokens), SUM(total_tokens),
@@ -91,28 +95,38 @@ impl StoreConnection {
         }
         database.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;").map_err(failed)?;
 
-        // Read the version again under the write lock so two app windows cannot
-        // both try to apply the initial migration.
+        // Read the version again under the write lock so two app windows cannot both make the schema. Koi keeps no
+        // migrations: a database of another version is emptied, then made anew, its old sessions lost.
         let version = database.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0)).map_err(failed)?;
         if version != SCHEMA_VERSION {
-            let migration = database.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
-            let version = migration.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0)).map_err(failed)?;
+            // Space freed by archiving and removing sessions goes back to the disk (`reclaim`); a mode taken by an
+            // empty database at once, by one made anew below with its VACUUM.
+            database.execute_batch("PRAGMA auto_vacuum = INCREMENTAL").map_err(failed)?;
+            let making = database.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+            let version = making.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0)).map_err(failed)?;
             if version > SCHEMA_VERSION {
                 return Err(failed(format!("schema version {version} is newer than supported ({SCHEMA_VERSION})")));
             }
-            if version == 0 {
-                migration.execute_batch(include_str!("schema.sql")).map_err(failed)?;
+            if version != SCHEMA_VERSION {
+                let old: Vec<(String, String)> = making
+                    .prepare("SELECT type, name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'")
+                    .map_err(failed)?
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .map_err(failed)?
+                    .collect::<rusqlite::Result<_>>()
+                    .map_err(failed)?;
+                // Every table goes: references between them are checked once all are gone.
+                making.execute_batch("PRAGMA defer_foreign_keys = ON").map_err(failed)?;
+                for (kind, name) in old {
+                    making.execute_batch(&format!("DROP {} IF EXISTS \"{}\"", kind.to_uppercase(), name.replace('"', "\"\""))).map_err(failed)?;
+                }
+                making.execute_batch(include_str!("schema.sql")).map_err(failed)?;
             }
-            if version < 2 {
-                migration.execute_batch(include_str!("read_indexes.sql")).map_err(failed)?;
+            making.commit().map_err(failed)?;
+            let mode: u32 = database.pragma_query_value(None, "auto_vacuum", |row| row.get(0)).map_err(failed)?;
+            if mode != 2 {
+                database.execute_batch("VACUUM").map_err(failed)?;
             }
-            if version < 3 {
-                migration.execute_batch(include_str!("follow_ups.sql")).map_err(failed)?;
-            }
-            if version < 4 {
-                migration.execute_batch(include_str!("usage_dates.sql")).map_err(failed)?;
-            }
-            migration.commit().map_err(failed)?;
         }
         Ok(Self(database))
     }
@@ -193,9 +207,11 @@ impl StoreConnection {
             require_follow_up(transaction.execute("DELETE FROM follow_ups WHERE scope = ?1 AND session_id = ?2 AND id = ?3", params![scope, row.id, id]))?;
         }
         if let Some(ordinal) = truncate_from {
-            transaction
-                .execute("DELETE FROM messages WHERE scope = ?1 AND session_id = ?2 AND ordinal >= ?3", params![scope, row.id, ordinal])
-                .map_err(failed)?;
+            for table in ["messages", "prompts", "message_usage"] {
+                transaction
+                    .execute(&format!("DELETE FROM {table} WHERE scope = ?1 AND session_id = ?2 AND ordinal >= ?3"), params![scope, row.id, ordinal])
+                    .map_err(failed)?;
+            }
         }
         {
             let mut write = transaction
@@ -350,7 +366,134 @@ impl StoreConnection {
 
     pub fn remove(&mut self, scope: String, id: String) -> Result<(), JsError> {
         self.0.execute("DELETE FROM sessions WHERE scope = ?1 AND id = ?2", params![scope, id]).map_err(failed)?;
+        self.reclaim()
+    }
+
+    /// Everything kept for `scope` (a machine the user forgot): its sessions with all they hold, and its records.
+    pub fn remove_scope(&mut self, scope: String) -> Result<(), JsError> {
+        let transaction = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+        transaction.execute("DELETE FROM sessions WHERE scope = ?1", [&scope]).map_err(failed)?;
+        transaction.execute("DELETE FROM records WHERE scope = ?1", [&scope]).map_err(failed)?;
+        transaction.commit().map_err(failed)?;
+        self.reclaim()
+    }
+
+    /// Gives the pages rows left free back to the disk, a bounded number at a time, so a removal stays quick.
+    fn reclaim(&mut self) -> Result<(), JsError> {
+        self.0.execute_batch("PRAGMA incremental_vacuum(4096)").map_err(failed)
+    }
+
+    /// Records of `kind`, in the order first written.
+    pub fn records(&mut self, scope: String, kind: String) -> Result<Vec<StoredRecord>, JsError> {
+        let mut statement = self.0.prepare_cached("SELECT id, payload FROM records WHERE scope = ?1 AND kind = ?2 ORDER BY rowid").map_err(failed)?;
+        let rows = statement.query_map(params![scope, kind], |row| Ok(StoredRecord { id: row.get(0)?, payload: row.get(1)? })).map_err(failed)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(failed)
+    }
+
+    pub fn put_record(&mut self, scope: String, kind: String, record: StoredRecord) -> Result<(), JsError> {
+        if record.payload.len() > RECORD_BYTES {
+            return Err(failed("record exceeds 256 KiB"));
+        }
+        self.0
+            .prepare_cached(
+                "INSERT INTO records (scope, kind, id, payload) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (scope, kind, id) DO UPDATE SET payload = excluded.payload",
+            )
+            .map_err(failed)?
+            .execute(params![scope, kind, record.id, record.payload])
+            .map_err(failed)?;
         Ok(())
+    }
+
+    pub fn remove_record(&mut self, scope: String, kind: String, id: String) -> Result<(), JsError> {
+        self.0
+            .prepare_cached("DELETE FROM records WHERE scope = ?1 AND kind = ?2 AND id = ?3")
+            .map_err(failed)?
+            .execute(params![scope, kind, id])
+            .map_err(failed)?;
+        Ok(())
+    }
+
+    /// Archives a session: `row` (its descriptor saying so) is saved, and its messages with `extra` go into one zstd frame
+    /// in place of their rows. Prompts and usage stay, so its history still counts. Archiving one twice is refused.
+    pub fn archive(&mut self, scope: String, row: StoredSession, extra: String) -> Result<ArchiveSize, JsError> {
+        let transaction = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+        let archived: bool = transaction
+            .query_row("SELECT EXISTS(SELECT 1 FROM archives WHERE scope = ?1 AND session_id = ?2)", params![scope, row.id], |row| row.get(0))
+            .map_err(failed)?;
+        if archived {
+            return Err(failed("that session is archived already"));
+        }
+        let saved = transaction
+            .execute("UPDATE sessions SET updated = ?3, payload = ?4 WHERE scope = ?1 AND id = ?2", params![scope, row.id, row.updated, row.payload])
+            .map_err(failed)?;
+        if saved == 0 {
+            return Err(failed("no such session"));
+        }
+        let mut plain = Vec::new();
+        {
+            let mut statement = transaction
+                .prepare_cached("SELECT ordinal, id, payload FROM messages WHERE scope = ?1 AND session_id = ?2 ORDER BY ordinal")
+                .map_err(failed)?;
+            let mut rows = statement.query(params![scope, row.id]).map_err(failed)?;
+            while let Some(message) = rows.next().map_err(failed)? {
+                let ordinal: u32 = message.get(0).map_err(failed)?;
+                plain.push(b'm');
+                plain.extend_from_slice(&ordinal.to_le_bytes());
+                push_text(&mut plain, message.get_ref(1).map_err(failed)?.as_str().map_err(failed)?);
+                push_text(&mut plain, message.get_ref(2).map_err(failed)?.as_str().map_err(failed)?);
+            }
+        }
+        plain.push(b'x');
+        push_text(&mut plain, &extra);
+        let blob = zstd::stream::encode_all(plain.as_slice(), ARCHIVE_LEVEL).map_err(failed)?;
+        let size = ArchiveSize { before: plain.len() as f64, after: blob.len() as f64 };
+        transaction
+            .execute("INSERT INTO archives (scope, session_id, bytes, blob) VALUES (?1, ?2, ?3, ?4)", params![scope, row.id, plain.len() as i64, blob])
+            .map_err(failed)?;
+        transaction.execute("DELETE FROM messages WHERE scope = ?1 AND session_id = ?2", params![scope, row.id]).map_err(failed)?;
+        transaction.commit().map_err(failed)?;
+        self.reclaim()?;
+        Ok(size)
+    }
+
+    /// Restores an archived session exactly as it was archived: its message rows come back, `row` is saved, and the
+    /// archive goes. Answers the `extra` it was archived with.
+    pub fn unarchive(&mut self, scope: String, row: StoredSession) -> Result<String, JsError> {
+        let transaction = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+        let blob: Vec<u8> = transaction
+            .query_row("SELECT blob FROM archives WHERE scope = ?1 AND session_id = ?2", params![scope, row.id], |row| row.get(0))
+            .optional()
+            .map_err(failed)?
+            .ok_or_else(|| failed("that session is not archived"))?;
+        let plain = zstd::stream::decode_all(blob.as_slice()).map_err(failed)?;
+        let mut extra = String::new();
+        {
+            let mut insert =
+                transaction.prepare_cached("INSERT INTO messages (scope, session_id, ordinal, id, payload) VALUES (?1, ?2, ?3, ?4, ?5)").map_err(failed)?;
+            let mut rest = plain.as_slice();
+            while let Some((&tag, after)) = rest.split_first() {
+                rest = after;
+                match tag {
+                    b'm' => {
+                        let ordinal = u32::from_le_bytes(take(&mut rest, 4)?.try_into().map_err(failed)?);
+                        let id = take_text(&mut rest)?;
+                        let payload = take_text(&mut rest)?;
+                        insert.execute(params![scope, row.id, ordinal, id, payload]).map_err(failed)?;
+                    }
+                    b'x' => extra = take_text(&mut rest)?.to_owned(),
+                    _ => return Err(failed("the archive is damaged")),
+                }
+            }
+        }
+        let saved = transaction
+            .execute("UPDATE sessions SET updated = ?3, payload = ?4 WHERE scope = ?1 AND id = ?2", params![scope, row.id, row.updated, row.payload])
+            .map_err(failed)?;
+        if saved == 0 {
+            return Err(failed("no such session"));
+        }
+        transaction.execute("DELETE FROM archives WHERE scope = ?1 AND session_id = ?2", params![scope, row.id]).map_err(failed)?;
+        transaction.commit().map_err(failed)?;
+        Ok(extra)
     }
 
     pub fn messages(&mut self, scope: String, id: String, before: Option<u32>, limit: Option<u32>) -> Result<MessagePage, JsError> {
@@ -494,6 +637,25 @@ fn usage_totals(row: &Row<'_>, offset: usize) -> rusqlite::Result<UsageTotals> {
         reasoning_tokens: row.get(offset + 6)?,
         cost_usd: row.get(offset + 7)?,
     })
+}
+
+fn push_text(into: &mut Vec<u8>, text: &str) {
+    into.extend_from_slice(&(text.len() as u64).to_le_bytes());
+    into.extend_from_slice(text.as_bytes());
+}
+
+fn take<'a>(from: &mut &'a [u8], length: usize) -> Result<&'a [u8], JsError> {
+    if from.len() < length {
+        return Err(failed("the archive is damaged"));
+    }
+    let (taken, rest) = from.split_at(length);
+    *from = rest;
+    Ok(taken)
+}
+
+fn take_text<'a>(from: &mut &'a [u8]) -> Result<&'a str, JsError> {
+    let length = u64::from_le_bytes(take(from, 8)?.try_into().map_err(failed)?);
+    std::str::from_utf8(take(from, usize::try_from(length).map_err(failed)?)?).map_err(failed)
 }
 
 fn page_size(limit: Option<u32>) -> usize {
@@ -654,37 +816,87 @@ mod tests {
     }
 
     #[test]
-    fn migrates_prompt_and_usage_indexes_from_existing_messages() {
+    fn a_database_of_another_version_is_made_anew() {
         let file = TestFile::new();
         {
-            let version_one = open_file(&file.0).unwrap();
-            version_one.execute_batch(include_str!("schema.sql")).unwrap();
-            version_one.execute("INSERT INTO sessions (scope, id, workspace, updated, payload) VALUES ('one', 'thread', '/', 0, '{}')", []).unwrap();
-            let mut insert =
-                version_one.prepare("INSERT INTO messages (scope, session_id, ordinal, id, payload) VALUES ('one', 'thread', ?1, ?2, ?3)").unwrap();
-            insert.execute(params![0, "prompt", r#"{"role":"user","metadata":{"createdAt":86399999},"parts":[{"type":"text","text":" first "},{"type":"file","url":"private"},{"type":"text","text":"child","providerMetadata":{"koi":{"parentToolCallId":"child"}}},{"type":"text","text":"second "}]}"#]).unwrap();
-            insert.execute(params![1, "reply", r#"{"role":"assistant","metadata":{"harness":"echo","model":"selected","reportedModel":"actual","durationMs":2,"usage":{"inputTokens":12,"outputTokens":5,"inputTokenDetails":{"cacheReadTokens":0}},"providerMetadata":{"unknown":{"extraTokens":900}}}}"#]).unwrap();
-            insert.execute(params![2, "damaged", "invalid JSON"]).unwrap();
+            let old = open_file(&file.0).unwrap();
+            old.execute_batch("CREATE TABLE sessions (id TEXT); CREATE VIEW old_view AS SELECT id FROM sessions; PRAGMA user_version = 4;").unwrap();
         }
         file.open()
             .run(|db| {
-                let prompts = db.prompts("one".into(), "thread".into(), None, None)?;
-                assert_eq!(prompts.rows.len(), 1);
-                assert_eq!(prompts.rows[0].preview, "first \n\nsecond");
-                assert_eq!(db.prompt("one".into(), "thread".into(), "prompt".into())?.as_deref(), Some("first \n\nsecond"));
-                assert!(db.prompt("one".into(), "thread".into(), "reply".into())?.is_none());
+                db.save("one".into(), session("a", "/project", 1), vec![message(0, "prompt")], None)?;
+                assert_eq!(db.list("one".into(), None, None, None)?.rows.len(), 1);
+                let mode: u32 = db.0.pragma_query_value(None, "auto_vacuum", |row| row.get(0)).unwrap();
+                assert_eq!(mode, 2);
+                Ok(())
+            })
+            .unwrap();
+    }
 
-                let usage = db.usage("one".into(), "thread".into())?;
-                assert_eq!(usage.total.messages, 1);
-                assert_eq!(usage.total.total_tokens, Some(17.0));
-                assert_eq!(usage.total.cache_read_tokens, Some(0.0));
-                assert_eq!(usage.total.cache_write_tokens, None);
-                assert_eq!(usage.models[0].harness.as_deref(), Some("echo"));
-                assert_eq!(usage.models[0].model.as_deref(), Some("actual"));
-                assert!(db.usage("two".into(), "thread".into())?.models.is_empty());
-                let overview = db.usage_overview("one".into(), UsageFilter { from_day: 1, to_day: 2, harness: None, model: None })?;
-                assert_eq!(overview.days[0].day, 1);
-                assert_eq!(overview.report.total.total_tokens, Some(17.0));
+    #[test]
+    fn archives_restore_exactly_and_keep_prompts_and_usage() {
+        let memory = Database::in_memory();
+        memory
+            .run(|db| {
+                let mut prompt = message(0, "prompt");
+                prompt.payload = r#"{"role":"user","parts":[{"type":"text","text":"héllo"}]}"#.into();
+                prompt.prompt_preview = Some("héllo".into());
+                let mut reply = message(1, "reply");
+                reply.payload = "x".repeat(100_000);
+                reply.usage = Some(crate::ReportedUsage {
+                    completed_at: Some(86_400_000.0),
+                    harness: Some("test".into()),
+                    model: None,
+                    input_tokens: Some(1.0),
+                    output_tokens: Some(2.0),
+                    total_tokens: Some(3.0),
+                    cache_read_tokens: None,
+                    cache_write_tokens: None,
+                    reasoning_tokens: None,
+                    cost_usd: None,
+                });
+                db.save("one".into(), session("a", "/project", 1), vec![prompt, reply], None)?;
+                let before = db.messages("one".into(), "a".into(), None, None)?.rows;
+
+                let size = db.archive("one".into(), session("a", "/project", 2), "tails".into())?;
+                assert!(size.after < size.before / 10.0);
+                assert!(db.archive("one".into(), session("a", "/project", 2), String::new()).is_err());
+                assert!(db.messages("one".into(), "a".into(), None, None)?.rows.is_empty());
+                assert_eq!(db.prompts("one".into(), "a".into(), None, None)?.rows.len(), 1);
+                assert_eq!(db.usage("one".into(), "a".into())?.total.total_tokens, Some(3.0));
+
+                assert_eq!(db.unarchive("one".into(), session("a", "/project", 3))?, "tails");
+                let after = db.messages("one".into(), "a".into(), None, None)?.rows;
+                assert_eq!(
+                    after.iter().map(|row| (row.ordinal, row.id.clone(), row.payload.clone())).collect::<Vec<_>>(),
+                    before.iter().map(|row| (row.ordinal, row.id.clone(), row.payload.clone())).collect::<Vec<_>>()
+                );
+                assert_eq!(db.prompt("one".into(), "a".into(), "prompt".into())?.as_deref(), Some("héllo"));
+                assert!(db.unarchive("one".into(), session("a", "/project", 4)).is_err());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn records_keep_their_order_and_go_with_their_scope() {
+        let memory = Database::in_memory();
+        memory
+            .run(|db| {
+                let record = |id: &str, payload: &str| StoredRecord { id: id.into(), payload: payload.into() };
+                db.put_record("one".into(), "task".into(), record("b", "1"))?;
+                db.put_record("one".into(), "task".into(), record("a", "2"))?;
+                db.put_record("one".into(), "task".into(), record("b", "3"))?;
+                db.put_record("two".into(), "task".into(), record("c", "4"))?;
+                let kept = db.records("one".into(), "task".into())?;
+                assert_eq!(kept.iter().map(|row| (row.id.as_str(), row.payload.as_str())).collect::<Vec<_>>(), [("b", "3"), ("a", "2")]);
+                assert!(db.put_record("one".into(), "task".into(), record("big", &"x".repeat(RECORD_BYTES + 1))).is_err());
+                db.remove_record("one".into(), "task".into(), "b".into())?;
+                db.save("one".into(), session("s", "/", 0), vec![message(0, "m")], None)?;
+                db.remove_scope("one".into())?;
+                assert!(db.records("one".into(), "task".into())?.is_empty());
+                assert!(db.list("one".into(), None, None, None)?.rows.is_empty());
+                assert_eq!(db.records("two".into(), "task".into())?.len(), 1);
                 Ok(())
             })
             .unwrap();

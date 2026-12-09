@@ -9,14 +9,15 @@ import { type Actions, type SessionInfo } from "..";
 import { type Agent, agentIds, agents, isAgent, type RegisteredHarnesses } from "../agents";
 import type { createCatalog } from "../catalog";
 import type { createDefaults } from "../defaults";
-import type { HostStorage } from "../storage";
+import { keptRecords, type SessionStorage } from "../session-store";
 import type { System } from "../system";
 import { checkoutSchema, createWorktrees, Refused, type Worktrees } from "../worktree";
 import { workspaceIdentity } from "./identity";
 import { DelegationError, type TaskProfile, type TaskRequest, taskRequestSchema, type TaskStart } from "./protocol";
 
 type Deps = {
-  storage: HostStorage;
+  /** Where the sessions it starts are kept: what each was started for is kept beside them. */
+  storage?: SessionStorage;
   system: System;
   harnesses: RegisteredHarnesses;
   workspaces(): string[];
@@ -31,10 +32,15 @@ type Deps = {
   cloneCheckouts?: () => boolean;
 };
 
-/** What each started request made, by its id: the answer a repeat gets. */
-const startedSchema = z.record(z.string(), z.object({ session: z.string(), agent: z.string(), model: z.string().optional(), mode: z.string(), access: z.string(), startedAt: z.number(), checkout: checkoutSchema.optional() }));
-/** The sessions delegated tasks run in, with who delegated them: they may not delegate in turn. */
-const delegatedSchema = z.record(z.string(), z.object({ machine: z.string(), session: z.string() }));
+/**
+ * A session a delegated task runs in, by its id: who delegated it (its agent may not delegate in turn), the request
+ * (`requestKey`) that started it and the answer a repeat of that request gets. It goes with the session (`forget`).
+ */
+const delegatedSchema = z.object({
+  from: z.object({ machine: z.string(), session: z.string() }),
+  request: z.string(),
+  answer: z.object({ session: z.string(), agent: z.string(), model: z.string().optional(), mode: z.string(), access: z.string(), startedAt: z.number(), checkout: checkoutSchema.optional() }),
+});
 
 /** A request's identity: its own id, within the machine and session that sent it, so two callers' ids never meet. */
 const requestKey = ({ from, clientRequestId }: TaskRequest) => `${from.machine}/${from.session}/${clientRequestId}`;
@@ -43,8 +49,8 @@ const requestKey = ({ from, clientRequestId }: TaskRequest) => `${from.machine}/
 const catalogWait = 6000;
 
 export function createTarget({ storage, system, harnesses, workspaces, defaults, catalog, sessions, actions, ready, cloneCheckouts, worktrees = createWorktrees({ system, clone: cloneCheckouts }) }: Deps) {
-  const started = storage.persisted("tasks-started", {}, startedSchema);
-  const delegated = storage.persisted("tasks-delegated", {}, delegatedSchema);
+  const delegated = keptRecords(storage, "delegated-session", delegatedSchema);
+  const startedBy = (key: string) => delegated.all().find((each) => each.request === key)?.answer;
   const inFlight = new Map<string, Promise<TaskStart>>();
 
   async function isolate(request: TaskRequest) {
@@ -63,7 +69,7 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
   }
 
   async function create(request: TaskRequest): Promise<TaskStart> {
-    await Promise.all([ready, defaults.loaded, started.loaded, delegated.loaded]);
+    await Promise.all([ready, defaults.loaded, delegated.loaded]);
     if (!workspaces().includes(request.workspace)) {
       throw new DelegationError("workspace_not_found", `${request.workspace} is not a workspace on this machine`, `pass one of: ${workspaces().join(", ") || "(none: the user adds a workspace first)"}`);
     }
@@ -75,7 +81,7 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
     }
 
     const key = requestKey(request);
-    const known = started()[key];
+    const known = startedBy(key);
     const earlier = known && sessions.info(known.session);
     if (known && earlier) {
       // A start that stopped before its prompt went out is finished now; one that went out is not repeated.
@@ -95,16 +101,14 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
       const info = sessions.info(session);
       const startedAt = Date.now();
       const answer = { session, agent, model: info?.model, mode: mode.id, access: request.access, startedAt, checkout };
-      delegated.update((all) => ({ ...all, [session]: request.from }));
-      started.update((all) => ({ ...all, [key]: answer }));
+      delegated.set(session, { from: request.from, request: key, answer });
       await actions.send(session, request.prompt);
       // The sender's title wins over the prompt's first line.
       if (request.title) sessions.set(session, { title: request.title });
       return answer;
     } catch (error) {
       // A task that never started leaves no empty session behind.
-      if (!started()[key]) {
-        delegated.update(({ [session]: _, ...rest }) => rest);
+      if (!delegated.get(session)) {
         await actions.removeSession(session).catch(() => {});
         // Nothing ran in a checkout that was only just made, so nothing is lost with it.
         if (checkout) await worktrees.remove(checkout.path, { discard: true }).catch(() => {});
@@ -115,9 +119,11 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
 
   return {
     /** Whether `session` runs a delegated task: its agent may not delegate again. */
-    isDelegated: (session: string) => session in delegated(),
+    isDelegated: (session: string) => delegated.get(session) !== undefined,
     /** Who delegated `session`, if it runs a delegated task. */
-    delegatedBy: (session: string) => delegated()[session],
+    delegatedBy: (session: string) => delegated.get(session)?.from,
+    /** The session is gone: what it was started for goes with it. */
+    forget: (session: string) => delegated.remove(session),
     async startTask(input: TaskRequest): Promise<TaskStart> {
       const parsed = taskRequestSchema.safeParse(input);
       if (!parsed.success) throw new DelegationError("invalid_request", parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "), "fix the listed fields and call again");
