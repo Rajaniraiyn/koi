@@ -206,7 +206,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
           {(state) => (
             <View class="absolute inset-0 bg-background">
               <Empty icon={icon.warning} title={state().title} detail={state().detail}>
-                <View class="flex-row gap-2 pt-1">
+                <View class="flex-row flex-wrap justify-center gap-2 pt-1">
                   <If when={available()}>
                     <Button label="Reload" icon={icon.refresh} onPress={reload} />
                   </If>

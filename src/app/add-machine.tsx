@@ -208,7 +208,7 @@ export function AddMachineDialog(props: { calls?: MachineCalls }) {
       >
         <Text class="text-sm text-muted-foreground">Koi connects with this machine's ssh, so your ~/.ssh/config, keys and agent apply. Pick a host, or type user@host.</Text>
         <If when={targets().length > 0}>
-          <Scroll class="max-h-40">
+          <Scroll class="max-h-40 shrink">
             <Choices label="Hosts" options={targets().map((id) => ({ id, label: id }))} value={target()} onChange={check} />
           </Scroll>
         </If>

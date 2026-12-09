@@ -130,7 +130,8 @@ export function SessionUsageDialog(props: { host: Host; session: string; onClose
   return (
     <Dialog open onClose={props.onClose} accessibilityLabel="Session usage">
       <Text class="text-base font-semibold text-foreground">Session usage</Text>
-      <Scroll class="max-h-80" contentClass="gap-3">
+      {/* It gives way in a short window (a phone on its side), so the title and Done stay in the room. */}
+      <Scroll class="max-h-80 shrink" contentClass="gap-3">
         <If when={usage.error()}>{(error) => <Text class="text-sm text-destructive">{messageOf(error())}</Text>}</If>
         <If when={usage.loading() && !usage()}><Text class="text-sm text-muted-foreground">Loading usage…</Text></If>
         <If when={!usage.loading() && !usage.error() && !usage()?.total.messages}><Text class="text-sm text-muted-foreground">No usage reported for this session.</Text></If>
