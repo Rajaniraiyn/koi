@@ -1,12 +1,12 @@
 import { expect, open, test } from "nsh/test";
 
-// The OS axis (`conventions.systemControls`): the system's switch on iOS and Android, its segmented control on iOS only;
-// Koi's own everywhere else. Headless draws no native component, so the system's show as the absence of Koi's own:
+// The OS axis (`conventions.systemControls`): the system's switch and segmented control on iOS; Koi's own on Android
+// (the framework's switch is pre-Material 3), Windows, Linux and macOS. Headless draws no native component, so the system's show as the absence of Koi's own:
 // Koi's switch is a `role:switch`, its segmented control a `Theme` radio group with its segments' text.
 const preview = "./system-controls.preview.tsx";
 const cases = [
   { os: "ios", switch: true, segmented: true },
-  { os: "android", switch: true, segmented: false },
+  { os: "android", switch: false, segmented: false },
   { os: "linux", switch: false, segmented: false },
   { os: "macos", switch: false, segmented: false },
   { os: "windows", switch: false, segmented: false },

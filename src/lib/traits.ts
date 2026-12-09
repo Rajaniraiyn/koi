@@ -118,8 +118,9 @@ interface Conventions {
    * border on macOS (`plates`, as its grouped forms), a hairline border elsewhere (`boxed`). */
   settingsGroups: "inset" | "plain" | "plates" | "boxed";
   /** Which controls the OS draws itself, through `nsh-system-controls` (it renders nothing elsewhere): UIKit's switch
-   * and segmented control on iOS, the framework's Material 3 switch on Android (which has no segmented control). Koi's
-   * own `Switch` and `Segmented` stand in everywhere else. */
+   * and segmented control on iOS. Koi draws its own `Switch` and `Segmented` on Android (the framework's widgets are
+   * pre-Material 3; Material 3 Expressive's live in the Material Components library), macOS, Windows, Linux, the web and
+   * terminals. */
   systemControls: { switch: boolean; segmented: boolean };
 }
 
@@ -145,7 +146,7 @@ export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
     ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true } },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", systemControls: { switch: true, segmented: false } },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain" },
     macos: {
       backIcon: "chevron",
       trayIcon: "template",

@@ -1,0 +1,46 @@
+# Vendored from crates.io nsh-system-controls 0.2.0 (Apache-2.0), reworked for Koi and meant to go upstream as a pull
+# request: NSH 0.9 requirements, `nsh/base`'s props (`Switch`'s; `Select`'s for the segmented control), a macOS backend
+# (AppKit), no Android backend (the framework's switch is pre-Material 3; `nsh/base`'s, drawn to Material 3's specs, stands
+# in), and no date picker (Koi has no screen for one). Drop this copy for the first crates.io release built for 0.9 that has these.
+[package]
+name = "nsh-system-controls"
+description = "The system's own switch and segmented control for Native Shell (NSH) apps, an nshm, with nsh/base's props: UIKit's on iOS, AppKit's on macOS."
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+repository = "https://github.com/longbridge/nsh-system-controls"
+readme = "README.md"
+publish = false
+keywords = ["nshm", "nsh", "switch", "segmented-control"]
+categories = ["gui"]
+
+[dependencies]
+nsh-core = "0.9"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The TypeScript declarations, checked in tests/headless.rs.
+nsh-core = { version = "0.9", features = ["declarations"] }
+# Runs the components headless: what each element sends its native view.
+nsh-engine = { version = "0.9", default-features = false }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSString"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# The host nsh builds for the app turns on the features it needs.
+nsh-platform-ios = { version = "0.9", default-features = false }
+block2 = "0.6.2"
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "UIAction", "UIColor", "UIControl", "UIImage", "UIMenuElement", "UIResponder", "UISegmentedControl", "UISwitch", "UIView"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The host nsh builds for the app turns on the features it needs.
+nsh-platform-macos = { version = "0.9", default-features = false }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSCell", "NSControl", "NSImage", "NSResponder", "NSSegmentedControl", "NSSwitch", "NSView"] }
+
+[workspace]

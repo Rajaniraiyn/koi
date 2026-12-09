@@ -32,12 +32,11 @@ export function Segmented<Id extends string>(props: SegmentedProps<Id>) {
   return (
     <If when={conventions.systemControls.segmented} else={<DrawnSegmented {...props} />}>
       <SegmentedControl
-       
         accessibilityLabel={props.label}
-        items={props.options.map((option) => ({ title: option.label }))}
-        selectedIndex={props.options.findIndex((option) => option.id === props.value)}
-        onChange={({ index }) => {
-          const option = props.options[index];
+        items={props.options.map((option) => ({ value: option.id, title: option.label }))}
+        value={props.value}
+        onChange={({ value }) => {
+          const option = props.options.find((option) => option.id === value);
           if (option) props.onChange(option.id);
         }}
       />

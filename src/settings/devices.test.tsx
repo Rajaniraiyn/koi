@@ -40,7 +40,7 @@ test("the keyboard reaches the switch after the machine's own button, and turns 
   await app.waitFor("label:Access limit on Studio");
 });
 
-// A phone draws the system's switch (`conventions.systemControls`, nothing headless); a touch laptop draws Koi's, which
+// An iPhone draws the system's switch (`conventions.systemControls`, nothing headless); a touch laptop draws Koi's, which
 // takes presses a full target's height round it (its hit slop, not laid out), and the cap's picker is a full target.
 test("under a finger the cap's picker is a full target", async () => {
   const app = await open(preview, desktop.linux);

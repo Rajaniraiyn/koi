@@ -115,6 +115,8 @@
         "camera"
       ]
     },
-    "nsh-system-controls": "0.2"
+    "nsh-system-controls": {
+      "path": "ext/nsh-system-controls"
+    }
   }
 }
