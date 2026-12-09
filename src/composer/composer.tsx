@@ -18,7 +18,7 @@ import { overlay, pill } from "../ui/scale";
 import { SheetHost } from "../ui/sheet";
 import { ComposerTray } from "./tray";
 import { compact as roomCompact, ownWidths, short } from "../ui/space";
-import { coarse, hardwareKeyboard } from "../lib/input";
+import { coarse, direct, hardwareKeyboard } from "../lib/input";
 import { cells } from "../lib/traits";
 import { AttachButton, AttachmentStrip } from "./attachments";
 import { createDictation, DictationButton, StopDictation } from "./dictation";
@@ -92,7 +92,7 @@ export function Composer(props: {
   const room = roomCompact();
   const compact = () => (width() ? width() < ownWidths.composer : room());
   // A popover at the caret for a pointer with room; for a finger, a band of the card with rows to tap.
-  const floatingList = () => !coarse() && !compact();
+  const floatingList = () => !direct() && !compact();
   const placement = () => (props.docked ? "top" : "bottom");
   const nativeChoice = (category: string) => props.nativeOptions?.find((option): option is NativeChoice =>
     option.category === category && option.kind === "choice" && option.choices.length > 1 && option.choices.some((choice) => choice.id === option.value));

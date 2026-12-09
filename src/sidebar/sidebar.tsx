@@ -15,7 +15,7 @@ import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { inactive, TitleBar } from "../ui/title-bar";
 import { type } from "../ui/type";
-import { coarse, hardwareKeyboard } from "../lib/input";
+import { direct, hardwareKeyboard } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { connected } from "./machine";
 import { draftsByWorkspace, matches, newSession } from "./model";
@@ -44,7 +44,7 @@ export function Machines() {
       contentClass={`${list.inset} ${list.sections} pt-1 pb-3`}
       keyboardDismissMode={conventions.keyboardDismiss}
       refreshing={refreshing()}
-      onRefresh={coarse() && machineList().some((machine) => machine.kind !== "this") ? refresh : undefined}
+      onRefresh={direct() && machineList().some((machine) => machine.kind !== "this") ? refresh : undefined}
     >
       <Each of={machineList()} key={(machine) => machine.id}>
         {(machine) => <MachineSection machine={machine()} />}
