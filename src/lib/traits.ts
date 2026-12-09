@@ -128,8 +128,8 @@ interface Conventions {
   drawnControls: "material" | "koi";
   /** Which feedback a press, a toggle or a snap has here (`ui/feedback.ts`): Android's own haptics and click, under
    * its own settings (`system`); iOS's haptics under the finger (`haptics`); the Force Touch trackpad's (`trackpad`,
-   * macOS); else none of the OS's, only Koi's sounds once Settings turns them on (`sounds`). */
-  pressFeedback: "system" | "haptics" | "trackpad" | "sounds";
+   * macOS); else none (`none`). */
+  pressFeedback: "system" | "haptics" | "trackpad" | "none";
   /** Which drawings Koi's icons take (`ui/icon.ts`): the OS's own design language where its icons are open, Material
    * Symbols on Android and Fluent System Icons on Windows; Lucide elsewhere (Apple's SF Symbols may only be drawn by
    * Apple's frameworks, which name them on the surfaces they draw). */
@@ -153,7 +153,7 @@ const common: Conventions = {
   settingsGroups: "boxed",
   systemControls: { switch: false, segmented: false },
   drawnControls: "koi",
-  pressFeedback: "sounds",
+  pressFeedback: "none",
   icons: "lucide",
 };
 

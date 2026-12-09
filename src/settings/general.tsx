@@ -61,23 +61,17 @@ export function General() {
           <SwitchRow label="Play sounds" detail="A quiet sound for the events above while Koi is in the background." checked={sounds()} onChange={(on) => (setSounds(on), on && playClip("finished"))} />
         </If>
       </Section>
-      {/* Where the OS leaves a press's feedback to the app (Android's own settings decide there). With haptics to choose
-          from, a choice of channel (haptics by default); without, Interface sounds alone, opt-in. Each choice is felt or
-          heard as it is made. */}
+      {/* Where the OS leaves a press's feedback to the app and has haptics (Android's own settings decide there): a
+          choice of them or nothing, felt as it is made. */}
       <If when={feedbackChoices().length > 1}>
         <Section title="Feedback">
-          <If
-            when={feedbackChoices().some((choice) => choice.id === "haptics")}
-            else={<SwitchRow label="Interface sounds" detail={feedbackChoices().find((choice) => choice.id === "sounds")?.detail} checked={interfaceFeedback() === "sounds"} onChange={(on) => setInterfaceFeedback(on ? "sounds" : "off")} />}
-          >
-            <SegmentedRow
-              label="Interface feedback"
-              detail={feedbackChoices().find((choice) => choice.id === interfaceFeedback())?.detail}
-              options={feedbackChoices()}
-              value={interfaceFeedback()}
-              onChange={setInterfaceFeedback}
-            />
-          </If>
+          <SegmentedRow
+            label="Interface feedback"
+            detail={feedbackChoices().find((choice) => choice.id === interfaceFeedback())?.detail}
+            options={feedbackChoices()}
+            value={interfaceFeedback()}
+            onChange={setInterfaceFeedback}
+          />
         </Section>
       </If>
       {/* The machine whose sessions these are runs the rule, so only this machine's is set here. */}

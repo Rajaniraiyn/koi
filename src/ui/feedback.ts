@@ -7,14 +7,15 @@
 // - Android (OS convention `pressFeedback: "system"`): its own haptics and its own click (koi-feedback), each under its
 //   own system setting (Touch feedback, Touch sounds), as its own controls; Koi offers no setting over them.
 // - iOS (`haptics`), under a finger: UIKit's feedback generators (nsh/mobile `Haptics`), which follow System Haptics;
-//   the default. UIKit's controls click nothing, so sounds are an opt-in instead of the haptics.
+//   the default.
 // - macOS (`trackpad`), under the pointer: the Force Touch trackpad's own haptics (`NSHapticFeedbackManager` through
 //   koi-feedback, which also honours "Force Click and haptic feedback"), only where AppKit plays them: a toggle, a
 //   choice, an edge that snaps, a drag past its threshold, a press held to its second stage. A plain click has the
-//   trackpad's own; a mouse plays nothing. The default; sounds are the opt-in instead.
-// - Windows, Linux, the web (`sounds`): no haptics Koi can reach (Windows' `InputHapticsManager` needs a newer SDK than
-//   Koi builds with), and no OS sound for an app's controls, so nothing until Settings turns Interface sounds on: five
-//   clips under 60 ms, quieter than the alerts.
+//   trackpad's own; a mouse plays nothing. The default.
+// - Windows, Linux, the web (`none`): no haptics Koi can reach (Windows' `InputHapticsManager` needs a newer SDK than
+//   Koi builds with), and no OS sound for an app's controls, so nothing. Koi's own interface sounds are out until NSH
+//   plays sounds off the UI thread: on Linux its mixer can deadlock with PipeWire and freeze the app (revert this
+//   removal's commit to bring them back).
 // What the keyboard does plays nothing (a key held repeats; no finger is there), and nothing plays on hover, per
 // keystroke, while scrolling or as a reply streams: feedback that repeats while the user works soon reads as noise (nsh's
 // design guides, "Sound"). The effects a handler asks for land together (its effects run as it writes), so they wait
@@ -33,20 +34,15 @@ import { type Accessor, cleanup, effect, inputModality, lifecycle, reduceMotion,
 import { Window } from "nsh/desktop";
 import { SystemFeedback, type TrackpadPattern } from "koi-feedback";
 import { Haptics, type HapticImpact, type HapticNotification } from "nsh/mobile";
-import errorClip from "../assets/sounds/error.wav";
 import finishedClip from "../assets/sounds/finished.wav";
 import needsYouClip from "../assets/sounds/needs-you.wav";
-import sendClip from "../assets/sounds/send.wav";
-import sheetClip from "../assets/sounds/sheet.wav";
-import tapClip from "../assets/sounds/tap.wav";
-import toggleClip from "../assets/sounds/toggle.wav";
 import { pointer } from "../lib/input";
 import { cells, conventions, haptics, systemWindows } from "../lib/traits";
 import { interfaceFeedback, type InterfaceFeedback, notifyOn, sounds } from "../theme/preferences";
 import { waits } from "./motion";
 
-/** The alerts (a turn that finished; a session that needs you) and the interface palette. */
-type Clip = "finished" | "needsYou" | "tap" | "toggle" | "send" | "sheet" | "error";
+/** The alerts: a turn that finished; a session that needs you. */
+type Clip = "finished" | "needsYou";
 
 type Effect =
   | { kind: "selection" }
@@ -61,7 +57,7 @@ type Effect =
   | { kind: "attention" };
 
 /** The channel interface feedback takes. */
-type Channel = "system" | "haptics" | "trackpad" | "sounds";
+type Channel = "system" | "haptics" | "trackpad" | "none";
 
 const tick: Effect = { kind: "selection" };
 const impact = (style: HapticImpact): Effect => ({ kind: "impact", style });
@@ -74,22 +70,22 @@ const click: Effect = { kind: "click" };
  * its weight: of the gestures one handler tells, the heaviest plays.
  */
 const gestures = {
-  pressed: { weight: 0, system: [impact("soft"), click], haptics: [impact("soft")], sounds: [clip("tap")] },
-  toggledOn: { weight: 1, system: [tick, click], haptics: [impact("light")], trackpad: [pad("generic")], sounds: [clip("toggle")] },
-  // Off a little lower: one clip, varied by rate.
-  toggledOff: { weight: 1, system: [tick, click], haptics: [impact("light")], trackpad: [pad("generic")], sounds: [clip("toggle", 0.89)] },
+  pressed: { weight: 0, system: [impact("soft"), click], haptics: [impact("soft")] },
+  toggledOn: { weight: 1, system: [tick, click], haptics: [impact("light")], trackpad: [pad("generic")] },
+  toggledOff: { weight: 1, system: [tick, click], haptics: [impact("light")], trackpad: [pad("generic")] },
   // A choice is a state switched: the toggle's material, a little higher.
-  selectionChanged: { weight: 1, system: [tick, click], haptics: [tick], trackpad: [pad("generic")], sounds: [clip("toggle", 1.12)] },
+  selectionChanged: { weight: 1, system: [tick, click], haptics: [tick], trackpad: [pad("generic")] },
   detentChanged: { weight: 1, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
-  sheetOpened: { weight: 2, sounds: [clip("sheet")] },
-  sheetClosed: { weight: 2, sounds: [clip("sheet", 0.84)] },
+  // No channel has a cue for a sheet: its motion says it.
+  sheetOpened: { weight: 2 },
+  sheetClosed: { weight: 2 },
   snapped: { weight: 2, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   drawerThreshold: { weight: 2, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   longPressed: { weight: 3, system: [impact("medium")], haptics: [impact("medium")], trackpad: [pad("levelChange")] },
-  approvalAllowed: { weight: 3, system: [{ kind: "notification", outcome: "success" }, click], haptics: [{ kind: "notification", outcome: "success" }], sounds: [clip("tap")] },
+  approvalAllowed: { weight: 3, system: [{ kind: "notification", outcome: "success" }, click], haptics: [{ kind: "notification", outcome: "success" }] },
   // A refusal is not a failure: a light tap, not the error haptic.
-  approvalDenied: { weight: 3, system: [impact("light"), click], haptics: [impact("light")], sounds: [clip("tap")] },
-  sent: { weight: 4, system: [impact("light"), click], haptics: [impact("light")], sounds: [clip("send")] },
+  approvalDenied: { weight: 3, system: [impact("light"), click], haptics: [impact("light")] },
+  sent: { weight: 4, system: [impact("light"), click], haptics: [impact("light")] },
 } satisfies Record<string, { weight: number } & Partial<Record<Channel, Effect[]>>>;
 type Gesture = keyof typeof gestures;
 type Session = "approvalNeeded" | "turnFinished" | "turnFailed";
@@ -127,7 +123,6 @@ export interface Situation {
 export function channelOf(situation: Situation): Channel | undefined {
   if (!situation.active) return undefined;
   if (situation.feedback === "system") return "system";
-  if (situation.choice === "sounds") return "sounds";
   if (situation.choice === "off") return undefined;
   if (situation.feedback === "haptics") return situation.finger ? "haptics" : undefined;
   if (situation.feedback === "trackpad") return situation.finger ? undefined : "trackpad";
@@ -160,7 +155,6 @@ export function effectsOf(event: FeedbackEvent, situation: Situation): Effect[] 
       // unwatched it is the notify setting's.
       if (situation.watching && situation.active) {
         const channel = channelOf(situation);
-        if (channel === "sounds") return [clip("error")];
         return channel === "system" || channel === "haptics" ? [{ kind: "notification", outcome: "error" }] : [];
       }
       if (!situation.wanted) return [];
@@ -169,7 +163,7 @@ export function effectsOf(event: FeedbackEvent, situation: Situation): Effect[] 
   }
   if (event === "drawerThreshold" && situation.reduceMotion) return [];
   const channel = situation.keyboard ? undefined : channelOf(situation);
-  const cues: Partial<Record<Channel, Effect[]>> = gestures[event];
+  const cues: { weight: number } & Partial<Record<Channel, Effect[]>> = gestures[event];
   return (channel && cues[channel]) || [];
 }
 
@@ -178,16 +172,10 @@ export function effectsOf(event: FeedbackEvent, situation: Situation): Effect[] 
 const sources: Record<Clip, string> = {
   finished: finishedClip,
   needsYou: needsYouClip,
-  tap: tapClip,
-  toggle: toggleClip,
-  send: sendClip,
-  sheet: sheetClip,
-  error: errorClip,
 };
 const alerts: Clip[] = ["finished", "needsYou"];
-const palette: Clip[] = ["tap", "toggle", "send", "sheet", "error"];
-/** Quiet: the alerts under the system's own, the palette under the alerts. */
-const volumeOf = (name: Clip) => (alerts.includes(name) ? 0.5 : 0.3);
+/** Quiet: under the system's own alerts. */
+const volume = 0.5;
 /** Whether this platform plays sound: unknown until asked, `false` in a terminal. */
 const soundAvailable = signal<boolean | undefined>(cells ? false : undefined);
 /** Whether Settings offers alert sounds: unless the platform is known to play none (so the row never appears late). */
@@ -205,25 +193,14 @@ const hapticChoices: Partial<Record<Channel, FeedbackChoice>> = {
   haptics: { id: "haptics", label: "Haptics", detail: "A light tap under your finger as you press, switch, choose and send." },
   trackpad: { id: "haptics", label: "Trackpad", detail: "A tap of the Force Touch trackpad as you switch, choose and snap an edge." },
 };
-/** Interface sounds are parked, not gone: on Linux, NSH 0.9's mixer changes GStreamer state on the UI thread and can
- * deadlock with PipeWire's sink, freezing the app (upstream ledger: "Linux: a sound can freeze the app"). Until NSH
- * plays sounds off the UI thread, Settings does not offer them and a stored choice plays nothing. Alert sounds stay:
- * they are opt-in and rare. */
-const interfaceSounds = false;
-/** The user's interface feedback, a parked Sounds choice read as off. */
-function chosenFeedback(): InterfaceFeedback {
-  const choice = untracked(interfaceFeedback);
-  return choice === "sounds" && !interfaceSounds ? "off" : choice;
-}
-const soundChoice: FeedbackChoice = { id: "sounds", label: "Sounds", detail: "A soft click as you press, switch and send." };
 const offChoice: FeedbackChoice = { id: "off", label: "Off", detail: "Nothing beyond what you see." };
 
 /** The interface feedback Settings offers to choose from: nothing on Android (the system's settings decide) or in a
- * terminal; else the OS's haptics where it has them, the sounds where sound plays, and off. Read it in a binding. */
+ * terminal; else the OS's haptics where it has them, and off. Read it in a binding. */
 export function feedbackChoices(): FeedbackChoice[] {
   if (cells || conventions.pressFeedback === "system") return [];
   const haptic = hapticChoices[conventions.pressFeedback];
-  return [...(haptic ? [haptic] : []), ...(interfaceSounds && offersSounds() ? [soundChoice] : []), offChoice];
+  return [...(haptic ? [haptic] : []), offChoice];
 }
 
 const available = cells ? Promise.resolve(false) : Sound.available().catch(() => false);
@@ -236,11 +213,10 @@ function load(name: Clip) {
 }
 if (!cells) {
   effect(() => void (sounds() && alerts.forEach(load)));
-  effect(() => void (interfaceSounds && conventions.pressFeedback !== "system" && interfaceFeedback() === "sounds" && palette.forEach(load)));
 }
 
 /** Plays `clip` now (Settings plays the alert as Play sounds is switched on, so the user hears how loud it is). */
-export const playClip = (name: Clip, rate = 1) => void load(name).then((sound) => sound?.play({ volume: volumeOf(name), rate }));
+export const playClip = (name: Clip, rate = 1) => void load(name).then((sound) => sound?.play({ volume, rate }));
 
 function apply(effect: Effect) {
   switch (effect.kind) {
@@ -295,7 +271,7 @@ function situationNow(wanted: boolean, about?: SessionEvent): Situation {
     haptics,
     attention: systemWindows,
     feedback: conventions.pressFeedback,
-    choice: chosenFeedback(),
+    choice: untracked(interfaceFeedback),
     active: untracked(lifecycle) === "active",
     keyboard: untracked(inputModality) === "keyboard",
     finger: untracked(pointer) === "touch",

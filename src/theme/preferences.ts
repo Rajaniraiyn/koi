@@ -35,8 +35,8 @@ const preferencesSchema = displaySchema.extend({
   /** Two quiet clips when a session finishes or needs you out of sight (`src/ui/feedback.ts`); opt-in. */
   sounds: z.boolean().catch(false),
   /** The channel of a press's, a toggle's or a snap's feedback where the OS leaves it to the app (`src/ui/feedback.ts`):
-   * its haptics by default (none where there are none), Koi's sounds instead, or nothing. */
-  interfaceFeedback: z.enum(["haptics", "sounds", "off"]).catch("haptics"),
+   * its haptics by default (none where there are none), or nothing. */
+  interfaceFeedback: z.enum(["haptics", "off"]).catch("haptics"),
   staleCache: staleSchema.catch(staleSchema.parse({})),
 });
 

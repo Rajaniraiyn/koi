@@ -22,7 +22,7 @@ const slopAbove = (height: number) => {
 /** The OS's switch where it draws one (`conventions.systemControls`), else Koi's drawn one in the design the OS's own
  * controls follow (`conventions.drawnControls`). */
 export function ToggleSwitch(props: { label: string; checked: boolean; onChange(checked: boolean): void }) {
-  // Told after the change, so switching Interface sounds on is heard at once.
+  // Told after the change, so the feedback follows the switch's new state.
   const change: Change = ({ checked }) => (props.onChange(checked), feedback.toggled(checked));
   if (conventions.systemControls.switch) return <SystemSwitch accessibilityLabel={props.label} checked={props.checked} onChange={change} />;
   if (conventions.drawnControls === "material") return <MaterialSwitch label={props.label} checked={props.checked} onChange={change} />;
