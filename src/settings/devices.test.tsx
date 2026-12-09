@@ -73,3 +73,19 @@ test("Copy-on-write checkouts is a switch for this machine, off by default, labe
   await app.press("label:Copy-on-write checkouts");
   await app.waitFor("text:Clone checkouts: on");
 });
+
+// A machine's actions stand at its row's end in a wide page and under its name on a phone (`ActionRow`), so the name and
+// where it is read whole beside no column of buttons.
+for (const [name, form, under] of [["desktop", desktop.linux, false], ["phone", phone.ios, true]] as const) {
+  test(`on a ${name} a machine's Forget sits ${under ? "under" : "beside"} its name, whole`, async () => {
+    const app = await open(preview, form);
+    await app.waitFor("label:Forget Studio");
+    const title = app.layout("text:Studio");
+    const forget = app.layout("label:Forget Studio");
+    if (!title || !forget) throw new Error("no layout for Studio's row");
+    expect(forget.clipped).toBe(false);
+    expect(forget.x + forget.width).toBeLessThanOrEqual(form.width);
+    if (under) expect(forget.y).toBeGreaterThanOrEqual(title.y + title.height);
+    else expect(forget.y).toBeLessThan(title.y + title.height);
+  });
+}

@@ -56,10 +56,11 @@ const dims = (look: Look) => look === "primary" || look === "danger";
  * action (`--control-sm`), `chip` a compact one inside dense content (`--control-xs`). Each is drawn at its own size
  * (Material's 40dp button for a finger) and takes the rest of a full target as hit slop on touch. */
 type ButtonSize = "control" | "small" | "chip";
-const buttonFrames: Record<ButtonSize, { frame: "button" | "control-sm" | "control-xs"; class: string }> = {
-  control: { frame: "button", class: `${buttonHeight} gap-1.5 px-3` },
-  small: { frame: "control-sm", class: `${smallHeight} gap-1.5 px-2.5` },
-  chip: { frame: "control-xs", class: "min-h-(--control-xs) gap-1 px-2" },
+const buttonFrames: Record<ButtonSize, { frame: "button" | "control-sm" | "control-xs"; class: string; label: string }> = {
+  control: { frame: "button", class: `${buttonHeight} gap-1.5 px-3`, label: type.label },
+  small: { frame: "control-sm", class: `${smallHeight} gap-1.5 px-2.5`, label: type.label },
+  // Inside dense content its label is that content's size (the meta step), so a chip reads with the text it answers.
+  chip: { frame: "control-xs", class: "min-h-(--control-xs) gap-1 px-2", label: type.meta },
 };
 
 export function Button(props: {
@@ -89,7 +90,7 @@ export function Button(props: {
       <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.inline} class={look()[1]} />}</If>
       {/* One line: a row of buttons wraps in a narrow room, never a button's label. Never selected with the text around
           it either (a long press in a selectable view). */}
-      <Text class={`line-clamp-1 select-none ${type.label} font-medium ${look()[1]}`}>{props.label}</Text>
+      <Text class={`line-clamp-1 select-none ${size().label} font-medium ${look()[1]}`}>{props.label}</Text>
     </Base>
   );
 }

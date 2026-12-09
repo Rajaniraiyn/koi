@@ -13,18 +13,28 @@ test("a terminal starts a shell in the session's workspace at its size, shows it
   expect(app.shows("role:button[Restart]")).toBe(false);
 });
 
-test("a shell that exits says how, and Restart starts another in the same panel", async () => {
-  const app = await open("./terminal.preview.tsx", desktop.linux);
-  await app.waitFor("text:Started in /work");
-  await app.type("label:Terminal", "exit 3\n");
-  await app.waitFor("text:The shell exited with code 3");
-  await app.press("role:button[Restart]");
-  await app.waitFor("text:/^Shells 2,/");
-  await app.waitFor("text:The shell exited with code 3", { state: "gone" });
-  // Below what the last one printed.
-  await app.waitFor("text:── Restarted ──");
-  expect(app.shows("text:$ exit 3")).toBe(true);
-});
+for (const [name, form] of [["desktop", desktop.linux], ["phone", phone.android]] as const) {
+  test(`on a ${name} a shell that exits says how, and Restart starts another in the same panel`, async () => {
+    const app = await open("./terminal.preview.tsx", form);
+    await app.waitFor("text:Started in /work");
+    await app.type("label:Terminal", "exit 3\n");
+    await app.waitFor("text:The shell exited with code 3");
+    // Restart beside the message, in a wide panel and a narrow one alike (`ActionRow`), whole either way.
+    const said = app.layout("text:The shell exited with code 3");
+    const restart = app.layout("role:button[Restart]");
+    if (!said || !restart) throw new Error("no layout for the ended bar");
+    expect(restart.clipped).toBe(false);
+    expect(restart.x + restart.width).toBeLessThanOrEqual(form.width);
+    expect(restart.x).toBeGreaterThanOrEqual(said.x + said.width);
+    expect(restart.y).toBeLessThan(said.y + said.height);
+    await app.press("role:button[Restart]");
+    await app.waitFor("text:/^Shells 2,/");
+    await app.waitFor("text:The shell exited with code 3", { state: "gone" });
+    // Below what the last one printed.
+    await app.waitFor("text:── Restarted ──");
+    expect(app.shows("text:$ exit 3")).toBe(true);
+  });
+}
 
 test("relaunched, a terminal comes back as a live shell in the folder it was in, below what the last one printed", async () => {
   const app = await open("./terminal.preview.tsx", desktop.linux);

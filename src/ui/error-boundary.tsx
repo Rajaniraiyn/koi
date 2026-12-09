@@ -4,6 +4,7 @@
 import { ErrorBoundary, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { messageOf } from "../lib/errors";
+import { ActionRow } from "./action-row";
 import { Button } from "./button";
 import { Icon } from "./glyph";
 import { iconSize } from "./scale";
@@ -17,14 +18,21 @@ export function Contained(props: { what: string; children: JSX.Element }) {
       fallback={(error, reset) => {
         console.error(error);
         return (
-          <View accessibilityLiveRegion="polite" class="m-(--space-gap) flex-row items-start gap-2 rounded-(--radius) border-(length:--hairline) border-border bg-down-tint px-3 py-2">
-            <Icon icon={icon.alert} size={iconSize.inline} class="mt-1 text-destructive" />
-            <View selectable class="min-w-0 flex-1 py-0.5">
-              <Text class={`${type.body} text-foreground`}>{`${props.what} couldn't be shown.`}</Text>
-              <Text class={`${type.meta} text-muted-foreground`}>{messageOf(error)}</Text>
+          // Try again under the error in a narrow part (a dock, a phone), so the message keeps the width.
+          <ActionRow
+            accessibilityLiveRegion="polite"
+            align="start"
+            class="m-(--space-gap) rounded-(--radius) border-(length:--hairline) border-border bg-down-tint px-3 py-2"
+            actions={<Button label="Try again" size="small" onPress={reset} />}
+          >
+            <View class="flex-row items-start gap-2">
+              <Icon icon={icon.alert} size={iconSize.inline} class="mt-1 text-destructive" />
+              <View selectable class="min-w-0 flex-1 py-0.5">
+                <Text class={`${type.body} text-foreground`}>{`${props.what} couldn't be shown.`}</Text>
+                <Text class={`${type.meta} text-muted-foreground`}>{messageOf(error)}</Text>
+              </View>
             </View>
-            <Button label="Try again" size="small" onPress={reset} />
-          </View>
+          </ActionRow>
         );
       }}
     >

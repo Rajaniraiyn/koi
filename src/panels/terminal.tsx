@@ -6,7 +6,8 @@ import { Button as Base, Terminal, type TerminalRef, Toggle } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { nameOf } from "../lib/path";
 import { Button } from "../ui/button";
-import { iconSize, small } from "../ui/scale";
+import { iconSize, small, smallHeight } from "../ui/scale";
+import { ActionRow } from "../ui/action-row";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { hardwareKeyboard } from "../lib/input";
@@ -219,13 +220,18 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
       />
       <If when={ended()}>
         {(state) => (
-          <View class={`${small} flex-row items-center gap-2 border-t-(length:--hairline) border-border pl-3 pr-1`}>
-            <If when={state().icon}>
-              <Icon icon={icon.warning} size={iconSize.inline} class="text-destructive" />
-            </If>
-            <Text class="line-clamp-1 flex-1 text-xs text-muted-foreground">{state().message}</Text>
-            <Button variant="ghost" size="chip" icon={icon.refresh} label={state().action} onPress={restart} />
-          </View>
+          // Why the shell ended reads whole (a start's failure carries its reason): the action goes under it in a narrow dock.
+          <ActionRow
+            class={`${smallHeight} justify-center border-t-(length:--hairline) border-border py-1 pl-3 pr-1`}
+            actions={<Button variant="ghost" size="chip" icon={icon.refresh} label={state().action} onPress={restart} />}
+          >
+            <View class="flex-row items-center gap-2">
+              <If when={state().icon}>
+                <Icon icon={icon.warning} size={iconSize.inline} class="text-destructive" />
+              </If>
+              <Text class="min-w-0 shrink text-xs text-muted-foreground">{state().message}</Text>
+            </View>
+          </ActionRow>
         )}
       </If>
       <If when={!hardwareKeyboard()}>

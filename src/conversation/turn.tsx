@@ -4,6 +4,7 @@ import { Button as Pressable } from "nsh/base";
 import type { AgentMessage } from "../host/messages";
 import { openPanel } from "../panels";
 import { display } from "../theme/preferences";
+import { ActionRow } from "../ui/action-row";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/glyph";
 import { iconSize, smallHeight } from "../ui/scale";
@@ -180,12 +181,16 @@ export function TurnReply(props: { turn: Turn; live: boolean; waiting: boolean; 
   );
 }
 
-/** A turn that ended in failure, with its retry. */
+/** A turn that ended in failure, with its retry: beside the message, or under it in a narrow thread. */
 export function FailedTurn(props: { message: string; onRetry: () => void; retrying: boolean }) {
   return (
-    <View accessibilityLiveRegion="polite" class="flex-row items-start gap-3 rounded-(--radius) border-(length:--hairline) border-border bg-down-tint px-3 py-2">
-      <Text class={`min-w-0 flex-1 py-1 ${type.body} text-destructive`}>{props.message}</Text>
-      <Button label="Retry" disabled={props.retrying} onPress={props.onRetry} />
-    </View>
+    <ActionRow
+      accessibilityLiveRegion="polite"
+      align="start"
+      class="rounded-(--radius) border-(length:--hairline) border-border bg-down-tint px-3 py-2"
+      actions={<Button label="Retry" disabled={props.retrying} onPress={props.onRetry} />}
+    >
+      <Text class={`py-1 ${type.body} text-destructive`}>{props.message}</Text>
+    </ActionRow>
   );
 }

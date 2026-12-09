@@ -13,6 +13,7 @@ import { act, actionFor, kinds, type Tone } from "../sidebar/machine";
 import type { MachineEntry } from "../sync/machine";
 import { local, machineList, pairing } from "../app/machines";
 import { pairUrl } from "../host/pairing";
+import { ActionRow } from "../ui/action-row";
 import { Button } from "../ui/button";
 import { iconSize } from "../ui/scale";
 import { divider, MenuRow, Row, Section, SwitchRow } from "./parts";
@@ -72,22 +73,32 @@ export function MachineRow(props: { machine: MachineEntry; delegation?: Delegati
   const status = () => actionFor(props.machine.state);
   return (
     <>
-      <View class={`flex-row items-center gap-3 ${divider} px-(--space-inset) py-2 ${rowLarge}`}>
-        <Icon icon={kinds[props.machine.kind].icon} size={iconSize.control} class="text-muted-foreground" />
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="line-clamp-1 text-sm text-foreground">{props.machine.name}</Text>
-          <View class="flex-row items-center gap-1.5">
-            <View class={`size-1.5 rounded-full ${tones[status().tone]}`} />
-            <Text class="line-clamp-1 text-xs text-muted-foreground">{[status().status, props.machine.where].filter(Boolean).join(" · ")}</Text>
+      {/* Its actions go under the machine in a narrow page, so its name and where it is read whole. */}
+      <ActionRow
+        class={`${divider} justify-center px-(--space-inset) py-2 ${rowLarge}`}
+        narrow="under"
+        actions={
+          <>
+            <If when={status().action}>
+              {(action) => <Button variant="ghost" icon={action().icon} label={action().label} accessibilityLabel={`${action().label} (${props.machine.name})`} onPress={() => act(props.machine)} />}
+            </If>
+            <If when={props.machine.kind !== "this" && !web}>
+              <Button variant="ghost" label="Forget" accessibilityLabel={`Forget ${props.machine.name}`} onPress={() => void askForget(props.machine)} />
+            </If>
+          </>
+        }
+      >
+        <View class="flex-row items-center gap-3">
+          <Icon icon={kinds[props.machine.kind].icon} size={iconSize.control} class="text-muted-foreground" />
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class="line-clamp-1 text-sm text-foreground">{props.machine.name}</Text>
+            <View class="flex-row items-center gap-1.5">
+              <View class={`size-1.5 rounded-full ${tones[status().tone]}`} />
+              <Text class="line-clamp-1 shrink text-xs text-muted-foreground">{[status().status, props.machine.where].filter(Boolean).join(" · ")}</Text>
+            </View>
           </View>
         </View>
-        <If when={status().action}>
-          {(action) => <Button variant="ghost" icon={action().icon} label={action().label} accessibilityLabel={`${action().label} (${props.machine.name})`} onPress={() => act(props.machine)} />}
-        </If>
-        <If when={props.machine.kind !== "this" && !web}>
-          <Button variant="ghost" label="Forget" accessibilityLabel={`Forget ${props.machine.name}`} onPress={() => void askForget(props.machine)} />
-        </If>
-      </View>
+      </ActionRow>
       <If when={props.delegation && delegable(props.machine) ? props.delegation : undefined}>
         {(delegation) => <DelegationRows machine={props.machine} delegation={delegation()} />}
       </If>
@@ -240,26 +251,30 @@ function WorktreesPanel() {
       </If>
       <Each of={rows()}>
         {(item) => (
-          <View class={`flex-row items-center gap-3 ${divider} px-(--space-inset) py-2`}>
-            <View class="min-w-0 flex-1 gap-0.5">
+          <ActionRow
+            class={`${divider} px-(--space-inset) py-2`}
+            actions={
+              <Button
+                variant="ghost"
+                label="Remove"
+                accessibilityLabel={`Remove checkout ${item().branch}`}
+                onPress={async () => {
+                  const dirty = item().state === "dirty" || item().state === "kept";
+                  const msg = dirty ? `This checkout has ${item().summary ?? "changes"}. Remove it anyway?` : `Remove clean checkout ${item().path}?`;
+                  if (!(await confirm("Remove isolated checkout", "Remove", msg, dirty))) return;
+                  const res = await api.remove(item().path, { discard: dirty });
+                  if (!res?.removed) notify(res?.reason ?? "Could not remove checkout", { tone: "error" });
+                  void q.refetch();
+                }}
+              />
+            }
+          >
+            <View class="gap-0.5">
               <Text class="line-clamp-1 text-sm text-foreground">{item().branch}</Text>
               <Text class="line-clamp-2 text-xs text-muted-foreground">{[item().state, item().summary, item().note, fmtBytes(item().sizeBytes), item().path].filter(Boolean).join(" · ")}</Text>
               <Text class="line-clamp-1 text-xs text-muted-foreground">{item().ownerSession ? `Owner session: ${item().ownerSession}` : "No owner session recorded"}</Text>
             </View>
-            <Button
-              variant="ghost"
-              label="Remove"
-              accessibilityLabel={`Remove checkout ${item().branch}`}
-              onPress={async () => {
-                const dirty = item().state === "dirty" || item().state === "kept";
-                const msg = dirty ? `This checkout has ${item().summary ?? "changes"}. Remove it anyway?` : `Remove clean checkout ${item().path}?`;
-                if (!(await confirm("Remove isolated checkout", "Remove", msg, dirty))) return;
-                const res = await api.remove(item().path, { discard: dirty });
-                if (!res?.removed) notify(res?.reason ?? "Could not remove checkout", { tone: "error" });
-                void q.refetch();
-              }}
-            />
-          </View>
+          </ActionRow>
         )}
       </Each>
       <View class="px-(--space-inset) py-2">

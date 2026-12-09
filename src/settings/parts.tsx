@@ -7,6 +7,7 @@
 // look (a segmented control giving way to a picker).
 import { type Accessor, Text, View } from "nsh";
 import { Button, Radio, RadioGroup } from "nsh/base";
+import { ActionRow } from "../ui/action-row";
 import { Icon } from "../ui/glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
@@ -71,13 +72,13 @@ export function Section(props: { title?: string; detail?: string; action?: JSX.E
   return (
     <View class={sectionGap}>
       <If when={props.title || props.detail || props.action}>
-        <View class={`min-h-7 flex-row items-center gap-2 ${look.head}`}>
-          <View class="min-w-0 flex-1 gap-0.5">
+        {/* A section's action goes under its title and detail in a narrow page, so a detail never wraps into a column. */}
+        <ActionRow class={`min-h-7 justify-center ${look.head}`} actions={props.action}>
+          <View class="gap-0.5">
             <If when={props.title}>{(title) => <Text role="header" class={look.title}>{title()}</Text>}</If>
             <If when={props.detail}>{(detail) => <Text class={`${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
           </View>
-          {props.action}
-        </View>
+        </ActionRow>
       </If>
       <View class={look.group}>{props.children}</View>
     </View>
