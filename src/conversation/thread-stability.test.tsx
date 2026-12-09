@@ -34,8 +34,8 @@ test("older turns paging in above a streaming reply leave the turn being read in
   const row = "role:button[Read src/file0.ts]";
   await app.waitFor(row);
   await app.press("role:button[Page later]");
-  await app.hover(row);
-  await app.waitFor("text:/^\\/work\\/src\\/file0\\.ts$/");
+  await app.press(row);
+  await app.waitFor("label:File contents");
   const before = app.layout(row);
   const drawn = readsOf(app, 67);
   expect(drawn).toBeGreaterThan(0);
@@ -45,8 +45,9 @@ test("older turns paging in above a streaming reply leave the turn being read in
   const after = app.layout(row);
   if (!before || !after) throw new Error("no layout");
   expect(Math.abs(after.y - before.y)).toBeLessThan(1);
-  // The same row, never drawn again: its hover card never closed, and its reply was not folded again.
-  expect(app.shows("text:/^\\/work\\/src\\/file0\\.ts$/")).toBe(true);
+  // The same row, never drawn again: its detail stayed open, and its reply was not folded again.
+  expect(app.accessibility(row)?.expanded).toBe(true);
+  expect(app.shows("label:File contents")).toBe(true);
   expect(readsOf(app, 67)).toBe(drawn);
   // The older turns are in the thread, above it.
   await app.scroll("id:conversation", -100_000);

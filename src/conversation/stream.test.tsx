@@ -22,16 +22,16 @@ test("a long, fast reply arrives whole, and its last words show once it ends", a
   expect(app.count("role:button[/^(Read src|bun test)/]")).toBeGreaterThan(0);
 });
 
-test("while it streams, a tool row keeps its view: its hover card stays and it opens on a press", async () => {
+test("while it streams, a tool row keeps its view: what it opened stays open, and another opens on a press", async () => {
   const app = await open("./stream.preview.tsx", { platform: "macos", storage: { flood: "3000,10,150,400" } });
   await app.waitFor("label:Prompt");
   await app.press("role:button[Go]");
   await app.waitFor("role:button[Read src/file0.ts]");
-  await app.hover("role:button[Read src/file0.ts]");
-  await app.waitFor("text:/^\\/work\\/src\\/file0\\.ts$/");
-  // More words come; the row under the pointer is the same view, so its card stays open.
+  await app.press("role:button[Read src/file0.ts]");
+  await app.waitFor("label:File contents");
+  // More words come; the row is the same view, so what it opened stays.
   await app.wait(400);
-  expect(app.shows("text:/^\\/work\\/src\\/file0\\.ts$/")).toBe(true);
+  expect(app.shows("label:File contents")).toBe(true);
   await app.waitFor("role:button[bun test 1]");
   await app.press("role:button[bun test 1]");
   await app.wait(300);

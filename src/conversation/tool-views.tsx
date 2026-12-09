@@ -2,15 +2,16 @@
 import { View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import type { ToolPart } from "../host/messages";
-import { countsOf } from "./file-changes";
-import { commandCard, command, diffs, fields, fileCard, files, hits, hitsOf, lines, ran, record, returned, shell, toolTitle, words } from "./tool-blocks";
+import { command, diffs, fields, files, hits, hitsOf, lines, ran, record, returned, shell, toolTitle, words } from "./tool-blocks";
 import { resolvePath, shortPath } from "../lib/path";
 import { type Todo, TodoList } from "./todos";
 import { acpKindOf } from "../harness/acp-tools";
 import * as icon from "../ui/icon";
 
-/** A call's row. `status` is news about a finished call (an exit code); `open` shows it expanded; `file` is its file; `card` its hover preview. */
-export type Look = { icon: string; title: string; status?: string; detail?: JSX.Element; open?: boolean; file?: { path: string; changed?: boolean }; card?: JSX.Element };
+/** A call's row. `status` is news about a finished call (an exit code); `open` shows it expanded; `file` is its file and
+ * `subject` the end of the title that names it (the row's link to the file in a panel). Nothing is only on hover: what a
+ * title cuts short (a long command) is the first thing its row opens to. */
+export type Look = { icon: string; title: string; status?: string; detail?: JSX.Element; open?: boolean; file?: { path: string; changed?: boolean }; subject?: string };
 
 type ByType = { [P in ToolPart["type"]]: Extract<ToolPart, { type: P }> };
 type Views = { [P in keyof ByType]: (part: ByType[P], workspace?: string) => Look };
@@ -21,8 +22,8 @@ const succeeded = (part: ToolPart) => (part.state === "output-available" ? part 
 /** `edit` is the call when it edits the file (none for a read); it counts as a change once it succeeded. */
 function fileLook(icon: string, verb: string, path: string, workspace: string | undefined, edit: ToolPart | undefined, detail?: JSX.Element): Look {
   const full = resolvePath(path, workspace);
-  const changed = edit && succeeded(edit);
-  return { icon, title: `${verb} ${shortPath(full, workspace)}`, detail, file: path ? { path: full, changed: !!changed } : undefined, card: path ? fileCard(full, changed && countsOf(changed)) : undefined };
+  const short = shortPath(full, workspace);
+  return { icon, title: `${verb} ${short}`, detail, file: path ? { path: full, changed: !!(edit && succeeded(edit)) } : undefined, subject: path ? short : undefined };
 }
 
 /** A call of an ACP agent's kind with no view of Claude Code's or Codex's (delete, move, think, switch mode, other): the table's icon and verb, over what the call acts on. */
@@ -40,13 +41,16 @@ function acpLook(kind: NonNullable<ReturnType<typeof acpKindOf>>, part: Extract<
 const views: Views = {
   "tool-bash"(part) {
     const title = part.input?.command || "Run command";
-    const card = title.length > 60 || title.includes("\n") ? commandCard(title) : undefined;
-    // Show the whole command so it is read before it is allowed; a short one is the title already.
+    // A command the title cuts short is the first thing its row opens to, a few lines of it (all of it to approve it);
+    // a short one is the title already.
+    const long = title.length > 60 || title.includes("\n");
     if (part.state === "approval-requested") return { icon: icon.terminal, title, detail: title.length > 40 || title.includes("\n") ? command(title) : undefined };
-    if (part.state !== "output-available") return { icon: icon.terminal, title, card };
+    const whole = long ? command(title, "Command", "line-clamp-4") : undefined;
+    if (part.state !== "output-available") return { icon: icon.terminal, title, detail: whole };
     // A non-zero exit still ran: show its output, with the exit code as status.
     const { text, status } = ran(part.output);
-    return { icon: icon.terminal, title, status, card, detail: text.trim() ? shell(text) : undefined };
+    const output = text.trim() ? shell(text) : undefined;
+    return { icon: icon.terminal, title, status, detail: whole && output ? <View class="gap-2">{whole}{output}</View> : (whole ?? output) };
   },
   "tool-read"(part, workspace) {
     const out = part.state === "output-available" ? part.output : undefined;
@@ -129,7 +133,7 @@ const views: Views = {
     const paths = (part.input?.changes ?? []).map((change) => change?.path ?? "");
     if (paths.length === 1) return fileLook(icon.fileEdit, "Edit", paths[0], workspace, part, diffs(part));
     const full = paths.map((path) => resolvePath(path, workspace));
-    return { icon: icon.fileEdit, title: `Edit ${full.map((path) => shortPath(path, workspace)).join(", ")}`, detail: diffs(part), card: fileCard(full.join("\n"), succeeded(part) && countsOf(part)) };
+    return { icon: icon.fileEdit, title: `Edit ${full.map((path) => shortPath(path, workspace)).join(", ")}`, detail: diffs(part) };
   },
   "tool-spawnAgent"(part) {
     const said = part.input?.agentPath || part.input?.prompt?.split("\n", 1)[0] || "";

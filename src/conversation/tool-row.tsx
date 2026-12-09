@@ -6,17 +6,16 @@ import { material } from "../ui/material";
 import { disclosure } from "./disclosure";
 import { running } from "./fold";
 import { Counts, countsOf } from "./file-changes";
-import { fileActions, FileButtons } from "./file-actions";
-import { Row } from "./row";
+import { fileActions, opensPanels } from "./file-actions";
+import { openPanel } from "../panels";
+import { Row, titleInset } from "./row";
 import { ToolScope, workspaceIn } from "./scope";
 import { look } from "./tool-views";
 
-/** What a call's state says beside its title; a call that went through says nothing. */
+/** What a call's state says beside its title: only what is not as expected. A call that went through says nothing, and
+ * one that runs spins (`Row`'s mark) and says nothing either. */
 const stateText: Partial<Record<ToolPart["state"], string>> = {
-  "input-streaming": "Running…",
-  "input-available": "Running…",
   "approval-requested": "Needs approval",
-  "approval-responded": "Running…",
   "output-error": "Failed",
   "output-denied": "Denied",
 };
@@ -46,11 +45,17 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
   const approval = () => (props.part.state === "approval-requested" ? props.part.approval : undefined);
   // Kept by call id, so it survives the list reusing this row for another turn.
   const choices = disclosure(scope);
-  const open = () => approval() !== undefined || (choices.opened(props.part.toolCallId) ?? (error() !== undefined || shown().open === true));
+  const open = () => approval() !== undefined || (choices.opened(props.part.toolCallId) ?? shown().open === true);
   // The workspace is read as a value so session list changes do not rebuild every row's look.
   const workspace = computed(() => workspaceIn(scope));
   const shown = computed(() => look(props.part, workspace()));
   const actions = computed(() => fileActions(scope, shown().file, () => turnOf(scope, props.part.toolCallId)));
+  // Its file's path opens the file in the panels, where there are any (not a terminal; a phone's panels page).
+  const link = () => {
+    const [file, subject] = [shown().file, shown().subject];
+    if (!scope || !file || !subject || !opensPanels(scope)) return undefined;
+    return { text: subject, label: `Open ${subject} in panel`, onPress: () => openPanel(scope.host, scope.session, { kind: "file", path: file.path }) };
+  };
   const counts = () => {
     const each = shown().file?.changed ? countsOf(props.part) : undefined;
     return each && (each.added || each.removed) ? each : undefined;
@@ -64,23 +69,21 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
         title={shown().title}
         mono={props.part.type === "tool-bash"}
         status={shown().status ?? stateOf(props.part)}
-        failed={props.part.state === "output-error"}
-        waiting={props.part.state === "approval-requested"}
+        tone={props.part.state === "output-error" ? "danger" : props.part.state === "approval-requested" ? "warn" : "muted"}
         running={running(props.part)}
         trailing={<If when={counts()}>{(each) => <Counts {...each()} />}</If>}
-        // An edit's diff ends in its file's actions; View diff only once the edit went through (`fileActions`).
-        detail={shown().detail}
-        card={shown().card}
-        actions={() => <If when={actions()}>{(file) => <FileButtons actions={file()} />}</If>}
+        // A failed call changed nothing: what it tried has no place beside its error, which shows under it.
+        detail={error() === undefined && shown().detail ? () => shown().detail : undefined}
+        link={link()}
         menu={actions()}
         open={open()}
         onToggle={() => choices.choose(props.part.toolCallId, !open())}
       />
-      <If when={error()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-destructive">{text()}</Text>}</If>
-      <If when={denial()}>{(text) => <Text class="line-clamp-4 pl-6 text-xs text-muted-foreground">{text()}</Text>}</If>
+      <If when={error()}>{(text) => <Text style={titleInset()} class="line-clamp-4 text-xs text-destructive">{text()}</Text>}</If>
+      <If when={denial()}>{(text) => <Text style={titleInset()} class="line-clamp-4 text-xs text-muted-foreground">{text()}</Text>}</If>
       <If when={approval()}>{(request) => (
         <>
-          <If when={request().requestReason}>{(reason) => <Text class="pl-6 text-xs text-muted-foreground">{reason()}</Text>}</If>
+          <If when={request().requestReason}>{(reason) => <Text style={titleInset()} class="text-xs text-muted-foreground">{reason()}</Text>}</If>
           <ApprovalBar id={request().id} onApprove={props.onApprove} approval={approvalOf(request().descriptor)} />
         </>
       )}</If>

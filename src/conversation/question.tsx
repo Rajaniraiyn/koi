@@ -250,7 +250,7 @@ function Answered(props: { id: string; state: QuestionState; agent?: string }) {
       icon={icon.question}
       title={props.agent ? `${props.agent}: ${title()}` : title()}
       status={answered() ? "Answered" : "Skipped"}
-      detail={answered() ? (
+      detail={answered() ? () => (
         <View class="gap-2">
           <Each of={props.state.questions} key={(question) => question.id}>
             {(question) => (

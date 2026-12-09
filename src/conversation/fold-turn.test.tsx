@@ -108,8 +108,8 @@ test("a finished turn opens into its steps, one plan among them, and closes agai
   expect(app.shows("text:String to replace not found in file.")).toBe(true);
   expect(app.count("role:button[Plan]")).toBe(1);
   expect(app.shows("label:To-dos")).toBe(false);
-  await app.press("role:button[Plan]");
-  await app.waitFor("label:To-dos");
+  // It opens in the plan panel, not in the thread.
+  expect(app.accessibility("role:button[Plan]")?.description).toBe("Opens in the plan panel");
   await app.press(summary);
   await app.waitFor("role:button[Read src/config.ts]", { state: "gone" });
   expect(app.accessibility(summary)?.expanded).toBe(false);
@@ -144,7 +144,8 @@ test("narrow or wide, the turn folds the same way", async () => {
   for (const width of [390, 1400]) {
     const app = await finished({ width });
     expect([width, app.count(summary), app.shows(answer), app.shows("role:button[Read src/config.ts]")]).toEqual([width, 1, true, true]);
-    const box = app.layout(summary);
+    // The summary's words end inside the thread's padding (its hover wash may reach into it, as every row's does).
+    const box = app.layout(`${summary} >> text:Read 2 files`);
     if (!box) throw new Error("no summary");
     expect([width, box.x + box.width <= width - 16]).toEqual([width, true]);
   }

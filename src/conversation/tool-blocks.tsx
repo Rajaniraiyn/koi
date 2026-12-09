@@ -4,7 +4,7 @@ import { DiffView, TextView } from "nsh/base";
 import { type } from "../ui/type";
 import { display } from "../theme/preferences";
 import type { ToolPart } from "../host/messages";
-import { changesOf, Counts, type FileChange, quoteControl, sideLines } from "./file-changes";
+import { changesOf, type FileChange, quoteControl, sideLines } from "./file-changes";
 import { ToolScope, workspaceIn } from "./scope";
 import { replyImage } from "./reply-image";
 
@@ -124,16 +124,3 @@ export const toolTitle = (name: string) => {
   const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
   return server ? `${server}: ${tool}` : name;
 };
-
-export const fileCard = (path: string, counts?: { added: number; removed: number }) => (
-  <View class="gap-1">
-    <Text class="font-mono text-xs text-popover-foreground">{path}</Text>
-    <If when={counts}>{(counts) => <Counts {...counts()} />}</If>
-  </View>
-);
-export const commandCard = (text: string) => (
-  <View selectable>
-    <Text class="font-mono text-xs text-popover-foreground">{text}</Text>
-  </View>
-);
-

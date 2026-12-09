@@ -1,15 +1,15 @@
-import { Clipboard, View } from "nsh";
+import { Clipboard } from "nsh";
+import { cells } from "../lib/traits";
 import { openPanel } from "../panels";
-import { Button } from "../ui/button";
 import type { MenuAction } from "../ui/menu";
 import type { ToolScope } from "./scope";
 import * as icon from "../ui/icon";
 
-/** A file row's actions: open, view diff, copy path. `turn` is looked up lazily so streaming does not redraw the row. */
+/** A file row's menu: open it, view its diff, copy its path (its path in the row opens it too, `row.tsx`'s link). `turn` is looked up lazily so streaming does not redraw the row. */
 export function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: string; changed?: boolean } | undefined, turn: () => string | undefined) {
   if (!scope || !file) return undefined;
   const items: MenuAction[] = [
-    { id: "open", label: "Open", icon: icon.panelRight },
+    { id: "open", label: "Open in panel", icon: icon.file },
     ...(file.changed ? [{ id: "diff", label: "View diff", icon: icon.diff }] : []),
     { id: "copy", label: "Copy path", icon: icon.copy, separated: true },
   ];
@@ -21,12 +21,6 @@ export function fileActions(scope: ReturnType<typeof ToolScope>, file: { path: s
   return { items, onSelect };
 }
 
-export function FileButtons(props: { actions: NonNullable<ReturnType<typeof fileActions>> }) {
-  return (
-    <View class="flex-row flex-wrap gap-2">
-      <Each of={props.actions.items.filter((item) => item.id !== "copy")} key={(item) => item.id}>
-        {(item) => <Button label={item().label} icon={item().icon} onPress={() => props.actions.onSelect(item().id)} class="self-start" />}
-      </Each>
-    </View>
-  );
-}
+/** Whether what a row names (a file, a plan, an agent) opens in a panel when pressed: in a session's conversation (the
+ * panels beside it, or a phone's panels page), not in a terminal, whose cells keep the thread whole. */
+export const opensPanels = (scope: ReturnType<typeof ToolScope>) => !!scope && !cells;

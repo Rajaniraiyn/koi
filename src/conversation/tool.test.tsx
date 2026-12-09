@@ -45,17 +45,15 @@ test("every other kind of call shows its result in its own view, and an error on
   // A failed edit and MCP call stand alone, their messages without the CLI's tags.
   await app.waitFor("text:String to replace not found in file.");
   await app.waitFor("text:Connection closed");
-  // The failed edit changed nothing: it opens its file, with no diff to view and no line counts.
-  expect(app.shows("role:button[Open]")).toBe(true);
-  expect(app.shows("role:button[View diff]")).toBe(false);
+  // The failed edit changed nothing: its path opens its file, with no diff to open and no line counts.
+  expect(app.shows("role:link[Open src/a.ts in panel]")).toBe(true);
+  expect(app.enabled("role:button[Edit src/a.ts]")).toBe(false);
   expect(app.shows("text:+1")).toBe(false);
-  // The plans are one row, the latest plan, a to-do list once opened; the one before it is gone.
+  // The plans are one row, the latest plan, which opens in the plan panel; the one before it is gone.
   expect(app.count("role:button[Plan]")).toBe(1);
-  await app.press("role:button[Plan]");
-  await app.waitFor("label:To-dos");
-  expect(app.count("label:To-dos")).toBe(1);
-  expect(app.shows("text:Ship it")).toBe(true);
-  expect(app.shows("text:Fixing the bug")).toBe(false);
+  expect(app.accessibility("role:button[Plan]")?.description).toBe("Opens in the plan panel");
+  expect(app.shows("text:/Ship it/")).toBe(true);
+  expect(app.shows("text:/Fixing the bug/")).toBe(false);
   // The rest are rows of their own: open each.
   await app.waitFor("text:No matches");
   await app.press("role:button[Search “TODO”]");

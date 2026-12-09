@@ -15,24 +15,23 @@ test("inline subagents open their panels and keep Claude's raw command result vi
   expect(app.shows("label:Subagents")).toBe(false);
   // The reply's agents are one closed row; open, a card opens its panel with its task, its steps (paths from the
   // workspace), and its words.
-  expect(app.shows("role:button[Open Find the login bug]")).toBe(false);
+  expect(app.shows("role:button[Agent Find the login bug]")).toBe(false);
   await app.press("text:2 agents");
-  await app.press("role:button[Open Find the login bug]");
+  await app.press("role:button[Agent Find the login bug]");
+  await app.press("role:link[Open Find the login bug in panel]");
   await app.waitFor("label:Subagent panel");
   await app.waitFor("text:Find where the login form posts, and why it fails.");
-  expect(app.shows("text:Read src/login.ts")).toBe(true);
+  expect(app.shows("label:Subagent panel >> role:button[Read src/login.ts]")).toBe(true);
   expect(app.shows("text:The form posts to /api/login.")).toBe(true);
   await app.press("role:button[Allow] >> nth=0");
   await app.waitFor("role:button[Stop]", { state: "gone" });
   // The turn ended: its activity stays in order in the conversation, and its subagent panel keeps the report.
   await app.waitFor("text:The login API answers 401: the token is not sent.");
-  await app.waitFor("label:Agents >> text:Done");
+  await app.waitFor("role:button[Agent Find the login bug] >> text:/^\\d+s$/");
   await app.press("label:Subagent panel >> role:button[curl localhost:3000/api/login]");
   await app.waitFor("label:Subagent panel >> text:/^401$/");
-  // Resting on a file's row shows its full path, and Open opens it beside the conversation.
-  await app.hover("role:button[Read src/login.ts]");
-  await app.waitFor("text:/^\\/work\\/src\\/login\\.ts$/");
-  await app.press("role:button[Open]");
+  // A file's path in its row opens it beside the conversation.
+  await app.press("label:Subagent panel >> role:link[Open src/login.ts in panel]");
   await app.waitFor("label:Subagent panel", { state: "gone" });
 });
 
@@ -45,7 +44,8 @@ test("Android expands a Claude tool group and shows command output without empty
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
   await app.press("text:2 agents");
-  await app.press("role:button[Open Find the login bug]");
+  await app.press("role:button[Agent Find the login bug]");
+  await app.press("role:link[Open Find the login bug in panel]");
   const panel = "label:Panels";
   await app.press(`${panel} >> role:button[Allow]`);
   const group = `${panel} >> role:button[Ran 3 commands]`;
@@ -68,7 +68,7 @@ test("Android expands a Claude tool group and shows command output without empty
   const excerpt = `${panel} >> text:export function login() {}`;
   await app.waitFor(excerpt);
   expect(app.layout(excerpt)?.height ?? 0).toBeGreaterThan(0);
-  expect(app.shows(`${panel} >> role:button[Open]`)).toBe(true);
+  expect(app.shows(`${panel} >> role:link[Open src/login.ts in panel]`)).toBe(true);
 });
 
 test("a Codex subagent opens through the Android panel and shows its report once", async () => {
@@ -78,7 +78,8 @@ test("a Codex subagent opens through the Android panel and shows its report once
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
   await app.press("text:2 agents");
-  await app.press("role:button[Open tester]");
+  await app.press("role:button[Agent tester]");
+  await app.press("role:link[Open tester in panel]");
   await app.waitFor("role:toolbar[Panel] >> text:Subagent");
   await app.waitFor("label:Panels >> text:Check the tests");
   await app.waitFor("label:Panels >> text:All tests pass.");
@@ -95,8 +96,8 @@ test("a subagent from a paged-in reply opens with its task and report", async ()
   await app.waitFor("text:Recent message");
   // The window reads the page before it by itself.
   // One agent's row is named by it.
-  await app.press("text:Archive reviewer");
-  await app.press("role:button[Open Archive reviewer]");
+  await app.press("role:button[Agent Archive reviewer]");
+  await app.press("role:link[Open Archive reviewer in panel]");
   await app.waitFor("label:Subagent panel >> text:Check the archived file");
   await app.waitFor("label:Subagent panel >> text:The archived file is valid.");
 });

@@ -62,10 +62,11 @@ export function countsOf(part: ToolPart) {
   return total;
 }
 
+/** Lines added and removed; a side with none says nothing ("+12", not "+12 −0"). */
 export const Counts = (props: { added: number; removed: number }) => (
-  <View accessibilityLabel={`${props.added} added, ${props.removed} removed`} class="flex-row gap-1">
-    <Text class="font-mono text-xs text-up">+{props.added}</Text>
-    <Text class="font-mono text-xs text-down">−{props.removed}</Text>
+  <View accessibilityLabel={`${props.added} added, ${props.removed} removed`} class="shrink-0 flex-row gap-1">
+    <If when={props.added || !props.removed}><Text class="font-mono text-xs text-up">+{props.added}</Text></If>
+    <If when={props.removed}><Text class="font-mono text-xs text-down">−{props.removed}</Text></If>
   </View>
 );
 

@@ -111,3 +111,37 @@ width at once, as before. Frames: `~/Pictures/koi-references/koi/motion-2026-12-
 | Spinners | `spin` motion | UI thread | Still |
 | Surfaces where a shader blurs (Linux, Android < 12) | No motion. An opaque kind (an in-flow card, a draft's composer) draws its tint alone: the blur under it sampled 121 points of a captured backdrop per pixel, every frame, for a fill that hid them | GPU | — |
 | Fades: the band behind the docked composer, its blur layers' masks, the conversation's backdrop | Eased stops (`src/ui/gradient.ts`, smoothstep in eight steps): no line where a fade starts or ends | — | — |
+
+# Transcript rows
+
+Every step of a turn is one row (`src/conversation/row.tsx`): a call, a thought, the plan, a group of steps, an agent,
+a reply's agents. The same thing looks and behaves the same whatever surrounds it.
+
+- **One line.** A fixed icon slot, the title (the code face for a command), one quiet status, what it changed (`+12 −3`,
+  a side with none left out), the chevron. Height is the scale's `row` (a pointer's dense 28, a finger's target).
+- **One disclosure.** A press anywhere on the row opens it in place, the chevron after the title says so, `expanded`
+  tells a screen reader; what opens is built the first time. A call's detail sits under its title; a group of steps and
+  an agent's steps hang on a hairline down the middle of the icon slot, their icons where the parent's title starts
+  (both read from `icon-sm` and the row's gap). Nesting stops indenting at three levels.
+- **One status vocabulary.** Running: the icon slot spins and the title shimmers, no word. Done: nothing, or news (time
+  taken, an exit code). A word only when something is not as expected: Needs approval, Blocked, Queued, Unreachable
+  (warn); Failed (destructive, the icon too); Denied, Canceled, Stopped (muted). A group that is open lets its running
+  row spin, not itself. The turn's own line ("Working for 12s") is the one place that says the turn works.
+- **One place for time and counts.** In the status, after the title, in tabular figures: a thought's seconds, an
+  agent's time and machine ("on studio · 2m 10s"), a group of agents' tally ("1 failed, 2 done · 1m 30s").
+- **Content is the affordance.** A file's path in its row opens the file in the panels (a link: underline on hover, a
+  focus ring, "Open src/a.ts in panel"); the plan row opens the plan panel; an agent's line (its progress or result)
+  opens its panel; the footer's "3 files changed" opens the changes. No Open / View diff buttons beside content: the
+  row's menu (right click, long press, the keyboard's menu key) has Open in panel, View diff, Copy path. Not in a
+  terminal (`opensPanels`), whose cells keep the thread whole and whose rows open in place.
+- **Nothing only on hover.** No hover cards: what a title cuts short (a long command) is the first thing its row opens
+  to, four lines of it; a command's output and a diff scroll inside their own bounded frames (`max-h-60`, 320).
+- **Agents.** One agent is its own row, opening inline to its steps, its line and the agents it started; several sit
+  under one row that counts them. A delegated agent's ask shows under the row, never behind it.
+- **Failure.** A failed call says Failed and its error under it; it opens to nothing (what it tried changed nothing).
+
+| Change | Motion | Reduced motion |
+|---|---|---|
+| A row opens or closes | `Collapsible` reveal (nsh's), at once from the keyboard (`reveals()`) | At once |
+| A step starts or ends running | Spinner in the icon slot, `Shimmer` on the title (plain text on Linux and in a terminal) | Still spinner, plain text |
+| Hover / press on a row or a link | `states.ts`'s wash and fill; a link's ink and underline at once | Same |

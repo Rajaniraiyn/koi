@@ -3,14 +3,11 @@
 // list reusing a cell for another turn.
 import type { ReasoningUIPart } from "ai";
 import { Text, View } from "nsh";
-import { Button as Pressable, Collapsible, TextView } from "nsh/base";
+import { TextView } from "nsh/base";
 import { display } from "../theme/preferences";
-import { Glyph } from "../ui/glyph";
-import { iconSize, smallHeight } from "../ui/scale";
-import { Shimmer } from "../ui/shimmer";
 import type { Approve } from "./approval";
 import { changesOf } from "./file-changes";
-import { disclosure, reveals, stepsOpen } from "./disclosure";
+import { disclosure, stepsOpen } from "./disclosure";
 import { running } from "./fold";
 import { recent } from "./recent";
 import { replyImage } from "./reply-image";
@@ -19,7 +16,6 @@ import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
 import { elapsed, ticking } from "./runs";
 import { ToolRow } from "./tool-row";
-import { focusRing, hover, press } from "../ui/states";
 import { Button } from "../ui/button";
 import * as icon from "../ui/icon";
 
@@ -80,7 +76,7 @@ function Thought(props: { step: ReasoningUIPart; id: string }) {
       title={streaming() ? "Thinking" : "Thought"}
       running={streaming()}
       status={took()}
-      detail={<TextView selectable markdown={props.step.text} options={{ streaming: streaming() }} classes={thought} />}
+      detail={() => <TextView selectable markdown={props.step.text} options={{ streaming: streaming() }} classes={thought} />}
       open={open()}
       onToggle={() => shown.choose(props.id, !open())}
     />
@@ -106,6 +102,8 @@ function Steps(props: { steps: Step[]; group: string; onApprove: Approve }) {
   );
 }
 
+/** Consecutive steps: one row alone, else a row that says what they did ("Read 2 files and ran a command"), opening onto
+ * them on its hairline. While one runs the row spins and its words shimmer; the turn's own line says how long it works. */
 export function Work(props: { id?: string; steps: Step[]; onApprove: Approve; onHide?: () => void }) {
   const scope = ToolScope();
   const shown = disclosure(scope);
@@ -113,33 +111,29 @@ export function Work(props: { id?: string; steps: Step[]; onApprove: Approve; on
   const group = () => props.id ?? `work:${props.steps[0] ? stepKey(props.steps[0], 0) : ""}`;
   const open = () => stepsOpen(scope, group());
   const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
-  const live = () => steps().findLast((step) => isTool(step) && running(step));
-  const label = () => (live() ? "Working…" : summary(steps()));
+  const live = () => steps().some((step) => (isTool(step) ? running(step) : step.state === "streaming"));
   return (
     <If when={steps().length > 1} else={<Steps steps={steps()} group={group()} onApprove={props.onApprove} />}>
-      <Collapsible
-        reveal={reveals()}
+      <Row
+        icon={icon.stack}
+        title={summary(steps())}
+        // Open, its running step spins; closed, the row does.
+        running={live() && !open()}
+        indent="nest"
         open={open()}
-        content={
-          <View class="ml-1.5 border-l-(length:--hairline) border-border pl-3">
+        onToggle={() => shown.choose(group(), !open())}
+        detail={() => (
+          <View>
             <Steps steps={steps()} group={group()} onApprove={props.onApprove} />
-            <If when={props.onHide && open() && steps().length > 12}>
-              <Button label="Hide steps" variant="ghost" class="self-start" onPress={() => {
+            <If when={props.onHide && steps().length > 12}>
+              <Button label="Hide steps" variant="ghost" size="small" class="self-start" onPress={() => {
                 shown.choose(group(), false);
                 props.onHide?.();
               }} />
             </If>
           </View>
-        }
-      >
-        {/* Hugs its summary, but never past the thread's width: a long summary is cut short with an ellipsis. */}
-        <Pressable onPress={() => shown.choose(group(), !open())} accessibilityLabel={label()} accessibilityState={{ expanded: open() }} class={`group ${smallHeight} -mx-1.5 max-w-full flex-row items-center gap-1.5 self-start rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}>
-          <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="inline" class="text-muted-foreground" />
-          <Shimmer live={!!live()} class="min-w-0 shrink">
-            <Text class={`line-clamp-1 min-w-0 shrink text-sm text-muted-foreground ${hover("group-hover:text-foreground")}`}>{label()}</Text>
-          </Shimmer>
-        </Pressable>
-      </Collapsible>
+        )}
+      />
     </If>
   );
 }

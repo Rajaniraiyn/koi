@@ -3,11 +3,12 @@ import { computed, Text, View } from "nsh";
 import { Button as Pressable } from "nsh/base";
 import type { AgentMessage } from "../host/messages";
 import { openPanel } from "../panels";
+import { opensPanels } from "./file-actions";
 import { display } from "../theme/preferences";
 import { ActionRow } from "../ui/action-row";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/glyph";
-import { iconSize, smallHeight } from "../ui/scale";
+import { iconSize, row } from "../ui/scale";
 import { Shimmer } from "../ui/shimmer";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
@@ -30,21 +31,26 @@ import * as icon from "../ui/icon";
 
 type Handlers = { onApprove: Approve; onLink?: (url: string) => void };
 
-/** The turn's latest plan, where it first wrote one. Closed by default: the live plan is over the composer. */
+/** The turn's latest plan, where it first wrote one. Pressed, it opens in the plan panel where the panels are (not a
+ * terminal), else in place; closed by default either way: the live plan is over the composer. */
 function PlanRow(props: { plan: Plan; id: string }) {
-  const choices = disclosure(ToolScope());
+  const scope = ToolScope();
+  const choices = disclosure(scope);
   const open = () => choices.opened(props.id) ?? false;
+  const inPanel = () => (scope && opensPanels(scope) ? () => openPanel(scope.host, scope.session, { kind: "plan" }) : undefined);
   return (
     <Row
       icon={icon.plan}
       title="Plan"
+      description={inPanel() ? "Opens in the plan panel" : undefined}
       status={summaryOf(props.plan.todos)}
-      detail={
+      onPress={inPanel()}
+      detail={() => (
         <View class="gap-2">
           <If when={props.plan.explanation}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
           <TodoList todos={props.plan.todos} />
         </View>
-      }
+      )}
       open={open()}
       onToggle={() => choices.choose(props.id, !open())}
     />
@@ -98,7 +104,7 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
       {/* Last, where the reply grows: the eye follows the newest step down to what is still going on, as a terminal's
           prompt waits under its output. */}
       <If when={props.live}>
-        <View accessibilityLabel={status()} accessibilityState={{ busy: true }} class={`${smallHeight} flex-row items-center gap-2`}>
+        <View accessibilityLabel={status()} accessibilityState={{ busy: true }} class={`${row} flex-row items-center gap-2`}>
           <Spinner size={iconSize.inline} />
           <Shimmer live={!props.waiting}>
             <Text class="text-sm text-muted-foreground tabular-nums">{status()}</Text>
