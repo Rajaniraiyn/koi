@@ -43,12 +43,12 @@ function gates() {
  * One machine on its own whose Codex agent is the parent (a `caller`; as a child it answers its prompt, once its gate is open)
  * and whose Claude Code agent is `claude`.
  */
-async function machine(options: { claude?: Harness; workspaces?: string[]; system?: ReturnType<typeof fakeSystem>["system"]; workspace?: string } = {}) {
+async function machine(options: { /** The parent harness is not usable here: not installed. */ parentGone?: boolean; claude?: Harness; workspaces?: string[]; system?: ReturnType<typeof fakeSystem>["system"]; workspace?: string } = {}) {
   const n = ++machines;
   const gate = gates();
   const agent = caller(codex, gate.hold);
   const system = options.system ?? fakeSystem({ home: "/home/a", script: remotesScript({ "/a": "git@github.com:Me/Repo.git" }) }).system;
-  const host = createHost(`workflow-${n}`, "Laptop", { codex: { harness: agent.harness }, "claude-code": { harness: options.claude ?? echoWith([{ id: "haiku", label: "Haiku" }]) } }, system, sessionStore(`workflow-${n}`, SessionStore.inMemory()), {
+  const host = createHost(`workflow-${n}`, "Laptop", { codex: { harness: options.parentGone ? { ...agent.harness, health: async () => ({ installed: false, message: "missing" }) } : agent.harness }, "claude-code": { harness: options.claude ?? echoWith([{ id: "haiku", label: "Haiku" }]) } }, system, sessionStore(`workflow-${n}`, SessionStore.inMemory()), {
     hosts: () => [], poll: 10, quiet: 400, backoff: () => 10, startWait: 3000,
   });
   for (const workspace of options.workspaces ?? ["/a"]) await host.addWorkspace(workspace);
@@ -580,4 +580,16 @@ test("a remote fan-out: the parent cancels one child while its machine is unreac
   await settled(source, id);
   const wakes = source.chat(id).messages.flatMap((message: AgentMessage) => wakeOf(message)?.runs ?? []);
   expect(wakes.map((run) => run.name).filter((name) => name === "Drop")).toEqual([]);
+});
+
+test("a child that names no harness fails out loud when the parent's own harness cannot run here, instead of running another", async () => {
+  const { host, agent } = await machine({ parentGone: true });
+  const parent = await parentOf(host);
+  const failed = await use(host, agent, parent, "delegate_task", { task: "x" });
+  expect(failed.isError).toBe(true);
+  expect(String(failed.output)).toMatch(/unknown_agent.*harness \(codex\) is not installed on this machine.*Next: pass `target.providerInstanceId` as one of: claudeAgent/s);
+  expect(host.sessions().filter((session) => session.id !== parent)).toHaveLength(0);
+  // Naming a harness is still how to run it.
+  const named = taskOf(await use(host, agent, parent, "delegate_task", { task: "y", target: { providerInstanceId: "claudeAgent" } }));
+  expect(named.providerInstanceId).toBe("claudeAgent");
 });

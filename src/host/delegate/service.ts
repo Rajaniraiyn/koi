@@ -349,7 +349,15 @@ export function createDelegation(options: DelegationOptions) {
     } else {
       agent = ready.find((candidate) => candidate.agent === caller?.agent);
     }
-    if (!agent) return { harness: undefined, model: undefined };
+    if (!agent) {
+      // Nothing named a harness, so the child would run the delegating session's own. When that one cannot run here, say so:
+      // quietly running something else would spend another model's tokens on a task nobody chose it for.
+      if (!caller) return { harness: undefined, model: undefined };
+      const own = profile.agents.find((candidate) => candidate.agent === caller.agent);
+      const why = !own ? "is not offered" : !own.installed ? "is not installed" : own.signedIn === false ? "is not signed in" : `has no permission mode within "${access}"`;
+      throw new DelegationError("unknown_agent", `The delegating session's harness (${driverKindOf(caller.agent)}) ${why} on ${where}`,
+        `pass \`target.providerInstanceId\` as one of: ${idsOf(harnesses)}`);
+    }
     if (input.model) return { harness: agent.agent, model: resolveModel(agent, input.model) };
     // The child inherits the delegating session's model when it runs the same harness and the machine offers it.
     const inherited = !input.harness && agent.agent === caller?.agent && caller.model && modelsOf(agent).some((model) => model.id === caller.model) ? caller.model : undefined;
