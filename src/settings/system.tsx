@@ -210,7 +210,7 @@ function fmtBytes(n?: number) {
   return `${i === 0 ? v : v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`;
 }
 
-type WorktreeRow = { path: string; branch: string; repository: string; ownerSession?: string; state: string; summary?: string; sizeBytes?: number };
+type WorktreeRow = { path: string; branch: string; repository: string; ownerSession?: string; state: string; summary?: string; note?: string; sizeBytes?: number };
 
 function WorktreesPanel() {
   const host = local as (typeof local & { worktrees?: { list(): Promise<WorktreeRow[]>; remove(path: string, opts?: { discard?: boolean }): Promise<{ removed: boolean; reason?: string }> } }) | undefined;
@@ -228,7 +228,7 @@ function WorktreesPanel() {
           <View class={`flex-row items-center gap-3 ${divider} px-(--space-inset) py-2`}>
             <View class="min-w-0 flex-1 gap-0.5">
               <Text class="line-clamp-1 text-sm text-foreground">{item().branch}</Text>
-              <Text class="line-clamp-2 text-xs text-muted-foreground">{[item().state, item().summary, fmtBytes(item().sizeBytes), item().path].filter(Boolean).join(" · ")}</Text>
+              <Text class="line-clamp-2 text-xs text-muted-foreground">{[item().state, item().summary, item().note, fmtBytes(item().sizeBytes), item().path].filter(Boolean).join(" · ")}</Text>
               <Text class="line-clamp-1 text-xs text-muted-foreground">{item().ownerSession ? `Owner session: ${item().ownerSession}` : "No owner session recorded"}</Text>
             </View>
             <Button

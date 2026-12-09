@@ -2,13 +2,14 @@
 // started from the HEAD commit of the checkout the task was delegated from. Uncommitted edits stay out, and the
 // delegating working tree and index are never written. Where the filesystem can clone files (APFS, btrfs, XFS with
 // reflinks, ZFS 2.2+), the worktree is filled by cloning the tracked files, which shares their blocks; elsewhere it is a
-// plain `git worktree add`. Both share one object store. Runs on the machine that holds the checkout, so a child on a
+// plain `git worktree add`. Both share one object store. A repository's submodules are initialised in the new checkout
+// (borrowing the objects of the ones its own checkout has cloned) and deinitialised before the checkout is removed. Runs on the machine that holds the checkout, so a child on a
 // paired machine is prepared there from that machine's own clone of the repository.
 import { z } from "zod";
 import type { System } from "../system";
 import { canClone, clonerFor, freeBytes } from "./detect";
 import { cloneInto } from "./clone";
-import { addWorktree, freeBranch, hasBranch, inspect, type Run, removeWorktree, runOn, unsaved } from "./git";
+import { addWorktree, commonDir, deinitSubmodules, deleteBranch, freeBranch, initSubmodules, inspect, type Run, removeWorktree, runOn, type Unsaved, unmerged, unsaved } from "./git";
 
 export type Strategy = "cow-clone" | "git-worktree";
 
@@ -124,14 +125,46 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
     const command = system.os === "windows" ? ["cmd", "/c", "rmdir", "/s", "/q", path] : ["sh", "-c", 'rm -rf -- "$1"', "rm", path];
     await run(command, system.home);
   };
+  /** The folders under `<git dir>/worktrees` that belong to the worktree at `path` (a submodule's Git data lives inside them). */
+  async function adminDirs(common: string, path: string): Promise<string[]> {
+    const found: string[] = [];
+    for (const entry of (await sandbox.listDirectory({ path: `${common}/worktrees` })) ?? []) {
+      const dir = `${common}/worktrees/${entry.name}`;
+      const pointer = await sandbox.readTextFile({ path: `${dir}/gitdir` });
+      if (pointer && resolveFolder(pointer.trim()) === `${resolveFolder(path)}/.git`) found.push(dir);
+    }
+    return found;
+  }
+  /**
+   * Takes a checkout apart: submodules deinitialised (Git refuses to remove a worktree that has them), the worktree
+   * unregistered, its folder erased whatever strategy made it (a clone's nested `.git` files go with it), Git's
+   * bookkeeping for it (`worktrees/<name>`, with the submodule Git data inside) erased, stale entries pruned, and the
+   * branch deleted unless `keepBranch`. Safe to repeat and to run when the folder is already gone.
+   */
+  async function teardown(marker: Marker, { keepBranch = false }: { keepBranch?: boolean } = {}) {
+    const common = await commonDir(run, marker.repository);
+    const admin = common ? await adminDirs(common, marker.path) : [];
+    if (await sandbox.stat({ path: marker.path })) {
+      await deinitSubmodules(run, marker.path);
+      await removeWorktree(run, marker.repository, marker.path);
+    }
+    await erase(marker.path);
+    // Only what Git put under its own `worktrees` folder, found by what it points at, is ever erased here.
+    for (const dir of admin) if (common && dir.startsWith(`${common}/worktrees/`) && !dir.includes("..")) await erase(dir);
+    await run(["git", "worktree", "prune"], marker.repository);
+    if (!keepBranch) await deleteBranch(run, marker.repository, marker.branch);
+  }
   /** A checkout nobody was handed: its worktree, folder, branch and marker go. */
   async function discard(marker: Marker) {
-    await Promise.resolve(removeWorktree(run, marker.repository, marker.path, marker.branch, true)).catch(() => {});
-    await erase(marker.path);
-    await run(["git", "worktree", "prune"], marker.repository);
-    if (await hasBranch(run, marker.repository, marker.branch)) await run(["git", "branch", "-D", marker.branch], marker.repository);
+    await teardown(marker).catch(() => {});
     await sandbox.deleteFile({ path: `${marker.path}.json` });
   }
+  const unsavedSummary = ({ uncommitted, commits, submoduleCommits }: Unsaved, branch: string) =>
+    [
+      uncommitted ? "uncommitted changes" : "",
+      commits ? `${commits} commit${commits === 1 ? "" : "s"} on ${branch} that no other branch has` : "",
+      submoduleCommits ? `${submoduleCommits} submodule commit${submoduleCommits === 1 ? "" : "s"} no remote has` : "",
+    ].filter(Boolean).join(" and ");
 
   const insideRoot = (path: string) => {
     const want = resolveFolder(root);
@@ -198,11 +231,10 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
     };
     if (!exists || marker.state !== "ready") return base;
     try {
-      const { uncommitted, commits } = await unsaved(run, marker.path, marker.branch);
-      const dirty = uncommitted || commits > 0;
-      const summary = dirty
-        ? [uncommitted ? "uncommitted changes" : "", commits ? `${commits} commit${commits === 1 ? "" : "s"} not on another branch` : ""].filter(Boolean).join(", ")
-        : undefined;
+      const lost = await unsaved(run, marker.path, marker.branch, marker.commit);
+      const { uncommitted, commits } = lost;
+      const dirty = lost.uncommitted || lost.commits > 0 || lost.submoduleCommits > 0;
+      const summary = dirty ? unsavedSummary(lost, marker.branch).replace(/ that no other branch has/, " not on another branch") : undefined;
       return { ...base, state: marker.kept ? "kept" : dirty ? "dirty" : "clean", summary: marker.kept?.summary ?? summary, uncommitted: uncommitted ? 1 : 0, commits, sizeBytes: await dirSize(marker.path) };
     } catch {
       return { ...base, state: marker.kept ? "kept" : "dirty", summary: marker.kept?.summary ?? "could not inspect checkout" };
@@ -215,11 +247,9 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
       const found = await inspect(run, workspace);
       if ("refusal" in found) throw new Refused(found.refusal, found.next);
       const { repository } = found;
-      // TODO(t3-parity): T3 hands Git-LFS and submodule repositories to its worktree toolkit; Koi refuses them: a clone of
-      // an LFS or submodule tree is not what a child expects, and one rule beats half-handled cases. Reconsider with a
-      // user who needs them (LFS would be a plain `git worktree add` with git-lfs installed).
+      // TODO(t3-parity): T3 hands Git-LFS repositories to its worktree toolkit; Koi refuses them: an LFS tree's files are
+      // pointers a child does not expect. Reconsider with a user who needs them (a plain `git worktree add` with git-lfs).
       if (repository.lfs) throw new Refused(`${repository.top} uses Git LFS, whose files an isolated checkout does not fetch`, 'call again with `isolation: "shared"`, or ask the user to make the checkout');
-      if (repository.submodules) throw new Refused(`${repository.top} has submodules, which a new worktree leaves empty`, 'call again with `isolation: "shared"`, or ask the user to make a worktree and run `git submodule update --init` there');
 
       const id = `${slug(title)}-${digest(`${key}\n${repository.top}`)}`;
       const folder = `${root}/${nameOf(repository.top)}`;
@@ -268,6 +298,9 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
           await addWorktree(run, repository.top, path, branch, repository.head, true);
           made = { ...marker, strategy: "git-worktree" };
         }
+        // A repository's submodules are empty in a new worktree. A failure here leaves a usable checkout and says why.
+        const warning = repository.submodules ? await initSubmodules(run, system.os, path, repository.top, async (folder) => !!(await sandbox.stat({ path: folder }))) : undefined;
+        note = [note, warning].filter(Boolean).join("; ") || undefined;
         const ready: Marker = { ...made, note, state: "ready", createdAt: marker.createdAt };
         await keep(ready);
         return checkoutSchema.parse(ready);
@@ -286,15 +319,14 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
       if (!safe.ok) return { removed: false, reason: safe.reason };
       const marker = await markerAt(path);
       if (!marker || marker.state !== "ready") return { removed: false, reason: `${path} is not a checkout Koi made` };
-      if (await sandbox.stat({ path })) {
-        const { uncommitted, commits } = await unsaved(run, path, marker.branch);
-        if ((uncommitted || commits) && !lose) {
-          const what = [uncommitted ? "uncommitted changes" : "", commits ? `${commits} commit${commits === 1 ? "" : "s"} on ${marker.branch} that no other branch has` : ""].filter(Boolean).join(" and ");
-          return { removed: false, reason: `${path} has ${what}; merge or keep them, or remove it with discard` };
-        }
+      // A folder deleted by hand still has its branch to protect: the commits are counted from the repository.
+      const lost: Unsaved = (await sandbox.stat({ path }))
+        ? await unsaved(run, path, marker.branch, marker.commit)
+        : { uncommitted: false, commits: await unmerged(run, marker.repository, marker.branch).catch(() => 0), submoduleCommits: 0 };
+      if ((lost.uncommitted || lost.commits || lost.submoduleCommits) && !lose) {
+        return { removed: false, reason: `${path} has ${unsavedSummary(lost, marker.branch)}; merge or keep them, or remove it with discard` };
       }
-      await removeWorktree(run, marker.repository, path, marker.branch, true);
-      await erase(path);
+      await teardown(marker);
       await sandbox.deleteFile({ path: `${path}.json` });
       return { removed: true };
     },
@@ -374,8 +406,8 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
           const missing = !(await sandbox.stat({ path: marker.path }));
           if (missing) {
             // dir gone but marker remains: prune ref + delete marker/branch best effort
-            await run(["git", "worktree", "prune"], marker.repository).catch(() => undefined);
-            // Can't inspect a missing dir for unique commits; leave branch, just drop marker.
+            // Its Git bookkeeping goes; the branch stays when it holds commits no other branch has.
+            await teardown(marker, { keepBranch: (await unmerged(run, marker.repository, marker.branch).catch(() => 1)) > 0 }).catch(() => undefined);
             await Promise.resolve(sandbox.deleteFile({ path: `${marker.path}.json` })).catch(() => undefined);
             pruned = true;
             continue;

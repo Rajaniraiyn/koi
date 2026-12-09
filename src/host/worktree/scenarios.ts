@@ -1,32 +1,48 @@
 // Real repositories, made in the home folder, for the tests of the isolated checkout: the scenarios run in a preview app
 // (`worktree.preview.tsx`) because only a mounted desktop app may start programs. Each returns what went wrong.
 import { canClone, clonerFor } from "./detect";
-import { runOn } from "./git";
+import { type Run, runOn } from "./git";
 import { createWorktrees } from "./index";
 import { localSystem } from "../system";
 
 type Box = Awaited<ReturnType<typeof sandbox>>;
 
-async function sandbox() {
+/**
+ * `parent` is where the scratch folder goes (the home folder by default). `files` lets Git use the file protocol, which a
+ * submodule clone from a local folder needs: set only here, in the scratch repositories, never in Koi.
+ */
+async function sandbox({ parent, files = false }: { parent?: string; files?: boolean } = {}) {
   const system = localSystem();
-  const run = runOn(system);
-  const base = `${system.home}/.koi-test-worktree-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  await system.makeFolder(base);
+  const plain = runOn(system);
+  const run: Run = files
+    ? (argv, cwd) => {
+        const at = argv.indexOf("git");
+        return plain(at < 0 ? argv : [...argv.slice(0, at + 1), "-c", "protocol.file.allow=always", ...argv.slice(at + 1)], cwd);
+      }
+    : plain;
+  const id = `.koi-test-worktree-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const base = `${parent ?? system.home}/${id}`;
+  // Koi may write only under the home folder, so scratch elsewhere is made by the shell; `roots` always is under home.
+  const outside = (path: string) => !path.startsWith(`${system.home}/`);
+  const mkdir = async (path: string) => void (outside(path) ? await run(["sh", "-c", 'mkdir -p -- "$1"', "mkdir", path], system.home) : await system.makeFolder(path));
+  await mkdir(base);
+  const roots = parent ? `${system.home}/${id}` : base;
   const git = async (cwd: string, ...argv: string[]) => {
     const done = await run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...argv], cwd);
     if (done.exitCode !== 0) throw new Error(`git ${argv.join(" ")}: ${done.stderr}`);
     return done.stdout;
   };
-  const write = (path: string, content: string) => system.sandbox.writeTextFile({ path, content });
+  const write = async (path: string, content: string) =>
+    void (outside(path) ? await run(["sh", "-c", 'printf %s "$2" > "$1"', "write", path, content], system.home) : await system.sandbox.writeTextFile({ path, content }));
   const read = (path: string) => system.sandbox.readTextFile({ path });
   const exists = async (path: string) => (await system.sandbox.stat({ path })) !== null;
   const remove = (...paths: string[]) => run(["sh", "-c", 'rm -rf -- "$@"', "rm", ...paths], system.home);
-  return { system, run, base, git, write, read, exists, remove, done: () => remove(base) };
+  return { system, run, base, roots, mkdir, git, write, read, exists, remove, done: () => remove(base, roots) };
 }
 
 async function project(box: Box) {
   const top = `${box.base}/app`;
-  await box.system.makeFolder(`${top}/src`);
+  await box.mkdir(`${top}/src`);
   await box.git(top, "init", "-q", "-b", "main");
   await box.write(`${top}/.gitignore`, "dist/\n.env\n");
   await box.write(`${top}/src/a.txt`, "committed a\n");
@@ -51,8 +67,8 @@ function checks() {
   };
 }
 
-async function inSandbox(name: string, body: (box: Box, check: ReturnType<typeof checks>) => Promise<void>) {
-  const box = await sandbox();
+async function inSandbox(name: string, body: (box: Box, check: ReturnType<typeof checks>) => Promise<void>, options?: Parameters<typeof sandbox>[0]) {
+  const box = await sandbox(options);
   const check = checks();
   try {
     await body(box, check);
@@ -73,7 +89,7 @@ const headOnly = (name: string) =>
     await box.remove(`${top}/gone.txt`);
     await box.write(`${top}/new.txt`, "untracked\n");
     await box.write(`${top}/.env`, "SECRET=1\n");
-    await box.system.makeFolder(`${top}/dist`);
+    await box.mkdir(`${top}/dist`);
     await box.write(`${top}/dist/out.js`, "built\n");
     const before = await box.git(top, "status", "--porcelain", "--ignored");
     const index = await box.read(`${top}/.git/index`);
@@ -87,7 +103,7 @@ const headOnly = (name: string) =>
 
     // The cloning copy is used exactly where this filesystem clones, the plain worktree elsewhere.
     const cloner = clonerFor(box.system.os);
-    const clones = cloner ? await canClone(box.system, box.run, cloner, `${box.base}/wt`, ".koi-probe-test") : false;
+    const clones = cloner ? await canClone(box.system, box.run, cloner, `${box.roots}/wt`, ".koi-probe-test") : false;
     is("strategy", made.strategy, clones ? "cow-clone" : "git-worktree");
     is("commit", made.commit, head);
     has("branch", made.branch, "koi/try-it-");
@@ -219,6 +235,170 @@ const cleanKeptWhenAutoOff = (name: string) =>
     is("folder remains", await box.exists(made.path), true);
   });
 
+// Submodules: scratch repositories under /var/tmp, whose submodules are cloned from local folders.
+const scratch = { parent: "/var/tmp", files: true };
+
+/** `app` with `vendor/lib`, which has `deps/leaf` in turn: all initialised in `app`, as a developer's checkout is. */
+async function withSubmodules(box: Box) {
+  const make = async (name: string, file: string) => {
+    const folder = `${box.base}/${name}`;
+    await box.mkdir(folder);
+    await box.git(folder, "init", "-q", "-b", "main");
+    await box.write(`${folder}/${file}`, `${name}\n`);
+    await box.git(folder, "add", "-A");
+    await box.git(folder, "commit", "-q", "-m", name);
+    return folder;
+  };
+  const leaf = await make("leaf", "leaf.txt");
+  const lib = await make("lib", "lib.txt");
+  await box.git(lib, "submodule", "add", "-q", leaf, "deps/leaf");
+  await box.git(lib, "commit", "-q", "-m", "add leaf");
+  const top = await project(box);
+  await box.git(top, "submodule", "add", "-q", lib, "vendor/lib");
+  await box.git(top, "commit", "-q", "-m", "add lib");
+  await box.git(top, "submodule", "update", "--init", "--recursive", "-q");
+  return { top, lib, leaf };
+}
+
+const names = async (box: Box, folder: string) => (await box.run(["sh", "-c", 'ls -A -- "$1" 2>/dev/null; true', "ls", folder], box.base)).stdout.trim();
+
+/** What a removed checkout must not leave in the repository: a worktree, `worktrees/<name>`, module data, a branch. */
+async function leftovers(box: Box, top: string, branch: string, modulesBefore: string) {
+  const listed = (await box.git(top, "worktree", "list", "--porcelain")).split("\n").filter((line) => line.startsWith("worktree "));
+  return {
+    worktrees: listed.length,
+    admin: await names(box, `${top}/.git/worktrees`),
+    modules: (await names(box, `${top}/.git/modules`)) === modulesBefore,
+    branch: (await box.git(top, "branch", "--list", branch)).trim(),
+  };
+}
+const noLeftovers = { worktrees: 1, admin: "", modules: true, branch: "" };
+
+const submodulesCreatedAndRemoved = (name: string, clone: boolean) =>
+  inSandbox(name, async (box, { is, has }) => {
+    const { top } = await withSubmodules(box);
+    const modules = await names(box, `${top}/.git/modules`);
+    const worktrees = createWorktrees({ system: box.system, root: `${box.roots}/wt`, run: box.run, clone: () => clone });
+    const made = await worktrees.prepare({ workspace: top, title: "subs", key: "k" });
+    const cloner = clonerFor(box.system.os);
+    const clones = clone && cloner ? await canClone(box.system, box.run, cloner, `${box.roots}/wt`, ".koi-probe-test") : false;
+    is("strategy", made.strategy, clones ? "cow-clone" : "git-worktree");
+    is("no warning", (made.note ?? "").includes("submodules not initialised"), false);
+    is("submodule file", await box.read(`${made.path}/vendor/lib/lib.txt`), "lib\n");
+    is("nested submodule file", await box.read(`${made.path}/vendor/lib/deps/leaf/leaf.txt`), "leaf\n");
+    is("child is clean", await box.git(made.path, "status", "--porcelain", "--ignore-submodules=none"), "");
+    // The submodule's Git data belongs to the worktree, and borrows objects from the repository's own.
+    const gitdir = (await box.git(`${made.path}/vendor/lib`, "rev-parse", "--absolute-git-dir")).trim();
+    has("submodule git dir is the worktree's", gitdir, "/worktrees/");
+    has("objects borrowed", (await box.read(`${gitdir}/objects/info/alternates`)) ?? "", `${top}/.git/modules/`);
+    is("the repository's modules are untouched", await names(box, `${top}/.git/modules`), modules);
+    is("the repository is clean", await box.git(top, "status", "--porcelain", "--ignore-submodules=none"), "");
+    is("settings list shows it clean", (await worktrees.list()).map((item) => [item.path, item.state]), [[made.path, "clean"]]);
+    is("clean checkout removed", await worktrees.remove(made.path), { removed: true });
+    is("settings list is empty again", await worktrees.list(), []);
+    is("folder gone", await box.exists(made.path), false);
+    is("marker gone", await box.exists(`${made.path}.json`), false);
+    is("no leftovers", await leftovers(box, top, made.branch, modules), noLeftovers);
+    is("the repository keeps its submodules", await box.read(`${top}/vendor/lib/deps/leaf/leaf.txt`), "leaf\n");
+    is("again", (await worktrees.remove(made.path)).removed, false);
+  }, scratch);
+
+const submoduleDirtyKept = (name: string) =>
+  inSandbox(name, async (box, { is, has }) => {
+    const { top } = await withSubmodules(box);
+    const modules = await names(box, `${top}/.git/modules`);
+    const worktrees = createWorktrees({ system: box.system, root: `${box.roots}/wt`, run: box.run });
+    const made = await worktrees.prepare({ workspace: top, title: "dirty subs", key: "k", ownerSession: "s" });
+    const sweep = () => worktrees.sweep({ graceMs: 0, ownerGone: () => true, autoRemoveClean: true });
+    const refused = async (what: string, part: string) => {
+      is(`${what}: settings list`, (await worktrees.list()).map((item) => item.state !== "clean"), [true]);
+      const res = await worktrees.remove(made.path);
+      is(`${what}: refused`, res.removed, false);
+      has(`${what}: reason`, res.removed ? "" : res.reason, part);
+      is(`${what}: sweep keeps it`, (await sweep()).removed, []);
+      is(`${what}: still there`, await box.exists(`${made.path}/vendor/lib/lib.txt`), true);
+      is(`${what}: state`, (await worktrees.info(made.path))?.state, "kept");
+    };
+    // An edit inside the nested submodule.
+    await box.write(`${made.path}/vendor/lib/deps/leaf/leaf.txt`, "edited\n");
+    await refused("edited nested file", "uncommitted changes");
+    await box.git(`${made.path}/vendor/lib/deps/leaf`, "checkout", "-q", "--", "leaf.txt");
+    // An untracked file in the submodule.
+    await box.write(`${made.path}/vendor/lib/scratch.txt`, "x\n");
+    await refused("untracked file", "uncommitted changes");
+    await box.remove(`${made.path}/vendor/lib/scratch.txt`);
+    is("clean again", (await worktrees.info(made.path))?.state, "kept");
+    // A commit in the submodule that no remote has, committed and recorded in the checkout's branch too.
+    await box.write(`${made.path}/vendor/lib/new.txt`, "n\n");
+    await box.git(`${made.path}/vendor/lib`, "add", "new.txt");
+    await box.git(`${made.path}/vendor/lib`, "commit", "-q", "-m", "sub work");
+    await box.git(made.path, "add", "vendor/lib");
+    await box.git(made.path, "commit", "-q", "-m", "record");
+    const res = await worktrees.remove(made.path);
+    is("unpushed submodule commit: refused", res.removed, false);
+    has("unpushed submodule commit: reason", res.removed ? "" : res.reason, "submodule commit");
+    is("discard removes it", await worktrees.remove(made.path, { discard: true }), { removed: true });
+    is("no leftovers", await leftovers(box, top, made.branch, modules), noLeftovers);
+  }, scratch);
+
+const submoduleDirNotThere = (name: string) =>
+  inSandbox(name, async (box, { is }) => {
+    const { top } = await withSubmodules(box);
+    const modules = await names(box, `${top}/.git/modules`);
+    const worktrees = createWorktrees({ system: box.system, root: `${box.roots}/wt`, run: box.run });
+    const made = await worktrees.prepare({ workspace: top, title: "gone", key: "k" });
+    await box.remove(made.path);
+    is("removed by hand", await box.exists(made.path), false);
+    is("removal still works", await worktrees.remove(made.path), { removed: true });
+    is("no leftovers", await leftovers(box, top, made.branch, modules), noLeftovers);
+    is("marker gone", await box.exists(`${made.path}.json`), false);
+    is("again", (await worktrees.remove(made.path)).removed, false);
+    // A hand-deleted checkout whose branch has commits keeps them unless discarded.
+    const second = await worktrees.prepare({ workspace: top, title: "gone with work", key: "k2" });
+    await box.write(`${second.path}/w.txt`, "w\n");
+    await box.git(second.path, "add", "w.txt");
+    await box.git(second.path, "commit", "-q", "-m", "w");
+    await box.remove(second.path);
+    is("commits keep the branch", (await worktrees.remove(second.path)).removed, false);
+    is("discard", await worktrees.remove(second.path, { discard: true }), { removed: true });
+    is("no leftovers after discard", await leftovers(box, top, second.branch, modules), noLeftovers);
+  }, scratch);
+
+const submodulesNotInMain = (name: string) =>
+  inSandbox(name, async (box, { is, has }) => {
+    const { top, lib } = await withSubmodules(box);
+    // A clone whose submodules were never initialised: nothing to borrow, so they are fetched from their URLs.
+    const bare = `${box.base}/bare`;
+    await box.git(box.base, "clone", "-q", top, bare);
+    const worktrees = createWorktrees({ system: box.system, root: `${box.roots}/wt`, run: box.run });
+    const made = await worktrees.prepare({ workspace: bare, title: "fresh", key: "k" });
+    is("initialised from the URL", await box.read(`${made.path}/vendor/lib/deps/leaf/leaf.txt`), "leaf\n");
+    is("no warning", made.note, undefined);
+    is("removed", await worktrees.remove(made.path), { removed: true });
+    is("no leftovers", await leftovers(box, bare, made.branch, await names(box, `${bare}/.git/modules`)), noLeftovers);
+    // The submodule's URL no longer answers: the checkout is still made, and says why.
+    await box.remove(lib);
+    const broken = await worktrees.prepare({ workspace: bare, title: "broken", key: "k2" });
+    has("warning names the submodule", broken.note ?? "", "submodules not initialised: vendor/lib");
+    is("the rest of the tree is there", await box.read(`${broken.path}/b.txt`), "committed b\n");
+    is("the warning is kept", (await worktrees.info(broken.path))?.note, broken.note);
+    is("removed", await worktrees.remove(broken.path), { removed: true });
+    is("no leftovers", await leftovers(box, bare, broken.branch, await names(box, `${bare}/.git/modules`)), noLeftovers);
+  }, scratch);
+
+const symlinkEscapeRefused = (name: string) =>
+  inSandbox(name, async (box, { is, has }) => {
+    const outside = `${box.base}/outside`;
+    await box.mkdir(outside);
+    await box.write(`${outside}/keep.txt`, "keep\n");
+    await box.mkdir(`${box.roots}/wt/app`);
+    await box.run(["sh", "-c", 'ln -s -- "$1" "$2"', "ln", outside, `${box.roots}/wt/app/link`], box.base);
+    const res = await createWorktrees({ system: box.system, root: `${box.roots}/wt`, run: box.run }).remove(`${box.roots}/wt/app/link`);
+    is("refused", res.removed, false);
+    has("reason", res.removed ? "" : res.reason, "outside");
+    is("target untouched", await box.read(`${outside}/keep.txt`), "keep\n");
+  }, scratch);
+
 /** Every scenario in turn; the failures, none when all held. */
 export async function scenarios(): Promise<string[]> {
   return [
@@ -231,5 +411,11 @@ export async function scenarios(): Promise<string[]> {
     ...(await pathEscapeRefused("path escape refused")),
     ...(await idempotentRemove("idempotent remove")),
     ...(await cleanKeptWhenAutoOff("clean kept when auto off")),
+    ...(await submodulesCreatedAndRemoved("submodules, plain worktree", false)),
+    ...(await submodulesCreatedAndRemoved("submodules, copy-on-write", true)),
+    ...(await submoduleDirtyKept("submodule dirty kept")),
+    ...(await submoduleDirNotThere("submodule checkout deleted by hand")),
+    ...(await submodulesNotInMain("submodules not initialised in the repository")),
+    ...(await symlinkEscapeRefused("symlink escape refused")),
   ];
 }

@@ -5,7 +5,7 @@ import { runOn, type Run } from "./git";
 import { fakeSystem } from "../testing";
 
 /** A machine in memory whose `git` and `cp` answer from `answers` (by the command's words), recording every command. */
-function scripted(answers: Record<string, { exitCode?: number; stdout?: string }>, os = "linux") {
+function scripted(answers: Record<string, { exitCode?: number; stdout?: string; stderr?: string }>, os = "linux") {
   const machine = fakeSystem({ home: "/home/test", script: (argv) => Object.entries(answers).find(([prefix]) => argv.join(" ").startsWith(prefix))?.[1] });
   return { ...machine, system: { ...machine.system, os } };
 }
@@ -19,13 +19,23 @@ test("a folder that is no Git repository is refused, with what to do", async () 
   expect(error instanceof Refused && error.next).toContain("isolation: \"shared\"");
 });
 
-test("a repository with no commit, with LFS, or with submodules is refused", async () => {
+test("a repository with no commit or with LFS is refused", async () => {
   const none = scripted({ ...repo, "git rev-parse --verify HEAD": { exitCode: 128 } });
   await expect(createWorktrees({ system: none.system }).prepare({ workspace: "/work/app", title: "t", key: "k" })).rejects.toThrow("no commit yet");
   const lfs = scripted({ ...repo, "git grep": { stdout: "HEAD:.gitattributes\n" } });
   await expect(createWorktrees({ system: lfs.system }).prepare({ workspace: "/work/app", title: "t", key: "k" })).rejects.toThrow("Git LFS");
-  const modules = scripted({ ...repo, "git ls-tree -r": { stdout: "160000 commit bb -\tvendor/lib\0" } });
-  await expect(createWorktrees({ system: modules.system }).prepare({ workspace: "/work/app", title: "t", key: "k" })).rejects.toThrow("submodules");
+});
+
+test("a repository with submodules gets a checkout; a submodule that cannot be initialised is named in the note, without a prompt", async () => {
+  const answers = { ...repo, "git ls-tree -r": { stdout: "160000 commit bb -\tvendor/lib\0" }, "git rev-parse --verify --quiet": { exitCode: 1 }, "git worktree add": {}, "df": { stdout: "h\nx 1 1 99999999 1% /\n" }, "git ls-files": { stdout: "160000 bb 0\tvendor/lib\0" } };
+  const failing = scripted({ ...answers, "sh": { exitCode: 1, stderr: "Cloning into 'vendor/lib'...\nfatal: could not read Username for 'https://example.com'\n" } });
+  const made = await createWorktrees({ system: failing.system, root: "/home/test/wt" }).prepare({ workspace: "/work/app", title: "t", key: "k" });
+  expect(made.strategy).toBe("git-worktree");
+  expect(made.note).toContain("submodules not initialised: vendor/lib: fatal: could not read Username");
+  const update = failing.ran.find(({ argv }) => argv.includes("submodule"));
+  expect(update?.argv.slice(0, 2)).toEqual(["sh", "-c"]);
+  expect(update?.argv[2]).toContain("GIT_TERMINAL_PROMPT=0");
+  expect(update?.argv.slice(-4)).toEqual(["update", "--init", "--", "vendor/lib"]);
 });
 
 test("low disk space refuses before anything is made", async () => {

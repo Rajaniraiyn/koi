@@ -14,13 +14,19 @@ const batch = 200;
  */
 export async function cloneInto({ sandbox }: Pick<System, "sandbox">, run: Run, cloner: Cloner, repository: Repository, path: string, list: string) {
   const present: string[] = [];
-  for (const name of repository.entries) {
+  // A submodule is never cloned: its `.git` file points into the source's own Git data, so each is initialised afresh.
+  for (const name of repository.entries.filter((entry) => !repository.gitlinks.includes(entry))) {
     // A top-level entry the source lost is restored by Git below.
     if (await sandbox.stat({ path: `${repository.top}/${name}` })) present.push(`${repository.top}/${name}`);
   }
   for (let i = 0; i < present.length; i += batch) {
     const done = await run([...cloner.slice(0, -1), "--", ...present.slice(i, i + batch), `${path}/`], repository.top);
     if (done.exitCode !== 0) throw new Error(`cloning files failed: ${(done.stderr || done.stdout).trim()}`);
+  }
+  // Submodules nested in a cloned folder came along: empty them, as `git worktree add` leaves them.
+  for (const link of repository.gitlinks) {
+    if (link.split("/").some((part) => part === ".." || part === "")) throw new Error(`unsafe submodule path ${link}`);
+    await run(["sh", "-c", 'rm -rf -- "$1" && mkdir -p -- "$1"', "reset", `${path}/${link}`], repository.top);
   }
   try {
     await settle(run, path, repository.head, list, async (text) => void (await sandbox.writeTextFile({ path: list, content: text })));
