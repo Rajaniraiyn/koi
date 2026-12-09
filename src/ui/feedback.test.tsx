@@ -1,21 +1,78 @@
-// Feedback beyond motion: which haptic, attention request or sound each event plays, and the waiting phases.
+// Feedback beyond motion: which haptic, trackpad haptic, sound or attention request each event plays, on which channel,
+// and the waiting phases.
 import { expect, open, test } from "nsh/test";
-import { effectsOf, type Situation } from "./feedback";
+import { channelOf, effectsOf, type Situation } from "./feedback";
 
-const phone: Situation = { haptics: true, attention: false, active: true, watching: true, reduceMotion: false, sounds: false, wanted: true };
-const desktop: Situation = { ...phone, haptics: false, attention: true };
+/** An iPhone under a finger, haptics by default. */
+const phone: Situation = { haptics: true, attention: false, feedback: "haptics", choice: "haptics", active: true, keyboard: false, finger: true, watching: true, reduceMotion: false, sounds: false, wanted: true };
+/** A Linux or Windows desktop: no haptics, no interface sounds until chosen. */
+const desktop: Situation = { ...phone, haptics: false, attention: true, feedback: "sounds", finger: false };
+/** A Mac under the pointer: the trackpad's haptics by default. */
+const mac: Situation = { ...desktop, feedback: "trackpad" };
+/** Android: the system's own haptics and click, under its own settings. */
+const android: Situation = { ...phone, feedback: "system" };
 
 test("in-app events play a haptic under the finger, in front, and nothing on a desktop", () => {
+  expect(effectsOf("pressed", phone)).toEqual([{ kind: "impact", style: "soft" }]);
   expect(effectsOf("sent", phone)).toEqual([{ kind: "impact", style: "light" }]);
   expect(effectsOf("selectionChanged", phone)).toEqual([{ kind: "selection" }]);
+  expect(effectsOf("detentChanged", phone)).toEqual([{ kind: "selection" }]);
   expect(effectsOf("longPressed", phone)).toEqual([{ kind: "impact", style: "medium" }]);
   expect(effectsOf("approvalAllowed", phone)).toEqual([{ kind: "notification", outcome: "success" }]);
   expect(effectsOf("approvalDenied", phone)).toEqual([{ kind: "impact", style: "light" }]);
-  for (const event of ["sent", "selectionChanged", "drawerThreshold", "longPressed", "approvalAllowed", "approvalDenied"] as const) {
+  // A sheet's opening is its motion: no haptic.
+  expect(effectsOf("sheetOpened", phone)).toEqual([]);
+  for (const event of ["pressed", "sent", "selectionChanged", "drawerThreshold", "longPressed", "approvalAllowed", "approvalDenied"] as const) {
     expect(effectsOf(event, desktop)).toEqual([]);
-    // In the background nothing buzzes.
+    // In the background, or from the keyboard (a key held repeats), nothing plays.
     expect(effectsOf(event, { ...phone, active: false })).toEqual([]);
+    expect(effectsOf(event, { ...phone, keyboard: true })).toEqual([]);
   }
+  // An iPad's trackpad has no haptics.
+  expect(effectsOf("selectionChanged", { ...phone, finger: false })).toEqual([]);
+});
+
+test("a Mac's trackpad taps where AppKit's do, under the pointer only, never for a plain click or the keyboard", () => {
+  expect(channelOf(mac)).toBe("trackpad");
+  expect(effectsOf("toggledOn", mac)).toEqual([{ kind: "trackpad", pattern: "generic" }]);
+  expect(effectsOf("selectionChanged", mac)).toEqual([{ kind: "trackpad", pattern: "generic" }]);
+  expect(effectsOf("snapped", mac)).toEqual([{ kind: "trackpad", pattern: "alignment" }]);
+  expect(effectsOf("drawerThreshold", mac)).toEqual([{ kind: "trackpad", pattern: "alignment" }]);
+  expect(effectsOf("longPressed", mac)).toEqual([{ kind: "trackpad", pattern: "levelChange" }]);
+  // The trackpad's own click is a press's; a send is a press.
+  expect(effectsOf("pressed", mac)).toEqual([]);
+  expect(effectsOf("sent", mac)).toEqual([]);
+  expect(effectsOf("toggledOn", { ...mac, keyboard: true })).toEqual([]);
+  expect(effectsOf("toggledOn", { ...mac, choice: "off" })).toEqual([]);
+});
+
+test("one channel per gesture: sounds instead of haptics once chosen, nothing until chosen where there are no haptics", () => {
+  const sounds: Situation = { ...desktop, choice: "sounds" };
+  expect(channelOf(desktop)).toBeUndefined();
+  expect(effectsOf("pressed", sounds)).toEqual([{ kind: "sound", clip: "tap", rate: 1 }]);
+  expect(effectsOf("toggledOn", sounds)).toEqual([{ kind: "sound", clip: "toggle", rate: 1 }]);
+  // Off a little lower, a choice a little higher: one clip, varied by rate.
+  expect(effectsOf("toggledOff", sounds)).toEqual([{ kind: "sound", clip: "toggle", rate: 0.89 }]);
+  expect(effectsOf("selectionChanged", sounds)).toEqual([{ kind: "sound", clip: "toggle", rate: 1.12 }]);
+  expect(effectsOf("sheetClosed", sounds)).toEqual([{ kind: "sound", clip: "sheet", rate: 0.84 }]);
+  expect(effectsOf("turnFailed", sounds)).toEqual([{ kind: "sound", clip: "error", rate: 1 }]);
+  // A phone that chose sounds plays no haptic with them; one that chose nothing plays nothing.
+  expect(effectsOf("sent", { ...phone, choice: "sounds" })).toEqual([{ kind: "sound", clip: "send", rate: 1 }]);
+  expect(effectsOf("sent", { ...phone, choice: "off" })).toEqual([]);
+  expect(effectsOf("turnFailed", { ...phone, choice: "off" })).toEqual([]);
+  expect(effectsOf("toggledOn", { ...mac, choice: "sounds" })).toEqual([{ kind: "sound", clip: "toggle", rate: 1 }]);
+});
+
+test("Android plays its own haptic and click, as its controls do, whatever Koi's choice", () => {
+  for (const choice of ["haptics", "sounds", "off"] as const) {
+    expect(effectsOf("pressed", { ...android, choice })).toEqual([{ kind: "impact", style: "soft" }, { kind: "click" }]);
+  }
+  expect(effectsOf("toggledOff", android)).toEqual([{ kind: "selection" }, { kind: "click" }]);
+  expect(effectsOf("snapped", android)).toEqual([{ kind: "selection" }]);
+  // Nothing for a sheet, as its own apps; the error is the haptic's.
+  expect(effectsOf("sheetOpened", android)).toEqual([]);
+  expect(effectsOf("turnFailed", android)).toEqual([{ kind: "notification", outcome: "error" }]);
+  expect(effectsOf("pressed", { ...android, keyboard: true })).toEqual([]);
 });
 
 test("reduced motion drops the drawer's threshold tick and the Dock's bounce, not the rest", () => {
@@ -44,14 +101,28 @@ test("a failed turn you watch plays the error haptic whatever the notify setting
 });
 
 test("sounds play only when switched on, and only out of sight", () => {
-  const on = { ...desktop, sounds: true };
+  const on: Situation = { ...desktop, sounds: true };
   expect(effectsOf("turnFinished", on)).toEqual([]);
-  expect(effectsOf("turnFinished", { ...on, watching: false })).toEqual([{ kind: "sound", clip: "finished" }]);
-  expect(effectsOf("approvalNeeded", { ...on, active: false, watching: false })).toEqual([{ kind: "attention" }, { kind: "sound", clip: "needsYou" }]);
-  expect(effectsOf("turnFailed", { ...on, watching: false })).toEqual([{ kind: "sound", clip: "needsYou" }]);
+  expect(effectsOf("turnFinished", { ...on, watching: false })).toEqual([{ kind: "sound", clip: "finished", rate: 1 }]);
+  expect(effectsOf("approvalNeeded", { ...on, active: false, watching: false })).toEqual([{ kind: "attention" }, { kind: "sound", clip: "needsYou", rate: 1 }]);
+  expect(effectsOf("turnFailed", { ...on, watching: false })).toEqual([{ kind: "sound", clip: "needsYou", rate: 1 }]);
   expect(effectsOf("turnFinished", { ...desktop, watching: false })).toEqual([]);
-  // No sound for a UI event.
+  // No alert sound for a UI event.
   expect(effectsOf("selectionChanged", { ...on, watching: false })).toEqual([]);
+});
+
+// On Windows, whose switch is Koi's own. Interface sounds are parked (`interfaceSounds` in feedback.ts): a stored Sounds
+// choice plays nothing, so a press, a switch and a send stay silent.
+test("Interface sounds are parked: a stored Sounds choice plays nothing", async () => {
+  const app = await open("./feedback.preview.tsx", { platform: "windows" });
+  const plays = () => app.audio().filter((call) => call.command === "play");
+  await app.press("role:button[Choose sounds]");
+  await app.waitUntil(() => JSON.parse(app.storage().preferences ?? "{}").interfaceFeedback === "sounds");
+  await app.press("label:A switch");
+  await app.press("role:button[Plain press]");
+  await app.press("role:button[Send it]");
+  await app.wait(200);
+  expect(plays()).toEqual([]);
 });
 
 test("Sounds is off by default; switched on, a session finished out of sight plays its clip quietly", async () => {

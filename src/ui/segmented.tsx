@@ -27,12 +27,12 @@ export type SegmentOption<Id extends string> = { id: Id; label: string; icon?: s
 
 type SegmentedProps<Id extends string> = { label: string; options: readonly SegmentOption<Id>[]; value: Id; onChange: (id: Id) => void };
 
-/** Tells the app of a choice, then its feedback. */
+/** Tells the app of a choice, then its feedback (a tick under the finger, the trackpad's tap, a sound). */
 const choose = <Id extends string>(props: SegmentedProps<Id>, id: Id) => (props.onChange(id), feedback.selectionChanged());
 
 /** The system's segmented control where the OS has one (OS axis, `conventions.systemControls`: UIKit's on iOS, AppKit's
- * on macOS), else Koi's own. The system's shows titles only (its icons are SF Symbols, Koi's are drawings) and plays its
- * own haptics. */
+ * on macOS), else Koi's own. The system's shows titles only (its icons are SF Symbols, Koi's are drawings). Koi's feedback
+ * follows a choice on either, as the switch's follows a flip (`feedback` keeps the keyboard's silent). */
 export function Segmented<Id extends string>(props: SegmentedProps<Id>) {
   return (
     <If when={conventions.systemControls.segmented} else={<DrawnSegmented {...props} />}>
@@ -42,7 +42,7 @@ export function Segmented<Id extends string>(props: SegmentedProps<Id>) {
         value={props.value}
         onChange={({ value }) => {
           const option = props.options.find((option) => option.id === value);
-          if (option) props.onChange(option.id);
+          if (option) choose(props, option.id);
         }}
       />
     </If>

@@ -1,5 +1,6 @@
 import { keymap, Text, View } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
+import { feedback } from "./feedback";
 import { glyph, Icon } from "./glyph";
 import { Surface } from "./material";
 import { paced } from "./motion";
@@ -76,7 +77,7 @@ export function Button(props: {
   const size = () => buttonFrames[props.size ?? "control"];
   return (
     <Base
-      onPress={props.onPress}
+      onPress={() => (props.onPress(), feedback.pressed())}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       // A filled look dims under the press; the others ripple on Android where they fill elsewhere.
@@ -112,7 +113,8 @@ export function IconButton(props: { icon: string; label: string; onPress: () => 
   const kind = () => iconFrames[props.kind ?? "control"];
   return (
     <Base
-      onPress={props.onPress}
+      // A toggle sounds as one, turning to the state the press gives it.
+      onPress={() => (props.onPress(), props.selected === undefined ? feedback.pressed() : feedback.toggled(!props.selected))}
       disabled={props.disabled}
       accessibilityLabel={props.label}
       accessibilityState={props.selected === undefined ? undefined : { pressed: props.selected }}

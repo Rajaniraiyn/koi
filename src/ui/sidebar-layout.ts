@@ -5,6 +5,7 @@
 import { effect, signal, token, untracked, type ViewRef } from "nsh";
 import { z } from "zod";
 import { persisted } from "../lib/persisted";
+import { feedback } from "./feedback";
 import { glide, settle } from "./motion";
 import { stacked } from "./space";
 
@@ -78,7 +79,7 @@ export function dragSidebar() {
       const open = width >= min / 2;
       const next = { shown: open, width: open ? Math.min(Math.max(width, min), token("sidebar-max")) : untracked(current).width };
       if (open === untracked(current).shown) dragged.set(next);
-      else slideSidebar(() => dragged.set(next));
+      else slideSidebar(() => (dragged.set(next), feedback.snapped()));
     },
     end() {
       const last = dragged();

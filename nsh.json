@@ -108,6 +108,9 @@
     "koi-appearance": {
       "path": "ext/koi-appearance"
     },
+    "koi-feedback": {
+      "path": "ext/koi-feedback"
+    },
     "nsh-icon": "^0.2.4",
     "nsh-extra": {
       "version": "^0.9.0",

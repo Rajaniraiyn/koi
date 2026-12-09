@@ -126,6 +126,10 @@ interface Conventions {
   /** The design the controls Koi draws itself follow (`ui/switch.tsx`): Material 3 Expressive's on Android, as the
    * OS's own apps draw theirs, Koi's own elsewhere. */
   drawnControls: "material" | "koi";
+  /** Which feedback a press, a toggle or a snap has here (`ui/feedback.ts`): Android's own haptics and click, under
+   * its own settings (`system`); iOS's haptics under the finger (`haptics`); the Force Touch trackpad's (`trackpad`,
+   * macOS); else none of the OS's, only Koi's sounds once Settings turns them on (`sounds`). */
+  pressFeedback: "system" | "haptics" | "trackpad" | "sounds";
   /** Which drawings Koi's icons take (`ui/icon.ts`): the OS's own design language where its icons are open, Material
    * Symbols on Android and Fluent System Icons on Windows; Lucide elsewhere (Apple's SF Symbols may only be drawn by
    * Apple's frameworks, which name them on the surfaces they draw). */
@@ -149,14 +153,15 @@ const common: Conventions = {
   settingsGroups: "boxed",
   systemControls: { switch: false, segmented: false },
   drawnControls: "koi",
+  pressFeedback: "sounds",
   icons: "lucide",
 };
 
 export const conventions: Conventions = {
   ...common,
   ...platform.select<Partial<Conventions>>({
-    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true } },
-    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", drawnControls: "material", icons: "material" },
+    ios: { backIcon: "chevron", titleAlign: "center", dismiss: "done", largeTitles: true, picker: "system", keyboardDismiss: "interactive", settingsGroups: "inset", systemControls: { switch: true, segmented: true }, pressFeedback: "haptics" },
+    android: { toast: "bottom", keyboardDismiss: "on-drag", overflowIcon: "vertical", settingsGroups: "plain", drawnControls: "material", pressFeedback: "system", icons: "material" },
     macos: {
       backIcon: "chevron",
       trayIcon: "template",
@@ -167,6 +172,7 @@ export const conventions: Conventions = {
       settingsGroups: "plates",
       // A terminal on a Mac draws cells, where AppKit shows nothing.
       systemControls: { switch: !cells, segmented: !cells },
+      pressFeedback: "trackpad",
     },
     windows: {
       dialogButtons: "primary-first",

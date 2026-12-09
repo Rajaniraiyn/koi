@@ -8,6 +8,12 @@
       "module": "koi-appearance"
     },
     {
+      "name": "koi-feedback",
+      "version": "0.1.0",
+      "path": "ext/koi-feedback",
+      "module": "koi-feedback"
+    },
+    {
       "name": "koi-files",
       "version": "0.1.0",
       "path": "ext/koi-files",

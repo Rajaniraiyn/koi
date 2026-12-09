@@ -34,6 +34,9 @@ const preferencesSchema = displaySchema.extend({
   notifyOn: notifySchema.catch(notifySchema.parse({})),
   /** Two quiet clips when a session finishes or needs you out of sight (`src/ui/feedback.ts`); opt-in. */
   sounds: z.boolean().catch(false),
+  /** The channel of a press's, a toggle's or a snap's feedback where the OS leaves it to the app (`src/ui/feedback.ts`):
+   * its haptics by default (none where there are none), Koi's sounds instead, or nothing. */
+  interfaceFeedback: z.enum(["haptics", "sounds", "off"]).catch("haptics"),
   staleCache: staleSchema.catch(staleSchema.parse({})),
 });
 
@@ -43,6 +46,7 @@ export type Activity = Display["activity"];
 type NotifyOn = z.infer<typeof notifySchema>;
 type SendKey = Preferences["sendKey"];
 type FollowUp = Preferences["followUp"];
+export type InterfaceFeedback = Preferences["interfaceFeedback"];
 
 const preferences = persisted("preferences", preferencesSchema.parse({}), preferencesSchema);
 
@@ -50,6 +54,7 @@ export const sendKey = computed(() => preferences().sendKey);
 export const followUp = computed(() => preferences().followUp);
 export const notifyOn = computed(() => preferences().notifyOn);
 export const sounds = computed(() => preferences().sounds);
+export const interfaceFeedback = computed(() => preferences().interfaceFeedback);
 export const staleCache = computed(() => preferences().staleCache);
 /** A new value only when a display field changed, so readers do not rerun for other preferences. */
 export const display = computed(() => displaySchema.parse(preferences()), { equals: (was, now) => displaySchema.keyof().options.every((name) => was[name] === now[name]) });
@@ -58,6 +63,7 @@ const setPreferences = (change: Partial<Preferences>) => preferences.update((was
 export const setSendKey = (sendKey: SendKey) => setPreferences({ sendKey });
 export const setFollowUp = (followUp: FollowUp) => setPreferences({ followUp });
 export const setSounds = (sounds: boolean) => setPreferences({ sounds });
+export const setInterfaceFeedback = (interfaceFeedback: InterfaceFeedback) => setPreferences({ interfaceFeedback });
 export const setStaleCache = (change: Partial<z.infer<typeof staleSchema>>) => setPreferences({ staleCache: { ...staleCache(), ...change } });
 /** The token thresholds Settings offers (T3 Code's default is 200k). */
 export const staleTokenChoices = [100_000, 200_000, 400_000, 1_000_000];

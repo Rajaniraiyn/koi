@@ -5,10 +5,11 @@
 // scrim, Back and Escape close it. Android's sheets are opaque, Material's surface container (a sheet's popup draws no
 // backdrop blur there, so the translucent material would show the page through it); elsewhere it is the sheet
 // material. In a wide room it is no wider than Material's sheets (640), centered, rather than a strip across the window.
-import { cleanup, context, effect, keymap, safeArea, signal, type Signal, View, windowSize } from "nsh";
+import { cleanup, context, effect, keymap, safeArea, signal, type Signal, untracked, View, windowSize } from "nsh";
 import { Sheet, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { opaqueSheets } from "../lib/traits";
+import { feedback } from "./feedback";
 import { material, sheetCorners } from "./material";
 
 // OS: Android's sheets are opaque (`traits.opaqueSheets`).
@@ -67,6 +68,14 @@ export function BottomSheet(props: {
     host(true);
     return () => host(false);
   });
+  // Opening and closing are told (`feedback` decides what plays), not the sheet's first draw.
+  let wasShown = untracked(shown);
+  effect(() => {
+    const now = shown();
+    if (now === wasShown) return;
+    wasShown = now;
+    feedback.sheetToggled(now);
+  });
   // The newest binding of a key runs first, so Escape closes the sheet ahead of the composer's (which would deny an
   // approval waiting under it).
   effect(() => {
@@ -83,6 +92,8 @@ export function BottomSheet(props: {
       }}
       side="bottom"
       detents={props.detents}
+      // A drag that comes to rest at another height marks it, as a detent.
+      onDetentChange={() => feedback.detentChanged()}
       footer={props.footer}
       closeOnSwipe
       grabber

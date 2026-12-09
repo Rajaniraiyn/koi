@@ -10,11 +10,11 @@ import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
 import { hosts } from "../app/machines";
 import { askToNotify } from "../app/notify";
-import { offersSounds, playClip } from "../ui/feedback";
+import { feedbackChoices, offersSounds, playClip } from "../ui/feedback";
 import { Button } from "../ui/button";
 import { tiny } from "../ui/scale";
 import { SegmentedRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
-import { followUp, notifyOn, sendKey, setFollowUp, setNotifyOn, setSendKey, setSounds, sounds } from "../theme/preferences";
+import { followUp, interfaceFeedback, notifyOn, sendKey, setFollowUp, setInterfaceFeedback, setNotifyOn, setSendKey, setSounds, sounds } from "../theme/preferences";
 import { catalogOf, defaultModelOf } from "../composer/models";
 import * as icon from "../ui/icon";
 
@@ -59,6 +59,25 @@ export function General() {
           <SwitchRow label="Play sounds" detail="A quiet sound for the events above while Koi is in the background." checked={sounds()} onChange={(on) => (setSounds(on), on && playClip("finished"))} />
         </If>
       </Section>
+      {/* Where the OS leaves a press's feedback to the app (Android's own settings decide there). With haptics to choose
+          from, a choice of channel (haptics by default); without, Interface sounds alone, opt-in. Each choice is felt or
+          heard as it is made. */}
+      <If when={feedbackChoices().length > 1}>
+        <Section title="Feedback">
+          <If
+            when={feedbackChoices().some((choice) => choice.id === "haptics")}
+            else={<SwitchRow label="Interface sounds" detail={feedbackChoices().find((choice) => choice.id === "sounds")?.detail} checked={interfaceFeedback() === "sounds"} onChange={(on) => setInterfaceFeedback(on ? "sounds" : "off")} />}
+          >
+            <SegmentedRow
+              label="Interface feedback"
+              detail={feedbackChoices().find((choice) => choice.id === interfaceFeedback())?.detail}
+              options={feedbackChoices()}
+              value={interfaceFeedback()}
+              onChange={setInterfaceFeedback}
+            />
+          </If>
+        </Section>
+      </If>
     </>
   );
 }
