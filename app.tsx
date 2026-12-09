@@ -9,13 +9,13 @@
 // which also binds their keystrokes): each menu's commands between the
 // system's own items, dimmed while they do not apply (no session shown, none
 // working, no dock), built again as that changes.
-// Its presence outside the window (badge, tray, taskbar, hide on close): src/app/presence.ts.
+// Its presence outside the window (badge, tray, taskbar, hide on close, quitting while agents work): src/app/presence.ts.
 import { effect, mount } from "nsh";
 import { Menu, type MenuItem, Window } from "nsh/desktop";
 import { applies, menuOf, type MenuName, run } from "./src/app/commands";
 import { App } from "./src/app/shell";
 import { hosts } from "./src/app/machines";
-import { hideMain, hidesOnClose, showPresence } from "./src/app/presence";
+import { closePressed, hidesOnClose, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
 import { menuBar as hasMenuBar, windowBackdrop } from "./src/lib/traits";
 
@@ -56,8 +56,8 @@ mount(() => (
     restoreBounds
     titleBar={hiddenTitleBar()}
     backdrop={windowBackdrop}
-    closeOnPress={!hidesOnClose}
-    onClosePress={hidesOnClose ? hideMain : undefined}
+    closeOnPress={!hidesOnClose()}
+    onClosePress={closePressed}
   >
     {App}
   </Window>

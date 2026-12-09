@@ -5,7 +5,8 @@ import { Application } from "nsh/desktop";
 import { homedir } from "os";
 import { pairingDialog } from "./nav";
 import { useRemoteHosts } from "../conversation/remotes";
-import { createHost, type Host } from "../host";
+import { busy, createHost, type Host } from "../host";
+import { askBeforeQuitting } from "./presence";
 import { parsePairingLink } from "../host/pairing";
 import { thisHost } from "../host/storage";
 import { availableSessionStore } from "../host/session-store";
@@ -29,8 +30,11 @@ export const local = hostsAgents && !anotherHere ? createHost(thisHost, thisName
 
 const own = local ? listen(local) : undefined;
 
-// Agents run as children of this app: none outlives it.
-if (local) Application.on("quit", () => local.closeAgents());
+// Agents run as children of this app: none outlives it, so a quit while they work asks first.
+if (local) {
+  Application.on("quit", () => local.closeAgents());
+  askBeforeQuitting(() => local.sessions().filter((session) => busy(session.status)).length);
+}
 
 const isHere = (machine: Machine) => machine.kind === "koi" && machine.routes.some((route) => route.via === "here");
 

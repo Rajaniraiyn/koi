@@ -10,6 +10,8 @@ import { queries } from "../host/queries";
 import { hardwareKeyboard } from "../lib/input";
 import { hosts } from "../app/machines";
 import { askToNotify } from "../app/notify";
+import { keepInTray, launchAtLogin, offersTray } from "../app/presence";
+import { systemWindows } from "../lib/traits";
 import { feedbackChoices, offersSounds, playClip } from "../ui/feedback";
 import { Button } from "../ui/button";
 import { tiny } from "../ui/scale";
@@ -78,7 +80,24 @@ export function General() {
           </If>
         </Section>
       </If>
+      {/* Platform class: a desktop whose windows are the app's own. */}
+      <If when={systemWindows}>
+        <ThisComputer />
+      </If>
     </>
+  );
+}
+
+/** Opening at login, and where closing the window quits the app (Windows, Linux) staying in the tray instead. */
+function ThisComputer() {
+  const login = launchAtLogin();
+  return (
+    <Section title="This computer">
+      <SwitchRow label="Open at login" detail="Koi starts when you log in, so a paired phone finds this computer." checked={login.on()} onChange={login.set} />
+      <If when={offersTray}>
+        <SwitchRow label="Keep running in the tray" detail="Closing the window leaves Koi in the tray: agents keep working, and a paired phone keeps its host." checked={keepInTray()} onChange={keepInTray.set} />
+      </If>
+    </Section>
   );
 }
 

@@ -1,12 +1,17 @@
-// The app's presence outside its window: the waiting-sessions count on the badge and tray,
-// session activity as taskbar progress, and a main window that hides on close on macOS.
-import { type Accessor, computed, effect, Notifications } from "nsh";
+// The app's presence outside its window: the waiting-sessions count on the badge and tray, session activity as taskbar
+// progress, a main window that hides on close on macOS (and, opted in, in the tray elsewhere), and opening at login.
+import { type Accessor, computed, effect, Notifications, signal } from "nsh";
+import { AlertDialog } from "nsh/base";
 import { Application, type MenuItem, Tray, Window, type WindowProgress } from "nsh/desktop";
 import templateIcon from "../assets/tray.svg";
 import colorIcon from "../assets/tray-color.svg";
 import { busy, type Host, type SessionInfo } from "../host";
 import { isUnread, settingsOpen } from "./nav";
+import { z } from "zod";
+import { messageOf } from "../lib/errors";
+import { persisted } from "../lib/persisted";
 import { conventions, systemWindows } from "../lib/traits";
+import { notify } from "../ui/toast";
 
 /** The sessions waiting on you across `hosts`: an approval pending, or a turn that finished out of sight (reactive). */
 export const waitingCount = (hosts: Host[]) =>
@@ -35,14 +40,64 @@ export const mainOnScreen = () => !systemWindows || (Window.get("main")?.state()
 /** Brings the main window forward: shown, in front, focused. */
 export const showMain = () => Window.get("main")?.focus();
 
-/** The main window's close press on macOS: closes Settings and hides the window; the app keeps running. */
+/** Hides the main window as its close press does on macOS (and in the tray): Settings closes; the app keeps running. */
 export function hideMain() {
   settingsOpen.set(false);
   Window.get("main")?.hide();
 }
 
-/** Whether closing the main window hides it instead of quitting: macOS only. */
-export const hidesOnClose = conventions.closeHides;
+/** Where closing the last window quits the app (Windows, Linux), Koi can stay in the tray instead, its agents working and
+ * its pairing server up so a paired phone keeps its host; macOS keeps an app running in the Dock of its own accord. */
+export const offersTray = systemWindows && !conventions.closeHides;
+
+/** Opt-in (Settings, General): closing the main window leaves Koi running in the tray. The window hides rather than
+ * closes, so what it watches while open (notifications, unread sessions) goes on and it comes back as it was. */
+export const keepInTray = persisted("keepInTray", false, z.boolean());
+
+/** Whether closing the main window hides it instead of quitting: macOS's convention, elsewhere while kept in the tray. Reactive. */
+export const hidesOnClose = () => conventions.closeHides || (offersTray && keepInTray());
+
+/** The main window's close press: hides it while `hidesOnClose`; otherwise the window closes as it does. */
+export function closePressed() {
+  if (hidesOnClose()) hideMain();
+}
+
+/** Quitting ends the agents working on this machine (they run as the app's children): while `working()` counts any, a
+ * quit (its key, the menu, the tray's, and on macOS and Windows a logout or shutdown) asks first, in the system's own
+ * alert over the window brought forward. An alert that cannot show lets the quit go on. Call once. */
+export function askBeforeQuitting(working: Accessor<number>) {
+  // Platform class: on the web leaving the page is the request, and the agents are not the page's.
+  if (!systemWindows) return;
+  Application.on("quitRequest", async () => {
+    const count = working();
+    if (!count || (await confirmQuit(count))) Application.quit();
+    else Application.cancelQuitRequest();
+  });
+  Application.setQuitRequestOptions({ system: true });
+}
+
+async function confirmQuit(count: number) {
+  showMain();
+  const { action } = await AlertDialog.show({
+    title: "Quit Koi?",
+    description: count === 1 ? "An agent is still working. Quitting stops it." : `${count} agents are still working. Quitting stops them.`,
+    actions: [
+      { id: "cancel", label: "Cancel", role: "cancel" },
+      { id: "quit", label: "Quit", role: "destructive" },
+    ],
+  }).catch(() => ({ action: "quit" }));
+  return action === "quit";
+}
+
+/** Opening Koi at login, as the system has it: read now (the user may have changed it in the system's settings since),
+ * and again after each change. Where Koi cannot open at login (`nsh run`), it stays off and a change says why. */
+export function launchAtLogin() {
+  const on = signal(false);
+  const read = () => Application.launchAtLogin().then(on.set, () => on.set(false));
+  void read();
+  const set = (enabled: boolean) => void Application.setLaunchAtLogin(enabled).catch((error: unknown) => notify(messageOf(error), { tone: "error" })).then(read);
+  return { on: () => on(), set };
+}
 
 const plural = (count: number) => (count === 1 ? "1 session waits on you" : `${count} sessions wait on you`);
 
