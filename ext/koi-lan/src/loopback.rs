@@ -244,12 +244,12 @@ impl Wire {
             _ => "Status",
         };
         let connection = if close { "close" } else { "keep-alive" };
-        write!(
-            self.stream,
+        // One write per answer: `write!` on the socket would send each formatted piece as a segment of its own.
+        let answer = format!(
             "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: {connection}\r\n\r\n{body}",
             body.len()
-        )?;
-        self.stream.flush()
+        );
+        self.stream.write_all(answer.as_bytes())
     }
 }
 
