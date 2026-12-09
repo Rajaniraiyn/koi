@@ -212,9 +212,9 @@ export const registry: Command[] = [
     icon: Trash2,
     keywords: ["worktree", "checkout", "cleanup", "branch"],
     menu: { in: "Session", title: "Remove Isolated Checkout" },
-    when: (host) => !!(host as Host & { worktrees?: unknown }).worktrees,
+    when: (host) => !!host.worktrees,
     run: async (host, session) => {
-      const api = (host as Host & { worktrees?: { info(path: string): Promise<{ state: string; summary?: string; path: string } | undefined>; remove(path: string, opts?: { discard?: boolean }): Promise<{ removed: boolean; reason?: string }> } }).worktrees;
+      const api = host.worktrees;
       if (!api) return;
       const info = await api.info(session.workspace).catch(() => undefined);
       if (!info) { notify("This session is not in an isolated checkout."); return; }
@@ -222,7 +222,7 @@ export const registry: Command[] = [
       const msg = dirty ? `This checkout has ${info.summary ?? "changes"}. Remove it anyway?` : `Remove clean checkout ${info.path}?`;
       if (!(await confirm("Remove isolated checkout", "Remove", msg, dirty))) return;
       const res = await api.remove(session.workspace, { discard: dirty });
-      if (!res?.removed) notify(res?.reason ?? "Could not remove checkout", { tone: "error" });
+      if (!res.removed) notify(res.reason, { tone: "error" });
       else notify("Isolated checkout removed.");
     },
   }),

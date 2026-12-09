@@ -27,7 +27,8 @@ import { runMs, runName } from "../harness/subagent";
 import { type AgentPart, parentOf, type RunIndex, startsSubagent, stepCalls, type SubagentRun, statusOf, type Wake } from "../host/messages";
 import { stepTitle } from "./runs";
 
-export type AgentStatus = "queued" | "running" | "waiting" | "blocked" | "done" | "failed" | "stopped" | "unreachable";
+const agentStatuses = ["queued", "running", "waiting", "blocked", "done", "failed", "stopped", "unreachable"] as const;
+export type AgentStatus = (typeof agentStatuses)[number];
 
 /** A tone, by what it asks of the reader; `agents-row.tsx` maps it to a color. */
 export type Tone = "muted" | "warn" | "danger" | "up";
@@ -72,7 +73,7 @@ export function agentStatus(run: SubagentRun, live: boolean, reachable = true): 
   return status === "lost" ? "unreachable" : status;
 }
 
-const byUrgency = (Object.keys(statusTable) as AgentStatus[]).sort((a, b) => statusTable[a].urgency - statusTable[b].urgency);
+const byUrgency = agentStatuses.toSorted((a, b) => statusTable[a].urgency - statusTable[b].urgency);
 
 /** The statuses as "1 blocked, 2 running", most pressing first. */
 export function tallyParts(statuses: readonly AgentStatus[]) {

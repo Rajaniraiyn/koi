@@ -48,16 +48,16 @@ import { nameOf } from "../lib/path";
 import { focusRing, hover, press } from "../ui/states";
 import { short } from "../ui/space";
 
-const permissionOf = (host: Host, id: string, session: SessionInfo | undefined, native: readonly NativeOption[] | undefined) =>
+const permissionOf = (host: Host, id: string, session?: SessionInfo, native?: readonly NativeOption[]) =>
   session && {
     modes: permissionModesIn(agents[session.agent].harness, native), value: session.permissionMode, native: agents[session.agent].harness.nativeModes,
     onChange: (mode: string) => host.setPermissionMode(id, mode),
   };
 
 /** A model's label from the harness that ran the turn. */
-const modelNameIn = (catalog: ModelCatalog | undefined) => (id: string, harness?: string) => {
-  const models = harness ? isAgent(harness) ? catalog?.[harness] : undefined : agentIds.flatMap((agent) => catalog?.[agent] ?? []);
-  return models?.find((model) => model.id === id)?.label ?? id;
+const modelNameIn = (catalog?: ModelCatalog) => (id: string, harness?: string) => {
+  const searched = harness === undefined ? agentIds : [harness].filter(isAgent);
+  return searched.flatMap((agent) => catalog?.[agent] ?? []).find((model) => model.id === id)?.label ?? id;
 };
 
 // Room above the first turn, under the last, and between turns.

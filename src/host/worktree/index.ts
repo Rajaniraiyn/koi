@@ -119,8 +119,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
     const parsed = text === null || text === undefined ? undefined : markerSchema.safeParse(JSON.parse(text));
     return parsed?.success ? parsed.data : undefined;
   };
-  const keep = (marker: Marker) => sandbox.writeTextFile({ path: `${marker.path}.json`, content: JSON.stringify(marker) });
-  const keepMarker = keep;
+  const keepMarker = (marker: Marker) => sandbox.writeTextFile({ path: `${marker.path}.json`, content: JSON.stringify(marker) });
   const erase = async (path: string) => {
     const command = system.os === "windows" ? ["cmd", "/c", "rmdir", "/s", "/q", path] : ["sh", "-c", 'rm -rf -- "$1"', "rm", path];
     await run(command, system.home);
@@ -241,6 +240,35 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
     }
   }
 
+  /**
+   * Removes a checkout made here. Refused while it holds uncommitted changes or commits no other branch has, unless
+   * `discard` says to lose them: nothing is deleted by accident. Only a checkout under this worktrees root is touched.
+   */
+  async function remove(path: string, { discard: lose = false }: { discard?: boolean } = {}): Promise<Removal> {
+    const safe = await safeReal(path);
+    if (!safe.ok) return { removed: false, reason: safe.reason };
+    const marker = await markerAt(path);
+    if (!marker || marker.state !== "ready") return { removed: false, reason: `${path} is not a checkout Koi made` };
+    // A folder deleted by hand still has its branch to protect: the commits are counted from the repository.
+    const lost: Unsaved = (await sandbox.stat({ path }))
+      ? await unsaved(run, path, marker.branch, marker.commit)
+      : { uncommitted: false, commits: await unmerged(run, marker.repository, marker.branch).catch(() => 0), submoduleCommits: 0 };
+    if ((lost.uncommitted || lost.commits || lost.submoduleCommits) && !lose) {
+      return { removed: false, reason: `${path} has ${unsavedSummary(lost, marker.branch)}; merge or keep them, or remove it with discard` };
+    }
+    await teardown(marker);
+    await sandbox.deleteFile({ path: `${path}.json` });
+    return { removed: true };
+  }
+
+  /** Mark a checkout as kept for user decision (dirty/unmerged/orphan). */
+  async function keep(path: string, reason: string, summary: string): Promise<void> {
+    if (!insideRoot(path)) return;
+    const marker = await markerAt(path);
+    if (!marker) return;
+    await keepMarker({ ...marker, kept: { reason, summary, at: Date.now() } });
+  }
+
   return {
     /** The checkout for `request`: made now, or the one an earlier call with the same key made. */
     async prepare({ workspace, title, key, ownerSession, taskId }: PrepareRequest): Promise<Checkout> {
@@ -272,7 +300,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
       // so two tasks of one title cannot meet. Reconsider if the user wants to choose branch names.
       const branch = await freeBranch(run, repository.top, `koi/${id}`);
       const marker: Marker = { path, branch, commit: repository.head, repository: repository.top, strategy: cow ? "cow-clone" : "git-worktree", state: "creating", createdAt: Date.now(), ownerSession, taskId };
-      await keep(marker);
+      await keepMarker(marker);
       try {
         // TODO(t3-parity): T3 always makes a plain git worktree; Koi clones where the filesystem can, because a
         // large tree then costs metadata, not bytes. The result is the same tree; reconsider if a clone ever differs.
@@ -289,7 +317,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
             // The repository may be on another volume than the checkouts: fall back, and say why.
             note = `cloning failed (${error instanceof Error ? error.message : String(error)}); made with git worktree`;
             await discard(marker);
-            await keep(marker);
+            await keepMarker(marker);
           }
         } else if (wanted) {
           note = cloner ? `Copy-on-write checkouts are on, but ${folder} does not clone files; made with git worktree` : `Copy-on-write checkouts are on, but Koi has no way to clone files on ${system.os ?? "this OS"}; made with git worktree`;
@@ -302,7 +330,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
         const warning = repository.submodules ? await initSubmodules(run, system.os, path, repository.top, async (folder) => !!(await sandbox.stat({ path: folder }))) : undefined;
         note = [note, warning].filter(Boolean).join("; ") || undefined;
         const ready: Marker = { ...made, note, state: "ready", createdAt: marker.createdAt };
-        await keep(ready);
+        await keepMarker(ready);
         return checkoutSchema.parse(ready);
       } catch (error) {
         await discard(marker);
@@ -310,26 +338,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
       }
     },
 
-    /**
-     * Removes a checkout made here. Refused while it holds uncommitted changes or commits no other branch has, unless
-     * `discard` says to lose them: nothing is deleted by accident. Only a checkout under this worktrees root is touched.
-     */
-    async remove(path: string, { discard: lose = false }: { discard?: boolean } = {}): Promise<Removal> {
-      const safe = await safeReal(path);
-      if (!safe.ok) return { removed: false, reason: safe.reason };
-      const marker = await markerAt(path);
-      if (!marker || marker.state !== "ready") return { removed: false, reason: `${path} is not a checkout Koi made` };
-      // A folder deleted by hand still has its branch to protect: the commits are counted from the repository.
-      const lost: Unsaved = (await sandbox.stat({ path }))
-        ? await unsaved(run, path, marker.branch, marker.commit)
-        : { uncommitted: false, commits: await unmerged(run, marker.repository, marker.branch).catch(() => 0), submoduleCommits: 0 };
-      if ((lost.uncommitted || lost.commits || lost.submoduleCommits) && !lose) {
-        return { removed: false, reason: `${path} has ${unsavedSummary(lost, marker.branch)}; merge or keep them, or remove it with discard` };
-      }
-      await teardown(marker);
-      await sandbox.deleteFile({ path: `${path}.json` });
-      return { removed: true };
-    },
+    remove,
 
     /** List worktree checkouts known under the Koi root (markers). */
     async list(): Promise<WorktreeInfo[]> {
@@ -360,13 +369,7 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
       await keepMarker({ ...marker, ownerSession: owner.ownerSession, taskId: owner.taskId ?? marker.taskId });
     },
 
-    /** Mark a checkout as kept for user decision (dirty/unmerged/orphan). */
-    async keep(path: string, reason: string, summary: string): Promise<void> {
-      if (!insideRoot(path)) return;
-      const marker = await markerAt(path);
-      if (!marker) return;
-      await keepMarker({ ...marker, kept: { reason, summary, at: Date.now() } });
-    },
+    keep,
 
     /** Release ownership record (session gone). Does not remove files. */
     async release(path: string): Promise<void> {
@@ -415,17 +418,17 @@ export function createWorktrees({ system, root = `${system.home}/.koi/worktrees`
           if (!orphan) continue;
           const info = await statusOf(marker);
           if (info.state === "clean" && autoRemoveClean) {
-            const res = await this.remove(marker.path);
+            const res = await remove(marker.path);
             if (res.removed) { removed.push(marker.path); continue; }
           }
           if (info.state === "clean" && !autoRemoveClean) {
-            await this.keep(marker.path, "owner session ended", "clean checkout (auto-remove disabled)");
+            await keep(marker.path, "owner session ended", "clean checkout (auto-remove disabled)");
             keptItems.push({ ...info, state: "kept", summary: "clean checkout (auto-remove disabled)" });
             continue;
           }
           if (info.state === "dirty" || info.state === "kept" || info.state === "missing") {
             const summary = info.summary ?? "has changes";
-            await this.keep(marker.path, "owner session ended with changes", summary);
+            await keep(marker.path, "owner session ended with changes", summary);
             keptItems.push({ ...info, state: "kept", summary });
           }
         }

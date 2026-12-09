@@ -11,12 +11,12 @@ import { Row } from "./row";
 import { ToolScope, workspaceIn } from "./scope";
 import { look } from "./tool-views";
 
-const stateText: Record<ToolPart["state"], string | null> = {
+/** What a call's state says beside its title; a call that went through says nothing. */
+const stateText: Partial<Record<ToolPart["state"], string>> = {
   "input-streaming": "Running…",
   "input-available": "Running…",
   "approval-requested": "Needs approval",
   "approval-responded": "Running…",
-  "output-available": null,
   "output-error": "Failed",
   "output-denied": "Denied",
 };

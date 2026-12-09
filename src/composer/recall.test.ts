@@ -13,5 +13,5 @@ test("late prompt text does not replace edits made while history is loading", as
   text.resolve("old prompt");
   await text.promise;
   expect(draft).toBe("new draft");
-  expect(recall.walking()).toBeNull();
+  expect(recall.walking()).toBeUndefined();
 });

@@ -26,7 +26,7 @@ type Deps = {
   actions: Pick<Actions, "createSession" | "setAgent" | "selectModel" | "setPermissionMode" | "send" | "removeSession">;
   ready: Promise<void>;
   /** Makes isolated checkouts; this machine's own unless a test gives one. */
-  worktrees?: Pick<Worktrees, "prepare" | "remove">;
+  worktrees?: Pick<Worktrees, "prepare" | "remove"> & Partial<Pick<Worktrees, "own">>;
   /** The "Copy-on-write checkouts" setting of this machine, which makes the checkout. */
   cloneCheckouts?: () => boolean;
 };
@@ -88,7 +88,7 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
     const checkout = request.isolation === "worktree" ? await isolate(request) : undefined;
     const session = await actions.createSession(checkout?.path ?? request.workspace);
     try {
-      if (checkout && (worktrees as any).own) await (worktrees as any).own(checkout.path, { ownerSession: session, taskId: request.clientRequestId });
+      if (checkout) await worktrees.own?.(checkout.path, { ownerSession: session, taskId: request.clientRequestId });
       if (agent !== sessions.info(session)?.agent) await actions.setAgent(session, agent);
       await actions.setPermissionMode(session, mode.id);
       if (request.model) await actions.selectModel(session, { agent, model: request.model });

@@ -30,11 +30,14 @@ export function claudeLaunchOptions(options?: HarnessOptions) {
   };
 }
 
+/** A settings file's JSON: an object, whose keys the CLI reads and checks itself. */
+const settingsFile = z.custom<NativeSettings>((value) => typeof value === "object" && value !== null && !Array.isArray(value), "The Claude Code settings file is not a JSON object.");
+
 export async function launchSettings(sandbox: SandboxSession, settings: Options["settings"], cwd: string | undefined, launch: ReturnType<typeof claudeLaunchOptions>): Promise<NativeSettings> {
   const source = typeof settings === "string" && !settings.trimStart().startsWith("{")
     ? await sandbox.readTextFile({ path: cwd && !/^([a-z]:)?[\\/]/i.test(settings) ? `${cwd}/${settings}` : settings }) : settings;
   if (source === null) throw new Error("Could not read the Claude Code settings file.");
-  const config = typeof source === "string" ? JSON.parse(source) as NativeSettings : source;
+  const config = typeof source === "string" ? settingsFile.parse(JSON.parse(source)) : source;
   return {
     ...config,
     // TODO(t3-parity): T3 Code also sets CLAUDE_CODE_AUTO_COMPACT_WINDOW in the environment; the setting alone is what this CLI's settings type documents.

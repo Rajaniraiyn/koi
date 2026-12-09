@@ -168,8 +168,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   }
 
   function load(id: string, entry: Entry) {
-    if (entry.hydrated) return Promise.resolve();
-    return entry.loading ??= storage!.page(id).then(({ start, messages, before }) => {
+    if (entry.hydrated || !storage) return Promise.resolve();
+    return entry.loading ??= storage.page(id).then(({ start, messages, before }) => {
       const error = restored.get(id);
       const shown = messages.map(settleInterrupted);
       entry.start = start;

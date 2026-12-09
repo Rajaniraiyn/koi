@@ -11,6 +11,10 @@ type KnownUpdate<T> = T extends { sessionUpdate: infer U extends string }
   ? string extends U ? never : U extends `_${string}` ? never : T
   : never;
 export type AcpUpdate = KnownUpdate<v1.SessionUpdate | v2.SessionUpdate>;
+/** ACP keeps names starting with `_` for an agent's own methods and update kinds. */
+const extensionMethod = (name: string): name is `_${string}` => name.startsWith("_");
+/** An update of a kind the protocol names: Koi reads no agent's own kinds. */
+const known = (update: v1.SessionUpdate | v2.SessionUpdate): update is AcpUpdate => !extensionMethod(update.sessionUpdate);
 export type AcpOption = v1.SessionConfigOption | v2.SessionConfigOption;
 export type AcpTool = Omit<v2.ToolCallUpdate, "content"> & { content?: (v1.ToolCallContent | v2.ToolCallContent)[] | null };
 export type AcpPermission = v1.RequestPermissionRequest | v2.RequestPermissionRequest;
@@ -74,11 +78,11 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
     const close = () => void Promise.resolve(child.kill()).catch(() => {});
     const timer = setTimeout(close, 6_000);
     const extension = (method: string, params: unknown, signal: AbortSignal) => {
-      if (method.startsWith("_") && profile.extensions?.request) return profile.extensions.request(method as `_${string}`, params, { version, signal });
+      if (extensionMethod(method) && profile.extensions?.request) return profile.extensions.request(method, params, { version, signal });
       throw v1.RequestError.methodNotFound(method);
     };
     const notification = (method: string, params: unknown) => {
-      if (method.startsWith("_")) profile.extensions?.notification?.(method as `_${string}`, params, version);
+      if (extensionMethod(method)) profile.extensions?.notification?.(method, params, version);
     };
     // Both versions name form elicitation the same way: a capability the client advertises once it can show forms.
     const elicitation = profile.elicitation !== false && handlers.elicitation ? { elicitation: { form: {} } } : {};
@@ -89,7 +93,7 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
         // ACP v2 clones JSON-RPC initialization records.
         provideStructuredClone();
         const connection = new v2.ClientApp()
-          .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
+          .onNotification("session/update", ({ params }) => { if (known(params.update)) handlers.update(params.sessionId, params.update); })
           .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
           .onRequest("elicitation/create", ({ params, signal }) => ask(params, signal))
           .onRequest("*", ({ method, params, signal }) => extension(method, params, signal))
@@ -121,7 +125,7 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
         } as const;
       }
       const connection = new v1.ClientApp()
-        .onNotification("session/update", ({ params }) => handlers.update(params.sessionId, params.update as AcpUpdate))
+        .onNotification("session/update", ({ params }) => { if (known(params.update)) handlers.update(params.sessionId, params.update); })
         .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
         .onRequest("elicitation/create", ({ params, signal }) => ask(params, signal))
         .onRequest("*", ({ method, params, signal }) => extension(method, params, signal))
@@ -138,12 +142,12 @@ export function connectAcp(profile: AcpProfile, sandbox: SandboxSession, cwd: st
         audio: initial.agentCapabilities?.promptCapabilities?.audio === true, closed: connection.closed,
         close: () => { connection.close(); close(); },
         deleteProbe: initial.agentCapabilities?.sessionCapabilities?.delete ? (sessionId: string) => agent.request("session/delete", { sessionId }) : undefined,
-        setup: async (resume?: string, mcpServers: readonly AcpMcpServer[] = []) => resume
+        setup: async (resume?: string, mcpServers: readonly AcpMcpServer[] = []): Promise<(v1.LoadSessionResponse | v1.NewSessionResponse) & LegacySetup & { sessionId: string }> => resume
           ? { ...await agent.request<v1.LoadSessionResponse & LegacySetup>(
             initial.agentCapabilities?.sessionCapabilities?.resume ? "session/resume" : "session/load",
             { ...profile.session, cwd, sessionId: resume, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] },
           ), sessionId: resume }
-          : await agent.request("session/new", { ...profile.session, cwd, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] }) as v1.NewSessionResponse & LegacySetup,
+          : await agent.request("session/new", { ...profile.session, cwd, mcpServers: [...(profile.session?.mcpServers ?? []), ...mcpServers] }),
         prompt: (sessionId: string, prompt: AcpContent[], _meta?: Record<string, unknown>) =>
           agent.request("session/prompt", { sessionId, prompt, _meta }),
         cancel: (sessionId: string) => agent.notify("session/cancel", { sessionId }),

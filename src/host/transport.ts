@@ -472,6 +472,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instru
     const started = await controlled;
     if (!started || log.ended) return;
     const { toolCallId, toolName } = part;
+    // The AI SDK types a `ToolSet`'s context as `never`; the host's tools take none (one that asks for a context is refused below).
     const definition = (Object.hasOwn(tools, toolName) ? tools[toolName] : undefined) as Tool<unknown, unknown, undefined> | undefined;
     const execution = { toolCallId, messages: [], abortSignal: stopping.signal, context: undefined };
     let output: unknown;

@@ -20,7 +20,7 @@ export function Row(props: {
   icon: string;
   title: string;
   mono?: boolean;
-  status?: string | null;
+  status?: string;
   failed?: boolean;
   waiting?: boolean;
   running?: boolean;

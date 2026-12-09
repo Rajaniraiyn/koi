@@ -28,7 +28,7 @@ import { createDelegation } from "./delegate/service";
 import { createTarget } from "./delegate/target";
 import { delegationInstructions, delegationTools } from "./delegate/tools";
 import { sessionTools } from "./tools";
-import { createWorktrees } from "./worktree";
+import { createWorktrees, type Worktrees } from "./worktree";
 
 export { agentIds, agents, defaultAgent, interruptsOf, permissionModesOf } from "./agents";
 export type { Agent, Harnesses } from "./agents";
@@ -187,6 +187,8 @@ export type Host = Omit<Actions, "changes"> & {
   /** Tries a remote host's connection again now. */
   retry?(): void;
   close?(): void;
+  /** This machine's isolated checkouts (made for delegated tasks); a remote host's are not reached from here. */
+  worktrees?: Pick<Worktrees, "list" | "info" | "remove"> & { sweep(): ReturnType<Worktrees["sweep"]> };
 };
 
 /** Where a remote host's connection is: `reconnecting` while its retries last, `offline` once they ran out. */
@@ -359,8 +361,8 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     async harnessOptions(agent, selection) {
       if (selection?.session) {
         await checkSession(selection.session);
-        const session = sessions.info(selection.session)!;
-        if (session.agent !== agent || session.workspace !== selection.workspace || session.model !== selection.model) {
+        const session = sessions.info(selection.session);
+        if (!session || session.agent !== agent || session.workspace !== selection.workspace || session.model !== selection.model) {
           throw new Error("The session's model or workspace changed.");
         }
         return sessions.sessionOptions(session);

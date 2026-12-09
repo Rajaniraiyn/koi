@@ -13,7 +13,7 @@ export function promptRecall(options: {
   const walking = () => {
     const at = recalled();
     const history = options.history();
-    return at && history && options.draft() === at.text && history.at(-at.distance) === at.prompt ? at.distance : null;
+    return at && history && options.draft() === at.text && history.at(-at.distance) === at.prompt ? at.distance : undefined;
   };
   let typed = "";
   let request = 0;
@@ -24,7 +24,7 @@ export function promptRecall(options: {
       const asked = ++request;
       const draft = options.draft();
       const from = walking();
-      if (from === null) typed = draft;
+      if (from === undefined) typed = draft;
       const distance = (from ?? 0) - step;
       if (distance < 0) return;
       if (distance === 0) {

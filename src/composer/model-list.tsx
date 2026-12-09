@@ -208,7 +208,18 @@ export function ModelBrowser(props: {
   const query = signal("");
   const searching = computed(() => query().trim() !== "");
   const searchingCatalogs = () => agentIds.filter((agent) => !locked(agent)).some((agent) => !props.catalog[agent]);
-  const waiting = () => !!props.loadModels && (searching() ? searchingCatalogs() : tab() === "favorites" ? favoriteAgents().some((agent) => !props.catalog[agent]) : !props.catalog[tab() as Agent]);
+  /** The agent whose tab is open; none on favorites. */
+  const agentTab = () => {
+    const at = tab();
+    return at === "favorites" ? undefined : at;
+  };
+  /** Whether a catalog the list shows has not come in yet. */
+  const waiting = () => {
+    if (!props.loadModels) return false;
+    if (searching()) return searchingCatalogs();
+    const agent = agentTab();
+    return agent ? !props.catalog[agent] : favoriteAgents().some((each) => !props.catalog[each]);
+  };
   effect(() => {
     if (searching()) untracked(() => props.loadModels?.(agentIds.filter((agent) => !locked(agent)), true));
   });
@@ -241,9 +252,9 @@ export function ModelBrowser(props: {
       return found ? [{ ...item(found.agent, found.model), id: favoritePrefix + key }] : [];
     });
   const issue = () => {
-    const at = tab();
-    const text = !searching() && at !== "favorites" ? props.agentIssues?.issues[at] : undefined;
-    return text && at !== "favorites" ? { agent: at, text } : undefined;
+    const agent = agentTab();
+    const text = !searching() && agent ? props.agentIssues?.issues[agent] : undefined;
+    return agent && text ? { agent, text } : undefined;
   };
   const items = computed(() => {
     const at = tab();
@@ -261,8 +272,14 @@ export function ModelBrowser(props: {
   // A row names its agent where the list mixes them: favorites and a search.
   const mixed = () => searching() || tab() === "favorites";
   const placeholder = () => {
-    const at = tab();
-    return at === "favorites" ? "Search models" : `Search ${agents[at].label} models`;
+    const agent = agentTab();
+    return agent ? `Search ${agents[agent].label} models` : "Search models";
+  };
+  /** What an empty list says. */
+  const emptyNote = () => {
+    if (waiting()) return "Loading models…";
+    if (searching()) return "No models match";
+    return agentTab() ? "No models listed" : "No favorites yet";
   };
   const pick = (next: Tab) => {
     tab.set(next);
@@ -305,8 +322,12 @@ export function ModelBrowser(props: {
             <If when={props.lockedAgent}>
               <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{lockedReason}</Text>
             </If>
-            <If when={!searching() && tab() !== "favorites" && !issue() ? sessionMedia(props.catalog[tab() as Agent]) : undefined}>
-              {(media) => <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">{`Harness input · ${media()}`}</Text>}
+            <If when={searching() || issue() ? undefined : agentTab()}>
+              {(agent) => (
+                <If when={sessionMedia(props.catalog[agent()])}>
+                  {(media) => <Text class="border-t-(length:--hairline) border-border px-3 py-2 text-xs text-muted-foreground">Harness input · {media()}</Text>}
+                </If>
+              )}
             </If>
             <If when={tab() === props.agent && !searching() && !issue()}>
               {() => props.modelControls}
@@ -314,11 +335,8 @@ export function ModelBrowser(props: {
           </>
         }
         empty={
-          <If when={!!issue()} else={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{waiting() ? "Loading models…" : searching() ? "No models match" : tab() === "favorites" ? "No favorites yet" : "No models listed"}</Text>}>
-            {() => {
-              const shown = issue();
-              return shown ? <AgentIssue agent={shown.agent} text={shown.text} onCheckAgain={() => props.agentIssues?.onCheckAgain(shown.agent)} /> : null;
-            }}
+          <If when={issue()} else={<Text class="px-3 py-6 text-center text-sm text-muted-foreground">{emptyNote()}</Text>}>
+            {(shown) => <AgentIssue agent={shown().agent} text={shown().text} onCheckAgain={() => props.agentIssues?.onCheckAgain(shown().agent)} />}
           </If>
         }
         renderItem={(entry) => {

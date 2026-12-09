@@ -221,7 +221,7 @@ export function Composer(props: {
     }
     if (!files().length && recallable() && !listing) {
       if (field.atStart()) unbind.push(field.bindKey("up", () => history.recall(-1)));
-      if (field.atEnd() && history.walking() !== null) unbind.push(field.bindKey("down", () => history.recall(1)));
+      if (field.atEnd() && history.walking() !== undefined) unbind.push(field.bindKey("down", () => history.recall(1)));
     }
     return () => unbind.forEach((off) => off());
   });

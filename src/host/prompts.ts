@@ -203,10 +203,10 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
         await sessions.stop(id);
         if (sessions.busy(id)) throw new Error("The agent is still at work");
         if (row) await startQueued(id, row);
-        else {
+        else if (steer !== undefined) {
           held.delete(id);
           sessions.markSteerSent(id, message);
-          sessions.begin(id, steer!, [], message);
+          sessions.begin(id, steer, [], message);
         }
       });
     },

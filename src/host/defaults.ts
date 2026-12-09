@@ -24,9 +24,11 @@ const savedDefaults = z.object({ model: z.string().optional(), permissionMode: z
 const choiceSchema = z.object({
   agent: storedAgent.optional(),
   effort: effortSchema.optional(),
-  agents: z.record(z.string(), savedDefaults).transform((values) =>
-    Object.fromEntries(Object.entries(values).filter(([id]) => isAgent(id))) as Partial<Record<Agent, z.infer<typeof savedDefaults>>>,
-  ).optional(),
+  agents: z.record(z.string(), savedDefaults).transform((values) => {
+    const kept: Partial<Record<Agent, z.infer<typeof savedDefaults>>> = {};
+    for (const [id, saved] of Object.entries(values)) if (isAgent(id)) kept[id] = saved;
+    return kept;
+  }).optional(),
 });
 type Choice = z.infer<typeof choiceSchema>;
 

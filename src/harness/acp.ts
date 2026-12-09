@@ -13,6 +13,8 @@ import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+/** A tool call as a v2 permission's subject carries it, untyped: one with its id. */
+const isTool = (value: unknown): value is AcpTool => isRecord(value) && typeof value.toolCallId === "string";
 const lifecycleStateSchema = z.object({ sessionId: z.string().optional(), instructed: z.boolean().optional() });
 /** `quietMs` overrides `defaultQuietMs` (ACP v1's autonomous turns end on silence), for tests. */
 type Profile = AcpProfile & { options?: readonly HarnessOption[]; modelOption?: string; quietMs?: number; /** The endpoint Koi's tools are served on (`acp-mcp.ts`); the loopback HTTP server, a fake one in tests. */ listen?: Parameters<typeof acpHostTools>[1] };
@@ -319,7 +321,7 @@ export function createAcpHarness(profile: Profile) {
           ready = false;
           active?.fail(new Error("The ACP agent disconnected."));
         });
-        return current;
+        return { current, sessionId: setup.sessionId };
       } catch (error) {
         current.close();
         opened = undefined;
@@ -333,9 +335,8 @@ export function createAcpHarness(profile: Profile) {
       async promptTurn(options) {
         await settling;
         if (options.abortSignal?.aborted || closed) throw new Error("ACP turn stopped.");
-        const current = await (opened ??= open(options).catch((error) => { opened = undefined; throw error; }));
+        const { current, sessionId } = await (opened ??= open(options).catch((error) => { opened = undefined; throw error; }));
         hostTools.update(options.tools);
-        const sessionId = nativeId!;
         const setOption: AcpSession["setOption"] = async (id, value) => {
           const result = await current.setOption(sessionId, id, value);
           config = result.configOptions;
@@ -579,13 +580,12 @@ function turn(run: AdapterTurn, version: AcpVersion, profile: Profile, wakes = f
       const deny = request.options.find(({ kind }) => kind === "reject_once");
       if (!allow && !deny) return Promise.resolve(cancelled);
       const subject = "subject" in request ? request.subject : undefined;
-      const known = "toolCall" in request ? request.toolCall : subject?.type === "tool_call" && isRecord(subject.toolCall) ? subject.toolCall : undefined;
+      const tool = "toolCall" in request ? request.toolCall : subject?.type === "tool_call" && isTool(subject.toolCall) ? subject.toolCall : undefined;
       // The host's own tools run behind the host's approval path (a tool that needs it asks there), so the agent's own prompt for them is answered here.
       // TODO(t3-parity): T3's MCP calls need no client-side approval either, but it never sees an agent ask; Koi auto-allows an ACP agent's permission request for a tool it serves, by the tool's title (`koi_<name>` or `<name>`), because ACP does not say which MCP server a call is for — reconsider when it does.
-      if (allow && known && isRecord(known) && typeof known.toolCallId === "string" && (owns(typeof known.title === "string" ? known.title : undefined) || hosted.has(known.toolCallId))) {
+      if (allow && tool && (owns(tool.title) || hosted.has(tool.toolCallId))) {
         return Promise.resolve({ outcome: { outcome: "selected", optionId: allow.optionId } });
       }
-      const tool = "toolCall" in request ? request.toolCall : subject?.type === "tool_call" && isRecord(subject.toolCall) && typeof subject.toolCall.toolCallId === "string" ? subject.toolCall as AcpTool : undefined;
       const id = crypto.randomUUID();
       const item = tool ?? { toolCallId: id, title: "title" in request ? request.title : "Permission request", kind: "other" };
       call(item, true);
