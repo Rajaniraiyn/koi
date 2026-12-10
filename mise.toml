@@ -41,7 +41,8 @@ usage = '''
 arg "<command>"
 arg "[nsh]..." var=#true double_dash="automatic"
 '''
-run = "nsh {{ usage.command }}{% for arg in usage.nsh | default(value=[]) %} {{ arg | quote }}{% endfor %}"
+# Windows runs this line in cmd, which keeps sh's single quotes: quote there as cmd and Rust's argv parser read it
+run = '''nsh {{ usage.command }}{% for arg in usage.nsh | default(value=[]) %} {% if os() == "windows" %}"{{ arg | replace(from='"', to='\"') }}"{% else %}{{ arg | quote }}{% endif %}{% endfor %}'''
 
 [tasks."nsh:host"]
 extends = "nsh"
