@@ -1,18 +1,22 @@
 import { expect, open, test } from "nsh/test";
-import { bareLinkPattern, cardsOf, sessionLink, targetFrom } from "../lib/session-link";
+import { TextView } from "nsh/base";
+import { bareLinkPattern, cardName, sessionLink, targetFrom, sessionExtensions, withCards } from "../lib/session-link";
 
 const desktop = { platform: "linux", width: 1200, height: 800 } as const;
 const phone = { platform: "ios", width: 390, height: 800, touch: true } as const;
 const preview = "./session-link.preview.tsx";
 const link = sessionLink({ host: "this", session: "abc", workspace: "/w" });
 
-test("only a link alone on its line outside code becomes a card, and a half-typed one waits", () => {
-  const card = cardsOf(`before\n${link}\nafter`);
-  expect(card).toContain("```koi-session");
-  expect(cardsOf(`text ${link} more`)).toBe(`text ${link} more`);
-  expect(cardsOf(`\`\`\`\n${link}\n\`\`\``)).toBe(`\`\`\`\n${link}\n\`\`\``);
-  expect(cardsOf("koi://session?host=this&id=", false)).toBe("koi://session?host=this&id=");
-  expect(cardsOf(`${link}`, true)).toBe(link);
+const cardsIn = (markdown: string, streaming = false) =>
+  withCards(TextView.parse(markdown, { streaming }, sessionExtensions), streaming).blocks.map((block) => block.type);
+
+test("only a link alone in its paragraph outside code becomes a card, and a half-typed one waits", () => {
+  expect(cardsIn(`before\n\n${link}\n\nafter`)).toEqual(["paragraph", "custom", "paragraph"]);
+  expect(cardsIn(`text ${link} more`)).toEqual(["paragraph"]);
+  expect(cardsIn(`\`\`\`\n${link}\n\`\`\``)).toEqual(["codeBlock"]);
+  expect(cardsIn("koi://session?host=this&id=")).toEqual(["paragraph"]);
+  expect(cardsIn(link, true)).toEqual(["paragraph"]);
+  expect(withCards(TextView.parse(link, null, sessionExtensions)).blocks[0]).toMatchObject({ name: cardName, attributes: { url: link } });
   expect(new RegExp(bareLinkPattern).exec(`see ${link}.`)?.[0]).toBe(link);
 });
 

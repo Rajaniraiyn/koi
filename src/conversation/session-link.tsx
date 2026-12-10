@@ -1,7 +1,7 @@
 // A `koi://session` link in a reply, drawn as what it names (the session's title and state), in two forms, both of which
 // open the session in the app through `onLink` (`app/links.ts`, never the OS):
 // - Chip: in running text, the harness mark, the title (one line, at most `max-w-64`) and the status mark.
-// - Card: a link alone on its line (`cardsOf`): title and status, harness, model and place, the last line of what it
+// - Card: a link alone on its line (`withCards`): title and status, harness, model and place, the last line of what it
 //   says (two lines), and an Open action. Its height is fixed, so a session that is still being found, gone or on a machine
 //   that is away takes the same room as one that is known and the transcript never moves.
 // The session's state is read as every agent surface reads it: a delegated run of this conversation by its run node

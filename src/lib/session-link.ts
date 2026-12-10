@@ -1,5 +1,6 @@
 // The `koi://session` link: names a session by its machine's id, its own id and the workspace it was in. The app opens it
 // (`app/intent.ts`); an agent that delegates pastes it so the user can open a child (`host/delegate/tools.ts`).
+import type { TextViewBlock, TextViewDocument, TextViewInline } from "nsh/base";
 import { z } from "zod";
 import { thisHost } from "../host/storage";
 
@@ -36,24 +37,32 @@ export function targetFrom(target: SessionTarget, viewing?: { id: string; connec
   return target.host === thisHost && viewing?.connection ? { ...target, host: viewing.id } : target;
 }
 
-/** The fence language that carries a link alone on its line to its card. */
-export const cardLanguage = "koi-session";
+/** The custom block a link alone in its paragraph becomes, and the view draws as a card. */
+export const cardName = "koiCard";
+
+/** The URL of a link written as itself (`https://…`, `<https://…>`), none for one with words of its own (`[words](https://…)`). */
+function bareUrl(link: Extract<TextViewInline, { type: "link" }>) {
+  const [text] = link.content;
+  return link.content.length === 1 && text?.type === "text" && text.text === link.url ? link.url : undefined;
+}
 
 /**
- * `markdown` with each link that is alone on its line (outside code) made a block the view draws as a card. While the
- * text still streams, its unfinished last line is left alone: a link half-typed is not a session yet.
+ * `document` with each paragraph that holds only a session link made a card block. While the text still streams, its
+ * last block is left alone: a link half-typed is not a session yet.
  */
-export function cardsOf(markdown: string, streaming = false) {
-  if (!markdown.includes("koi://session")) return markdown;
-  const lines = markdown.split("\n");
-  let fence: string | undefined;
-  return lines
-    .map((line, index) => {
-      const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-      if (mark) fence = fence ? (mark.startsWith(fence[0]) && mark.length >= fence.length ? undefined : fence) : mark;
-      if (fence || mark || (streaming && index === lines.length - 1)) return line;
-      const url = /^\s*(?:<)?(koi:\/\/session\?\S+?)(?:>)?\s*$/.exec(line)?.[1];
-      return url && targetOfLink(url) ? `\`\`\`${cardLanguage}\n${url}\n\`\`\`` : line;
-    })
-    .join("\n");
+export function withCards(document: TextViewDocument, streaming = false): TextViewDocument {
+  const last = document.blocks.length - 1;
+  return {
+    ...document,
+    blocks: document.blocks.map((block, index): TextViewBlock => {
+      if (block.type !== "paragraph" || block.content.length !== 1 || (streaming && index === last)) return block;
+      const [only] = block.content;
+      const url = only?.type === "link" ? bareUrl(only) : only?.type === "custom" ? only.text?.trim() : undefined;
+      return url && targetOfLink(url) ? { type: "custom", name: cardName, attributes: { url } } : block;
+    }),
+  };
 }
+
+/** The Markdown extension that makes a session link in text a chip (`renderCustom`: `chipName`). */
+export const chipName = "koiChip";
+export const sessionExtensions = [{ name: chipName, pattern: bareLinkPattern }];

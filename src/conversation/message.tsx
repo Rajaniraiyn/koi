@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { ImageViewer, MessageAttachments, type Opened } from "../composer/attachments";
@@ -12,7 +12,7 @@ import { proseText } from "../theme/preferences";
 import { untaken, type Words as SegmentWords } from "./segments";
 import { textOf } from "./turns";
 import { replyImage } from "./reply-image";
-import { bareLinkPattern, cardLanguage, cardsOf } from "../lib/session-link";
+import { cardName, chipName, sessionExtensions, withCards } from "../lib/session-link";
 import { SessionCard, SessionChip } from "./session-link";
 
 /** The user's words in a bubble; `note` shows under it while the agent has not taken it in, with its `action` after it. */
@@ -106,8 +106,6 @@ const prose = () => ({
   footnotes: "mt-2 border-t-(length:--hairline) border-line pt-3 text-xs text-muted-foreground",
 });
 
-const koiLinks = [{ name: "koiChip", pattern: bareLinkPattern }, { name: "koiCard", language: cardLanguage }];
-
 /**
  * A reply's words. A `koi://session` link alone on its line is a card, one in the text a chip; a Markdown link to one
  * stays a link, opened the same way (`onLink`). While they stream, a caret marks where the next words land; an image in
@@ -115,20 +113,21 @@ const koiLinks = [{ name: "koiChip", pattern: bareLinkPattern }, { name: "koiCar
  */
 export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) {
   const opened = signal<Opened>();
+  const document = computed(() =>
+    withCards(TextView.parse(props.words.text, { streaming: props.words.streaming }, sessionExtensions), props.words.streaming),
+  );
   return (
     <>
       <TextView
         selectable
         onLinkPress={({ url }) => props.onLink?.(url)}
         onImagePress={({ image }) => opened.set({ url: image.src, name: image.alt || "Image" })}
-        markdown={cardsOf(props.words.text, props.words.streaming)}
-        options={{ streaming: props.words.streaming }}
+        document={document()}
         streamingCaret={props.words.streaming ? <View class="ml-0.5 h-4 w-1.5 rounded-xs bg-muted-foreground" /> : undefined}
-        extensions={koiLinks}
         renderCustom={(node) => {
           const text = node.text ?? "";
-          if (node.name === "koiChip") return <SessionChip url={text} onLink={props.onLink} />;
-          if (node.name === "koiCard") return <SessionCard url={text.trim()} onLink={props.onLink} />;
+          if (node.name === chipName) return <SessionChip url={text} onLink={props.onLink} />;
+          if (node.name === cardName) return <SessionCard url={node.attributes?.url ?? ""} onLink={props.onLink} />;
           return <Text>{text}</Text>;
         }}
         classes={prose()}
