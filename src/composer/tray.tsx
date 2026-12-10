@@ -38,7 +38,7 @@ import { type Accessor, cleanup, computed, context, createMotion, effect, keymap
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "../ui/button";
 import { type MaterialKind, Surface } from "../ui/material";
-import { deck as stacking, durations, glides, structural, structuralMove } from "../ui/motion";
+import { deck as stacking, glides, structural, structuralMove } from "../ui/motion";
 import { iconSize } from "../ui/scale";
 import { room } from "../ui/space";
 import { Spinner } from "../ui/spinner";
@@ -282,20 +282,25 @@ export function TrayCard(props: { label: string; live?: boolean; urgent?: boolea
   const shown = () => Math.min(card.depth(), stacking.shown);
   const lift = () => -shown() * stacking.peek;
   const size = () => 1 - shown() * stacking.shrink;
-  // Clear until it is laid out, then up from its own height below, where the composer hides it.
+  // Clear until it is laid out, then up from its own height below, where the composer hides it. A spring starts from
+  // where each channel is (its first keyframe belongs to `enter` alone), so the card is put there first, in the same
+  // turn it shows (nsh #5428).
   const motion = createMotion({ initial: { opacity: 0 } });
+  const glide = (y: number, scale: number) => void motion.play({ keyframes: { opacity: [1], translateY: [y], scale: [scale] }, spring: structural });
   let entered = false;
   const enter = (height: number) => {
     if (entered) return;
     entered = true;
-    void motion.play({ keyframes: { opacity: [1, 1], translateY: [height, lift()], scale: [size(), size()] }, duration: durations.morph, easing: "easeOut" });
+    motion.translateY.set(height);
+    motion.scale.set(size());
+    glide(lift(), size());
   };
   // Fanning and stacking move it on the spring from where it is; at once where the stack's change lands at once.
   effect(() => {
     const y = lift();
     const scale = size();
     if (!entered) return;
-    if (tray.gliding) void motion.play({ keyframes: { opacity: [1], translateY: [y], scale: [scale] }, spring: structural });
+    if (tray.gliding) glide(y, scale);
     else {
       motion.opacity.set(1);
       motion.translateY.set(y);
