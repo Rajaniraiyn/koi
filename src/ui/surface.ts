@@ -31,7 +31,7 @@ import { popupMotion, type PopupSide } from "./motion";
 import { windowClass } from "./space";
 
 /** What the surface holds: an item's `actions`, a `choice` of a value, `details` behind a trigger, a short `form`. */
-export type OverlayKind = "actions" | "choice" | "details" | "form";
+type OverlayKind = "actions" | "choice" | "details" | "form";
 /** `popup`: anchored at its trigger or the pointer (a menu, a popover), or a centered dialog for a form; `sheet`: the
  * app's bottom sheet, as tall as its content; `full-sheet`: the bottom sheet at the window's whole height. */
 export type OverlayForm = "popup" | "sheet" | "full-sheet";

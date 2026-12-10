@@ -1,4 +1,4 @@
-import { type Accessor, computed, resource, Scroll, signal, Text, View } from "nsh";
+import { type Accessor, batch, computed, resource, Scroll, signal, Text, View } from "nsh";
 import { DatePicker } from "nsh/base";
 import { Bar, Dot, Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
 import { machineList } from "../app/machines";
@@ -167,7 +167,7 @@ export function Usage(props: { machines?: () => MachineEntry[] }) {
       <Section>
         <If when={several()}>
           <MenuRow label="Machine" accessibilityLabel="Usage machine" options={[{ id: "", label: "All machines" }, ...available().map(({ id, name }) => ({ id, label: name }))]}
-            value={host()?.id ?? ""} onChange={(id) => { machine.set(id); harness.set(""); model.set(""); }} />
+            value={host()?.id ?? ""} onChange={(id) => batch(() => { machine.set(id); harness.set(""); model.set(""); })} />
         </If>
         <Row label="Dates" detail={rangeError() ? "Choose up to 366 days." : "UTC"}>
           <DatePicker
@@ -179,8 +179,10 @@ export function Usage(props: { machines?: () => MachineEntry[] }) {
               const from = Date.parse(value[0]) / dayMs;
               const to = Date.parse(value[1]) / dayMs + 1;
               const valid = Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to > from && to - from <= 366;
-              rangeError.set(!valid);
-              if (valid) range.set([from, to]);
+              batch(() => {
+                rangeError.set(!valid);
+                if (valid) range.set([from, to]);
+              });
             }}
             popupClass="rounded-(--radius-pane) border-(length:--hairline) border-border bg-popover p-3 text-popover-foreground shadow-md"
             contentClass="gap-2"
@@ -190,7 +192,7 @@ export function Usage(props: { machines?: () => MachineEntry[] }) {
             trigger={<MenuTrigger label={`${shortDay(range()[0])} – ${shortDay(range()[1] - 1)}`} accessibilityLabel="Usage dates" chevron />}
           />
         </Row>
-        <MenuRow label="Harness" accessibilityLabel="Usage harness" options={harnesses()} value={harness()} onChange={(value) => { harness.set(value); model.set(""); }} />
+        <MenuRow label="Harness" accessibilityLabel="Usage harness" options={harnesses()} value={harness()} onChange={(value) => batch(() => { harness.set(value); model.set(""); })} />
         <MenuRow label="Model" accessibilityLabel="Usage model" options={models()} value={model()} onChange={model.set} searchLabel="Find a model" />
         <MenuRow label="Chart metric" options={metrics} value={metric()} onChange={metric.set} />
       </Section>

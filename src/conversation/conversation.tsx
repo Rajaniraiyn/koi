@@ -2,6 +2,7 @@
 // unchanged parts and publishes at most every 50 ms (`src/host/chat-state.ts`); derived values use `computed` with
 // equality and lists are keyed, so a streamed word reaches only its own text view.
 import { messageOf } from "../lib/errors";
+import { sameItems } from "../lib/same";
 import { selectRun } from "../composer/selection";
 import { cleanup, computed, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
@@ -66,8 +67,6 @@ const top = 24;
 const bottom = 16;
 const between = 32;
 
-const sameStrings = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((text, index) => text === b[index]);
-const sameMessages = (a: readonly AgentMessage[], b: readonly AgentMessage[]) => a.length === b.length && a.every((message, index) => message === b[index]);
 
 type HistoryScope = { host: Host; id: string; before: number };
 
@@ -137,7 +136,7 @@ export function Conversation(props: { host: Host; id: string }) {
   streaming(busy);
   const started = computed(() => messages().length > 0);
   const turns = computed<Turn[]>((before) => turnsOf(window.messages(), before), { equals: sameTurns });
-  const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameStrings });
+  const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameItems });
   // The prompt index covers what lies before the chat's own messages.
   const promptBefore = () => {
     const live = recentBefore();
@@ -174,11 +173,11 @@ export function Conversation(props: { host: Host; id: string }) {
     return promise;
   }
   // The prompts to recall: the index's older ones, then those of the messages held and the chat's (the window's may be fewer).
-  const users = computed(() => [...window.held(), ...messages()].filter((message) => message.role === "user"), { equals: sameMessages });
+  const users = computed(() => [...window.held(), ...messages()].filter((message) => message.role === "user"), { equals: sameItems });
   const history = computed<RecallPrompt[]>(() => {
     const ids = new Set(users().map(({ id }) => id));
     return [...(indexed()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users().map(textOf)];
-  }, { equals: (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]) });
+  }, { equals: sameItems });
   // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
   const lastKey = computed(() => turns().at(-1)?.key);
   // The rail's turns, one per head message: a streamed word changes none, and a turn's words (a wake turn's, what woke
@@ -191,7 +190,7 @@ export function Conversation(props: { host: Host; id: string }) {
     railTurnOf.set(head, made);
     return made;
   };
-  const railTurns = computed(() => turns().map(railTurn), { equals: (a, b) => a.length === b.length && a.every((tick, index) => tick === b[index]) });
+  const railTurns = computed(() => turns().map(railTurn), { equals: sameItems });
 
   const agent = (): Agent => info()?.agent ?? defaultAgent;
   const catalog = modelCatalog(() => props.host, agent);

@@ -7,7 +7,7 @@ import { isAgent } from "../host/agents";
 // - Settings: a window of its own where the OS opens windows (the desktops), else pages pushed on `pages`, the app's
 //   one stack, whose first page is the shell in either form, so turning the window keeps them.
 // Persisted under the Storage keys "collapsed" and "shown".
-import { batch, effect, lifecycle, signal, untracked } from "nsh";
+import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import { z } from "zod";
 import { type Agent, busy, type Host, type SessionInfo } from "../host";
@@ -73,11 +73,14 @@ export const opening = signal<{ host: Host; id: string }>();
 /** Whether the session is shown, or being opened from the draft shown. */
 export const inView = (host: Host, id: string) => isOpen(host, id) || (opening()?.host === host && opening()?.id === id);
 /** The session shown with its info, once its machine lists it. */
-export function shownSession(): { host: Host; session: SessionInfo } | undefined {
-  const at = shown();
-  const session = at?.host.sessions().find((each) => each.id === at.id);
-  return at && session ? { host: at.host, session } : undefined;
-}
+export const shownSession = computed(
+  (): { host: Host; session: SessionInfo } | undefined => {
+    const at = shown();
+    const session = at?.host.sessions().find((each) => each.id === at.id);
+    return at && session ? { host: at.host, session } : undefined;
+  },
+  { equals: (a, b) => a?.host === b?.host && a?.session === b?.session },
+);
 
 /** A session or workspace keyed by its machine's id (stable across renames and same-named machines). */
 export const placeKey = (host: Host, id: string) => `${host.id}\n${id}`;
@@ -85,19 +88,25 @@ export const placeKey = (host: Host, id: string) => `${host.id}\n${id}`;
 /** Sessions that finished while you looked elsewhere: a dot in the sidebar until opened. */
 const unread = signal<string[]>([]);
 export const isUnread = (host: Host, id: string) => unread().includes(placeKey(host, id));
-const markRead = (host: Host, id: string) => unread.update((all) => all.filter((key) => key !== placeKey(host, id)));
+const markRead = (host: Host, id: string) => {
+  const key = placeKey(host, id);
+  unread.update((all) => (all.includes(key) ? all.filter((other) => other !== key) : all));
+};
 
 /** Marks `host`'s sessions unread when a turn ends out of sight, while the calling component lives. */
 export function watchUnread(host: Host) {
   let before = new Map<string, SessionInfo>();
   effect(() => {
     const now = new Map(host.sessions().map((session) => [session.id, session]));
-    for (const [id, session] of now) {
-      const was = before.get(id);
-      const ended = was && busy(was.status) && (session.status === "ready" || session.status === "error");
-      const seen = isOpen(host, id) && lifecycle() !== "background";
-      if (ended && !seen && !isUnread(host, id)) unread.update((all) => [...all, placeKey(host, id)]);
-    }
+    // Only the listing's changes count; what is seen is read as one ends.
+    untracked(() => {
+      for (const [id, session] of now) {
+        const was = before.get(id);
+        const ended = was && busy(was.status) && (session.status === "ready" || session.status === "error");
+        const seen = isOpen(host, id) && lifecycle() !== "background";
+        if (ended && !seen && !isUnread(host, id)) unread.update((all) => [...all, placeKey(host, id)]);
+      }
+    });
     before = now;
   });
   // Coming back to the window reads the session it shows.
@@ -108,12 +117,14 @@ export function watchUnread(host: Host) {
 }
 
 export function openSession(host: Host, id: string) {
-  closeSettings();
-  // The session shown already stays as it is (its scroll, its composer's focus).
-  if (!isOpen(host, id)) shown.set({ host, id });
-  opening.set(undefined);
-  markRead(host, id);
-  closeDrawer();
+  batch(() => {
+    closeSettings();
+    // The session shown already stays as it is (its scroll, its composer's focus).
+    if (!untracked(() => isOpen(host, id))) shown.set({ host, id });
+    opening.set(undefined);
+    markRead(host, id);
+    closeDrawer();
+  });
 }
 
 export function closeSession(host: Host, id: string) {

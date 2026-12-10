@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { computed, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { IconButton } from "../ui/button";
@@ -12,15 +12,25 @@ import { labelOf } from "../lib/keys";
 import { focusRing, hover, press } from "../ui/states";
 import { Shortcut } from "../ui/shortcut";
 import { ownWidths } from "../ui/space";
+import { sameEntries, sameItems } from "../lib/same";
 import * as icon from "../ui/icon";
 
 export type Offer = Pick<PanelKind<Panel>, "kind" | "name" | "icon" | "tile" | "suggest">;
+type Suggestions = NonNullable<ReturnType<NonNullable<Offer["suggest"]>>>;
+
+const sameRows = (a: Suggestions["rows"], b: Suggestions["rows"]) =>
+  a.length === b.length &&
+  a.every((row, index) => row.id === b[index].id && row.icon === b[index].icon && row.title === b[index].title && row.detail === b[index].detail && sameEntries(row.panel, b[index].panel));
+const sameSections = (a: Suggestions[], b: Suggestions[]) =>
+  a.length === b.length && a.every((section, index) => section.title === b[index].title && sameRows(section.rows, b[index].rows));
 
 export function Launcher(props: Where & { offers: readonly Offer[]; onOpen: (panel: Panel) => void }) {
   const width = signal(0);
   const columns = () => (width() < ownWidths.launcherTwo ? 1 : width() < ownWidths.launcherThree ? 2 : 3);
-  const tiles = () => props.offers.flatMap((offer) => (offer.tile && (offer.tile.offered?.(props) ?? true) ? [{ ...offer, tile: offer.tile }] : []));
-  const sections = () => props.offers.flatMap((offer) => offer.suggest?.(props) ?? []).filter((section) => section.rows.length);
+  // Both read the session's messages, which change with every streamed chunk: what the launcher shows wakes only when
+  // a tile or a row did.
+  const tiles = computed(() => props.offers.filter((offer): offer is Offer & Required<Pick<Offer, "tile">> => !!offer.tile && (offer.tile.offered?.(props) ?? true)), { equals: sameItems });
+  const sections = computed(() => props.offers.flatMap((offer) => offer.suggest?.(props) ?? []).filter((section) => section.rows.length), { equals: sameSections });
 
   const asking = signal<{ icon: string; tile: Tile<Panel> }>();
   const typed = signal("");

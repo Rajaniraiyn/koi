@@ -83,6 +83,16 @@ export const slotSchema = z
     return settled({ layout: { center: withoutIds(layout.center), right: bare("right"), bottom: bare("bottom") }, panels: known });
   });
 
+/** Each panel as its kind keeps it, by the panel: an edit keeps the panels it did not change, so each is read once. */
+const keptPanels = new WeakMap<Panel, Panel>();
+function keptPanel(panel: Panel) {
+  const known = keptPanels.get(panel);
+  if (known) return known;
+  const made = panelSchema.parse(panel);
+  keptPanels.set(panel, made);
+  return made;
+}
+
 /** What is written of `slot`: the panels as their kinds keep them; none for a slot with nothing to keep. */
 export const kept = (slot: Slot): Slot | undefined =>
-  isEmpty(slot) ? undefined : { layout: slot.layout, panels: Object.fromEntries(Object.entries(slot.panels).map(([key, panel]) => [key, panelSchema.parse(panel)])) };
+  isEmpty(slot) ? undefined : { layout: slot.layout, panels: Object.fromEntries(Object.entries(slot.panels).map(([key, panel]) => [key, keptPanel(panel)])) };

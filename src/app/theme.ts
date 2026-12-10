@@ -1,12 +1,12 @@
 // Installs the theme the look chooses: built for the input in use and the window's room (src/ui/space.tsx), set again
 // as either changes. Imported by the app (`shell.tsx`); previews that need the theme import it too.
-import { effect, setColorScheme, setTheme, type Theme } from "nsh";
+import { computed, effect, setColorScheme, setTheme, type Theme } from "nsh";
 import base from "../../theme.json";
 import { pointer, type Pointer } from "../lib/input";
 import { cells, family, os } from "../lib/traits";
 import { fit, inkOn } from "../theme/color";
 import { accentOf, type Mode, paletteOf } from "../theme/palettes";
-import { type Corners, type Look, look } from "../theme/preferences";
+import { type Corners, type Look, look, lookFields } from "../theme/preferences";
 import { type SystemLook, systemAnswered, systemLook } from "../theme/system";
 import { asVars, compactTargets, familyTokens, osTokens, roomTokens, targetTokens } from "../theme/tokens";
 import { type Space, windowClass } from "../ui/space";
@@ -73,7 +73,12 @@ const sameVars = (one: Vars = {}, other: Vars = {}) => Object.keys(one).length =
 const varSets: (keyof Theme["cssVars"] & keyof typeof base.cssVars)[] = ["theme", "light", "dark"];
 const isOwn = (theme: Theme) => varSets.every((name) => sameVars(theme.cssVars[name], base.cssVars[name]));
 
-effect(() => setColorScheme(look().scheme));
+/** The look's fields the theme does not read: their changes leave it as it is. */
+const notThemed = new Set<keyof Look>(["scheme", "leading", "conversationBackground"]);
+const themed = computed(() => look(), { equals: (was, now) => lookFields.every((name) => notThemed.has(name) || was[name] === now[name]) });
+const scheme = computed(() => look().scheme);
+
+effect(() => setColorScheme(scheme()));
 // Once the entry module has mounted the app, which sets the built-in theme and drops one set before it; then again as
 // the look, the input or the system's look changes: a finger's targets after a touch, a pointer's after the mouse
 // moves, the OS's new accent at once.
@@ -81,7 +86,7 @@ effect(() => setColorScheme(look().scheme));
 void systemAnswered.then(() =>
   queueMicrotask(() =>
     effect(() => {
-      const theme = themeOf(look(), pointer(), windowClass(), systemLook());
+      const theme = themeOf(themed(), pointer(), windowClass(), systemLook());
       setTheme(isOwn(theme) ? null : theme);
     }),
   ),

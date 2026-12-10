@@ -11,7 +11,7 @@ export type MachineReport = { id: string; name: string } & ({ report: UsageOverv
 export type MachineShare = { id: string; name: string; total?: UsageTotals; reason?: string };
 
 /** A model's usage on one machine. */
-export type MachineModel = UsageModel & { machine: string };
+type MachineModel = UsageModel & { machine: string };
 
 export type MergedUsage = Omit<UsageOverview, "models"> & { models: MachineModel[]; machines: MachineShare[] };
 

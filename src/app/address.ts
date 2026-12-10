@@ -2,7 +2,7 @@
 // forward, reload and shared links work. Settings' pages are the app's stack's, which keeps the browser's history of
 // them itself: its address replaces the entry rather than adding one. An address the app already shows is not
 // followed again, so the stack's own history steps do not reset the page.
-import { effect, signal, UrlScheme, untracked } from "nsh";
+import { batch, effect, signal, UrlScheme, untracked } from "nsh";
 import { hostById } from "./machines";
 import { openSession, openSettings, settingsOpen, shown } from "./nav";
 import { notify } from "../ui/toast";
@@ -36,9 +36,11 @@ function follow(url: string) {
   if (`#${url.split("#")[1] ?? "/"}` === untracked(fragment)) return;
   const [, first, second] = (url.split("#")[1] ?? "").split("/").map(decodeURIComponent);
   if (first === "settings") return settingsOpen() || openSettings();
-  settingsOpen.set(false);
-  shown.set(undefined);
-  wanted.set(first && second ? { machine: first, id: second } : undefined);
+  batch(() => {
+    settingsOpen.set(false);
+    shown.set(undefined);
+    wanted.set(first && second ? { machine: first, id: second } : undefined);
+  });
 }
 
 if (inPage) {

@@ -38,7 +38,7 @@ const motion: PlotMotion = {
 };
 
 /** The kinds of token a mix tells apart, in the order every legend lists them: what went in, then what came out. */
-export type MixPart = "fresh" | "cacheRead" | "cacheWrite" | "output" | "reasoning" | "unsplit";
+type MixPart = "fresh" | "cacheRead" | "cacheWrite" | "output" | "reasoning" | "unsplit";
 
 /** Each kind's legend label, its word under a share in the donut's hole ("93% cached"), and its colors. */
 const parts: Record<MixPart, { label: string; short: string; fill: string; swatch: string }> = {
@@ -50,11 +50,11 @@ const parts: Record<MixPart, { label: string; short: string; fill: string; swatc
   unsplit: { label: "Other", short: "other", fill: "fill-muted-foreground/40", swatch: "bg-muted-foreground/40" },
 };
 
-export type MixSlice = { part: MixPart; tokens: number };
+type MixSlice = { part: MixPart; tokens: number };
 export type Mix = { total: number; slices: MixSlice[] };
 
 /** Token counts as harnesses report them (the AI SDK's): input counts the cache's reads and writes, output counts reasoning. */
-export type TokenCounts = {
+type TokenCounts = {
   totalTokens?: number;
   inputTokens?: number;
   noCacheTokens?: number;

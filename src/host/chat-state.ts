@@ -6,7 +6,7 @@
 // - What waits is published before anything that ends or starts a stretch of streaming, so a turn never ends short of its last words.
 // - A view that throws while it updates is logged (`isolated`), never breaking the turn it streams.
 import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport, readUIMessageStream } from "ai";
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import { provideStructuredClone } from "../lib/structured-clone";
 import { type AgentChunk, type AgentMessage, dataSchemas, holderOf, metadataSchema } from "./messages";
 
@@ -25,7 +25,7 @@ function same(a: object, b: object) {
 }
 
 /** `message` as a copy that shares every unchanged part with `before`, the copy it replaces (the SDK edits parts' fields in place). */
-export function keep(message: AgentMessage, before?: AgentMessage): AgentMessage {
+function keep(message: AgentMessage, before?: AgentMessage): AgentMessage {
   const prior = before?.id === message.id ? before.parts : [];
   return { ...message, parts: message.parts.map((part, index) => (prior[index] && same(prior[index], part) ? prior[index] : { ...part })) };
 }
@@ -62,6 +62,8 @@ function signalState(changed: () => void, throttle: number): ChatState<AgentMess
   const error = signal<Error>();
   const commit = (run: () => void) => (isolated(run), isolated(changed));
   const messages = publisher(() => commit(() => shown.set(current)), throttle);
+  // Not batched: views that tell a turn's end by seeing it busy and then not (a Changes panel reading again) must see each
+  // status, and a quick turn's statuses come within one task.
   const settle = (run: () => void) => (messages.flush(), commit(run));
   return {
     // Tracked when a view reads it; current when read anywhere.
@@ -111,9 +113,11 @@ export class Chat extends AbstractChat<AgentMessage> {
   }
 
   restore(messages: AgentMessage[], error?: Error) {
-    this.state.messages = messages;
-    this.state.error = error;
-    this.state.status = error ? "error" : "ready";
+    batch(() => {
+      this.state.messages = messages;
+      this.state.error = error;
+      this.state.status = error ? "error" : "ready";
+    });
   }
 
   /**

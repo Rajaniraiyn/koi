@@ -1,5 +1,6 @@
 import { type ChatTransport, generateId } from "ai";
 import { type Accessor, batch, signal, type Signal, untracked } from "nsh";
+import { sameItems } from "../lib/same";
 import type { Actions, Connection, Host, SessionInfo, TerminalEvent, UsageFilter } from "../host";
 import { Chat } from "../host/chat-state";
 import type { AgentChunk, AgentMessage } from "../host/messages";
@@ -81,7 +82,6 @@ type IncomingStream = { channel: Channel; session: string; stream: ReadableStrea
  */
 export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number; install?: string } = {}): Promise<Mirror> {
   const idleChat = options.idleChat ?? 60_000;
-  const sameItems = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((item, index) => item === b[index]);
   const workspaces = signal<string[]>([], { equals: sameItems });
   const sessions = signal<SessionInfo[]>([], { equals: sameItems });
   const archived = signal<SessionInfo[]>([], { equals: sameItems });
@@ -167,7 +167,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
   const heard = (event: Event) => {
     switch (event.event) {
       case "lists":
-        return void (workspaces.set(event.workspaces), setSessions(event.sessions));
+        return batch(() => (workspaces.set(event.workspaces), setSessions(event.sessions)));
       case "pairing":
         return pairing.set(event.pairing);
       case "turn":

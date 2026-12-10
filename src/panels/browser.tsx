@@ -2,7 +2,7 @@
 // where known, otherwise `localhost` is this device, which the bar says.
 import { Empty } from "../ui/empty";
 import { Input } from "nsh/base";
-import { effect, type InputRef, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
+import { batch, effect, type InputRef, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "../ui/glyph";
 import { isLocalPage, pageUrl, unreachable } from "../app/links";
 import { Button, IconButton } from "../ui/button";
@@ -79,17 +79,19 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   const secure = () => url().startsWith("https://");
   const loadPhase = waitPhase(loading);
 
-  function go(typed: string) {
-    const next = pageUrl(props.host, addressOf(typed));
-    typing.set(false);
-    if (!next) return void address.set(shownAddress(url()));
-    failure.set(undefined);
-    address.set(shownAddress(next));
-    pages.set(id, next);
-    // The same address again: load it again.
-    if (next === src()) view?.reload();
-    else src.set(next);
-  }
+  // Each of these writes several signals: in one batch the bar and the title update once.
+  const go = (typed: string) =>
+    batch(() => {
+      const next = pageUrl(props.host, addressOf(typed));
+      typing.set(false);
+      if (!next) return void address.set(shownAddress(url()));
+      failure.set(undefined);
+      address.set(shownAddress(next));
+      pages.set(id, next);
+      // The same address again: load it again.
+      if (next === src()) view?.reload();
+      else src.set(next);
+    });
 
   // Opened again with another address (a link to this panel's page): show it.
   let asked = props.panel.url;
@@ -97,12 +99,13 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
     if (props.panel.url !== asked) go((asked = props.panel.url));
   });
 
-  const navigated = (event: WebViewNavigation) => {
-    nav.set(event);
-    if (event.url) pages.set(id, event.url);
-    if (!typing()) address.set(shownAddress(event.url || src()));
-    props.retitle(event.title.trim() || undefined);
-  };
+  const navigated = (event: WebViewNavigation) =>
+    batch(() => {
+      nav.set(event);
+      if (event.url) pages.set(id, event.url);
+      if (!typing()) address.set(shownAddress(event.url || src()));
+      props.retitle(event.title.trim() || undefined);
+    });
 
   const openOutside = () => void openUrl(url()).catch(() => {});
   // The page is served on the session's machine, which this device cannot reach.
@@ -193,7 +196,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
           <WebView
             ref={(ref) => (view = ref)}
             src={src()}
-            onLoadStart={(event) => (failure.set(undefined), navigated(event))}
+            onLoadStart={(event) => batch(() => (failure.set(undefined), navigated(event)))}
             onLoad={navigated}
             onNavigationStateChange={navigated}
             onError={(error) => failure.set(error)}

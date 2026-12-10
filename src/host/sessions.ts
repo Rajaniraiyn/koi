@@ -1,6 +1,6 @@
 // The session registry: each session an AI SDK chat over its agent's harness, and the list clients read.
 import { generateId, type ChatStatus } from "ai";
-import { signal } from "nsh";
+import { batch, signal, untracked } from "nsh";
 import type { System } from "./system";
 import { type Agent, agents, isAgent, type RegisteredHarnesses } from "./agents";
 import { compatibleEffort, effortSchema, isModelNativeOption, optionSchema, withNativeValue, type Effort, type HarnessOptions, type NativeOption, type OptionValue } from "../harness/settings";
@@ -87,6 +87,8 @@ type Entry = {
 };
 
 const checkpointDelay = 350;
+/** While a reply streams, each save serializes it whole again: it is saved this often, and once more as the turn ends. */
+const streamingCheckpointDelay = 5000;
 const recentMessages = 48;
 
 /**
@@ -172,8 +174,9 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     await harnesses[agent].harness.archive?.(sandbox, resume.data, archived).catch((error) => console.error("Could not archive the agent's own record:", error));
   }
 
+  // A view reading its chat follows the chat, not every session's row: the row is looked up untracked.
   function open(id: string): Entry {
-    const session = info(id);
+    const session = untracked(() => info(id));
     if (!session) throw new Error(`No session ${id}`);
     if (session.archived !== undefined) throw new Error("That session is archived: unarchive it first");
     return chats.get(id) ?? start(id, session.workspace, session.agent);
@@ -186,8 +189,11 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       const shown = messages.map(settleInterrupted);
       entry.start = start;
       entry.saved = shown;
-      entry.chat.restore(shown, error ? new Error(error) : undefined);
-      entry.before.set(before);
+      // The page and where the store's earlier messages start reach the views as one change.
+      batch(() => {
+        entry.chat.restore(shown, error ? new Error(error) : undefined);
+        entry.before.set(before);
+      });
       entry.hydrated = true;
       restored.delete(id);
     }).finally(() => { entry.loading = undefined; });
@@ -275,7 +281,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   function checkpoint(id: string) {
     const entry = chats.get(id);
     if (!storage || !entry?.hydrated || removing.has(id) || entry.timer !== undefined) return;
-    entry.timer = setTimeout(() => void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save session:", error)), checkpointDelay);
+    const delay = busy(entry.chat.status) ? streamingCheckpointDelay : checkpointDelay;
+    entry.timer = setTimeout(() => void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save session:", error)), delay);
   }
 
   function runtimeFor(id: string, workspace: string, agent: Agent) {
@@ -391,19 +398,20 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     const chat: Chat = new Chat(id, transport, () => {
       const session = info(id);
       if (!session || !entry.hydrated || removing.has(id)) return;
-      if (session.hasMessages === false && chat.messages.length) set(id, { hasMessages: true });
-      if (chat.status !== session.status) {
-        const finished = busy(session.status) && !busy(chat.status);
-        set(id, { status: chat.status, updated: Date.now(), ...(finished && finishedContext(harnesses[session.agent].harness, chat.messages.at(-1))) });
-        if (finished) {
-          transport.releaseTurn();
-          ends.forEach((listener) => listener(id, chat.status));
-          if (unprompted.delete(id)) events.tell({ type: "turn", session: id });
-          void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save the finished turn:", error));
-        }
-      }
+      // One change of the row (one list, one "lists" to the paired devices) however many of its fields moved.
+      const change: Partial<SessionInfo> = {};
+      if (session.hasMessages === false && chat.messages.length) change.hasMessages = true;
+      const finished = chat.status !== session.status && busy(session.status) && !busy(chat.status);
+      if (chat.status !== session.status) Object.assign(change, { status: chat.status, updated: Date.now() }, finished && finishedContext(harnesses[session.agent].harness, chat.messages.at(-1)));
       const waiting = waitingIn(chat.messages);
-      if (waiting !== session.waiting) set(id, { waiting });
+      if (waiting !== session.waiting) change.waiting = waiting;
+      if (Object.keys(change).length) set(id, change);
+      if (finished) {
+        transport.releaseTurn();
+        ends.forEach((listener) => listener(id, chat.status));
+        if (unprompted.delete(id)) events.tell({ type: "turn", session: id });
+        void flush(id).then(() => evict(id)).catch((error) => console.error("Could not save the finished turn:", error));
+      }
       if (patches.get(id)?.length) void drain(id);
       checkpoint(id);
     });
@@ -646,8 +654,10 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         entry.start = older.start;
         const messages = older.messages.map(settleInterrupted);
         entry.saved = [...messages, ...entry.saved];
-        chat.messages = [...messages, ...chat.messages];
-        entry.before.set(older.before);
+        batch(() => {
+          chat.messages = [...messages, ...chat.messages];
+          entry.before.set(older.before);
+        });
         prompt = older.messages.findLast((message) => message.role === "user");
       }
       if (!prompt) throw new Error("There is no prompt to retry");

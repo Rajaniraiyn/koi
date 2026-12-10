@@ -5,11 +5,11 @@
 // Below 600 points the area is compact: the right dock a drawer over the
 // conversation, the bottom one a sheet. A stacked window has no dock: its panels are a page over the conversation
 // (`phone.tsx`), under the shell's header, which is the bar.
-import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { DockArea, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
-import { type Space, spaceOf, stacked } from "../ui/space";
+import { sameSpace, type Space, spaceOf, stacked } from "../ui/space";
 import { material } from "../ui/material";
 import { bar } from "../ui/scale";
 import { Tab, tabGap } from "../ui/tab";
@@ -45,6 +45,7 @@ import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
 import { adoptIds } from "./workarounds";
+import { sameEntries, sameItems } from "../lib/same";
 import { IconButton } from "../ui/button";
 import * as icon from "../ui/icon";
 
@@ -111,7 +112,8 @@ export function PanelDock(props: {
   };
   // Narrow by the area's own width, at the app's one threshold and its settle band (`spaceOf`), so a resize that hovers
   // on it does not swap the presentation at every step; the area is told rather than left to its own 600.
-  const space = computed<Space>((was) => spaceOf({ width: width(), height: height() }, was));
+  // Compared by class, so a resize within one class (the sidebar's edge dragged) wakes nothing that reads it.
+  const space = computed<Space>((was) => spaceOf({ width: width(), height: height() }, was), { equals: sameSpace });
   const narrow = () => space().width === "compact";
   // Compact (a drawer and a sheet over the conversation) when a dock beside the conversation has no room across a narrow
   // area. The width decides only what sits side by side: a bottom dock and the splits under the conversation keep their
@@ -119,14 +121,15 @@ export function PanelDock(props: {
   const compact = () => narrow() && open("right");
   // The pages of other conversations wait in the area's left dock, closed: the area keeps their content as it keeps any
   // panel's, and Koi has no left dock of its own.
-  const waiting = (): DockAreaLayout["left"] => (parked().length ? { layout: { type: "tabs", panels: parked().map(({ key }) => key) }, open: false } : undefined);
+  const parkedKeys = computed(() => parked().map(({ key }) => key), { equals: sameItems });
+  const waiting = computed((): DockAreaLayout["left"] => (parkedKeys().length ? { layout: { type: "tabs", panels: parkedKeys() }, open: false } : undefined));
   // The area shows the docks no larger than leaves the conversation its room; the layout keeps the sizes the user chose,
-  // which come back as the window grows.
+  // which come back as the window grows. A resize that changes no dock's size passes the area nothing new.
   const fit = computed((): DockAreaLayout => {
     const at = layout();
     if (compact()) return { ...at, left: waiting() };
     return { ...at, left: waiting(), right: fitted(at.right, width() - room.center, room.side), bottom: fitted(at.bottom, height() - room.centerHeight, room.bottom) };
-  });
+  }, { equals: (a, b) => a.center === b.center && sameEntries(a.left, b.left) && sameEntries(a.right, b.right) && sameEntries(a.bottom, b.bottom) });
   /** Keep the user's dock sizes (the stored layout settles the rest: a dock without panels closes). */
   const chosen = (next: DockAreaLayout): DockAreaLayout => {
     const [was, shown] = [untracked(layout), untracked(fit)];
@@ -138,7 +141,7 @@ export function PanelDock(props: {
     return { ...next, right: keep("right"), bottom: keep("bottom") };
   };
   // The stacked layout's page of panels: every one but the conversation.
-  const page = createPhonePage(() => keysOf(layout()).filter((key) => key !== conversationKey), here);
+  const page = createPhonePage(computed(() => keysOf(layout()).filter((key) => key !== conversationKey), { equals: sameItems }), here);
   // Compact drawers and sheets shown (`onDockOpenChange`); the full presentation reads the layout. Another
   // conversation's docks are another's to present: they start hidden, and a dock shown is one that holds panels.
   const presented = signal<Partial<Record<Side, boolean>>>({});
@@ -196,7 +199,10 @@ export function PanelDock(props: {
     );
   });
 
-  const panelOf = (key: string): Panel | undefined => state().panels[key] ?? parked().find((each) => each.key === key)?.panel;
+  // Every edit of the slot builds its panels anew (`settled`); a layout edit (a tab chosen, a dock resized) keeps each
+  // panel, so the tabs' titles and icons do not read again.
+  const panels = computed(() => state().panels, { equals: sameEntries });
+  const panelOf = (key: string): Panel | undefined => panels()[key] ?? parked().find((each) => each.key === key)?.panel;
   const title = (key: string) => {
     if (key === conversationKey) return props.title;
     const panel = panelOf(key);
@@ -333,7 +339,7 @@ export function PanelDock(props: {
       title={(key) => (panelOf(key)?.kind === "launcher" ? "New panel" : title(key))}
       icon={panelIcon}
       content={content}
-      parked={() => parked().map(({ key }) => key)}
+      parked={parkedKeys}
       fresh={(key) => panelOf(key)?.kind === "launcher"}
       onNew={() => {
         const launcher = page.panels().find((key) => panelOf(key)?.kind === "launcher");
@@ -417,7 +423,7 @@ export function PanelDock(props: {
   );
 
   return (
-    <View class={`min-h-0 flex-1 ${islands() ? "" : "bg-background"}`} style={placed()} onLayout={({ bounds }) => (width.set(bounds.size.width), height.set(bounds.size.height))}>
+    <View class={`min-h-0 flex-1 ${islands() ? "" : "bg-background"}`} style={placed()} onLayout={({ bounds }) => batch(() => (width.set(bounds.size.width), height.set(bounds.size.height)))}>
       <If when={stacked()} else={<Dock />}>
         <PhonePage />
       </If>

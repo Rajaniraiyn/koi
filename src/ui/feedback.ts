@@ -182,7 +182,7 @@ const soundAvailable = signal<boolean | undefined>(cells ? false : undefined);
 export const offersSounds = () => soundAvailable() !== false;
 
 /** A choice of interface feedback, as Settings offers it. */
-export interface FeedbackChoice {
+interface FeedbackChoice {
   id: InterfaceFeedback;
   label: string;
   /** What it does, for the row's detail. */

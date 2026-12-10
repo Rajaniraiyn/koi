@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, signal, Text, View } from "nsh";
+import { batch, Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { Input, Tree, type TreeEntry, type TreeItem } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -21,6 +21,8 @@ import * as icon from "../ui/icon";
 
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };
 const matchLimit = 200;
+/** How long typing pauses before the filter asks the host, in milliseconds. */
+const searchDelay = 150;
 /** Focus ring drawn inside the row, since the list clips it at the sides. */
 const rowFocus = cells ? "focus-visible:bg-ring" : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 /** Indent per level, in points. */
@@ -42,17 +44,24 @@ export function FilesPanel(props: PanelProps<FilesData>) {
   const query = signal("");
   const matches = signal<{ query: string; found: FileMatch[] } | { query: string; failure: string }>();
 
-  async function list(dir: string) {
-    const listing: Listing = await props.host.listFiles(props.workspace, dir).then(
+  const listingOf = (dir: string): Promise<Listing> =>
+    props.host.listFiles(props.workspace, dir).then(
       (entries) => ({ entries }),
       (error: unknown) => ({ failure: messageOf(error) }),
     );
+  async function list(dir: string) {
+    const listing = await listingOf(dir);
     listings.update((all) => ({ ...all, [dir]: listing }));
   }
+  // Every shown folder again, applied in one write so the tree is built once.
   async function refresh() {
     refreshing.set(true);
-    await Promise.all(["", ...expanded()].map(list));
-    refreshing.set(false);
+    const dirs = ["", ...expanded()];
+    const listed = await Promise.all(dirs.map(listingOf));
+    batch(() => {
+      listings.update((all) => ({ ...all, ...Object.fromEntries(dirs.map((dir, at) => [dir, listed[at]])) }));
+      refreshing.set(false);
+    });
   }
   void list("");
 
@@ -67,15 +76,28 @@ export function FilesPanel(props: PanelProps<FilesData>) {
     running = busy();
   });
 
-  // Filter: the host's search; only the latest query's answer is kept.
+  // Filter: the host's search once typing pauses; only the latest query's answer is kept.
   effect(() => {
     const asked = query().trim();
-    if (!asked) return matches.set(undefined);
-    props.host.findFiles(props.workspace, asked, matchLimit).then(
-      (found) => query().trim() === asked && matches.set({ query: asked, found }),
-      (error: unknown) => query().trim() === asked && matches.set({ query: asked, failure: messageOf(error) }),
-    );
+    if (!asked) {
+      matches.set(undefined);
+      return;
+    }
+    let latest = true;
+    const timer = setTimeout(() => {
+      props.host.findFiles(props.workspace, asked, matchLimit).then(
+        (found) => latest && matches.set({ query: asked, found }),
+        (error: unknown) => latest && matches.set({ query: asked, failure: messageOf(error) }),
+      );
+    }, searchDelay);
+    return () => {
+      latest = false;
+      clearTimeout(timer);
+    };
   });
+
+  // One lookup for every folder row's icon, not a scan each.
+  const opened = computed(() => new Set(expanded()));
 
   const rows = new Map<string, Row>();
   const itemsIn = (dir: string): TreeItem[] => {
@@ -147,7 +169,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             else={<Text class="line-clamp-1 flex-1 pl-5 text-xs text-muted-foreground">{entry.label}</Text>}
           >
             <Icon
-              icon={row.folder ? (expanded().includes(entry.id) ? icon.folderOpen : icon.folder) : icon.file}
+              icon={row.folder ? (opened().has(entry.id) ? icon.folderOpen : icon.folder) : icon.file}
               size={iconSize.inline}
               class={row.folder ? "text-muted-foreground" : "text-faint"}
             />

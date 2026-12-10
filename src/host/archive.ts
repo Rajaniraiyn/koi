@@ -2,7 +2,7 @@
 // transcript and its terminals' tails become one blob in the session database (`SessionStore.archive`); its agent's own
 // record is archived too where the runtime keeps one (Codex's threads); an isolated checkout it ran in is removed when
 // clean and kept, flagged, when it holds work. Unarchiving restores the transcript and the tails exactly.
-import { effect } from "nsh";
+import { effect, untracked } from "nsh";
 import { z } from "zod";
 import { busy, type SessionInfo } from "./sessions";
 import type { HostStorage } from "./storage";
@@ -72,9 +72,10 @@ export function createArchive({ storage, sessions, shells, worktrees }: Deps) {
     if (!days) return;
     for (const session of idleFor(days)) await archive(session.id).catch((error) => console.error("Could not auto-archive a session:", error));
   }
+  // Follows the setting alone: the rule reads every session, which must not rerun it on each session's change.
   effect(() => {
     if (!autoDays()) return;
-    void applyRule();
+    untracked(() => void applyRule());
     const timer = setInterval(() => void applyRule(), ruleEvery);
     return () => clearInterval(timer);
   });

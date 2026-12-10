@@ -150,13 +150,19 @@ function movePanelIn(where: Where, key: string, to: Placement) {
 /** Titles panels give themselves while shown (a page's, a shell's folder), with a tooltip's detail, by key (a key is of
  * one conversation's panel); they override the kind's own. */
 type Title = { title: string; detail?: string };
-const titles = signal<Record<string, Title>>({});
-export const panelTitle = (key: string) => titles()[key]?.title;
-export const panelDetail = (key: string) => titles()[key]?.detail;
+/** A signal per key, as `live` is: one tab retitled wakes only its own title. */
+const titles = new Map<string, Signal<Title | undefined>>();
+const titleAt = (key: string) => {
+  const known = titles.get(key);
+  if (known) return known;
+  const made = signal<Title | undefined>(undefined, { equals: (a, b) => a?.title === b?.title && a?.detail === b?.detail });
+  titles.set(key, made);
+  return made;
+};
+export const panelTitle = (key: string) => titleAt(key)()?.title;
+export const panelDetail = (key: string) => titleAt(key)()?.detail;
 function setPanelTitle(key: string, title?: string, detail?: string) {
-  const was = untracked(titles)[key];
-  if (was?.title === title && was?.detail === detail) return;
-  titles.update(({ [key]: _, ...rest }) => (title ? { ...rest, [key]: { title, detail } } : rest));
+  titleAt(key).set(title ? { title, detail } : undefined);
 }
 
 /** How each panel shown takes the keyboard focus (`PanelProps.focusable`), by key, and the one asked to before its

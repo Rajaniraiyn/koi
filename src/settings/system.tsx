@@ -236,20 +236,17 @@ function fmtBytes(n?: number) {
   return `${i === 0 ? v : v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`;
 }
 
-type WorktreeRow = { path: string; branch: string; repository: string; ownerSession?: string; state: string; summary?: string; note?: string; sizeBytes?: number };
-
 function WorktreesPanel() {
-  const host = local as (typeof local & { worktrees?: { list(): Promise<WorktreeRow[]>; remove(path: string, opts?: { discard?: boolean }): Promise<{ removed: boolean; reason?: string }> } }) | undefined;
-  const api = host?.worktrees;
+  const api = local?.worktrees;
   if (!api) return null;
-  const q = resource(() => host?.id, async () => api.list());
-  const rows = () => (q() ?? []) as WorktreeRow[];
+  const q = resource(() => local?.id, () => api.list());
+  const rows = () => q() ?? [];
   return (
     <Section title="Isolated checkouts" detail="Worktree checkouts created for delegated tasks. Clean ones can be removed automatically; dirty ones are kept for review.">
-      <If when={!q.loading && rows().length === 0}>
+      <If when={!q.loading() && rows().length === 0}>
         <Row label="No isolated checkouts" detail="Checkouts created with isolation: worktree will appear here." />
       </If>
-      <Each of={rows()}>
+      <Each of={rows()} key={(item) => item.path}>
         {(item) => (
           <ActionRow
             class={`${divider} px-(--space-inset) py-2`}
@@ -263,7 +260,7 @@ function WorktreesPanel() {
                   const msg = dirty ? `This checkout has ${item().summary ?? "changes"}. Remove it anyway?` : `Remove clean checkout ${item().path}?`;
                   if (!(await confirm("Remove isolated checkout", "Remove", msg, dirty))) return;
                   const res = await api.remove(item().path, { discard: dirty });
-                  if (!res?.removed) notify(res?.reason ?? "Could not remove checkout", { tone: "error" });
+                  if (!res.removed) notify(res.reason || "Could not remove checkout", { tone: "error" });
                   void q.refetch();
                 }}
               />

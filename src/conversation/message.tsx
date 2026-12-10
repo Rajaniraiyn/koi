@@ -113,6 +113,8 @@ const prose = () => ({
  */
 export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) {
   const opened = signal<Opened>();
+  // Read as a boolean: the caret is made as streaming starts and stays the same view while words arrive.
+  const streaming = computed(() => props.words.streaming);
   const document = computed(() =>
     withCards(TextView.parse(props.words.text, { streaming: props.words.streaming }, sessionExtensions), props.words.streaming),
   );
@@ -123,7 +125,7 @@ export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; 
         onLinkPress={({ url }) => props.onLink?.(url)}
         onImagePress={({ image }) => opened.set({ url: image.src, name: image.alt || "Image" })}
         document={document()}
-        streamingCaret={props.words.streaming ? <View class="ml-0.5 h-4 w-1.5 rounded-xs bg-muted-foreground" /> : undefined}
+        streamingCaret={streaming() ? <View class="ml-0.5 h-4 w-1.5 rounded-xs bg-muted-foreground" /> : undefined}
         renderCustom={(node) => {
           const text = node.text ?? "";
           if (node.name === chipName) return <SessionChip url={text} onLink={props.onLink} />;

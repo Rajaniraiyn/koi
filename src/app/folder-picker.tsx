@@ -4,7 +4,7 @@
 // One grid runs through it: the title, the path field, the hidden-folders toggle and the tree's rows share its edges,
 // and every row keeps a chevron's slot and an icon's slot, so names line up at each depth. The sheet keeps its actions
 // in its header (Add beside the title), so they show at its medium detent too; the dialog keeps them at its foot.
-import { effect, keymap, signal, Text, token, untracked, View } from "nsh";
+import { computed, effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { picking } from "./nav";
 import { Toggle, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Icon } from "../ui/glyph";
@@ -159,14 +159,27 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
     if (!pathFocused()) return;
     untracked(() => load(folder()));
   });
+  // Bound on whether there is a completion, not on each one: a binding rebuilds the platform's shortcut table.
+  const completes = computed(() => completion() !== undefined);
   effect(() => {
-    if (!pathFocused()) return;
-    const next = completion();
-    if (next === undefined) return;
-    return keymap.bind("tab", () => (typed.set(next), reveal()), { when: "always", forFocus: true });
+    if (!pathFocused() || !completes()) return;
+    return keymap.bind(
+      "tab",
+      () => {
+        const next = untracked(completion);
+        if (next === undefined) return;
+        typed.set(next);
+        reveal();
+      },
+      { when: "always", forFocus: true },
+    );
   });
-  // Return adds while the tree has the focus.
-  let unbindReturn = () => {};
+  // Return adds while the tree has the focus; an effect owns it, so it goes with the picker even when focus never leaves.
+  const treeFocused = signal(false);
+  effect(() => {
+    if (!treeFocused()) return;
+    return keymap.bind("enter", () => choose(), { forFocus: true, overFocused: true });
+  });
 
   // A row: its depth's indent, a chevron's slot, an icon's slot, then the name; a note (loading, failed, empty) leaves
   // the chevron's slot empty, so its text lines up with the folders' names.
@@ -232,8 +245,8 @@ export function FolderPicker(props: { host: Host; onClose: () => void; onChoose:
       />
       <View
         class="min-h-48 flex-1 rounded-(--radius-control) border-(length:--hairline) border-border"
-        onFocusIn={() => (unbindReturn = keymap.bind("enter", () => choose(), { forFocus: true, overFocused: true }))}
-        onFocusOut={() => unbindReturn()}
+        onFocusIn={() => treeFocused.set(true)}
+        onFocusOut={() => treeFocused.set(false)}
       >
         <Tree
           ref={(ref) => (tree = ref)}

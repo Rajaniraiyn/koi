@@ -40,7 +40,8 @@ function Transcript(props: { host: Host; session: string; workspace: string }) {
   const working = () => busy(chat().status);
   const seconds = turnClock(() => chat().messages, working);
   const lastKey = () => turns().at(-1)?.key;
-  const waiting = () => !!props.host.sessions().find((session) => session.id === props.session)?.waiting;
+  // One scan of the session list for every row, waking rows only when the answer changes.
+  const waiting = computed(() => !!props.host.sessions().find((session) => session.id === props.session)?.waiting);
   const scope = { host: props.host, session: props.session };
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
   const followIn = (url: string) => void followLink(props.host, props.workspace, url);

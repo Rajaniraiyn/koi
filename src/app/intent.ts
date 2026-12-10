@@ -5,7 +5,7 @@
 // in. The window is brought forward at once, whatever the state it was left in (hidden, minimized), never made anew.
 // A session that is not there any more opens its workspace's new conversation, with a quiet notice.
 // A folder of this machine asked for (`koi <dir>` while Koi runs, a folder opened with Koi) opens as a workspace.
-import { effect, signal, UrlScheme, untracked } from "nsh";
+import { batch, effect, signal, UrlScheme, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { stat } from "fs/promises";
 import type { Host } from "../host";
@@ -54,9 +54,11 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 export function openRequested(target: SessionTarget) {
   showMain();
   clearTimeout(timer);
-  patient.set(true);
   timer = setTimeout(() => patient.set(false), patience);
-  requested.set(target);
+  batch(() => {
+    patient.set(true);
+    requested.set(target);
+  });
 }
 
 /** The notice, and where the app lands, for a session that is not there: its workspace's new conversation, if it is still listed. */

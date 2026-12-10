@@ -101,7 +101,9 @@ export function Composer(props: {
   // Space: 0 until laid out, when the nearest room's class (a Region's, else the window's) stands in, never the input.
   const width = signal(0);
   const room = roomCompact();
-  const compact = () => (width() ? width() < ownWidths.composer : room());
+  // A boolean, so a resize (the sidebar's edge dragged, the window resized) wakes what reads it only as it crosses the line,
+  // not on every layout.
+  const compact = computed(() => (width() ? width() < ownWidths.composer : room()));
   // A popover at the caret for a pointer with room; for a finger, a band of the card with rows to tap.
   const floatingList = () => !direct() && !compact();
   const placement = () => (props.docked ? "top" : "bottom");
@@ -123,7 +125,8 @@ export function Composer(props: {
   // Attachments coming and going glide the card's height.
   const setFiles = (next: Attachment[]) => glide(() => props.attachments?.onChange(next));
   const attach = (added: Attachment[]) => added.length && setFiles([...files(), ...added]);
-  const empty = () => !props.draft.trim() && !files().length;
+  // A boolean, so a keystroke wakes only what reads the text itself.
+  const empty = computed(() => !props.draft.trim() && !files().length);
   /** Sends what is typed, if anything may go; says whether it went. */
   // Input axis: with a finger on the soft keyboard, what is sent puts the keyboard away so the reply shows, as ChatGPT's
   // and Claude's phone apps do; a hardware keyboard's text keeps the focus for the next prompt.
@@ -227,22 +230,27 @@ export function Composer(props: {
   // win and these stand aside; while a list shows, Escape and Up/Down are the list's. History is read as a boolean so
   // a new array does not rebind the keys.
   const recallable = computed(() => !!props.history?.length || !!props.loadEarlierPrompts);
+  // The keymap's own bindings follow what they bind, never the text: each change of the keymap rebuilds the platform's
+  // shortcuts whole (`overComposer`), so a keystroke must not rebind them.
+  const stops = computed(() => !!props.busy && !!props.onStop && !field.listing());
   effect(() => {
     if (!focused()) return;
+    // The text area would keep Escape from the approval's binding.
+    if (approvalPending()) return keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true });
+    // One change of the keymap for both.
+    return keymap.bind({ "mod+enter": () => send(), ...(stops() ? { escape: stop } : {}) }, { when: "always", overFocused: true });
+  });
+  // Up and Down capture only at the text's edges, so they follow the caret: read as booleans, a keystroke inside the text
+  // changes neither.
+  const atStart = computed(() => field.atStart());
+  const atEnd = computed(() => field.atEnd());
+  const walking = computed(() => history.walking() !== undefined);
+  const recalls = computed(() => focused() && !files().length && recallable() && !field.listing());
+  effect(() => {
+    if (!recalls()) return;
     const unbind: (() => void)[] = [];
-    const listing = field.listing();
-    if (!approvalPending()) {
-      // One change of the keymap for both (each change rebuilds the platform's shortcuts whole: `overComposer`).
-      const stops = props.busy && props.onStop && !listing;
-      unbind.push(keymap.bind({ "mod+enter": () => send(), ...(stops ? { escape: stop } : {}) }, { when: "always", overFocused: true }));
-    } else {
-      // The text area would keep Escape from the approval's binding.
-      unbind.push(keymap.bind(approvalKeys.deny, denyPending, { when: "always", overFocused: true }));
-    }
-    if (!files().length && recallable() && !listing) {
-      if (field.atStart()) unbind.push(field.bindKey("up", () => history.recall(-1)));
-      if (field.atEnd() && history.walking() !== undefined) unbind.push(field.bindKey("down", () => history.recall(1)));
-    }
+    if (atStart()) unbind.push(field.bindKey("up", () => history.recall(-1)));
+    if (atEnd() && walking()) unbind.push(field.bindKey("down", () => history.recall(1)));
     return () => unbind.forEach((off) => off());
   });
 

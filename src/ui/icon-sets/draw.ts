@@ -3,7 +3,7 @@
 // its terminal character) is looked up from that string, so no call site pairs them by hand.
 
 /** One meaning's drawings. */
-export interface Drawings {
+interface Drawings {
   /** The SF Symbol of that meaning, for what Apple's frameworks draw themselves: iOS's tab bar, bar buttons and system
    * menus (`symbolOf`). Apple's license lets only its frameworks draw them. */
   sf?: string;

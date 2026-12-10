@@ -41,7 +41,7 @@ export const mainOnScreen = () => !systemWindows || (Window.get("main")?.state()
 export const showMain = () => Window.get("main")?.focus();
 
 /** Hides the main window as its close press does on macOS (and in the tray): Settings closes; the app keeps running. */
-export function hideMain() {
+function hideMain() {
   settingsOpen.set(false);
   Window.get("main")?.hide();
 }
@@ -108,7 +108,9 @@ export function showPresence(hosts: Accessor<Host[]>) {
   effect(() => void Notifications.setBadge(count()).catch(() => {}));
   // Platform class: a tray and window progress belong to the desktops' own windows.
   if (!systemWindows) return;
-  const progress = computed(() => progressFor(hosts().flatMap((host) => host.sessions().flatMap((session) => activityOf(host, session) ?? []))));
+  const progress = computed(() => progressFor(hosts().flatMap((host) => host.sessions().flatMap((session) => activityOf(host, session) ?? []))), {
+    equals: (a, b) => a?.state === b?.state && a?.value === b?.value,
+  });
   effect(() => Window.get("main")?.set({ progress: progress() }));
   Application.on("reopen", showMain);
   const icon = conventions.trayIcon === "template" ? templateIcon : colorIcon; // macOS draws an SVG as a template in the menu bar's color

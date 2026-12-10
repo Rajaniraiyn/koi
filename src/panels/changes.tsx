@@ -130,12 +130,17 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
     running = busy();
   });
 
-  const turnChanges = computed((): Changes | undefined => {
+  // The turn's patch is built again on each streamed chunk; as a string it compares by value, so a chunk that edits no
+  // file wakes nothing after it.
+  const turnPatchText = computed(() => {
     const turn = props.panel.turn;
     if (!turn) return undefined;
     const replies = props.session ? turnMessages(props.host.chat(props.session).messages, turn) : [];
-    const patch = turnPatch(replies.flatMap((reply) => reply.parts), workspace());
-    return { repo: true, patch, files: patchFiles(patch) };
+    return turnPatch(replies.flatMap((reply) => reply.parts), workspace());
+  });
+  const turnChanges = computed((): Changes | undefined => {
+    const patch = turnPatchText();
+    return patch === undefined ? undefined : { repo: true, patch, files: patchFiles(patch) };
   });
   const shown = () => turnChanges() ?? changes();
   const repo = () => {
@@ -253,11 +258,17 @@ function Review(props: {
     selected.set(path);
     diff()?.scrollToFile(path);
   };
-  // Scrolls to the panel's file once the diff has it, and again for another.
+  // Scrolls to the panel's file once the diff has it, and again for another; not again when other files change.
+  const revealed = computed(() => {
+    const path = props.path && shortPath(normalize(props.path), props.workspace);
+    return path && props.changes.files.some((file) => file.path === path) ? path : undefined;
+  });
   effect(() => {
     const ref = diff();
-    const path = props.path && shortPath(normalize(props.path), props.workspace);
-    if (ref && path && props.changes.files.some((file) => file.path === path)) setTimeout(() => show(path), 0);
+    const path = revealed();
+    if (!ref || !path) return;
+    const timer = setTimeout(() => show(path), 0);
+    return () => clearTimeout(timer);
   });
   const open = (path: string) => props.open({ kind: "file", path: `${props.workspace}/${path}` });
   const header = (file: DiffFile) => (

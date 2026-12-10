@@ -76,14 +76,13 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
   const chat = () => props.host.chat(props.session);
   // A panel opened with no turn (kept links, a relaunch) whose reply the conversation does not hold is read from the store.
   const located = signal<AgentMessage[]>();
-  const rowMessages = () => props.panel.turn ?? located() ?? [];
-  const scope = {
-    host: props.host,
-    session: props.session,
-    rowMessages: props.panel.turn || located() ? rowMessages : undefined,
-  };
+  // The reply holding the run, once there is one: the turn it was opened with, else the one read from the store.
+  const scope = computed(() => {
+    const turn = props.panel.turn ?? located();
+    return { host: props.host, session: props.session, rowMessages: turn && (() => turn) };
+  });
   // The agent as every surface reads it: from the session's runs by id (its tree, so that it knows its place), not from the reply a view happens to hold.
-  const { forest, node } = agentOf(() => scope, () => props.panel.toolCallId, () => props.workspace);
+  const { forest, node } = agentOf(scope, () => props.panel.toolCallId, () => props.workspace);
   let gone = false;
   cleanup(() => { gone = true; });
   effect(() => {
@@ -118,7 +117,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
         };
         const where = { host: props.host, workspace: props.workspace, session: props.session };
         return (
-          <ToolScope.Provider value={scope}>
+          <ToolScope.Provider value={scope()}>
             <View class="flex-1">
               <View accessibilityLiveRegion="polite" class="gap-1 border-b-(length:--hairline) border-border px-4 py-3">
                 <View class="flex-row items-center gap-2">

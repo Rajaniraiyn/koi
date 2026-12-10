@@ -5,7 +5,7 @@
 //   (an iPad's trackpad, a tablet's finger), where nsh's own select is always a sheet whatever the room.
 // - As a sheet (a hand on the glass in a compact width, or a long list in a short room), it is Koi's bottom sheet of the
 //   same rows, as every choice's.
-import { effect, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Select, type SelectProps } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { family } from "../lib/traits";
@@ -110,17 +110,27 @@ function SelectBody(props: Props & { open: boolean; onDone: () => void }) {
       </If>
       <If when={!items().length}><Text class="px-3 py-2 text-sm text-muted-foreground">No matching options</Text></If>
       <Each of={items()} key={(item) => item.value}>
-        {(item) => <ChoiceRow
-          ref={(ref) => { rowRefs.set(item().value, ref); }}
-          choice={{ id: item().value, label: item().title, disabled: item().disabled }}
-          checked={props.value === item().value}
-          onPress={() => {
-            const next = item();
-            if (next.disabled) return;
-            props.onDone();
-            if (next.value !== props.value) props.onChange?.({ value: next.value });
-          }}
-        />}
+        {(item) => {
+          // The key: a row keeps its value; its ref leaves with it.
+          const value = untracked(item).value;
+          let mine: ViewRef | undefined;
+          cleanup(() => {
+            if (rowRefs.get(value) === mine) rowRefs.delete(value);
+          });
+          return (
+            <ChoiceRow
+              ref={(ref) => { mine = ref; rowRefs.set(value, ref); }}
+              choice={{ id: item().value, label: item().title, disabled: item().disabled }}
+              checked={props.value === item().value}
+              onPress={() => {
+                const next = item();
+                if (next.disabled) return;
+                props.onDone();
+                if (next.value !== props.value) props.onChange?.({ value: next.value });
+              }}
+            />
+          );
+        }}
       </Each>
     </PickerBody>
   );

@@ -24,7 +24,7 @@
 //   waits on motion.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
 // Reduced motion: it appears and goes at once, blur and all.
-import { cleanup, createAnimatedValue, effect, Keyboard, keymap, reduceMotion, safeArea, Shader, signal, token, untracked, View, windowSize, type AnimatedNode, type AnimatedValue, type PanEvent, type PanActivation } from "nsh";
+import { cleanup, computed, createAnimatedValue, effect, Keyboard, keymap, reduceMotion, safeArea, Shader, signal, token, untracked, View, windowSize, type AnimatedNode, type AnimatedValue, type PanEvent, type PanActivation } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import type { JSX } from "nsh/jsx-runtime";
 import { direct } from "../lib/input";
@@ -171,7 +171,9 @@ export function SessionsDrawer(props: {
   // on the same terms, so a slow drag draws it under the finger from the first move rather than at the release.
   const blurring = () => (out() || swipeable() ? "visible" : "hidden");
   // Its place follows the finger and stops at the edges: a drag past open, or a flick's spring, never carries it beyond.
-  const place = () => progress().interpolate({ inputRange: [0, travel()], outputRange: [-way() * travel(), 0], extrapolate: "clamp" });
+  const place = computed(() => progress().interpolate({ inputRange: [0, travel()], outputRange: [-way() * travel(), 0], extrapolate: "clamp" }));
+  // Made again only for a new width or direction, not as it opens or the safe area moves (the style reads both).
+  const fade = computed(() => along([0, 0.35], [0, 1]));
 
   // Mounted whenever the layout is stacked, shut with every layer at nothing: the first move of a drag, opening or
   // closing, already moves the views bound to `x`, so the drawer and the blur follow the finger from the start.
@@ -198,7 +200,7 @@ export function SessionsDrawer(props: {
           class="absolute inset-0"
           style={{
             translate: [place(), 0],
-            opacity: along([0, 0.35], [0, 1]),
+            opacity: fade(),
             visibility: blurring(),
             pointerEvents: drawerOpen() ? "auto" : "none",
             paddingTop: safeArea().top,

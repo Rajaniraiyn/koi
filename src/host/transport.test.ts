@@ -379,7 +379,9 @@ test("cancelling a waiting replay reader preserves another reader's backlog thro
   await sent;
   const received: string[] = [];
   await delayed.pipeTo(new WritableStream({ write: (chunk) => { if (chunk.type === "text-delta") received.push(chunk.delta); } }));
-  expect(received).toEqual(["first", "second", "third", "last"]);
+  // What it fell behind on comes whole, its buffered deltas joined.
+  expect(received.join("")).toBe("firstsecondthirdlast");
+  expect(received.length).toBeLessThan(4);
 });
 
 test("after a turn errs, the next message starts a turn of its own rather than steering the dead one", async () => {

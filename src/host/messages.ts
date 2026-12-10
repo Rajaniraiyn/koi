@@ -70,7 +70,7 @@ export const metadataSchema = z.object({
  * `status` and `durationMs` are a snapshot of it as it ended: what a surface shows only when the run itself cannot be read
  * (its reply is not loaded); otherwise the run's own record says, and the snapshot never speaks over it.
  */
-export const wakeSchema = z.object({
+const wakeSchema = z.object({
   cause: z.enum(["subagent", "agent", "compaction"]),
   runs: z.array(z.object({ toolCallId: z.string(), name: z.string(), status: z.enum(["done", "failed", "stopped"]), durationMs: z.number().optional() })),
   at: z.number(),

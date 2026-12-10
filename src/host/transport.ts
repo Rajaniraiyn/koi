@@ -627,6 +627,25 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instru
   };
 }
 
+/**
+ * The chunk at `from` and the index after what it took: a word's delta with the deltas of the same text that follow it
+ * already in the log, as one. A reader that fell behind (a device catching up on a long turn, or replaying it) takes what
+ * it missed in a few chunks, never one per word; a reader keeping up takes each as it comes.
+ */
+function joined(chunks: readonly AgentChunk[], from: number): [AgentChunk, number] {
+  const first = chunks[from];
+  if (first.type !== "text-delta" && first.type !== "reasoning-delta") return [first, from + 1];
+  let delta = first.delta;
+  let last = first;
+  let at = from + 1;
+  for (let next = chunks[at]; next?.type === first.type && next.id === first.id; next = chunks[++at]) {
+    delta += next.delta;
+    last = next;
+  }
+  // The last delta's metadata, as the SDK keeps the latest it is given.
+  return at === from + 1 ? [first, at] : [{ ...last, delta }, at];
+}
+
 /** A turn's chunks, kept while it runs: each `read` gets them from the start, then live, until `close`. A closed log keeps nothing. */
 function replayLog() {
   let chunks: AgentChunk[] = [];
@@ -668,7 +687,11 @@ function replayLog() {
             wake = undefined;
           }
           if (!kept) return;
-          if (index < kept.length) controller.enqueue(kept[index++]);
+          if (index < kept.length) {
+            const [chunk, next] = joined(kept, index);
+            index = next;
+            controller.enqueue(chunk);
+          }
           if (ended && index >= kept.length) {
             release();
             controller.close();

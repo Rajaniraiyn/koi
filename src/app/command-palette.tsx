@@ -40,9 +40,8 @@ const otherMachines = (): Entry[] =>
     .map((host) => ({ id: `workspace\n${host.id}`, title: `Add a workspace on ${host.name}…`, icon: icon.addFolder, group: "Machines", keywords: ["folder", "project", "open"], run: () => addWorkspaceOn(host) }));
 
 /** The root list: sessions, workspaces, then commands; with no query, recent commands first and only the latest sessions. */
-function rootEntries(): Entry[] {
+function rootEntries(typed: boolean): Entry[] {
   const several = hosts().length > 1;
-  const typed = !!query().trim();
   const sessions = allSessions()
     .sort((a, b) => b.session.updated - a.session.updated)
     .slice(0, typed ? undefined : 8)
@@ -76,11 +75,32 @@ function rootEntries(): Entry[] {
   return [...lately, ...sessions, ...workspaces, ...rest.filter((entry) => !lately.some((each) => each.id === entry.id))];
 }
 
+/** Two entries draw and search alike (their `run` may be a fresh closure doing the same). */
+const sameEntry = (a: Entry, b: Entry) =>
+  a.id === b.id &&
+  a.title === b.title &&
+  a.detail === b.detail &&
+  a.icon === b.icon &&
+  a.group === b.group &&
+  a.shortcut === b.shortcut &&
+  a.age === b.age &&
+  a.state === b.state &&
+  a.danger === b.danger &&
+  a.keepsOpen === b.keepsOpen &&
+  a.command === b.command &&
+  (a.keywords ?? []).join("\n") === (b.keywords ?? []).join("\n");
+const sameEntries = (a: Entry[], b: Entry[]) => a.length === b.length && a.every((entry, at) => sameEntry(entry, b[at]));
+
 export function CommandPalette() {
-  const rows = computed(() => {
-    const at = page();
-    return at ? (at.entries?.() ?? commandEntries()) : rootEntries();
-  });
+  // Typing narrows the rows in the list itself; only whether there is a query changes them.
+  const typed = computed(() => !!query().trim());
+  const rows = computed(
+    () => {
+      const at = page();
+      return at ? (at.entries?.() ?? commandEntries()) : rootEntries(typed());
+    },
+    { equals: sameEntries },
+  );
   const byId = computed(() => new Map(rows().map((row) => [row.id, row])));
   const choose = ({ id }: { id: string }) => {
     const row = byId().get(id);
@@ -112,7 +132,7 @@ export function CommandPalette() {
         groupClass={cells ? "pt-1" : "px-2 pt-2 pb-1"}
         renderGroup={(group) => <Text class="text-xs font-medium text-muted-foreground">{group.heading}</Text>}
         renderItem={(entry) => {
-          const row = () => byId().get(entry.id);
+          const row = computed(() => byId().get(entry.id), { equals: (a, b) => a === b || (!!a && !!b && sameEntry(a, b)) });
           return (
             <View class="w-full min-w-0 flex-row items-center gap-3">
               <View class="w-4 items-center">

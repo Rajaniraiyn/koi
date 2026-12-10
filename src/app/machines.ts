@@ -1,6 +1,7 @@
 // Wires the machines this app drives: this machine first (in-process, or another Koi here that holds the instance lock), then the kept ones.
 import { LanServer } from "../native/lan";
-import { effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } from "nsh";
+import { computed, effect, lifecycle, network, signal, UrlScheme, untracked, wakeCount } from "nsh";
+import { sameItems } from "../lib/same";
 import { Application } from "nsh/desktop";
 import { homedir } from "os";
 import { pairingDialog } from "./nav";
@@ -80,22 +81,32 @@ const whileAdding = async <T>(machine: Machine, work: (show: (state: MachineStat
 
 const whereOf = (machine: Machine) => (machine.kind === "ssh" ? machine.target : machine.routes.flatMap((route: MachineRoute) => (route.via === "here" ? [] : [routeName(route)]))[0]);
 
-export function machineList(): MachineEntry[] {
-  const states = registry.states();
-  const listed = [...registry.machines().map((machine) => ({ machine, state: states[machine.id] })), ...adding()];
-  const seen = new Set<string>();
-  const entries = listed.flatMap(({ machine, state = states[machine.id] ?? {} }): MachineEntry[] => {
-    if (seen.has(machine.id)) return [];
-    seen.add(machine.id);
-    return [{ id: machine.id, kind: isHere(machine) ? "this" : machine.kind, name: state.host?.name ?? machine.name, where: whereOf(machine), state }];
-  });
-  return local ? [{ id: local.id, kind: "this", name: local.name, state: { host: local } }, ...entries] : entries;
-}
+/** The same items, one by one. */
+const sameEntry = (a: MachineEntry, b: MachineEntry) => a.id === b.id && a.kind === b.kind && a.name === b.name && a.where === b.where && a.state === b.state;
+
+// Kept, so an unchanged machine's entry compares equal.
+const unknown: MachineState = {};
+const localState: MachineState | undefined = local && { host: local };
+
+export const machineList = computed(
+  (): MachineEntry[] => {
+    const states = registry.states();
+    const listed = [...registry.machines().map((machine) => ({ machine, state: states[machine.id] })), ...adding()];
+    const seen = new Set<string>();
+    const entries = listed.flatMap(({ machine, state = states[machine.id] ?? unknown }): MachineEntry[] => {
+      if (seen.has(machine.id)) return [];
+      seen.add(machine.id);
+      return [{ id: machine.id, kind: isHere(machine) ? "this" : machine.kind, name: state.host?.name ?? machine.name, where: whereOf(machine), state }];
+    });
+    return local && localState ? [{ id: local.id, kind: "this", name: local.name, state: localState }, ...entries] : entries;
+  },
+  { equals: (a, b) => a.length === b.length && a.every((entry, at) => sameEntry(entry, b[at])) },
+);
 
 /** Whether the kept machines have loaded; before that none shows as unpaired. */
 export const restored = () => registry.restored();
 
-export const hosts = (): Host[] => machineList().flatMap(({ state }) => (state.host ? [state.host] : []));
+export const hosts = computed((): Host[] => machineList().flatMap(({ state }) => (state.host ? [state.host] : [])), { equals: sameItems });
 export const hostById = (id: string) => hosts().find((host) => host.id === id);
 // A delegated task's card and panel reach its machine through these.
 useRemoteHosts(hostById);

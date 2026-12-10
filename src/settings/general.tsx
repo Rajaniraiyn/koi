@@ -2,7 +2,7 @@ import { defaultEfforts, efforts, optionSchema, type HarnessOption, type NativeO
 import { Input, SearchField } from "../ui/input";
 import { parseJson } from "../lib/json";
 import { messageOf } from "../lib/errors";
-import { keymap, signal, Text, View } from "nsh";
+import { computed, keymap, signal, Text, View } from "nsh";
 import { Slider } from "nsh/base";
 import { type Agent, agentIds, agents, type DefaultsChange, type Host, permissionModesOf } from "../host";
 import { harnessIcon } from "../ui/harness-icon";
@@ -289,9 +289,11 @@ function HarnessOptionRow(props: { field: HarnessOption; value?: OptionValue; on
     return <MenuRow label={field.label} detail={field.detail} options={[{ id: "", label: "Harness default" }, ...field.choices]} value={String(props.value ?? "")} onChange={(value) => void props.onChange(value || null)} />;
   }
   const draft = signal<string>();
-  const stored = () => props.value === undefined ? "" : field.kind === "json" ? JSON.stringify(props.value, undefined, 2) : String(props.value);
-  const text = () => draft() ?? stored();
-  const parsed = () => optionSchema(field).safeParse(field.kind === "number" ? Number(text()) : field.kind === "json" ? parseJson(text()) : text());
+  // Each read several times per keystroke: serialized and checked once per change.
+  const schema = optionSchema(field);
+  const stored = computed(() => props.value === undefined ? "" : field.kind === "json" ? JSON.stringify(props.value, undefined, 2) : String(props.value));
+  const text = computed(() => draft() ?? stored());
+  const parsed = computed(() => schema.safeParse(field.kind === "number" ? Number(text()) : field.kind === "json" ? parseJson(text()) : text()));
   const save = async () => {
     const result = parsed();
     if (!text().trim()) await props.onChange(null);

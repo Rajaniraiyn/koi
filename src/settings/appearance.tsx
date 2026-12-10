@@ -43,9 +43,17 @@ const activityModes = [
   { id: "zen", label: "Zen", detail: "Keep final replies, failures and requests for input." },
 ] as const;
 
+/** Each palette's tokens by mode, over theme.json's: merged once, not for every color a swatch reads. */
+const merged = new WeakMap<Palette, Partial<Record<Mode, Record<string, string>>>>();
+function varsOf(palette: Palette, mode: Mode) {
+  const modes = merged.get(palette) ?? {};
+  merged.set(palette, modes);
+  return (modes[mode] ??= { ...base.cssVars[mode], ...palette[mode] });
+}
+
 /** A palette's token in `mode`, over theme.json's, with `var(--…)` references followed. */
 function tokenOf(palette: Palette, mode: Mode, name: string) {
-  const vars: Record<string, string> = { ...base.cssVars[mode], ...palette[mode] };
+  const vars = varsOf(palette, mode);
   let value = vars[name];
   while (value?.startsWith("var(--")) value = vars[value.slice(6, -1)];
   return value;

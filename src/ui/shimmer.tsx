@@ -41,6 +41,9 @@ fn shade(uv: vec2f) -> vec4f {
 
 /** The labels shimmering now, oldest first. */
 const shimmering = signal<readonly object[]>([]);
+/** The first `most` of them, the ones that shimmer: a new list only when they change, so the others coming and going
+ * reruns no label. */
+const leading = computed(() => shimmering().slice(0, most), { equals: (was, now) => was.length === now.length && was.every((each, at) => each === now[at]) });
 
 /** `children` (a label's text) shimmer while `live` holds, under the limits above. `class` lays the wrapper out as the
  * text would be (a `min-w-0 shrink` in a row). */
@@ -53,7 +56,7 @@ export function Shimmer(props: { live: boolean; class?: string; children: JSX.El
     shimmering.update((all) => [...all, self]);
     cleanup(() => shimmering.update((all) => all.filter((each) => each !== self)));
   });
-  const shown = () => live() && shimmering().indexOf(self) < most;
+  const shown = () => live() && leading().includes(self);
   return (
     <If when={shown()} else={props.children}>
       <ShaderEffect source={source} uniforms={{ glint: glint(), sweep, period }} class={props.class}>

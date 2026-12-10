@@ -1,7 +1,7 @@
 // JSON state kept in nsh's `Storage`: `persisted` signals, `persistedRecord`s of entries, and `remembered`
 // stale-while-revalidate answers. Storage is one JSON file of at most 5 MB, rewritten whole after each change: it is for
 // small preferences and small per-device state only (docs/state.md says what goes where).
-import { effect, lifecycle, type Signal, signal, Storage, untracked } from "nsh";
+import { batch, effect, lifecycle, type Signal, signal, Storage, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { z } from "zod";
 import { handheld } from "./traits";
@@ -68,16 +68,15 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
     return made;
   };
   const touched = new Set<string>();
-  /** The names ever set or loaded: what `keys()` lists. Only writes grow it, so a read never writes a signal. */
-  const known = signal<readonly string[]>([]);
-  const know = (names: readonly string[]) => {
-    const fresh = names.filter((name) => !untracked(known).includes(name));
-    if (fresh.length) known.update((all) => [...all, ...fresh]);
+  /** The names holding a value, what `keys()` lists: it changes only as an entry comes or goes, so a keystroke in one
+   * entry wakes no list. Only writes change it, so a read never writes a signal. */
+  const held = signal<readonly string[]>([]);
+  const hold = (name: string, holds: boolean) => {
+    if (untracked(held).includes(name) !== holds) held.update((all) => (holds ? [...all, name] : all.filter((each) => each !== name)));
   };
-  const loaded = read(key, z.record(z.string(), value)).then((kept) => {
-    for (const [name, each] of Object.entries(kept ?? {})) if (!touched.has(name)) entry(name).set(each);
-    know(Object.keys(kept ?? {}));
-  });
+  const loaded = read(key, z.record(z.string(), value)).then((kept) => batch(() => {
+    for (const [name, each] of Object.entries(kept ?? {})) if (!touched.has(name)) (entry(name).set(each), hold(name, true));
+  }));
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> | undefined;
   const save = () => {
@@ -97,19 +96,20 @@ export function persistedRecord<V>(key: string, value: z.ZodType<V>, delay: numb
   beforeLeaving(flush);
   const set = (name: string, next: V | undefined) => {
     touched.add(name);
-    entry(name).set(next);
-    know([name]);
-    timer ??= setTimeout(save, delay);
+    batch(() => (entry(name).set(next), hold(name, next !== undefined)));
+    // After the last write of a burst (typing), as said: Storage is rewritten whole, so not every `delay` during it.
+    clearTimeout(timer);
+    timer = setTimeout(save, delay);
   };
   return {
     get: (name: string) => entry(name)(),
     set,
     /** Removes every entry whose name `match` takes (all a forgotten machine's), once the kept ones are in. */
     forget: (match: (name: string) => boolean) => loaded.then(() => {
-      for (const name of untracked(known)) if (match(name) && untracked(entry(name)) !== undefined) set(name, undefined);
+      for (const name of untracked(held)) if (match(name)) set(name, undefined);
     }),
-    /** The names that hold a value now; reading it tracks every entry. */
-    keys: () => known().filter((name) => entry(name)() !== undefined),
+    /** The names that hold a value now; reading it tracks their coming and going, not their values. */
+    keys: () => held(),
     flush,
     loaded,
   };

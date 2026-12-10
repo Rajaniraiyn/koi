@@ -73,7 +73,7 @@ export const masksBlur = blurs && os !== "windows";
  */
 export const windowBackdrop: Backdrop = os === "windows" ? "window" : os === "macos" ? "sidebar" : "none";
 /** The window's ground is the system's material (`windowBackdrop`), else the theme's sidebar color. */
-export const windowMaterial = windowBackdrop !== "none";
+const windowMaterial = windowBackdrop !== "none";
 /** The window's ground as a class: clear over the system's material, else the sidebar's color. */
 export const groundClass = windowMaterial ? "bg-transparent" : "bg-sidebar";
 /** Rounded surfaces take continuous corners, whose curvature eases into the edges, as Apple's own (macOS, iOS); the

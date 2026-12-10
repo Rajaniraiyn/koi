@@ -168,11 +168,15 @@ function richField(input: FieldInput): Field {
   // Content/state: the words dictation may still revise read lighter (`muted-foreground`) after the settled text, as
   // Claude's app shows them, and take the text's ink as the recognizer settles them. After the draft's own effect, so
   // the range is the text just set.
+  // Typed text with nothing provisional leaves the decorations as they are: no call into the editor per keystroke.
+  let decorated = false;
   effect(() => {
     const length = input.provisional();
+    if (!length && !decorated) return;
     if (input.draft !== shown) return;
     const end = size() - 1;
-    editor.setDecorations(provisional.key, length ? [{ from: Math.max(1, end - length), to: end, kind: "inline", attrs: { class: "text-muted-foreground" } }] : []);
+    decorated = length > 0;
+    editor.setDecorations(provisional.key, decorated ? [{ from: Math.max(1, end - length), to: end, kind: "inline", attrs: { class: "text-muted-foreground" } }] : []);
   });
   editor.on("transaction", () => {
     const doc = editor.getJSON();

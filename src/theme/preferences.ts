@@ -98,7 +98,7 @@ export const typeChoices = !cells;
  * in use (`themeOf`). Read it in a binding. */
 export const densityChoices = () => !cells && (likelyPointer !== "touch" || pointer() !== "touch");
 
-export const lookSchema = z.object({
+const lookSchema = z.object({
   scheme: z.enum(["system", "light", "dark"]).catch("system"),
   palette: oneOf(
     palettes.map((palette) => palette.id),
@@ -123,18 +123,24 @@ export const lookSchema = z.object({
 });
 
 export type Look = z.infer<typeof lookSchema>;
+/** The look's fields, to compare one look with another. */
+export const lookFields = lookSchema.keyof().options;
 export type Scheme = Look["scheme"];
 export type Corners = Look["corners"];
 
-export const defaultLook = lookSchema.parse({});
+const defaultLook = lookSchema.parse({});
 export const look = persisted("appearance", defaultLook, lookSchema);
 
-export const conversationBackground = () => look().conversationBackground === "gradient" && !cells
+// One field each, so a reader reruns for its own field only.
+const background = computed(() => look().conversationBackground);
+const leading = computed(() => look().leading);
+
+export const conversationBackground = () => background() === "gradient" && !cells
   ? `radial-gradient(ellipse at top, ${eased(token("primary"), 0x18 / 255, 0, 0, 70)})`
   : undefined;
 
 /** A class, not a token: a multiple of the size grows with the system's text size, a length in points would not. */
-export const proseLeading = () => (look().leading === "compact" ? "leading-normal" : "leading-relaxed");
+export const proseLeading = () => (leading() === "compact" ? "leading-normal" : "leading-relaxed");
 export const proseText = () => `text-(length:--text-prose) ${proseLeading()}`;
 
 export const setLook = (change: Partial<Look>) => look.update((was) => ({ ...was, ...change }));

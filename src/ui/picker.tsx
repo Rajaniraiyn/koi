@@ -148,9 +148,12 @@ export function ChoiceSection(props: { label?: string; icon?: string; note?: str
 /** Up and Down move the keyboard's focus along `rows` while `active`; it starts on the chosen row. */
 export function pickerArrowKeys(active: () => boolean, rows: () => (ViewRef | undefined)[], start: () => number) {
   let at = 0;
+  // The start follows the rows (a search narrows them) without binding the keys again.
+  effect(() => {
+    if (active()) at = Math.max(0, start());
+  });
   effect(() => {
     if (!active()) return;
-    at = Math.max(0, start());
     const move = (by: number) => {
       const list = rows();
       if (!list.length) return;

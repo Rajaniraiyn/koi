@@ -1,5 +1,6 @@
 // One machine's agents: its workspaces and their sessions. Clients, here or on another device, use `Host`.
 import { type Accessor, computed } from "nsh";
+import { sameItems } from "../lib/same";
 import { withNativeValue, type Effort, type NativeOption, type OptionValue } from "../harness/settings";
 import type { ApprovalDecision, HarnessModel, Health, PermissionMode, SlashCommand } from "../harness";
 import type { QuestionReply } from "../harness/question";
@@ -42,7 +43,7 @@ export type { HostEvent } from "./events";
 export { type Attachment, attachmentLimits } from "./attachments";
 export { busy, type QueuedPrompt, type SessionInfo } from "./sessions";
 export type { HistoryPage, PromptPage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
-export { plainLine, titleLength, titleOf } from "./title";
+export { titleOf } from "./title";
 export type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
 export type { Access } from "../harness/access";
 export { scratchPath } from "./workspaces";
@@ -306,7 +307,6 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
   const shells = terminals(system.spawnShell, keptTerminals(id));
   const archive = createArchive({ storage, sessions, shells, worktrees });
   // A session's change wakes the list it is in only when that list holds other sessions or another order.
-  const sameItems = (a: readonly SessionInfo[], b: readonly SessionInfo[]) => a.length === b.length && a.every((item, index) => item === b[index]);
   const live = computed(() => sessions.list().filter((session) => session.archived === undefined), { equals: sameItems });
   const archived = computed(() => sessions.list().filter((session) => session.archived !== undefined).sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0)), { equals: sameItems });
   // A turn ended: a system that does not watch files reads its workspace again.
