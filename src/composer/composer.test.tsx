@@ -207,6 +207,34 @@ test("in a compact room the composer rests as a pill and grows into a card while
   expect(app.shows("label:Narrow >> role:button[Model]")).toBe(true);
 });
 
+test("pill to card moves attach and Stop with the edge they stand on: one row with the text, then the row under it", async () => {
+  const app = await open("./composer.preview.tsx", { platform: "android", width: 760, height: 900 });
+  await app.waitFor("label:Narrow >> label:Prompt");
+  const attach = "label:Narrow >> role:button[Attach files]";
+  const stop = "label:Narrow >> role:button[Stop]";
+  const centre = (box: { y: number; height: number }) => box.y + box.height / 2;
+  // Attach and Stop share a row, the text's in the pill and the one under it in the card, attach at the leading end.
+  const place = () => {
+    const [a, s, text, model] = [app.layout(attach), app.layout(stop), app.layout("label:Narrow >> label:Prompt"), app.layout("label:Narrow >> role:button[Model]")];
+    if (!a || !s || !text) throw new Error("no layout");
+    expect(Math.abs(centre(a) - centre(s))).toBeLessThan(1);
+    expect(a.x < text.x && text.x < s.x).toBe(true);
+    return { row: centre(s), text, model, ends: [a.x, s.x] };
+  };
+  const pill = place();
+  expect(pill.model ?? undefined).toBeUndefined();
+  // The text's line stands in the controls' row (its first line, laid out in a text area of a control's height).
+  expect(Math.abs(centre(pill.text) - pill.row)).toBeLessThan(8);
+  await app.press("label:Narrow >> label:Prompt");
+  await app.waitFor("label:Narrow >> role:button[Model]");
+  const card = place();
+  expect(card.row).toBeGreaterThan(card.text.y + card.text.height);
+  // The chips sit between them on the card's bottom row.
+  if (!card.model) throw new Error("no chips");
+  expect(Math.abs(centre(card.model) - card.row)).toBeLessThan(1);
+  expect(card.ends[0] < card.model.x && card.model.x < card.ends[1]).toBe(true);
+});
+
 test("with nothing to send the mic takes Send's slot; the first word brings Send into it and the mic beside it", async () => {
   const app = await open("../conversation/session.preview.tsx", { platform: "android", width: 390, height: 844 });
   await app.waitFor("label:Prompt");

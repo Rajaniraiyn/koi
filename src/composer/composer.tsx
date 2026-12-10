@@ -55,6 +55,17 @@ export const composerBand = () => (keyboardFrame().height > 0 || short() ? "pb-2
 /** What the field says in each state: one short line each (a phone's field is ~170 points across). */
 export const placeholders = { listening: "Listening…", idle: "Ask anything", queue: "Queue a follow-up", steer: "Steer the agent" } as const;
 
+/**
+ * Where each part of the composer's grid (`auto | 1fr | auto`) sits in each shape. The pill is one row: attach, the text,
+ * the end's controls (mic, Send or Stop). The card puts the text alone on a first row across the grid and the controls on
+ * a second, the chips in the middle column. Only the placement changes between them, never the views, so pill to card is
+ * one layout animation in which attach and Send move with the edge they stand on.
+ */
+const places = {
+  pill: { attach: "col-start-1 row-start-1", text: "col-start-2 row-start-1 px-2", ending: "col-start-3 row-start-1" },
+  card: { attach: "col-start-1 row-start-2", text: "col-span-full row-start-1", chips: "col-start-2 row-start-2", ending: "col-start-3 row-start-2" },
+} as const;
+
 /** The token of each corner the composer takes. */
 const cornerTokens = { pill: "radius-pill", pane: "radius-pane" } as const;
 
@@ -146,9 +157,9 @@ export function Composer(props: {
   // and lose it long after the press (Android's, when a finger lands on the sheet), or the keyboard go down meanwhile:
   // neither ends the use while the sheet is open, so the card never folds back into the pill under its own sheet,
   // which would go with the picker that holds it. Closed, the card stays until the next focus change ends its use.
-  // An open sheet does not grow the pill by itself (`expanded`): the pill's attach button would move into the card,
-  // and its action sheet with it. The card's controls are unmounted in the pill rather than kept mounted and hidden
-  // (`display: none`, React's Activity): nsh hides a sheet whose owner is `display: none`, and assistive technologies
+  // An open sheet does not grow the pill by itself (`expanded`): the pill's attach menu stays over a pill (attach is the
+  // same view in both shapes, so a change of shape would move its button, not close its sheet). The card's chips are
+  // unmounted in the pill rather than kept mounted and hidden (`display: none`, React's Activity): nsh hides a sheet whose owner is `display: none`, and assistive technologies
   // still list the hidden views.
   let pressedAt = Number.NEGATIVE_INFINITY;
   let editingAtPress = false;
@@ -179,6 +190,7 @@ export function Composer(props: {
     untracked(() => focused() && !hardwareKeyboard() && engaged.set(up || stillInUse()));
   });
   const expanded = computed(() => !compact() || engaged() || !empty() || field.showsList() || dictation.listening());
+  const shape = computed((): keyof typeof places => (expanded() ? "card" : "pill"));
   const focusField = () => {
     askedAt = Date.now();
     field.focus();
@@ -234,14 +246,15 @@ export function Composer(props: {
     return () => unbind.forEach((off) => off());
   });
 
-  // The growth glides on a spring rather than jumping. It is a layout animation of the card, which carries into the
+  // The growth glides on a spring rather than jumping. It is a layout animation of the card: every frame inside it moves
+  // on it (the text, attach and the end's controls, which stay the same views: `places`), and it carries into the
   // transcript it resizes, so it lands at once where a glide would (`glides`): under reduced motion, while a
   // conversation streams (the growing rows would spring with it), and for the keyboard's change.
-  let shape = untracked(expanded);
+  let was = untracked(shape);
   effect(() => {
-    const now = expanded();
-    if (now === shape) return;
-    shape = now;
+    const now = shape();
+    if (now === was) return;
+    was = now;
     if (glides()) card?.animateLayout(grow);
   });
   // One radius for pill and card (`pill.radius`, half a control and the band round it): the pill's ends become the card's
@@ -253,7 +266,14 @@ export function Composer(props: {
   // was a pill, so it is one of the OS's surfaces, with their corner (`radius-pane`: 12 on macOS, 8 on Windows, Linux's).
   const corner = (): keyof typeof cornerTokens => (compact() ? "pill" : "pane");
   const radius = () => token(cornerTokens[corner()]);
-  const textInset = () => (expanded() ? { paddingLeft: pill.text, paddingRight: pill.text, paddingTop: pill.text, paddingBottom: pill.inset } : {});
+  // The grid's band (`--pill-inset`) is round both shapes, so the card's text stands in from it by the rest of `pill.text`
+  // on its leading, trailing and top edges, and a band over the controls under it; the pill's text keeps a little air
+  // from attach and the end's controls (`places.pill.text`).
+  const textInset = () => {
+    if (shape() === "pill") return {};
+    const over = pill.text - pill.inset;
+    return { paddingLeft: over, paddingRight: over, paddingTop: over, paddingBottom: pill.inset };
+  };
   // One line in a compact room (the pill holds none: it rests only while empty), two in a wide one. The text area keeps
   // its bounds through pill and card: on Android a RichEditor whose bounds change while it takes the focus loses it.
   const textArea = () => `${compact() ? "min-h-6" : "min-h-12"} ${short() ? "max-h-28" : "max-h-52"}`;
@@ -265,11 +285,6 @@ export function Composer(props: {
     if (!props.busy) return placeholders.idle;
     return followUp() === "queue" ? placeholders.queue : placeholders.steer;
   };
-  const attachButton = () => (
-    <If when={props.attachments}>
-      <AttachButton count={files().length} onAttach={attach} onActiveChange={attachmentActive} />
-    </If>
-  );
   // Content/state: with nothing to send and no turn to stop, the mic takes Send's slot, as ChatGPT's, Claude's and
   // Codex's apps have it; the first word or image brings Send into the slot (the swap fades and grows in place over
   // `durations.quick`, at once under reduced motion: `Face`) and the mic beside it, to add to the text by voice. While
@@ -277,33 +292,32 @@ export function Composer(props: {
   // Send never gives way: the chips beside it truncate first.
   const micInSlot = () => !dictation.listening() && empty() && !(props.busy && props.onStop) && dictation.available();
   const sendNow = () => (dictation.listening() ? dictation.finish(() => send() && feedback.sent()) : send() && feedback.sent());
-  const ending = () => {
-    // The slot's face it opened with is simply there: only a swap moves.
-    const opened = untracked(micInSlot);
-    let swapped = false;
-    const swap = () => untracked(() => (swapped ||= micInSlot() !== opened));
-    return (
-      <View class="shrink-0 flex-row items-center gap-1">
-        <If when={dictation.listening()} else={<If when={!micInSlot()}><DictationButton dictation={dictation} /></If>}>
-          <StopDictation dictation={dictation} />
-        </If>
-        <RoundSlot>
-          <If
-            when={micInSlot()}
-            else={
-              <Face swapped={swap()}>
-                <SendControls busy={props.busy} empty={empty()} disabled={props.disabled} stoppable={!!props.onStop && !dictation.listening()} stopping={stopping()} onStop={stop} onSend={sendNow} />
-              </Face>
-            }
-          >
+  // The slot's face it opened with is simply there: only a swap moves.
+  const opened = untracked(micInSlot);
+  let swapped = false;
+  const swap = () => untracked(() => (swapped ||= micInSlot() !== opened));
+  // Made once: the pill and the card move this same row (`places`).
+  const ending = (
+    <View class={`${places[shape()].ending} ms-1 flex-row items-center gap-1`}>
+      <If when={dictation.listening()} else={<If when={!micInSlot()}><DictationButton dictation={dictation} /></If>}>
+        <StopDictation dictation={dictation} />
+      </If>
+      <RoundSlot>
+        <If
+          when={micInSlot()}
+          else={
             <Face swapped={swap()}>
-              <DictationButton dictation={dictation} />
+              <SendControls busy={props.busy} empty={empty()} disabled={props.disabled} stoppable={!!props.onStop && !dictation.listening()} stopping={stopping()} onStop={stop} onSend={sendNow} />
             </Face>
-          </If>
-        </RoundSlot>
-      </View>
-    );
-  };
+          }
+        >
+          <Face swapped={swap()}>
+            <DictationButton dictation={dictation} />
+          </Face>
+        </If>
+      </RoundSlot>
+    </View>
+  );
   // The tray is made of the composer's material. With room its sides stand inside the composer's corners and its top
   // keeps a pane's radius; narrow, it wraps the composer, its width and radius (`tray.tsx`).
   const kind = () => (props.docked ? "bar" : "card");
@@ -333,50 +347,52 @@ export function Composer(props: {
             </If>
             <If when={field.showsList() && !floatingList() && props.docked}>{field.list(false)}</If>
             <AttachmentStrip files={files()} onRemove={(index) => setFiles(files().filter((_, at) => at !== index))} />
-            {/* One row in the pill, the text alone over the controls in the card; the text area stays the same element, so it keeps the focus. */}
-            <View class={expanded() ? "" : "flex-row items-center gap-1 p-(--pill-inset)"}>
-              <If when={!expanded()}>
-                <Appearing class="flex-row items-center">{attachButton()}</Appearing>
-              </If>
+            {/* One grid in both shapes, whose parts change places (`places`): the text area, attach and the end's controls stay
+                the same views, so the text keeps the focus and the card's layout animation moves them all. */}
+            <View class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center p-(--pill-inset)">
+              <View class={places[shape()].attach}>
+                <If when={props.attachments}>
+                  <View class="me-1">
+                    <AttachButton count={files().length} onAttach={attach} onActiveChange={attachmentActive} />
+                  </View>
+                </If>
+              </View>
               {/* The padding around the text is the text area's too: a press there focuses it, as a messenger's whole pill does. */}
-              <View class={expanded() ? "" : "flex-1 px-2"} style={textInset()} focusable={false} onPress={() => field.focus()}>
+              <View class={places[shape()].text} style={textInset()} focusable={false} onPress={() => field.focus()}>
                 <field.TextArea placeholder={placeholder()} onFocus={onFocus} onBlur={onBlur} class={textArea()} />
               </View>
-              <If when={!expanded()}>
-                <Appearing class="flex-row items-center gap-1">{ending()}</Appearing>
+              {/* The card's chips come in with it, at their places (nsh lays an inserted view out where it ends), and fade in a
+                  beat after the height starts; they go at once as it folds (nsh animates no removal in a scoped layout animation). */}
+              <If when={expanded()}>
+                <Appearing class={`${places.card.chips} min-w-0 flex-row items-center gap-1`}>
+                  <ModelPicker
+                    catalog={props.model.catalog}
+                    agent={props.model.agent}
+                    model={props.model.model}
+                    lockedAgent={props.model.lockedAgent}
+                    onChange={props.model.onChange}
+                    agentIssues={props.model.agentIssues}
+                    loadModels={props.model.loadModels}
+                    placement={placement()}
+                    compact={compact()}
+                    effort={props.effort}
+                    nativeEffort={reasoning()}
+                    onClose={focusAtEnd}
+                  />
+                  <If when={props.permission}>
+                    {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
+                  </If>
+                  <If when={moreControls().length}>
+                    <NativeOptions options={moreControls()} compact={compact()} onChange={props.onNativeOption} placement={placement()} onClose={restoreFocus} />
+                  </If>
+                  <If when={nativeMode()}>
+                    {(mode) => <NativeChoicePicker option={mode()} onChange={(value) => props.onNativeOption?.(mode().id, value)} placement={placement()} onClose={restoreFocus} />}
+                  </If>
+                </Appearing>
               </If>
+              {ending}
             </View>
             <If when={field.showsList() && !floatingList() && !props.docked}>{field.list(false)}</If>
-            <If when={expanded()}>
-              <Appearing class="flex-row items-center gap-1 px-(--pill-inset) pb-(--pill-inset)">
-                {attachButton()}
-                <ModelPicker
-                  catalog={props.model.catalog}
-                  agent={props.model.agent}
-                  model={props.model.model}
-                  lockedAgent={props.model.lockedAgent}
-                  onChange={props.model.onChange}
-                  agentIssues={props.model.agentIssues}
-                  loadModels={props.model.loadModels}
-                  placement={placement()}
-                  compact={compact()}
-                  effort={props.effort}
-                  nativeEffort={reasoning()}
-                  onClose={focusAtEnd}
-                />
-                <If when={props.permission}>
-                  {(permission) => <PermissionPicker modes={permission().modes} value={permission().value} onChange={permission().onChange} placement={placement()} compact={compact()} />}
-                </If>
-                <If when={moreControls().length}>
-                  <NativeOptions options={moreControls()} compact={compact()} onChange={props.onNativeOption} placement={placement()} onClose={restoreFocus} />
-                </If>
-                <If when={nativeMode()}>
-                  {(mode) => <NativeChoicePicker option={mode()} onChange={(value) => props.onNativeOption?.(mode().id, value)} placement={placement()} onClose={restoreFocus} />}
-                </If>
-                <View class="flex-1" />
-                {ending()}
-              </Appearing>
-            </If>
           </View>
         </SheetHost.Provider>
       </Surface>
@@ -384,7 +400,7 @@ export function Composer(props: {
   );
 }
 
-/** Controls that come in as the composer changes shape fade in a beat after the height starts moving. */
+/** The card's chips, which come in as the pill grows: they fade in a beat after the height starts moving. */
 function Appearing(props: { class: string; children: JSX.Element }) {
   const motion = createMotion({ enter: "fadeIn", delay: durations.beat });
   return (

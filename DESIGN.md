@@ -100,6 +100,15 @@ area is a component whose props bind in place. A title bar's buttons leave the k
 that start a glide free of keymap churn and of work that only follows from it. Frames and timelines:
 `~/Pictures/koi-references/koi/sidebar-jank-2026-12-10/` (rounds 2 and 3: `round2/`, `round3/`).
 
+## What moves is the same view
+
+A layout animation moves frames, so only a view that stays is seen to move: one made anew at its new place is an
+insertion, which nsh shows at once there (a scoped `animateLayout` animates no insertion or removal). A part that
+changes place between two layouts keeps its view, keyed or made once, under the same parent, and the layout changes
+its placement (classes on one tree: the composer's grid, `places`), never which subtree renders it. The composer's pill
+did the opposite until 2026-12-10: attach and Send were rendered in the pill's row and again in the card's, so growing
+removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictures/koi-references/koi/composer-layout-2026-12-10/`).
+
 ## Inventory
 
 | Change | Motion | Cost | Reduced motion |
@@ -111,8 +120,8 @@ that start a glide free of keymap churn and of work that only follows from it. F
 | Dock's compact drawer and sheet | nsh's own slide | UI thread | nsh's |
 | Sidebar folds, Show more / less, the search field opening | Glide: the lines below spring; folded or added lines go or show at once where they stand | Frames only | At once |
 | Archived ↔ Sessions | At once. It was a glide that moved no frame (the footer stays put) and laid the other list out under a running animation | — | — |
-| Composer pill ↔ card (compact rooms) | Scoped `animateLayout` on its spring, gated as a glide: it carries into the transcript it resizes | Frames only | At once |
-| Composer's controls arriving with the card | Fade in a `beat` after the height starts | UI thread | At once |
+| Composer pill ↔ card (compact rooms) | One grid whose parts change places (`places` in `composer.tsx`): scoped `animateLayout` on its spring, gated as a glide, moves the text, attach and the end's controls (mic, Send or Stop) with the edge they stand on, and carries into the transcript it resizes. Attach and Send are the same views in both shapes, never a removal and an insertion | Frames only | At once |
+| Composer's chips (model, mode, options) with the card | Come in at their places and fade in a `beat` after the height starts; go at once as it folds (a scoped layout animation animates no removal) | UI thread | At once |
 | Send ↔ Stop, mic ↔ Send | Glyph swap: grows in from 60 % and clear over `quick` | UI thread | At once |
 | Attachment added / removed | The thumb comes in from 90 % and clear over `state`; the composer's growth glides (at once from the keyboard) | UI thread | At once |
 | Tray card arrives / leaves | Rises from behind the composer (a transform over `morph`, to its place in a deck); the stack settles on `structuralMove` where a glide would run (not while streaming, not from the keyboard); a card leaves at once (nsh has no exit motion outside a layout animation), and the deck closes over the gap on the same spring | UI thread | At once |

@@ -1,4 +1,4 @@
-// Test-only app: the composer over no host in a wide and a narrow card (Stop is counted, "End turn" ends the turn), an idle card with made-up commands and files, and a draft whose agent lists nothing.
+// Test-only app: the composer over no host in a wide and a narrow card that take files (Stop is counted, "End turn" ends the turn), an idle card with made-up commands and files, and a draft whose agent lists nothing.
 import "../app/theme";
 import { host, mount, signal, Text, View } from "nsh";
 import { Button, createRichEditor, RichEditor } from "nsh/base";
@@ -9,6 +9,7 @@ import type { NativeOption } from "../harness/settings";
 import { eachAgent } from "../host/agents";
 import { Composer, placeholders } from "./composer";
 import type { ComposerSuggestions } from "./completions";
+import type { Attachment } from "./files";
 import type { SendIntent } from "./send-controls";
 import { codexMentions } from "../harness/mentions";
 import { fuzzyMatch } from "./mentions";
@@ -53,6 +54,7 @@ function Card(props: { name: string; width: number }) {
   const stops = signal(0);
   const intent = signal("none");
   const mode = signal(permissionModesOf(agentIds[0]).find((each) => each.isDefault)?.id ?? "default");
+  const files = signal<Attachment[]>([]);
   return (
     <View class="gap-2" style={{ width: props.width }} accessibilityLabel={props.name}>
       <Composer
@@ -63,6 +65,7 @@ function Card(props: { name: string; width: number }) {
         busy={busy()}
         model={{ catalog, agent: "claude-code", model: undefined, onChange: () => {} }}
         permission={{ modes: permissionModesOf("claude-code"), value: mode(), onChange: mode.set }}
+        attachments={{ files: files(), onChange: files.set }}
         docked
       />
       <Text class="text-sm text-muted-foreground">{`${props.name}: ${stops()} stop asked`}</Text>
