@@ -4,7 +4,18 @@
   "version": "1.0.0",
   "build": 1,
   "entry": "app.tsx",
-  "icon": "src/assets/icon.png",
+  "icon": {
+    "macos": "src/assets/icon.png",
+    "windows": "src/assets/icon.png",
+    "linux": "src/assets/icon.png",
+    "ios": "src/assets/icon.png",
+    "web": "src/assets/icon.png",
+    "android": {
+      "foreground": "src/assets/android/foreground.png",
+      "background": "#1c1c1f",
+      "monochrome": "src/assets/android/monochrome.png"
+    }
+  },
   "theme": "theme.json",
   "tailwind": {
     "breakpoints": {
