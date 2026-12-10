@@ -25,7 +25,7 @@ test("the session title reveals its workspace and machine on hover", async () =>
   await app.waitFor("label:Session details >> text:/work");
   await app.waitFor("label:Session details >> text:preview");
   await app.keyboard.press("escape");
-  await app.press("label:New tab");
+  await app.press("label:Open a panel");
   await app.waitFor("role:tab[New tab]");
   await app.hover("id:tab >> nth=0");
   await app.waitFor("label:Session details >> text:/work");
@@ -196,8 +196,8 @@ test("the band's text shares one type and one middle line: the sidebar's name, t
 
 test("the tab shown in each group wears its island's surface and the others the ground, as the rail's selection says", async () => {
   const app = await docked(1400, 800);
-  // The bottom rail's New tab: its rail is the third bar (the sidebar's, the conversation's, the bottom dock's).
-  await app.press("label:New tab >> nth=1");
+  // The bottom rail's New tab, the first: the conversation alone in its group opens a panel instead.
+  await app.press("label:New tab >> nth=0");
   await app.waitFor("id:tab >> text:New tab");
   const filled = Array.from({ length: app.count("id:tab") }, (_, index) => app.viewStyle(`id:tab >> nth=${index}`)?.backgroundColor !== undefined);
   // The strip's Terminal behind its New tab, and the shown New tab and Changes.

@@ -8,11 +8,10 @@ import { isAvailable as hasWindow, Window } from "nsh/desktop";
 import { inputListeners } from "../lib/input";
 import { groundClass, windowBackdrop } from "../lib/traits";
 import { newPanelId, openInShown, openPanelIn } from "../panels";
-import { MachineSection } from "../sidebar/rows";
+import { SessionList } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
 import { draftId, startIn } from "../sidebar/model";
 import { Sidebar } from "../sidebar/sidebar";
-import { list } from "../ui/row";
 import { hiddenTitleBar, islands } from "../ui/title-bar";
 import { openSession } from "./nav";
 import { SidebarSide } from "./shell";
@@ -44,8 +43,8 @@ function Split() {
       <If when={!stacked()}>
         <SidebarSide>
           <Sidebar>
-            <View class={`flex-1 ${list.inset}`}>
-              <MachineSection machine={entryOf(host)} />
+            <View class="flex-1">
+              <SessionList machines={[entryOf(host)]} />
               <Each of={actions}>{(action) => <Action label={action().label} onPress={() => void action().run()} />}</Each>
             </View>
           </Sidebar>

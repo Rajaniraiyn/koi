@@ -132,10 +132,14 @@ export const unarchive = draw({ sf: "arrow.uturn.backward", lucide: ArchiveResto
 export const exportFile = draw({ sf: "square.and.arrow.down", lucide: FileDown });
 /** Quote lines into the prompt. */
 export const quote = draw({ sf: "quote.bubble", lucide: TextQuote });
-/** A new session (a compose mark, as Mail's and Messages'). */
-export const newChat = draw({ sf: "square.and.pencil", lucide: SquarePen, cell: "+" });
+/** A new session, and only that: compose, as Mail's, Messages' and ChatGPT's (SF `square.and.pencil`, Fluent's
+ * Compose, Material's edit-square). Never a plus (DESIGN.md, "Icons"). */
+export const newChat = draw({ sf: "square.and.pencil", lucide: SquarePen, cell: "✎" });
+/** Adds an item to the collection it stands at the end of or for: a tab after the tabs, a machine to the machines,
+ * files to the prompt. Never a new session. A collection with a mark of its own adds with it (`addFolder`). */
 export const add = draw({ sf: "plus", lucide: Plus, cell: "+" });
 export const close = draw({ sf: "xmark", lucide: X, cell: "✕" });
+/** Edits what is there (a queued prompt, a draft waiting unsent); not compose. */
 export const edit = draw({ sf: "pencil", lucide: Pencil });
 export const copy = draw({ sf: "doc.on.doc", lucide: Copy });
 /** Delete (`delete` is a reserved word). */
@@ -234,6 +238,7 @@ export const fileUnknown = draw({ sf: "doc.questionmark", lucide: FileQuestion }
 export const diff = draw({ sf: "plus.forwardslash.minus", lucide: FileDiff });
 export const folder = draw({ sf: "folder", lucide: Folder });
 export const folderOpen = draw({ sf: "folder", lucide: FolderOpen });
+/** Adds a workspace (a folder) to a machine. */
 export const addFolder = draw({ sf: "folder.badge.plus", lucide: FolderPlus });
 export const removeFolder = draw({ sf: "folder.badge.minus", lucide: FolderMinus });
 export const fileTree = draw({ sf: "list.bullet.indent", lucide: FolderTree });

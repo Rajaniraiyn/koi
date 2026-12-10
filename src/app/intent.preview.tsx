@@ -7,7 +7,7 @@ import { mount, signal, UrlScheme, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Workspace } from "./workspace";
 import { entryOf } from "../sidebar/machine";
-import { MachineSection } from "../sidebar/rows";
+import { SessionList } from "../sidebar/rows";
 import { Sidebar } from "../sidebar/sidebar";
 import { serveIntents, targetId } from "./intent";
 import { openNotified } from "./notify";
@@ -40,7 +40,7 @@ mount(() => (
     <View class="flex-1 flex-row bg-background">
       <View class="w-72">
         <Sidebar>
-          <View class="flex-1 px-2"><MachineSection machine={entryOf(host)} /></View>
+          <SessionList machines={[entryOf(host)]} />
         </Sidebar>
       </View>
       <View class="flex-1"><Workspace /></View>

@@ -13,9 +13,8 @@ import { inputListeners } from "../lib/input";
 import { groundClass, windowBackdrop } from "../lib/traits";
 import { openInShown } from "../panels";
 import { Sidebar } from "../sidebar/sidebar";
-import { MachineSection } from "../sidebar/rows";
+import { SessionList } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
-import { list } from "../ui/row";
 import { hiddenTitleBar, islands } from "../ui/title-bar";
 import { stacked } from "../ui/space";
 import { openSession } from "./nav";
@@ -54,8 +53,8 @@ function Split() {
       <If when={!stacked()}>
         <SidebarSide>
           <Sidebar>
-            <View class={`flex-1 ${list.inset}`}>
-              <MachineSection machine={entryOf(desk)} />
+            <View class="flex-1">
+              <SessionList machines={[entryOf(desk)]} />
             </View>
           </Sidebar>
         </SidebarSide>

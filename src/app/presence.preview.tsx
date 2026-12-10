@@ -5,7 +5,7 @@ import { Window } from "nsh/desktop";
 import { Workspace } from "./workspace";
 import { watchUnread } from "./nav";
 import { entryOf } from "../sidebar/machine";
-import { MachineSection } from "../sidebar/rows";
+import { SessionList } from "../sidebar/rows";
 import { Sidebar } from "../sidebar/sidebar";
 import { closePressed, hidesOnClose, showPresence } from "./presence";
 
@@ -19,7 +19,7 @@ mount(() => (
       <Watch />
       <View class="w-72">
         <Sidebar>
-          <View class="flex-1 px-2"><MachineSection machine={entryOf(host)} /></View>
+          <SessionList machines={[entryOf(host)]} />
         </Sidebar>
       </View>
       <View class="flex-1"><Workspace /></View>

@@ -2,11 +2,10 @@
 // desk), workspaces of a few and of many sessions (one folds behind "Show more"), sessions waiting, failed and idle,
 // and the scratch workspace.
 import { previewHost } from "../preview";
-import { mount, Scroll, View } from "nsh";
+import { mount, View } from "nsh";
 import { type Host, scratchPath } from "../host";
-import { list } from "../ui/row";
 import { entryOf } from "./machine";
-import { MachineSection } from "./rows";
+import { SessionList } from "./rows";
 import { Sidebar } from "./sidebar";
 
 async function seed(host: Host, path: string, titles: string[]) {
@@ -41,10 +40,7 @@ mount(() => (
   <View class="flex-1 flex-row bg-background">
     <View class="w-72">
       <Sidebar>
-        <Scroll class="flex-1" contentClass={`${list.inset} ${list.sections} pt-1 pb-3`}>
-          <MachineSection machine={entryOf(studio)} named />
-          <MachineSection machine={entryOf(desk, "koi")} named />
-        </Scroll>
+        <SessionList machines={[entryOf(studio), entryOf(desk, "koi")]} named />
       </Sidebar>
     </View>
     <View class="flex-1" />

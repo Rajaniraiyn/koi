@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { targetTokens } from "../theme/tokens";
 
-// The title row: the sidebar's, the conversation's (its header, New tab, the session's actions, Maximize) and the
+// The title row: the sidebar's, the conversation's (its header, Open a panel, the session's actions, Maximize) and the
 // side panel's (its tab, New tab, Maximize). None may cover another or be cut off.
 const title = "Fix the title bar layout on the desktop and the secondary sidebar";
 const items = [
@@ -11,6 +11,7 @@ const items = [
   `text:${title}`,
   "text:work",
   "text:preview",
+  "label:Open a panel",
   "label:New tab",
   "label:Session actions",
   "label:Maximize",

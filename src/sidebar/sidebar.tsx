@@ -18,16 +18,10 @@ import { type } from "../ui/type";
 import { direct, hardwareKeyboard } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { connected } from "./machine";
-import { draftsByWorkspace, matches, newSession } from "./model";
-import { listed, MachineSection, SideEmpty } from "./rows";
+import { newSession } from "./model";
+import { listed, SessionList, SideEmpty } from "./rows";
 import { Archived, archivedByHost, archivedOpen } from "./archived";
 import * as icon from "../ui/icon";
-
-const NoMatch = () => (
-  <If when={!!search().trim() && !listed().some((host) => host.sessions().some(matches) || draftsByWorkspace(host).size > 0)}>
-    <Text class="px-2 pt-4 text-sm text-faint">{`No sessions match “${search().trim()}”`}</Text>
-  </If>
-);
 
 /** A pull on a touch screen reconnects the kept machines that are offline. */
 const refreshing = signal(false);
@@ -39,33 +33,29 @@ async function refresh() {
 
 export function Machines() {
   return (
-    <Scroll
-      class="flex-1 bg-transparent"
-      contentClass={`${list.inset} ${list.sections} pt-1 pb-3`}
-      keyboardDismissMode={conventions.keyboardDismiss}
+    <SessionList
+      machines={machineList()}
       refreshing={refreshing()}
       onRefresh={direct() && machineList().some((machine) => machine.kind !== "this") ? refresh : undefined}
-    >
-      <Each of={machineList()} key={(machine) => machine.id}>
-        {(machine) => <MachineSection machine={machine()} />}
-      </Each>
-      <NoMatch />
-      <If when={machineList().length === 0}>
-        <SideEmpty
-          icon={icon.devices}
-          title="No machines yet"
-          text="Add a machine running Koi to drive its agents from here."
-          action={<Button variant="secondary" icon={icon.add} label="Add a machine" onPress={() => pairingDialog.set("connect")} />}
-        />
-      </If>
-    </Scroll>
+      empty={
+        <View class={`${list.inset} pt-1`}>
+          <SideEmpty
+            icon={icon.devices}
+            title="No machines yet"
+            text="Add a machine running Koi to drive its agents from here."
+            // Plus: adds an item (a machine) to the machines (DESIGN.md, "Icons").
+            action={<Button variant="secondary" icon={icon.add} label="Add a machine…" onPress={() => pairingDialog.set("connect")} />}
+          />
+        </View>
+      }
+    />
   );
 }
 
 /** Whether the search field is open. At rest the sidebar's top is one line, its title and small icons; the search icon
  * opens the field, which closes again once it is empty and left (Escape, or the composer taking the keys). */
 const searchOpen = signal(false);
-const hasSessions = () => listed().some((host) => host.sessions().length);
+const hasSessions = () => listed().some((machine) => !!machine.state.host?.sessions().length);
 
 function Search() {
   const close = () => {
@@ -105,12 +95,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
       </TitleBar>
       <Search />
       {props.children ? (
-        <>
-          {props.children}
-          <View class={list.inset}>
-            <NoMatch />
-          </View>
-        </>
+        props.children
       ) : (
         <If when={archivedOpen()} else={<Machines />}>
           <Scroll class="flex-1 bg-transparent" keyboardDismissMode={conventions.keyboardDismiss}>

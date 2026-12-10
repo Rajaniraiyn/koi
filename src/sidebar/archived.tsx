@@ -1,13 +1,14 @@
 // The Archived view: the sessions archived on each listed machine, most recently archived first, in place of the
 // machine list while it is open. A press brings a session back and opens it; its actions also delete it. A machine's
 // heading shows only when several machines have archived sessions, as the main list names a machine only among several.
-import { computed, signal, Text, View } from "nsh";
+import { computed, List, signal, Text, token, untracked, View } from "nsh";
+import { conventions } from "../lib/traits";
 import type { Host, SessionInfo } from "../host";
 import { ago, fullTime } from "../ui/time";
 import { Actions } from "../ui/actions";
 import type { MenuAction } from "../ui/menu";
 import { groupsOf } from "../ui/menu";
-import { list, Row } from "../ui/row";
+import { headingGround, list, Row } from "../ui/row";
 import { Tip } from "../ui/button";
 import { type } from "../ui/type";
 import { nameOf } from "../lib/path";
@@ -30,19 +31,26 @@ const archivedActions = [
 ] as const satisfies readonly MenuAction[];
 const archivedGroups = groupsOf(archivedActions);
 
-function ArchivedRow(props: { host: Host; session: SessionInfo }) {
-  const archivedAt = () => props.session.archived ?? props.session.updated;
+type ArchivedSession = { key: string; host: Host; session: SessionInfo };
+type ArchivedLine = ArchivedSession | { key: string; host: Host; heading: true };
+const isSession = (line: ArchivedLine): line is ArchivedSession => "session" in line;
+
+/** A cell's archived session, read where it is used: the cell is reused for other lines. */
+function ArchivedRow(props: { line: () => ArchivedSession }) {
+  const host = () => props.line().host;
+  const session = () => props.line().session;
+  const archivedAt = () => session().archived ?? session().updated;
   return (
     <Actions
-      title={props.session.title}
+      title={session().title}
       groups={archivedGroups}
-      onSelect={(id) => void (id === "delete" ? deleteSession(props.host, props.session) : unarchiveSession(props.host, props.session))}
+      onSelect={(id) => void (id === "delete" ? deleteSession(host(), session()) : unarchiveSession(host(), session()))}
     >
       <Row
-        label={props.session.title}
-        lead={nameOf(props.session.workspace)}
-        onPress={() => void unarchiveSession(props.host, props.session)}
-        accessibilityLabel={`Unarchive ${props.session.title}`}
+        label={session().title}
+        lead={nameOf(session().workspace)}
+        onPress={() => void unarchiveSession(host(), session())}
+        accessibilityLabel={`Unarchive ${session().title}`}
         trailing={
           <View tooltip={<Tip label={`Archived ${fullTime(archivedAt())}`} />}>
             <Text class={`${type.meta} text-faint tabular-nums`}>{ago(archivedAt())}</Text>
@@ -53,25 +61,47 @@ function ArchivedRow(props: { host: Host; session: SessionInfo }) {
   );
 }
 
+/** The archived sessions as one virtualized list, as the main list is: a machine's heading (among several) sticks
+ * over its sessions. */
 export function Archived() {
-  const several = () => archivedByHost().length > 1;
+  const lines = computed(() => {
+    const several = archivedByHost().length > 1;
+    return archivedByHost().flatMap(({ host, sessions }): ArchivedLine[] => [
+      ...(several ? [{ key: `machine:${host.id}`, host, heading: true as const }] : []),
+      ...sessions.map((session) => ({ key: `archived:${host.id}\n${session.id}`, host, session })),
+    ]);
+  });
+  const sticky = () => lines().flatMap((line, index) => (isSession(line) ? [] : [index]));
   return (
-    <View class={`${list.inset} ${list.sections} pt-1 pb-3`}>
-      <Each of={archivedByHost()} key={(entry) => entry.host.id}>
-        {(entry) => (
-          <View>
-            <If when={several()}>
-              <Row kind="section" label={entry().host.name} />
-            </If>
-            <Each of={entry().sessions} key={(session) => session.id}>
-              {(session) => <ArchivedRow host={entry().host} session={session()} />}
-            </Each>
-          </View>
-        )}
-      </Each>
-      <If when={!archivedByHost().length}>
-        <Text class={`px-2 pt-4 ${type.meta} text-faint`}>No archived sessions</Text>
-      </If>
-    </View>
+    <List
+      testID="archived"
+      each={lines()}
+      keyExtractor={(line) => line.key}
+      stickyHeaderIndices={sticky()}
+      estimatedItemSize={token("row") + token("row-gap")}
+      keyboardDismissMode={conventions.keyboardDismiss}
+      empty={<View class={list.inset}><Text class={`px-2 pt-4 ${type.meta} text-faint`}>No archived sessions</Text></View>}
+      contentClass="pt-1 pb-3"
+      class="flex-1 bg-transparent"
+    >
+      {(line) => {
+        const heading = computed(() => !isSession(line()));
+        // Made again only when the cell turns from a heading to a session or back; a session's view keeps the last
+        // session it showed until then.
+        const view = () => {
+          if (heading()) return <Row kind="section" label={line().host.name} />;
+          const first = untracked(line);
+          if (!isSession(first)) return null;
+          let last = first;
+          const session = () => {
+            const now = line();
+            if (isSession(now)) last = now;
+            return last;
+          };
+          return <ArchivedRow line={session} />;
+        };
+        return <View class={`${list.inset} pb-(--row-gap) ${heading() ? (headingGround().class ?? "") : ""}`} macos={heading() ? headingGround().macos : undefined}>{view()}</View>;
+      }}
+    </List>
   );
 }

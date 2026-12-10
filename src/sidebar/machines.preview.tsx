@@ -4,9 +4,8 @@ import { mount, View } from "nsh";
 import type { MachineEntry } from "../sync/machine";
 import { Section } from "../settings/parts";
 import { MachineRow } from "../settings/system";
-import { list } from "../ui/row";
 import { entryOf } from "./machine";
-import { MachineSection } from "./rows";
+import { SessionList } from "./rows";
 
 const here = previewHost({ name: "here" });
 const machines: MachineEntry[] = [
@@ -19,8 +18,8 @@ const machines: MachineEntry[] = [
 
 mount(() => (
   <View class="flex-1 flex-row bg-background">
-    <View class={`w-72 gap-5 ${list.inset}`}>
-      <Each of={machines}>{(machine) => <MachineSection machine={machine()} />}</Each>
+    <View class="w-72">
+      <SessionList machines={machines} />
     </View>
     <View class="flex-1 gap-4 p-4">
       <Section title="Machines">

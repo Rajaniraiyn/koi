@@ -7,8 +7,7 @@ import { loopback } from "../sync/loopback";
 import type { Machine, MachineEntry } from "../sync/machine";
 import { createRegistry } from "../sync/registry";
 import { koiTransport } from "../sync/transports";
-import { list } from "../ui/row";
-import { MachineSection } from "./rows";
+import { SessionList } from "./rows";
 
 const desk = previewHost({ name: "desk" });
 const nowhere = () => Promise.reject(new Error("Only the network here"));
@@ -37,10 +36,8 @@ const machines = (): MachineEntry[] =>
   });
 
 mount(() => (
-  <View class={`flex-1 bg-background ${list.inset}`}>
-    <Each of={machines()} key={(machine) => machine.id}>
-      {(machine) => <MachineSection machine={machine()} />}
-    </Each>
+  <View class="flex-1 bg-background">
+    <SessionList machines={machines()} />
     <ConnectDialog />
   </View>
 ));

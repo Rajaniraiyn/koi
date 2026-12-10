@@ -4,13 +4,12 @@ import { mount, signal, View } from "nsh";
 import { createHost } from "../host";
 import { echoHarnesses } from "../harness/echo";
 import { Button } from "../ui/button";
-import { list } from "../ui/row";
 import { type Channel, serve } from "../sync";
 import type { Machine, MachineEntry } from "../sync/machine";
 import { loopback } from "../sync/loopback";
 import { createRegistry } from "../sync/registry";
 import { koiTransport } from "../sync/transports";
-import { MachineSection } from "./rows";
+import { SessionList } from "./rows";
 
 const desk = createHost("desk", "Desk", echoHarnesses);
 await desk.addWorkspace("/home/desk/api");
@@ -45,8 +44,8 @@ const entries = (): MachineEntry[] => {
 mount(() => (
   <View class="flex-1 bg-background">
     <Button variant="secondary" label="Forget Echo machine" onPress={() => void registry.forget("echo")} />
-    <View class={`w-72 gap-5 ${list.inset}`}>
-      <Each of={entries()} key={(machine) => machine.id}>{(machine) => <MachineSection machine={machine()} named={kept().length > 1} />}</Each>
+    <View class="w-72 flex-1">
+      <SessionList machines={entries()} named={kept().length > 1} />
     </View>
   </View>
 ));

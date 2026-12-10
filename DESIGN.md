@@ -136,6 +136,53 @@ removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictur
 | Surfaces where a shader blurs (Linux, Android < 12) | No motion. An opaque kind (an in-flow card, a draft's composer) draws its tint alone: the blur under it sampled 121 points of a captured backdrop per pixel, every frame, for a fill that hid them | GPU | — |
 | Fades: the band behind the docked composer, its blur layers' masks, the conversation's backdrop | Eased stops (`src/ui/gradient.ts`, smoothstep in eight steps): no line where a fade starts or ends | — | — |
 
+# Sidebar
+
+One virtualized `List` (`src/sidebar/rows.tsx` over `lines.ts`): machine → workspace → session flattened into keyed
+lines, so only the lines near the viewport have cells, and only theirs register time labels. 500 sessions in 20
+workspaces keep about 70 cells and 130 labels wherever the list is scrolled, where the old `Scroll` + `Each` mounted
+every line and held 1,240 labels (`src/sidebar/scale.test.tsx`; numbers in
+`~/Pictures/koi-references/koi/sidebar-list-2026-12-10/`). What a line remembers (folded, showing all) is data keyed by
+its place, never a cell's signal; the Archived view is the same kind of list.
+
+| Axis | Decision |
+|---|---|
+| Space | Headings stick at the top of the list in every room: the docked sidebar, the stacked drawer, a tablet's pane. The heading stands on the sidebar's own ground (`headingGround`: macOS's sidebar material drawn again under it, the theme's sidebar color elsewhere, the page's tint in the drawer), so it is unseen at rest and hides what passes under it. Only workspace headings stick: a machine's heading scrolls (one level of sticking, as the platforms' sectioned lists have). |
+| Input: wheel, trackpad | No snap. The list moves as the wheel or the fingers say, as macOS source lists, Windows' navigation views and GTK sidebars do; a snap would fight a trackpad's momentum and a wheel's lines. The stuck heading is the boundary's cue. |
+| Input: touch fling | No snap: iOS's sectioned lists have sticky headers and no snapping, Android's RecyclerView none either. Pull to refresh reconnects offline machines (a finger or pen, when there is a remote machine). Rows are the finger's target (44 / 48). |
+| Input: keyboard | Next / Previous session (and the palette, a notification) that open a session whose line is off screen scroll it to the middle of the list, clear of the stuck heading; at once from the keyboard and under reduced motion, animated otherwise. A line already in view does not move. Tab reaches the lines that have cells. |
+| Platform class / OS | Same structure everywhere; only the stuck heading's ground differs per OS (above). Context menus, long-press sheets and drafts as before. |
+| Settings, state | Reduced motion: the reveal scroll lands at once, folds and Show more land at once (`glide`). Searching shows every match and no Show more; folded workspaces open while searching. |
+
+Spacing is the token scale's and the input's, never the room's: a label starts 16 pt from the sidebar's edge
+(`list.inset` 8 + a row's padding 8; its own, so flush panes no longer pull the rows to the window's edge), rows are
+`--row` tall (28 with a pointer, 44 / 48 with a finger) and `--row-gap` apart (2 / 4), a workspace is `--space-gap`
+(12) after the last line of the one above, a machine `--space-section` (24). Each gap is the padding under a line in
+its own cell, so a stuck heading's ground reaches it and cells reused for lines of other kinds keep the rhythm.
+
+Add a workspace has no button of its own in the sidebar's bar: with one machine it lives where a workspace is chosen
+(the draft's workspace menu, "Add workspace…"), the File menu, the palette and the empty states; with several machines
+each machine's heading carries it (folder.badge.plus, on hover or focus), because there the heading says which
+machine. T3 Code and opencode keep it in a menu or a scope picker too, not in the bar.
+
+# Icons
+
+One meaning, one mark (`src/ui/icon.ts`); a label and tooltip that say the same thing. Checked against each OS's own:
+SF Symbols' `square.and.pencil` (Mail, Messages, Notes) for compose and `plus` for adding to a list; Material's
+edit-square / `edit` FAB for compose and `add` for adding; Fluent's Compose and Add. ChatGPT, T3 Code (`SquarePen`,
+"New thread") and opencode (`edit`, "New session") compose with a pen on a square too.
+
+| Mark | Means | Where | Never |
+|---|---|---|---|
+| Compose (`newChat`, square.and.pencil) | A new session | Sidebar's bar "New session", the bar when the sidebar is hidden, the stacked header, a workspace heading's "New session in X", File menu, palette, session menus | A plus; anything but a session |
+| Plus (`add`) | Add an item to the collection it ends or names | "New tab" after a rail's tabs, "New panel" on the phone's panels page, the composer's "Attach files" (adds to the prompt), "Add a machine…" | A new session; beside a title with no collection (a lone conversation's bar opens panels with the grid instead) |
+| Folder with a plus (`addFolder`) | Add a workspace | A machine's heading (several machines), the draft's workspace menu, File menu, palette, empty states | |
+| Grid (`panels`) | The panel launcher | "Open a panel" beside the conversation alone in its group (was a plus: it read as a new chat) | |
+| Pencil (`edit`) | Edit what is there; a draft waits unsent | Edit a queued prompt, the draft mark, a draft's "Open draft" | Compose |
+| Chevron | Disclose, fold | Headings, Show more is a quiet text line | Plus for "show more" (T3 Code's rule too) |
+
+In a terminal's cells compose is `✎` and add `+`.
+
 # Transcript rows
 
 Every step of a turn is one row (`src/conversation/row.tsx`): a call, a thought, the plan, a group of steps, an agent,

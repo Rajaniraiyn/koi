@@ -11,12 +11,11 @@ import { openSession, shown } from "../app/nav";
 import { SidebarSide } from "../app/shell";
 import { Conversation } from "../conversation/conversation";
 import { groundClass, windowBackdrop } from "../lib/traits";
-import { list } from "../ui/row";
 import { stacked } from "../ui/space";
 import { hiddenTitleBar, islands } from "../ui/title-bar";
 import { entryOf } from "./machine";
 import { draftTarget } from "./model";
-import { MachineSection } from "./rows";
+import { SessionList } from "./rows";
 import { Sidebar } from "./sidebar";
 
 const host = previewHost();
@@ -35,9 +34,7 @@ setDraft(host, newDraftKey("nsh"), "Why does the list recycle rows twice?\nSecon
 openSession(host, session);
 
 const Machines = () => (
-  <View class={`flex-1 ${list.inset} ${list.sections}`}>
-    <MachineSection machine={entryOf(host)} />
-  </View>
+  <SessionList machines={[entryOf(host)]} />
 );
 
 const Split = () =>

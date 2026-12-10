@@ -30,7 +30,7 @@ test("sharing uses the menu trigger, sidebar row, or a dock anchor that survives
   await until(() => anchors.length === 2);
 
   // Adding a sibling tab replaces the session header. The palette can still share the session.
-  await app.press("label:New tab");
+  await app.press("label:Open a panel");
   await app.waitFor("role:tab[New tab]");
   await app.waitFor("id:session-title", { state: "gone" });
   await app.keyboard.press("mod+k");

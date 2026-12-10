@@ -1,22 +1,25 @@
 // The sidebar's lines: sessions, the workspace and machine headings over them, and free rows (Settings, a status).
 // No line has a fill at rest: the sidebar shows the window's material on the desktops and the page's blur in the phone's
 // drawer, and rows sit on either. Hover (a pointer's only), press and selection fill the row's own rounded shape.
-import { Text, View, type ViewRef } from "nsh";
+import { Text, View, type ViewProps, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph } from "./glyph";
 import { corners, row } from "./scale";
 import { focusRing, hover, press } from "./states";
 import { type } from "./type";
-import { cells } from "../lib/traits";
+import { cells, groundClass, os } from "../lib/traits";
+import { drawer } from "./sidebar-layout";
 import { windowActive } from "./title-bar";
 import * as icon from "./icon";
 
 /** The list's geometry. The gaps follow the input (the `row-gap` token): a finger's taller rows get a little more air
  * between them. */
 export const list = {
-  /** From the sidebar's edges to its rows, fields and cards. */
-  inset: "px-(--pane-inset)",
+  /** From the sidebar's edges to its rows, fields and cards: with a row's own padding, a label starts 16 points in,
+   * the platforms' list margin, for every input and room. Its own, not the panes' gap (`--pane-inset`), which flush
+   * panes set to none: the sidebar's rows keep their inset either way. */
+  inset: "px-2",
   /** Every line's least height: the `row` token, dense with a pointer, 44 or 48 for a finger; it grows with large text. */
   height: row,
   radius: `rounded-(--radius-control) ${corners}`,
@@ -33,6 +36,18 @@ export const list = {
   /** Between its sections (machines): the rhythm's section. */
   sections: "gap-(--space-section)",
 };
+
+/**
+ * What a heading that sticks over a list's lines stands on: the sidebar's own ground, so it hides the lines scrolling
+ * under it and is unseen at rest. Docked, that is the window's: macOS's sidebar material, drawn again under the heading
+ * by an NSVisualEffectView of the same role; the theme's sidebar color elsewhere (Windows' Mica Alt, which no view can
+ * draw, among them). In the stacked drawer, the page's tint.
+ */
+export function headingGround(): Pick<ViewProps, "class" | "macos"> {
+  if (drawer()) return { class: "bg-background" };
+  if (os === "macos") return { class: groundClass, macos: { backdrop: { material: "sidebar", blending: "behindWindow" } } };
+  return { class: "bg-sidebar" };
+}
 
 /** The selection's fill: the OS's (`--selected`, tinted with the accent on macOS and Windows) while the window has the
  * focus, its neutral one (`--selected-inactive`) while it has not, as the system's lists turn gray. Call it while

@@ -68,8 +68,8 @@ test("Mod+J shows the bottom dock with the launcher; each bar's New tab adds ano
   // Under the conversation, from the left.
   expect(app.layout("role:tab[Terminal]")?.x ?? 99).toBeLessThan(20);
   expect(app.layout("role:tab[Terminal]")?.y ?? 0).toBeGreaterThan(400);
-  // The bottom bar's New tab (the second: the header's is first).
-  await app.press("role:button[New tab] >> nth=1");
+  // The bottom bar's New tab: the conversation alone in its group has Open a panel instead.
+  await app.press("role:button[New tab]");
   await app.waitFor("role:tab[New tab]");
   await app.press("role:button[Terminal]");
   await app.waitUntil(() => app.count("role:tab[Terminal]") === 2);
@@ -456,7 +456,8 @@ test("the conversation moved into a dock of its own still takes presses once ano
 /** Drags a new tab of the conversation's group onto the lower part of its island: a split under it. */
 async function newTabBelow(app: Awaited<ReturnType<typeof open>>) {
   const rails = app.count("role:tablist");
-  await app.press("role:button[New tab] >> nth=0");
+  // The conversation alone in its group: its rail opens a panel beside it.
+  await app.press("role:button[Open a panel]");
   await app.waitFor("role:tab[New tab]");
   const [pane, tab] = [app.layout("role:tabpanel >> nth=0"), app.layout("role:tab[New tab]")];
   await app.dragAndHold("role:tab[New tab]", { x: (pane?.x ?? 0) + (pane?.width ?? 0) / 2 - (tab?.x ?? 0), y: (pane?.y ?? 0) + (pane?.height ?? 0) * 0.9 - (tab?.y ?? 0) });
@@ -491,12 +492,14 @@ test("each group of a nested split adds its new tab to its own rail, and its lau
   expect(rails.length).toBe(3);
   for (let index = 0; index < rails.length; index++) {
     const rail = rails[index];
-    const plus = Array.from({ length: app.count("role:button[New tab]") }, (_, at) => at).find((at) => {
-      const box = app.layout(`role:button[New tab] >> nth=${at}`);
+    // A rail of tabs adds one with its plus; the conversation alone on its rail opens a panel beside it.
+    const adds = ["role:button[New tab]", "role:button[Open a panel]"].flatMap((selector) => Array.from({ length: app.count(selector) }, (_, at) => `${selector} >> nth=${at}`));
+    const plus = adds.find((selector) => {
+      const box = app.layout(selector);
       return !!box && !!rail && box.y >= rail.y && box.y < rail.y + rail.height && box.x >= rail.x && box.x < rail.x + rail.width;
     });
     expect(plus).toBeDefined();
-    await app.press(`role:button[New tab] >> nth=${plus}`);
+    await app.press(plus ?? "");
     await app.waitFor("role:tab[New tab]");
     const made = app.layout("role:tab[New tab]");
     expect((made?.y ?? -1) >= (rail?.y ?? 0) && (made?.x ?? -1) >= (rail?.x ?? 0) && (made?.x ?? 0) < (rail?.x ?? 0) + (rail?.width ?? 0)).toBe(true);
@@ -526,11 +529,13 @@ test("an empty group is one new tab page: its launcher lists every kind, and not
   await app.keyboard.press("mod+j");
   await app.waitFor("role:tab[New tab]");
   for (const kind of ["Changes", "Files", "Terminal", "Browser"]) expect(app.shows(`role:button[${kind}]`)).toBe(true);
-  // The conversation's rail keeps its New tab; the bottom one, holding only the new tab, has none.
-  expect(app.count("role:button[New tab]")).toBe(1);
+  // The conversation's rail keeps its way to a panel (alone, Open a panel); the bottom one, holding only the new tab,
+  // has none.
+  expect(app.count("role:button[Open a panel]")).toBe(1);
+  expect(app.count("role:button[New tab]")).toBe(0);
   await app.press("role:button[Terminal]");
   await app.waitFor("role:tab[Terminal]");
-  expect(app.count("role:button[New tab]")).toBe(2);
+  expect(app.count("role:button[New tab]")).toBe(1);
 });
 
 test("on a phone the panels page on a new tab is the launcher alone: no New panel, no menu repeating it", async () => {

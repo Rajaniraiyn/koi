@@ -267,9 +267,12 @@ export function PanelDock(props: {
               {/* The header's text starts where a tab's mark does: a tab's padding in. */}
               <View class="min-w-0 shrink flex-row items-center self-stretch pl-2">{props.header()}</View>
             </If>
-            {/* A new tab's page lists every kind itself: its rail repeats none of it. */}
+            {/* A new tab's page lists every kind itself: its rail repeats none of it. After a strip of tabs, plus adds
+                one to them; beside the conversation's title alone there is no strip for a plus to add to, and a plus
+                there reads as a new session (compose's): the launcher's grid opens a panel beside it (DESIGN.md,
+                "Icons"). */}
             <If when={panelOf(tab.panel)?.kind !== "launcher"}>
-              <IconButton kind="bar" icon={icon.add} label="New tab" onPress={() => newTab(tab.panel)} />
+              <IconButton kind="bar" icon={alone(tab.panel) ? icon.panels : icon.add} label={alone(tab.panel) ? "Open a panel" : "New tab"} onPress={() => newTab(tab.panel)} />
             </If>
           </View>
         </View>
