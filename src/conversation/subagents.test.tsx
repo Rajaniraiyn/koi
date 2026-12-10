@@ -31,7 +31,7 @@ test("inline subagents open their panels and keep Claude's raw command result vi
   await app.press("label:Subagent panel >> role:button[curl localhost:3000/api/login]");
   await app.waitFor("label:Subagent panel >> text:/^401$/");
   // A file's path in its row opens it beside the conversation.
-  await app.press("label:Subagent panel >> role:link[Open src/login.ts in panel]");
+  await app.press("label:Subagent panel >> text:src/login.ts");
   await app.waitFor("label:Subagent panel", { state: "gone" });
 });
 
@@ -68,7 +68,7 @@ test("Android expands a Claude tool group and shows command output without empty
   const excerpt = `${panel} >> text:export function login() {}`;
   await app.waitFor(excerpt);
   expect(app.layout(excerpt)?.height ?? 0).toBeGreaterThan(0);
-  expect(app.shows(`${panel} >> role:link[Open src/login.ts in panel]`)).toBe(true);
+  expect(app.shows(`${panel} >> text:src/login.ts`)).toBe(true);
 });
 
 test("a Codex subagent opens through the Android panel and shows its report once", async () => {

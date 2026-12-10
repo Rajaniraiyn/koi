@@ -5,8 +5,8 @@
 // - one disclosure: a press anywhere on the row, the chevron after it, `expanded` for screen readers; what opens is
 //   built the first time it opens. `nest` hangs what opens on a hairline under the icon, its rows' icons at this title;
 //   else it sits under the title;
-// - `link`: the part of the title that names something the panels can show (a file), which a press opens there, as
-//   the content itself rather than a button beside it;
+// - `link`: the part of the title that names something the panels can show (a file), which a press opens there: a link span of the
+//   title's own text (nsh #5432: the innermost pressable wins, so no button inside the row's button);
 // - `onPress` instead of a disclosure: the row opens something (a plan in its panel).
 // Height is the scale's `row` (a pointer's dense row, a finger's target).
 import { computed, Text, token, View } from "nsh";
@@ -74,8 +74,9 @@ export function Row(props: {
   const open = () => !!props.open && expandable();
   // Built the first time it opens, then kept, so closing plays its reveal and a closed row holds nothing.
   const built = computed<boolean>((was) => was || open());
-  const titleText = () => (props.link && props.title.endsWith(props.link.text) ? props.title.slice(0, -props.link.text.length).trimEnd() : props.title);
-  const titleClass = (whole = false) => `line-clamp-1 ${whole ? "shrink-0" : "min-w-0 shrink"} ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`;
+  /** The title up to its link, the space before the link kept. */
+  const titleText = () => (props.link && props.title.endsWith(props.link.text) ? props.title.slice(0, -props.link.text.length) : props.title);
+  const titleClass = () => `line-clamp-1 min-w-0 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`;
   const line = () => (
     <Pressable
       onPress={() => (props.onPress ? props.onPress() : props.onToggle?.())}
@@ -91,24 +92,21 @@ export function Row(props: {
           <Icon icon={props.icon} size={iconSize.inline} class={(props.markTone ?? props.tone) === "danger" ? "text-destructive" : "text-muted-foreground"} />
         </If>
       </View>
-      <View class="min-w-0 shrink flex-row items-center gap-1">
-        {/* A title that ends in a link keeps its verb whole ("Read"), and the link gives way. */}
-        <Shimmer live={!!props.running} class={props.link ? "shrink-0" : "min-w-0 shrink"}>
-          <Text class={titleClass(!!props.link)}>{titleText()}</Text>
-        </Shimmer>
-        <If when={props.link}>
-          {(link) => (
-            <Pressable
-              role="link"
-              onPress={link().onPress}
-              accessibilityLabel={link().label}
-              class={`min-w-0 shrink rounded-sm ${focusRing}`}
-            >
-              <Text class={`${titleClass()} ${hover("hover:text-foreground hover:underline")}`}>{link().text}</Text>
-            </Pressable>
-          )}
-        </If>
-      </View>
+      {/* The title is one line of text; a file's path at its end is a link span in it, not a button inside this one (the
+          innermost pressable wins, and a span is exposed as a link where a button's content is not). It is cut at its end
+          first, so the verb stays whole. */}
+      <Shimmer live={!!props.running} class="min-w-0 shrink">
+        <Text class={titleClass()}>
+          {titleText()}
+          <If when={props.link}>
+            {(link) => (
+              <Text role="link" accessibilityLabel={link().label} onPress={link().onPress} class={hover("hover:text-foreground hover:underline")}>
+                {link().text}
+              </Text>
+            )}
+          </If>
+        </Text>
+      </Shimmer>
       {/* Steady digits: a running status counts its seconds, and what follows it stays put. Whole unless it would take
           more than half the row (an agent's place and time in a narrow pane). */}
       <If when={props.status}>{(status) => <Text class={`line-clamp-1 max-w-[50%] shrink-0 text-xs tabular-nums ${toneInk[props.tone ?? "muted"]}`}>{status()}</Text>}</If>

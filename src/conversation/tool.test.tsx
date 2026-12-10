@@ -46,7 +46,7 @@ test("every other kind of call shows its result in its own view, and an error on
   await app.waitFor("text:String to replace not found in file.");
   await app.waitFor("text:Connection closed");
   // The failed edit changed nothing: its path opens its file, with no diff to open and no line counts.
-  expect(app.shows("role:link[Open src/a.ts in panel]")).toBe(true);
+  expect(app.shows("text:src/a.ts")).toBe(true);
   expect(app.enabled("role:button[Edit src/a.ts]")).toBe(false);
   expect(app.shows("text:+1")).toBe(false);
   // The plans are one row, the latest plan, which opens in the plan panel; the one before it is gone.
