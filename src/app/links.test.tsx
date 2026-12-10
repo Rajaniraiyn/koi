@@ -33,7 +33,11 @@ async function withLinks(links: string) {
   const opened: { command: string; args: string[] }[] = [];
   const app = await open("./links.preview.tsx", {
     ...desktop,
-    modules: { process: { run: (command: string, args: string[]) => (opened.push({ command, args }), { code: 0, stdout: "", stderr: "" }) } },
+    modules: {
+      process: { run: (command: string, args: string[]) => (opened.push({ command, args }), { code: 0, stdout: "", stderr: "" }) },
+      // The system's app opens through NSH's file requests (`koi-files`), not a command.
+      "koi-files": { "LocalFiles.open": async (path: string) => void opened.push({ command: "open", args: [path] }) },
+    },
   });
   await app.waitFor("id:phone >> label:Prompt");
   await app.type("id:desk >> label:Prompt", links);
@@ -95,7 +99,7 @@ test("a file panel opens its file in the system's app", async () => {
   await app.press("id:desk >> text:the readme");
   await app.waitFor("id:desk >> text:/A native home for coding agents/");
   await app.press("id:desk >> role:button[Open in default app]");
-  expect(opened).toEqual([{ command: "gio", args: ["open", "/work/koi/README.md"] }]);
+  expect(opened).toEqual([{ command: "open", args: ["/work/koi/README.md"] }]);
 });
 
 test("on a mirror a file's link opens it too, read from the machine that has it", async () => {

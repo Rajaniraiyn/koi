@@ -326,7 +326,8 @@ test("a host reports each agent's health, asked once per launch", async () => {
   // This launch's answer, once it came, is what every later ask gets (until a refresh).
   const fresh = await host.health(false, true);
   expect(fresh.codex?.installed).toBe(true);
-  expect(await host.health()).toBe(fresh);
+  // Kept by agent (`catalog.ts`): each agent's answer is the same object, the whole a new gathering of them.
+  expect((await host.health()).codex).toBe(fresh.codex);
 });
 
 test("the agent's own title replaces the first prompt's, on the host and its mirror", async () => {

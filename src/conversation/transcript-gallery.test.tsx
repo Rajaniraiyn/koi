@@ -14,7 +14,7 @@ test("a file's path in its row opens the file in the panels; the row's own press
   const row = "role:button[Read src/config.ts] >> nth=0";
   await app.waitFor(row);
   expect(app.accessibility(row)?.expanded).toBe(false);
-  await app.press("label:Open src/config.ts in panel >> nth=0");
+  await app.press("text:src/config.ts >> nth=0");
   await app.waitFor("text:/^file:\/work\/src\/config\.ts/");
   expect(app.accessibility(row)?.expanded).toBe(false);
   await app.press(row);
