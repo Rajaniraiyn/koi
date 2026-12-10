@@ -273,6 +273,8 @@ function situationNow(wanted: boolean, about?: SessionEvent): Situation {
     feedback: conventions.pressFeedback,
     choice: untracked(interfaceFeedback),
     active: untracked(lifecycle) === "active",
+    // One read for every control. nsh #5391's `View role="button"` with its own `onPress` (`clicks === 0`) would mean
+    // drawing every button, switch and choice ourselves: `Button`, `Switch` and `Radio` hand their handlers no event.
     keyboard: untracked(inputModality) === "keyboard",
     finger: untracked(pointer) === "touch",
     watching: about?.watching ?? true,

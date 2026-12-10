@@ -189,6 +189,7 @@ export function ChoiceSurface(props: {
   // The side it went on (the other one when the room asks), so it grows out of the trigger and goes back into it.
   const side = signal<PopupSide>(props.placement ?? "bottom");
   // The room on that side: nsh places the popup but never shortens it, so a short window caps it here (its rows scroll).
+  // The maintainers' own approach (nsh #5402, `nsh-upstream.md`): `onPosition`'s `available.height` into `popupStyle.maxHeight`.
   const room = signal(Number.POSITIVE_INFINITY);
   const maxHeight = () => Math.min(props.popoverHeight ?? Number.POSITIVE_INFINITY, room());
   // A press opens it out of its trigger; a key (Mod+Shift+M, Enter on the trigger) shows it at once, as what the

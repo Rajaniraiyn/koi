@@ -170,7 +170,9 @@ export function PanelDock(props: {
     if (now === pageControls || now === areaControls) dockControls.set(undefined);
   });
 
-  // A requested panel is in the layout already; compactly the area shows a dock only when asked, after the new layout.
+  // A requested panel is in the layout already; compactly the area shows a dock only when asked, after the new layout
+  // (nsh #5386: entering compact clears the presentation, so the open is asked again once the props are passed, here
+  // where the request is the intent, not on every switch, which a narrowing window would then present too).
   // Stacked, the page shows it.
   let handled = untracked(requested)?.seq ?? 0;
   effect(() => {

@@ -141,7 +141,8 @@ export function SessionsDrawer(props: {
 
   // One binding object, so the page's pan is the same while the finger moves.
   const bound = { x };
-  // A hand on the glass (a finger, a pen: `direct()`) can draw it out from the page. With a mouse or a trackpad the page
+  // A hand on the glass (a finger, a pen: `direct()`) can draw it out from the page. (nsh #5387: refusing a mouse in a
+  // responder would track the drag in JS, not on the UI thread with `pan`, so the pan is gated here instead.) With a mouse or a trackpad the page
   // and the drawer have no pan at all, neither the binding nor its handlers (a release's velocity alone would fling it),
   // so their drags select and scroll, in a narrow desktop window as anywhere.
   const swipeable = () => stacked() && atHome() && !props.covered() && direct();
