@@ -11,6 +11,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.widget.Switch;
 import java.util.function.BiConsumer;
@@ -22,7 +23,8 @@ import java.util.function.BiConsumer;
  * Android 12 and later and Material's baseline colors before; the theme's
  * {@code primary}, when the app has one, is the track's color while on. The
  * app owns the value: the user's flip is reported as {@code change} with the
- * value it asks for, and the switch shows the value the app passes back.
+ * value it asks for, and the switch shows the value the app passes back (a flip it kept is sent again as the
+ * {@code checked} command).
  * The crate's Rust makes it for each element ({@code src/android.rs}).
  */
 public final class SwitchComponent {
@@ -44,7 +46,7 @@ public final class SwitchComponent {
     private Integer accent;
     /** Material 3's colors in the appearance shown. */
     private int primary, onPrimary, outline, container;
-    /** The app's value ({@code checked}), which a {@code revision} shows again. */
+    /** The app's value ({@code checked}), which a {@code checked} command shows again. */
     private boolean appOn;
     /** The app's value is being shown: no {@code change} for it. */
     private boolean applying;
@@ -61,7 +63,9 @@ public final class SwitchComponent {
         this.night = (context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         this.density = context.getResources().getDisplayMetrics().density;
-        this.control = new Control(context);
+        // The generated activity's theme is Material's; the switch is made in the device's own (DeviceDefault, in the
+        // appearance shown), as NSH supports for a native component.
+        this.control = new Control(new ContextThemeWrapper(context, deviceTheme()));
         control.setThumbDrawable(thumb);
         control.setTrackDrawable(track);
         control.setShowText(false);
@@ -102,10 +106,6 @@ public final class SwitchComponent {
                 appOn = Boolean.TRUE.equals(value);
                 show();
                 break;
-            case "revision":
-                // A flip the app has heard: a value it kept moves the switch back.
-                show();
-                break;
             case "disabled":
                 boolean disabled = Boolean.TRUE.equals(value);
                 control.setEnabled(!disabled);
@@ -132,11 +132,17 @@ public final class SwitchComponent {
                 boolean dark = Boolean.TRUE.equals(value);
                 if (dark == night) return;
                 night = dark;
+                control.getContext().getTheme().applyStyle(deviceTheme(), true);
                 paint();
                 break;
             default:
                 break;
         }
+    }
+
+    /** The device's own theme in the appearance shown: DeviceDefault, light or dark. */
+    private int deviceTheme() {
+        return night ? android.R.style.Theme_DeviceDefault : android.R.style.Theme_DeviceDefault_Light;
     }
 
     /** Shows the app's value; the value it already shows (the user's flip the app took) moves nothing. */
