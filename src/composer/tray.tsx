@@ -44,7 +44,8 @@ import { room } from "../ui/space";
 import { Spinner } from "../ui/spinner";
 import { type } from "../ui/type";
 import { ActionRow } from "../ui/action-row";
-import { hovering, keyed, onAnyPress } from "../lib/input";
+import { hovering, keyed } from "../lib/input";
+import { onAnyPress } from "../upstream/press-outside";
 import * as icon from "../ui/icon";
 
 /** One thing the next prompt waits on or should know, with what can be done about it. `waiting`: the prompt will go once

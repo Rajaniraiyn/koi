@@ -89,27 +89,14 @@ export function onAction(action: Action, run: () => void, options?: { menu?: boo
   });
 }
 
-/** The keys over the focused composer, each with the action it runs: every handled action's. A handler that comes or goes
- * for an action already handled leaves the set as it was. */
-const composerChords = computed(
-  () => {
-    const handled = new Set(handlers().map((handler) => handler.action));
-    return [...handled].flatMap((action) => keysOf(action).map((keystroke) => ({ keystroke, action })));
-  },
-  { equals: (was, now) => was.length === now.length && was.every((chord, n) => chord.keystroke === now[n].keystroke && chord.action === now[n].action) },
-);
+/** The keys of every handled action, each with its action, as the keymap resolves them now. Read in a binding. */
+export const handledChords = () => {
+  const handled = new Set(handlers().map((handler) => handler.action));
+  return [...handled].flatMap((action) => keysOf(action).map((keystroke) => ({ keystroke, action })));
+};
 
-/**
- * Binds the handled actions' keys over the focused composer, as its rich editor keeps them otherwise; returns the
- * unbinding. One change of the keymap for the whole set, made again only when the set changes: each change rebuilds
- * the platform's shortcuts whole (GTK's controller of some 300): a key at a time, unbound and bound again as the focus
- * and the composer's controls came and went, put 60 rebuilds in one frame and held the sidebar's slide nine frames. A
- * key runs its action's newest handler, read as it is pressed.
- */
-export function overComposer() {
-  const run = (action: Action) => () => untracked(handlers).findLast((handler) => handler.action === action)?.run();
-  return keymap.bind(Object.fromEntries(composerChords().map((chord) => [chord.keystroke, run(chord.action)])), { when: "always", overFocused: true });
-}
+/** Runs `action`'s newest handler, if any is handled now. */
+export const runHandled = (action: Action) => untracked(handlers).findLast((handler) => handler.action === action)?.run();
 
 /** The user's keymap file, on the desktops (where the user edits files): NSH's table,
  * `[{ "bindings": { "mod+p": "command::Toggle", "mod+b": null } }]`. Sections with a `context` rebind the built-in

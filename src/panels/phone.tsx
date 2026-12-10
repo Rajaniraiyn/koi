@@ -8,24 +8,18 @@
 // the Panels toggle are its way.
 // Its header names the panel shown, whose title is the menu of the open panels; every panel stays mounted, so a
 // terminal, a page or a scroll position is as it was left.
-import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, Overlay, reduceMotion, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
+import { computed, effect, keyboardFrame, Overlay, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
-import { BackHandler } from "nsh/mobile";
 import { atHome } from "../app/nav";
-import { direct } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { IconButton } from "../ui/button";
-import { structural } from "../ui/motion";
+import { createEdgePage } from "../ui/edge-page";
 import { bar } from "../ui/scale";
-import { rightToLeft } from "../ui/space";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import * as icon from "../ui/icon";
 
-/** How far ahead a flick carries the page when it decides open or shut (seconds of its release velocity). */
-const projection = 0.2;
 /** How far the predictive back gesture moves the page before letting go, of its width. */
 const peek = 0.3;
-const swipe = { activeOffsetX: 12, failOffsetY: 12 } as const;
 
 /** The page's state, which the dock drives: the open panels, the one shown, whether the page is up. */
 export type PhonePage = ReturnType<typeof createPhonePage>;
@@ -68,91 +62,48 @@ export function PhonePanels(props: {
   const visible = () => atHome() && page.open();
 
   const width = () => windowSize().width;
-  /** 1 from left to right, -1 from right to left, where the page lies off the left edge. */
-  const way = () => (rightToLeft() ? -1 : 1);
-  // How far the page is from covering the screen, in points along the layout's direction: 0 up, `width()` gone
-  // (negative from right to left, as a drag's translation is). Drags drive it on the UI thread.
-  const x = createAnimatedValue(untracked(() => way() * width()));
-  /** `x` turned back along the layout's direction: 0 up, `width()` gone. */
-  const away = () => (rightToLeft() ? x.mul(-1) : x);
-  // One binding. The swipes are a hand's on the glass (`direct()`): with a mouse or a trackpad neither the page nor the
-  // conversation has a pan at all, neither the binding nor its handlers (a view pans while it has either, and a
-  // release's velocity alone would fling the page), so their drags select and scroll.
-  const bound = { x };
-  const opens = () => atHome() && page.panels().length > 0 && direct();
-  const offset = () => away().interpolate({ inputRange: [0, width()], outputRange: [0, way() * width()], extrapolate: "clamp" });
-  const dim = () => away().interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
-
-  // Placed while it is up, moving or dragged; out of the layout at rest away, its panels still mounted.
-  const out = signal(false);
-  let target = untracked(width);
-  const moveTo = async (to: number, velocity?: number) => {
-    target = to;
-    if (to === 0) out.set(true);
-    if (reduceMotion()) x.set(way() * to);
-    else await x.spring(way() * to, { ...structural, velocity: velocity === undefined ? undefined : way() * velocity });
-    if (target > 0) out.set(false);
-  };
-  effect(() => {
-    const to = visible() ? 0 : width();
-    untracked(() => to !== target && void moveTo(to));
+  const back = () => page.setOpen(false);
+  // How far the page is from covering the screen, in points along the layout's direction: 0 up, `width()` gone.
+  const edge = createEdgePage({
+    extent: width,
+    shut: "extent",
+    open: visible,
+    setOpen: page.setOpen,
+    // While the page is up Back takes it away, and Android's predictive back moves it as the finger goes; otherwise the
+    // listeners are gone, so the stack under it keeps its own.
+    back: { when: visible, press: back, peek },
   });
+  const offset = () => edge.position().interpolate({ inputRange: [0, width()], outputRange: [0, edge.way() * width()], extrapolate: "clamp" });
+  const dim = () => edge.position().interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
+  // The swipes are a hand's on the glass: the conversation opens the page, the page puts itself away.
+  const opener = edge.swipe(true, () => atHome() && page.panels().length > 0);
+  const closer = edge.swipe(false);
+
   // Nothing to show (another session took its panels, or the page was asked for with none): the page goes, however it
   // came up, so it is never a header over a blank body.
   effect(() => {
     if (page.open() && !page.panels().length) untracked(() => page.setOpen(false));
   });
 
-  const release = (value: number | undefined, moved: number) => {
-    const at = Math.max(0, Math.min(way() * (value ?? 0), width()));
-    const velocity = way() * moved;
-    x.set(way() * at);
-    const open = at + velocity * projection < width() / 2;
-    void moveTo(open ? 0 : width(), velocity);
-    page.setOpen(open);
-  };
-  const back = () => page.setOpen(false);
-
-  // While the page is up Back takes it away, and Android's predictive back moves it as the finger goes; otherwise the
-  // listeners are gone, so the stack under it keeps its own.
-  effect(() => {
-    if (!visible()) return;
-    cleanup(BackHandler.on("press", () => (back(), true)));
-    cleanup(
-      BackHandler.on("progress", ({ phase, progress }) => {
-        if (phase === "start" || phase === "move") x.set(way() * progress * peek * width());
-        else if (phase === "cancel") void moveTo(0);
-      }),
-    );
-  });
-
   const close = (key: string) => {
     if (page.panels().length > 1) return props.onClose(key);
     // The last one stays on the page while it goes.
-    void moveTo(width()).then(() => props.onClose(key));
+    void edge.moveTo(false).then(() => props.onClose(key));
     back();
   };
 
   return (
     <View class="flex-1">
-      <View
-        pan={opens() ? bound : undefined}
-        panActivation={{ ...swipe, direction: rightToLeft() ? "right" : "left" }}
-        onPanStart={opens() ? () => out.set(true) : undefined}
-        onPanEnd={opens() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
-        class="flex-1"
-      >
+      <View {...opener} class="flex-1">
         {props.children}
       </View>
-      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: out() && atHome() ? "flex" : "none" }}>
+      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: edge.out() && atHome() ? "flex" : "none" }}>
         <View accessibilityElementsHidden class="absolute inset-0 bg-scrim" style={{ opacity: dim() }} />
         <View
           accessibilityLabel="Panels"
           accessibilityElementsHidden={!visible()}
           importantForAccessibility={visible() ? "yes" : "no-hide-descendants"}
-          pan={direct() ? bound : undefined}
-          panActivation={{ ...swipe, direction: rightToLeft() ? "left" : "right" }}
-          onPanEnd={direct() ? (e) => release(e.value?.x, e.velocity.x) : undefined}
+          {...closer}
           class="absolute inset-0 bg-background shadow-2xl"
           // A class has no `max()` of the keyboard and the safe area: the bottom stays here. The top too: in an overlay
           // Android's host resolves `env(safe-area-inset-top)` to nothing, so the header went under the status bar.

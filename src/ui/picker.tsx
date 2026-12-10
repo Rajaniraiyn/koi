@@ -13,7 +13,7 @@
 // quiet row (`QuietRow`: "Older models"). The popover is as tall as its content up to its own cap (`popoverHeight`, points)
 // and as tall as its room: nsh places it there (on the desktops the screen the window is on, so it reaches past the
 // window's edges in a popup of its own as the system's menus do; elsewhere the window's safe area) and reports that
-// room (`onPosition`'s `available`), which caps it, as nsh never shortens a popup itself. It goes above or below its trigger by
+// room (`onPosition`'s `available`, `fitPopupToRoom`), which caps it, as nsh never shortens a popup itself. It goes above or below its trigger by
 // where the room is, its rows scrolling. A choice whose pointer form is its own (the model's T3 Code-style browser: an agent rail beside a dense,
 // searchable list) gives `ChoiceSurface` its popover and its sheet apart. On iOS a short list is the system's menu
 // (`conventions.picker`).
@@ -38,6 +38,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
 import { conventions } from "../lib/traits";
 import { feedback } from "./feedback";
+import { fitPopupToRoom } from "../upstream/popup-room";
 import { buttonItems, KeepsFocus } from "./actions";
 import { Surface } from "./material";
 import { concentric, iconSize, inset, overlay, row, rowLarge } from "./scale";
@@ -192,9 +193,7 @@ export function ChoiceSurface(props: {
   // The side it went on (the other one when the room asks), so it grows out of the trigger and goes back into it.
   const side = signal<PopupSide>(props.placement ?? "bottom");
   // The room on that side: nsh places the popup but never shortens it, so a short window caps it here (its rows scroll).
-  // The maintainers' own approach (nsh #5402, `nsh-upstream.md`): `onPosition`'s `available.height` into `popupStyle.maxHeight`.
-  const room = signal(Number.POSITIVE_INFINITY);
-  const maxHeight = () => Math.min(props.popoverHeight ?? Number.POSITIVE_INFINITY, room());
+  const fit = fitPopupToRoom(() => props.popoverHeight);
   // A press opens it out of its trigger; a key (Mod+Shift+M, Enter on the trigger) shows it at once, as what the
   // keyboard does never animates (Emil Kowalski). It keeps the opening's way while it closes.
   const motion = () => openingMotion(opened().byKey, side());
@@ -212,12 +211,12 @@ export function ChoiceSurface(props: {
           margin={overlay.margin}
           onPosition={({ placement, available }) => {
             side.set(placement);
-            room.set(available.height);
+            fit.place(available);
           }}
           popupClass={`${props.popoverClass ?? "w-96"} max-w-full ${motion().class}`}
           popupStartingClass={motion().starting}
           popupEndingClass={motion().ending}
-          popupStyle={Number.isFinite(maxHeight()) ? { maxHeight: maxHeight() } : undefined}
+          popupStyle={fit.style()}
           trigger={props.trigger(() => props.onOpenChange(!props.open))}
         >
           <Surface kind="popover" accessibilityLabel={props.accessibilityLabel} class="max-h-full shrink overflow-hidden rounded-(--radius)">

@@ -22,6 +22,7 @@
 // platform invents right after a touch, nor a stray hover on a phone) switches to mouse, and a soft keyboard showing
 // ends the hardware keyboard until the next hardware key.
 import { computed, effect, inputModality, keyboardFrame, signal, untracked, type Accessor, type GestureResponderEvent, type MouseEvent, type PointerType } from "nsh";
+import { pressHeard } from "../upstream/press-outside";
 import { cells, likelyKeyboard, likelyPointer } from "./traits";
 
 export type Pointer = PointerType;
@@ -67,17 +68,9 @@ export function notePointer(kind: Pointer) {
   pointerNow.set(kind);
 }
 
-const pressWatchers = new Set<() => void>();
-/** Hears every press the root's listeners hear (a finger's, a pen's, a mouse button's), before the views under it take
- * it: a surface that closes on a press outside it marks its own presses and closes on the others. Returns its stop. */
-export function onAnyPress(listener: () => void): () => void {
-  pressWatchers.add(listener);
-  return () => pressWatchers.delete(listener);
-}
-
 function touched(e: GestureResponderEvent) {
   notePointer(e.pointerType);
-  for (const watcher of pressWatchers) watcher();
+  pressHeard();
   // A finger never hovers; a pen does only when it came down out of a hover. A mouse's press keeps its hover.
   if (e.pointerType === "touch" || (e.pointerType === "pen" && Date.now() - lastPenHover > penHover)) hoverSeen.set(false);
 }

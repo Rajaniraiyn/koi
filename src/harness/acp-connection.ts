@@ -3,7 +3,7 @@ import * as v2 from "@agentclientprotocol/sdk/experimental/v2";
 import type { JSONValue } from "@ai-sdk/provider";
 import type { AcpMcpServer } from "./acp-mcp";
 import type { SandboxSession } from "./sandbox";
-import { provideStructuredClone } from "../lib/structured-clone";
+import { provideStructuredClone } from "../upstream/structured-clone";
 
 export type AcpVersion = 1 | 2;
 

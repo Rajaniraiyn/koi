@@ -7,7 +7,7 @@
 // - A view that throws while it updates is logged (`isolated`), never breaking the turn it streams.
 import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport, readUIMessageStream } from "ai";
 import { batch, signal } from "nsh";
-import { provideStructuredClone } from "../lib/structured-clone";
+import { provideStructuredClone } from "../upstream/structured-clone";
 import { type AgentChunk, type AgentMessage, dataSchemas, holderOf, metadataSchema } from "./messages";
 
 /** Ms a streaming reply's changes wait at most before its views see them (the AI SDK React binding's `experimental_throttle`). */

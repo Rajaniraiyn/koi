@@ -4,12 +4,12 @@
 //
 // Interface feedback (a press, a toggle, a choice, a send, a sheet, a snap, a held item) takes one channel per gesture,
 // the right one for the device and the input in use (`channelOf`):
-// - Android (OS convention `pressFeedback: "system"`): its own haptics and its own click (koi-feedback), each under its
+// - Android (OS convention `pressFeedback: "system"`): its own haptics and its own click (`playSystemClick`), each under its
 //   own system setting (Touch feedback, Touch sounds), as its own controls; Koi offers no setting over them.
 // - iOS (`haptics`), under a finger: UIKit's feedback generators (nsh/mobile `Haptics`), which follow System Haptics;
 //   the default.
 // - macOS (`trackpad`), under the pointer: the Force Touch trackpad's own haptics (`NSHapticFeedbackManager` through
-//   koi-feedback, which also honours "Force Click and haptic feedback"), only where AppKit plays them: a toggle, a
+//   `playTrackpadHaptic`, which also honours "Force Click and haptic feedback"), only where AppKit plays them: a toggle, a
 //   choice, an edge that snaps, a drag past its threshold, a press held to its second stage. A plain click has the
 //   trackpad's own; a mouse plays nothing. The default.
 // - Windows, Linux, the web (`none`): no haptics Koi can reach (Windows' `InputHapticsManager` needs a newer SDK than
@@ -32,12 +32,13 @@
 // It also holds the waiting thresholds every loading state shows by (`waitPhase`, by `waits` in `src/ui/motion.ts`).
 import { type Accessor, cleanup, effect, inputModality, lifecycle, reduceMotion, signal, Sound, untracked } from "nsh";
 import { Window } from "nsh/desktop";
-import { SystemFeedback, type TrackpadPattern } from "koi-feedback";
 import { Haptics, type HapticImpact, type HapticNotification } from "nsh/mobile";
 import finishedClip from "../assets/sounds/finished.wav";
 import needsYouClip from "../assets/sounds/needs-you.wav";
 import { pointer } from "../lib/input";
 import { cells, conventions, haptics, systemWindows } from "../lib/traits";
+import { playSystemClick } from "../upstream/system-click";
+import { playTrackpadHaptic, type TrackpadPattern } from "../upstream/trackpad-haptics";
 import { interfaceFeedback, type InterfaceFeedback, notifyOn, sounds } from "../theme/preferences";
 import { waits } from "./motion";
 
@@ -227,11 +228,11 @@ function apply(effect: Effect) {
     case "notification":
       return Haptics.notification(effect.outcome);
     case "trackpad":
-      return SystemFeedback.trackpad(effect.pattern);
+      return playTrackpadHaptic(effect.pattern);
     case "sound":
       return playClip(effect.clip, effect.rate);
     case "click":
-      return SystemFeedback.click();
+      return playSystemClick();
     case "attention":
       return Window.get("main")?.requestAttention();
   }

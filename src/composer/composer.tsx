@@ -11,7 +11,7 @@ import { feedback } from "../ui/feedback";
 import { composerFocused, registerComposer } from "../lib/focus";
 import { followUp } from "../theme/preferences";
 import { approvalKeys, approvalPending, denyPending } from "../lib/approval";
-import { overComposer } from "../lib/keys";
+import { overComposer } from "../upstream/composer-chords";
 import { Surface } from "../ui/material";
 import { durations, glide, glides, paced, pressReach } from "../ui/motion";
 import { overlay, pill } from "../ui/scale";
@@ -231,7 +231,7 @@ export function Composer(props: {
   // a new array does not rebind the keys.
   const recallable = computed(() => !!props.history?.length || !!props.loadEarlierPrompts);
   // The keymap's own bindings follow what they bind, never the text: each change of the keymap rebuilds the platform's
-  // shortcuts whole (`overComposer`), so a keystroke must not rebind them.
+  // shortcuts whole (`overComposer`, `upstream/composer-chords.ts`), so a keystroke must not rebind them.
   const stops = computed(() => !!props.busy && !!props.onStop && !field.listing());
   effect(() => {
     if (!focused()) return;

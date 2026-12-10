@@ -1,13 +1,8 @@
-import { keyboardFrame, token, type ViewStyle } from "nsh";
+import type { ViewStyle } from "nsh";
 import { AlertDialog, Dialog as Base } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+import { aboveKeyboard } from "../upstream/dialog-keyboard";
 import { material } from "./material";
-
-/** With the software keyboard up, the dialog rests just above it rather than centered behind it. */
-const aboveKeyboard = (): ViewStyle => {
-  const keyboard = keyboardFrame().height;
-  return keyboard ? { marginBottom: keyboard + token("pane-inset") } : {};
-};
 
 /** `class` places, sizes and shapes it (its look is its material's): a centered form by default. `kind`: `sheet` floats a
  * decision over the app; `card`, a solid pane of its own (settings).

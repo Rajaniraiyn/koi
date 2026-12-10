@@ -1,5 +1,5 @@
 // Pure edits of nsh's `DockAreaLayout`. Edits keep the ids of surviving nodes: the area knows a group by its id
-// (see workarounds.ts), so dropping them would make the groups again.
+// (see `upstream/dock-ids.ts`), so dropping them would make the groups again.
 import type { DockAreaLayout, DockNode, DockPlacement } from "nsh/base";
 
 /** The docks panels open into: the right one beside the conversation (VS Code's secondary sidebar), the bottom one under it. */

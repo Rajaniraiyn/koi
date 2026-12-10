@@ -44,8 +44,9 @@ import { dockSideOf, groupOf, groupsIn, keysIn, keysOf, regionIn, regionOf, topG
 import { CompactHeader, DragPreview, fitted, room } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
-import { adoptIds } from "./workarounds";
 import { sameEntries, sameItems } from "../lib/same";
+import { adoptIds } from "../upstream/dock-ids";
+import { presentCompactDock } from "../upstream/dock-presentation";
 import { IconButton } from "../ui/button";
 import * as icon from "../ui/icon";
 
@@ -174,9 +175,7 @@ export function PanelDock(props: {
   });
 
   // A requested panel is in the layout already; compactly the area shows a dock only when asked, after the new layout
-  // (nsh #5386: entering compact clears the presentation, so the open is asked again once the props are passed, here
-  // where the request is the intent, not on every switch, which a narrowing window would then present too).
-  // Stacked, the page shows it.
+  // (`presentCompactDock`). Stacked, the page shows it.
   let handled = untracked(requested)?.seq ?? 0;
   effect(() => {
     const request = requested();
@@ -192,7 +191,7 @@ export function PanelDock(props: {
     queueMicrotask(() =>
       untracked(() => {
         const side = dockOf(request.key);
-        if (side && compact()) area?.setDockOpen(side, true);
+        presentCompactDock(area, side, compact());
         area?.selectPanel(request.key);
         focus();
       }),

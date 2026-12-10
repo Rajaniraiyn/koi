@@ -1,9 +1,13 @@
-// A workaround for nsh 0.9.0's `DockArea`; dock.test.tsx has its regression test. Drop it with the release after 0.9.0.
+// NSH workaround: a DockArea gives an app-written layout new ids on every pass.
+// Ledger: "DockArea: an app-written layout gets new ids on every pass" (nsh-upstream.md). Upstream: #4808, fixed by #4809,
+// merged 2026-12-09 and shipped after 0.9.0: drop on the NSH release after 0.9.0 (delete this file, its call in
+// `panels/dock.tsx`, and the comment in `panels/layout.ts`; `dock.test.tsx` has its regression test).
+//
 // A node of a layout the app writes without an id gets a new id on every pass the area takes, so the group is made
-// again each time Koi writes the layout (a zoom on it ends, the ids the area's methods take go stale) (nsh#4808, fixed
-// by nsh#4809, which shipped after 0.9.0). `adoptIds` takes the area's own layout once it has given the ids.
+// again each time Koi writes the layout (a zoom on it ends, the ids the area's methods take go stale). `adoptIds` takes
+// the area's own layout once it has given the ids.
 import type { DockAreaLayout, DockAreaRef } from "nsh/base";
-import { keysOf, type Side } from "./layout";
+import { keysOf, type Side } from "../panels/layout";
 
 /** Once the area has an app-written `layout`, passes `adopt` the area's own (the same panels, with ids, tidied as the
  * area tidies) when it differs. The docks' sizes stay `layout`'s: the area reports the size it fitted to its room,
