@@ -8,7 +8,6 @@ import { persisted } from "../lib/persisted";
 import { feedback } from "./feedback";
 import { glide, settle } from "./motion";
 import { stacked } from "./space";
-import { gap } from "./title-bar";
 
 /** The desktop's sidebar: shown (Mod+B) and the width the user gave it (until then the theme's). */
 const layout = persisted<{ shown: boolean; width?: number }>("sidebar", { shown: true }, z.object({ shown: z.boolean(), width: z.number().optional() }));
@@ -45,16 +44,12 @@ let left: ReturnType<typeof setTimeout> | undefined;
  * it had open). */
 export const sidebarLaidOut = () => sidebarDocked() || leaving();
 
-/** What the sidebar and its edge take from the panes beside it: docked, its width and half a gap (its edge), else a gap. */
-const sideRoom = () => untracked(() => (sidebarDocked() ? sidebarWidth() + gap() / 2 : gap()));
-
 /** The sidebar's frame moving: a `glide`, whose layout animation springs the commit's frames on the UI thread from one
- * layout, so the pane beside it moves without being laid out again each frame (its text follows its width per frame:
- * `Reflows`). Nothing fades. From the pointer and the keyboard alike: Mod+B slides it as its button does. */
+ * layout, so the pane beside it moves without being laid out again each frame. Nothing fades. From the pointer and the
+ * keyboard alike: Mod+B slides it as its button does. */
 function slideSidebar(change: () => void) {
   const was = untracked(sidebarDocked);
-  const before = sideRoom();
-  glide(change, { keys: true, widens: () => before - sideRoom() });
+  glide(change, { keys: true });
   if (!was || untracked(sidebarDocked)) return;
   leaving.set(true);
   clearTimeout(left);

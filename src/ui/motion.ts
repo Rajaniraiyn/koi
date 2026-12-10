@@ -6,7 +6,6 @@
 // transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`; nsh's shared elements and motions
 // land at once by themselves.
 import { cleanup, effect, inputModality, LayoutAnimation, type LayoutAnimationAnimation, reduceMotion, signal, untracked } from "nsh";
-import { followGlide } from "../lib/upstream";
 
 /** Milliseconds by what moves. */
 export const durations = {
@@ -87,19 +86,15 @@ export const glides = (options?: { keys?: boolean }) =>
  * place and what it removes goes at once: no view fades. A glide covers every frame of its commit, app-wide, and a
  * dock's change rebuilds parts of the area (a split that collapses frames its surviving group anew, a new tab's content
  * takes the group's place): faded in, those would wash the panes' content out and back, the flash a glide must never
- * make. Only frames move; the text in a `Reflows` column follows its new width frame by frame instead of being set
- * in its end lines from the first (`followGlide`).
+ * make. Only frames move: text a glide narrows or widens is set in its end lines from the first frame (nsh #5398).
  *
  * For a change the pointer or a finger asked for: a keystroke's (a shortcut, the palette, the menu bar, Return on a
  * focused button) is `change` at once, unless `keys` (the sidebar's slide, which Mod+B moves as its button does), as is
- * every change under reduced motion and while a conversation streams (`streaming`). `widens`: by how much the change
- * widened the panes (negative: narrowed), read after it, when the caller knows, so their text starts with the frames.
+ * every change under reduced motion and while a conversation streams (`streaming`).
  */
-export function glide(change: () => void, options?: { keys?: boolean; widens?: () => number }) {
-  const glided = glides(options);
-  if (glided) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
+export function glide(change: () => void, options?: { keys?: boolean }) {
+  if (glides(options)) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
   change();
-  if (glided) followGlide({ spring: structural, settle, widens: options?.widens?.() });
 }
 
 /** The side of its trigger a popup went on (nsh's `onPosition` placement), and how it lines up along it. */

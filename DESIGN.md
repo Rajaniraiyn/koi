@@ -65,8 +65,7 @@ The cards over the composer (`composer/tray.tsx`): the shape keys to the room, t
 # Motion
 
 Koi's motion is native: every move below runs on the UI thread (transitions, motions, springs, layout animations,
-shaders), and JS runs per frame in one place only, the conversation column's width while a glide resizes it
-(`Reflows`, below). The tokens are `src/ui/motion.ts`'s: `durations` (`quick` 150, `state` 200, `morph`
+shaders) and no JS runs per frame. The tokens are `src/ui/motion.ts`'s: `durations` (`quick` 150, `state` 200, `morph`
 260, `beat` 60) and their `paced` classes, the structural critically damped spring (`structural`, at rest after
 `settle`, 450 ms) and its layout transition `structuralMove`, `popupMotion`, `shared`, and the shimmer's pace. One gate
 decides every layout move (`glides()`): reduced motion lands it at once, so does the keyboard's change (a shortcut, the
@@ -77,18 +76,15 @@ spring the growing rows.
 ## How a glide moves, and the text in it
 
 `glide` is `LayoutAnimation.configureNext`: nsh lays the new state out once and springs each frame from where it was to
-where it goes, on the UI thread. Text in those frames would be set in its end lines from the first frame (nsh cannot
-reflow a subtree per frame: `nsh-upstream.md`): a pane that narrows showed its shorter lines at once beside a strip its
-edge closed over, its paragraphs clipped while their frames caught up, and the transcript re-pinned under them. The
-user read exactly that as the jank. So the conversation column is a `Reflows` (`src/lib/upstream.tsx`): in the glide's
-commit it keeps the width it had, and from the next frame it follows its room's new width on the same spring, laid out
-each frame from JS, so its lines break anew as the edge moves, as AppKit's split views reflow. The edge and every other
-frame stay nsh's glide: a JS frame that comes late (a garbage collection) holds the text a frame, never the edge.
-`glide`'s `widens` tells the column how far before its new layout does (the sidebar knows its width), so it starts
-with the frames. Rejected on recordings: holding the old width until the glide settled (`Steady`: one reflow of every
-paragraph as it settled, an end snap); laying the content out at its end width before the glide (the text jumps at
-the press, the thing the user named); stepping the whole slide from JS (the edge held two frames on each garbage
-collection, `gc` 25-36 ms in `--fps`).
+where it goes; text is set in its new lines from the first frame and never again on the way. A pane that widens shows
+its longer lines as its edge reveals them; one that narrows shows its shorter lines at once, beside a strip its edge
+closes over (nsh cannot reflow a subtree per frame: nsh #5398, `nsh-upstream.md`). Koi takes that as it is until nsh
+does it: every stand-in was recorded and removed. Holding the content at its old width until the glide settled
+(`Steady`, and again in round 3) traded it for one reflow of every paragraph at the end, a jump; laying the
+conversation column out each frame from JS (`Reflows`, round 2) rewrapped the text every frame and made the collapse,
+smooth as a plain glide, as choppy as the expand; stepping the whole slide from JS held the edge two frames on each
+garbage collection (`gc` 25-36 ms in `--fps`); laying the sidebar's list out two frames ahead cost a frame of latency
+and saved none.
 
 At rest, the transcript keeps its end where it is at once when its rows change height (`List`'s
 `maintainVisibleContentPosition` animates only while a turn streams): an animated follow answered every reflow with a
@@ -102,13 +98,13 @@ text area anew each time its width class changed (it lost the focus, unbound eve
 area is a component whose props bind in place. A title bar's buttons leave the keyboard focus where it is
 (`IconButton` `kind="bar"`, `KeepsFocus`), so showing the sidebar does not end the composer's editing. Keep commits
 that start a glide free of keymap churn and of work that only follows from it. Frames and timelines:
-`~/Pictures/koi-references/koi/sidebar-jank-2026-12-10/` (round 2: `round2/`).
+`~/Pictures/koi-references/koi/sidebar-jank-2026-12-10/` (rounds 2 and 3: `round2/`, `round3/`).
 
 ## Inventory
 
 | Change | Motion | Cost | Reduced motion |
 |---|---|---|---|
-| Sidebar slides in (its button, Mod+B, the palette, the menu bar) | Glide on `structuralMove`, from the press's frame; its list is laid out in that commit. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames. The conversation's text follows the pane's width frame by frame (`Reflows`) | One layout at the start, then the conversation column's per frame | At once |
+| Sidebar slides in (its button, Mod+B, the palette, the menu bar) | Glide on `structuralMove`, from the press's frame; its list is laid out in that commit. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames. The conversation's text is set in its new lines from the first frame (nsh #5398) | One layout at the start | At once |
 | Sidebar slides out; its edge snaps shut or open | Glide; its content keeps its width, clipped, until it settles, then leaves layout, focus and the accessibility tree (a hidden subtree still takes Tab on GTK) | As above | At once |
 | Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own | Per move | Same |
 | Dock: Maximize / Restore, closing a group's last tab | Glide | Frames only | At once |
