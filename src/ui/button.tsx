@@ -1,5 +1,6 @@
 import { keymap, Text, View, type ViewRef } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
+import { KeepsFocus } from "./actions";
 import { feedback } from "./feedback";
 import { glyph, Icon } from "./glyph";
 import { Surface } from "./material";
@@ -117,7 +118,7 @@ const iconFrames: Record<IconButtonKind, { frame: "control" | "control-xs"; clas
  */
 export function IconButton(props: { icon: string; label: string; onPress: () => void; shortcut?: string; kind?: IconButtonKind; selected?: boolean; disabled?: boolean; class?: string }) {
   const kind = () => iconFrames[props.kind ?? "control"];
-  return (
+  const button = () => (
     <Base
       // A toggle sounds as one, turning to the state the press gives it.
       onPress={() => (props.onPress(), props.selected === undefined ? feedback.pressed() : feedback.toggled(!props.selected))}
@@ -134,6 +135,9 @@ export function IconButton(props: { icon: string; label: string; onPress: () => 
       </If>
     </Base>
   );
+  // A bar's button is the window's chrome, as a toolbar's: a pointer's press leaves the keyboard focus where it is
+  // (`KeepsFocus`), so showing the sidebar or a panel does not end the composer's editing. Tab still stops at it.
+  return <If when={props.kind === "bar"} else={button()}><KeepsFocus class="shrink-0">{button()}</KeepsFocus></If>;
 }
 
 /** Takes buttons in macOS order (primary last); Windows reverses them. */

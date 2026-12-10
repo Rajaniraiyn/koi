@@ -292,7 +292,7 @@ test("with a bottom split in a narrow window, hiding and showing the sidebar kee
   expect(app.shows("text:Terminal")).toBe(true);
 });
 
-test("Mod+B shows and hides the sidebar at once: a keystroke never waits on motion", async () => {
+test("Mod+B slides the sidebar as its button does", async () => {
   const glides = { count: 0 };
   const app = await open("../../app.tsx", { platform: "linux", width: 1400, height: 800, modules: { nsh: { "LayoutAnimation.configureNext": () => void glides.count++ } } });
   await app.waitFor("label:Hide sidebar");
@@ -300,7 +300,7 @@ test("Mod+B shows and hides the sidebar at once: a keystroke never waits on moti
   await app.waitFor("label:Show sidebar");
   await app.keyboard.press("mod+b");
   await app.waitFor("label:Hide sidebar");
-  expect(glides.count).toBe(0);
+  expect(glides.count).toBe(2);
 });
 
 for (const [platform, bar, title] of [["linux", 0.5, 1], ["macos", 0.5, 1], ["windows", 1, 0.5]] as const)

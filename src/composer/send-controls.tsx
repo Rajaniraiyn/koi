@@ -8,6 +8,7 @@ import { hardwareKeyboard } from "../lib/input";
 import { focusRing, hover, press } from "../ui/states";
 import { durations, paced } from "../ui/motion";
 import { Tip } from "../ui/button";
+import { KeepsFocus } from "../ui/actions";
 import * as icon from "../ui/icon";
 
 /** How long a pressed Stop holds while the turn goes on, before it can be pressed again. */
@@ -80,35 +81,39 @@ export function SendControls(props: {
   const opened = untracked(stops);
   let swapped = false;
   const swap = () => untracked(() => (swapped ||= stops() !== opened));
+  // A pointer's press leaves the focus in the text (`KeepsFocus`): sending, the next prompt is typed at once, as in
+  // ChatGPT's and Claude's desktop apps.
   return (
-    <Button
-      accessibilityLabel={stops() ? "Stop" : sendLabel()}
-      accessibilityState={stops() ? { busy: props.stopping } : undefined}
-      disabled={stops() ? props.stopping : props.empty || props.disabled}
-      onPress={() => (stops() ? props.onStop() : props.onSend())}
-      tooltip={
-        stops() ? (
-          <Tip label={props.stopping ? "Stopping…" : "Stop"} shortcut={props.stopping ? undefined : "escape"} />
-        ) : (
-          <Tip label={sendLabel()} shortcut={sendKey()} detail={props.busy && hardwareKeyboard() ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />
-        )
-      }
-      hitSlop={slopFor("control-sm")}
-      // Nothing to send is the button's disabled state (content/state): its fill and ink follow it natively.
-      class={`group ${round} items-center justify-center rounded-full transition-colors ${paced.quick} ease-out motion-reduce:transition-none ${stops() ? "bg-foreground disabled:opacity-40" : "bg-primary disabled:bg-selected"} ${hover("hover:opacity-90")} ${press.dim()} ${press.give} ${focusRing}`}
-    >
-      <If
-        when={stops()}
-        else={
-          <Face swapped={swap()}>
-            <Icon icon={icon.send} size={iconSize.control} class="text-primary-foreground group-disabled:text-muted-foreground" />
-          </Face>
+    <KeepsFocus class="shrink-0">
+      <Button
+        accessibilityLabel={stops() ? "Stop" : sendLabel()}
+        accessibilityState={stops() ? { busy: props.stopping } : undefined}
+        disabled={stops() ? props.stopping : props.empty || props.disabled}
+        onPress={() => (stops() ? props.onStop() : props.onSend())}
+        tooltip={
+          stops() ? (
+            <Tip label={props.stopping ? "Stopping…" : "Stop"} shortcut={props.stopping ? undefined : "escape"} />
+          ) : (
+            <Tip label={sendLabel()} shortcut={sendKey()} detail={props.busy && hardwareKeyboard() ? `${keymap.label(otherIntentKey)} ${otherLabel()}` : undefined} />
+          )
         }
+        hitSlop={slopFor("control-sm")}
+        // Nothing to send is the button's disabled state (content/state): its fill and ink follow it natively.
+        class={`group ${round} items-center justify-center rounded-full transition-colors ${paced.quick} ease-out motion-reduce:transition-none ${stops() ? "bg-foreground disabled:opacity-40" : "bg-primary disabled:bg-selected"} ${hover("hover:opacity-90")} ${press.dim()} ${press.give} ${focusRing}`}
       >
-        <Face swapped={swap()}>
-          <View class="size-2.5 rounded-xs bg-background" />
-        </Face>
-      </If>
-    </Button>
+        <If
+          when={stops()}
+          else={
+            <Face swapped={swap()}>
+              <Icon icon={icon.send} size={iconSize.control} class="text-primary-foreground group-disabled:text-muted-foreground" />
+            </Face>
+          }
+        >
+          <Face swapped={swap()}>
+            <View class="size-2.5 rounded-xs bg-background" />
+          </Face>
+        </If>
+      </Button>
+    </KeepsFocus>
   );
 }

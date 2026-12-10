@@ -8,6 +8,7 @@ import { persisted } from "../lib/persisted";
 import { feedback } from "./feedback";
 import { glide, settle } from "./motion";
 import { stacked } from "./space";
+import { gap } from "./title-bar";
 
 /** The desktop's sidebar: shown (Mod+B) and the width the user gave it (until then the theme's). */
 const layout = persisted<{ shown: boolean; width?: number }>("sidebar", { shown: true }, z.object({ shown: z.boolean(), width: z.number().optional() }));
@@ -44,23 +45,29 @@ let left: ReturnType<typeof setTimeout> | undefined;
  * it had open). */
 export const sidebarLaidOut = () => sidebarDocked() || leaving();
 
+/** What the sidebar and its edge take from the panes beside it: docked, its width and half a gap (its edge), else a gap. */
+const sideRoom = () => untracked(() => (sidebarDocked() ? sidebarWidth() + gap() / 2 : gap()));
+
 /** The sidebar's frame moving: a `glide`, whose layout animation springs the commit's frames on the UI thread from one
- * layout, so the pane beside it moves without being laid out again each frame. Nothing fades. */
+ * layout, so the pane beside it moves without being laid out again each frame (its text follows its width per frame:
+ * `Reflows`). Nothing fades. From the pointer and the keyboard alike: Mod+B slides it as its button does. */
 function slideSidebar(change: () => void) {
   const was = untracked(sidebarDocked);
-  glide(change);
+  const before = sideRoom();
+  glide(change, { keys: true, widens: () => before - sideRoom() });
   if (!was || untracked(sidebarDocked)) return;
   leaving.set(true);
   clearTimeout(left);
   left = setTimeout(() => leaving.set(false), settle);
 }
 
-/** Shows or hides the sidebar, at once: a keystroke's (Mod+B, the palette, the menu bar), which never waits on motion. */
 const setSidebarShown = (shown: boolean) => layout.update((was) => ({ ...was, shown }));
-export const toggleSidebar = () => (drawer() ? keyDrawer(!drawerOpen()) : setSidebarShown(!sidebarShown()));
-/** Shows or hides the sidebar from its button: docked, it slides in or out beside the pane (`slideSidebar`); stacked,
- * the drawer slides as under the finger. */
-export const pressSidebar = () => (drawer() ? drawerOpen.set(!drawerOpen()) : slideSidebar(toggleSidebar));
+/** Shows or hides the sidebar: docked, it slides in or out beside the pane (`slideSidebar`), from its button, Mod+B, the
+ * palette or the menu bar alike; stacked, a key shows or shuts the drawer at once. */
+export const toggleSidebar = () => (drawer() ? keyDrawer(!drawerOpen()) : slideSidebar(() => setSidebarShown(!sidebarShown())));
+/** Shows or hides the sidebar from its button: docked, as `toggleSidebar`; stacked, the drawer slides as under the
+ * finger. */
+export const pressSidebar = () => (drawer() ? drawerOpen.set(!drawerOpen()) : toggleSidebar());
 
 /** A drag of the sidebar's edge: follows within the theme's range, snaps shut below half its smallest width and open
  * again past it. Kept when it ends. The edge follows the pointer 1:1; only the snap slides, since there the sidebar's

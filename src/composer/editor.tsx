@@ -49,8 +49,10 @@ type FieldInput = {
 };
 
 type Field = {
-  /** `class` sizes the text area (its least and most height); a terminal's field sizes itself. */
-  view: (props: { placeholder: string; onFocus: () => void; onBlur: () => void; class: string }) => JSX.Element;
+  /** The text area, a component: its props are read where they bind, so a new placeholder or size changes the area in
+   * place and it keeps the focus (made again, it would lose it). `class` sizes it (its least and most height); a
+   * terminal's field sizes itself. */
+  TextArea: (props: { placeholder: string; onFocus: () => void; onBlur: () => void; class: string }) => JSX.Element;
   list: (floating: boolean) => JSX.Element;
   /** Page box of the list's trigger; none before the editor is measured. */
   listAnchor: () => { origin: { x: number; y: number }; size: { width: number; height: number } } | undefined;
@@ -74,7 +76,7 @@ function plainField(input: FieldInput): Field {
   const inDraft = () => ({ start: Math.min(caret().start, input.draft.length), end: Math.min(caret().end, input.draft.length) });
   const autoFocus = takeFocusOnShow();
   return {
-    view: (view) => (
+    TextArea: (view) => (
       <Input
         ref={(ref) => (node = ref)}
         value={input.draft}
@@ -185,7 +187,7 @@ function richField(input: FieldInput): Field {
 
   const autoFocus = takeFocusOnShow();
   return {
-    view: (view) => (
+    TextArea: (view) => (
       <RichEditor
         editor={editor}
         autoFocus={autoFocus}

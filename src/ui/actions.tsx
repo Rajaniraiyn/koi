@@ -75,8 +75,11 @@ type ActionsProps<Id extends string> = {
  * (`focusable` is the view's own: a wrapper is no stop), the open menu takes the arrows from the field, and closing
  * hands the focus back as before.
  */
-// It gives way in a row as its trigger does, so a chip that truncates still can.
-export const KeepsFocus = (props: { children: JSX.Element }) => <View focusable={false} class="min-w-0 shrink">{props.children}</View>;
+// `class` places it in its row as its trigger would be: by default it gives way, so a chip that truncates still can; an
+// icon button's never does (`shrink-0`).
+export const KeepsFocus = (props: { class?: string; children: JSX.Element }) => (
+  <View focusable={false} class={props.class ?? "min-w-0 shrink"}>{props.children}</View>
+);
 
 /** A menu trigger inside `ActionsMenu` (`MenuTrigger`) reports its view here, so a choice hears where it came from. */
 export const ActionAnchor = context<((ref: ViewRef) => void) | undefined>(undefined);

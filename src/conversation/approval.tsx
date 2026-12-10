@@ -7,6 +7,7 @@ import { Toolbar } from "nsh/base";
 import type { ApprovalDecision } from "../host";
 import type { Approval } from "../harness/approval";
 import { approvalKeys, holdApproval } from "../lib/approval";
+import { focusComposer } from "../lib/focus";
 import { Button, inDialogOrder } from "../ui/button";
 import { feedback } from "../ui/feedback";
 
@@ -34,10 +35,17 @@ export function ApprovalBar(props: { id: string; onApprove: Approve; approval: A
       release();
     };
   });
+  // Answered, the bar goes with the button that had the focus: a desktop's goes back to the prompt, so typing goes on
+  // (`focusComposer`); a phone's soft keyboard stays down.
+  const choose = (decision: ApprovalDecision) => {
+    props.onApprove(props.id, decision);
+    feedback.approvalAnswered(decision !== "deny");
+    focusComposer();
+  };
   return (
     <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">
       <Each of={answers.filter(({ decision }) => props.approval.decisions.includes(decision))} key={(answer) => answer.decision}>
-        {(answer) => <Button label={answer().decision === "deny" && props.approval.cancel ? "Cancel" : answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => (props.onApprove(props.id, answer().decision), feedback.approvalAnswered(answer().decision !== "deny"))} />}
+        {(answer) => <Button label={answer().decision === "deny" && props.approval.cancel ? "Cancel" : answer().label} variant={answer().variant} shortcut={answer().shortcut} onPress={() => choose(answer().decision)} />}
       </Each>
     </Toolbar>
   );

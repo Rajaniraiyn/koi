@@ -281,13 +281,17 @@ export function Conversation(props: { host: Host; id: string }) {
           {/* Turns keep their objects while unchanged (`turnsOf`) and are matched by key, so an update reaches only the
               rows that changed; NSH keeps the rows on screen in place as turns come in above them (an older page)
               while the newest grows below, with no change fed in steps. */}
+          {/* At the end, it stays at the end as the content grows. Only what a turn brings (a card, a chart landing in a
+              live reply) is followed by an animated scroll: a layout that changes the rows' heights at rest (the pane
+              narrowing as the sidebar slides in, its lines breaking anew each frame) keeps the end where it is, at
+              once, or the transcript would drift for a third of a second after each change. */}
           <List
             ref={(node) => (list.set(node), position.ref(node))}
             each={turns()}
             keyExtractor={(turn) => turn.key}
             initialScrollAtEnd={!position.resume()}
             initialScrollIndex={position.resume()?.index}
-            maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() }}
+            maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() && busy() }}
             estimatedItemSize={240}
             onScroll={position.onScroll}
             onViewableItemsChange={position.onViewable}

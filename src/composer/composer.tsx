@@ -114,9 +114,12 @@ export function Composer(props: {
   const attach = (added: Attachment[]) => added.length && setFiles([...files(), ...added]);
   const empty = () => !props.draft.trim() && !files().length;
   /** Sends what is typed, if anything may go; says whether it went. */
+  // Input axis: with a finger on the soft keyboard, what is sent puts the keyboard away so the reply shows, as ChatGPT's
+  // and Claude's phone apps do; a hardware keyboard's text keeps the focus for the next prompt.
   const send = (intent: SendIntent = "send") => {
     if (empty() || props.disabled) return false;
     props.onSend(intent);
+    if (coarse() && !hardwareKeyboard()) field.blur();
     return true;
   };
   const sendOther = () => send(props.busy ? otherIntent() : "send");
@@ -337,7 +340,7 @@ export function Composer(props: {
               </If>
               {/* The padding around the text is the text area's too: a press there focuses it, as a messenger's whole pill does. */}
               <View class={expanded() ? "" : "flex-1 px-2"} style={textInset()} focusable={false} onPress={() => field.focus()}>
-                {field.view({ placeholder: placeholder(), onFocus, onBlur, class: textArea() })}
+                <field.TextArea placeholder={placeholder()} onFocus={onFocus} onBlur={onBlur} class={textArea()} />
               </View>
               <If when={!expanded()}>
                 <Appearing class="flex-row items-center gap-1">{ending()}</Appearing>

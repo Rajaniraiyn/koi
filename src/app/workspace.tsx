@@ -24,6 +24,7 @@ import { pairingDialog, shown } from "./nav";
 import { pressSidebar, sidebarDocked } from "../ui/sidebar-layout";
 import { shareAnchor } from "./share";
 import { conversationBackground } from "../theme/preferences";
+import { Reflows } from "../lib/upstream";
 import * as icon from "../ui/icon";
 
 /** The title bar's leading controls while the sidebar is not docked. */
@@ -178,8 +179,10 @@ function WorkspaceDock(props: { first: Place }) {
       leading={sidebarDocked() ? undefined : () => <Leading />}
       conversation={() => (
         <View class="flex-1 bg-background" style={{ backgroundImage: conversationBackground() }}>
-          {session() ? <Conversation host={untracked(host)} id={untracked(session) ?? ""} /> : null}
-          <If when={session() ? undefined : target()}>{(draft) => <Draft target={draft()} />}</If>
+          <Reflows class="flex-1">
+            {session() ? <Conversation host={untracked(host)} id={untracked(session) ?? ""} /> : null}
+            <If when={session() ? undefined : target()}>{(draft) => <Draft target={draft()} />}</If>
+          </Reflows>
         </View>
       )}
     />

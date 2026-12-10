@@ -2,9 +2,11 @@
 // never by raising a phone's soft keyboard over the thread.
 import { expect, open, test } from "nsh/test";
 
+// On the phone the prompt comes in by a paste, not a hardware keyboard's keys (which would make it a phone with a keyboard
+// attached, whose prompt rightly keeps the focus): what is sent puts the soft keyboard away.
 const pending = async (platform: "android" | "macos") => {
   const app = await open("../conversation/session.preview.tsx", { platform });
-  await app.type("label:Prompt", "hi");
+  await (platform === "android" ? app.paste("label:Prompt", { text: "hi" }) : app.type("label:Prompt", "hi"));
   await app.press("role:button[Send]");
   await app.waitFor("role:button[Allow]");
   return app;

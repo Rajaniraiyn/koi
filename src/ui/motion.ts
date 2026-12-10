@@ -6,6 +6,7 @@
 // transition adds `motion-reduce:transition-none`, a JS one reads `reduceMotion()`; nsh's shared elements and motions
 // land at once by themselves.
 import { cleanup, effect, inputModality, LayoutAnimation, type LayoutAnimationAnimation, reduceMotion, signal, untracked } from "nsh";
+import { followGlide } from "../lib/upstream";
 
 /** Milliseconds by what moves. */
 export const durations = {
@@ -76,8 +77,9 @@ export function streaming(live: () => boolean) {
 }
 
 /** Whether a layout change made now glides: not under reduced motion, not while a conversation streams, not from the
- * keyboard. Read untracked: it decides one change, not a binding. */
-export const glides = () => untracked(() => !reduceMotion() && streams() === 0 && inputModality() !== "keyboard");
+ * keyboard unless `keys` says the change glides from it too. Read untracked: it decides one change, not a binding. */
+export const glides = (options?: { keys?: boolean }) =>
+  untracked(() => !reduceMotion() && streams() === 0 && (options?.keys === true || inputModality() !== "keyboard"));
 
 /**
  * Makes `change` a glide: the frames it moves (an island, a dock, the sidebar's) spring to their new places on the UI
@@ -85,15 +87,19 @@ export const glides = () => untracked(() => !reduceMotion() && streams() === 0 &
  * place and what it removes goes at once: no view fades. A glide covers every frame of its commit, app-wide, and a
  * dock's change rebuilds parts of the area (a split that collapses frames its surviving group anew, a new tab's content
  * takes the group's place): faded in, those would wash the panes' content out and back, the flash a glide must never
- * make. Only frames move.
+ * make. Only frames move; the text in a `Reflows` column follows its new width frame by frame instead of being set
+ * in its end lines from the first (`followGlide`).
  *
  * For a change the pointer or a finger asked for: a keystroke's (a shortcut, the palette, the menu bar, Return on a
- * focused button) is `change` at once, as is every change under reduced motion and while a conversation streams
- * (`streaming`).
+ * focused button) is `change` at once, unless `keys` (the sidebar's slide, which Mod+B moves as its button does), as is
+ * every change under reduced motion and while a conversation streams (`streaming`). `widens`: by how much the change
+ * widened the panes (negative: narrowed), read after it, when the caller knows, so their text starts with the frames.
  */
-export function glide(change: () => void) {
-  if (glides()) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
+export function glide(change: () => void, options?: { keys?: boolean; widens?: () => number }) {
+  const glided = glides(options);
+  if (glided) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
   change();
+  if (glided) followGlide({ spring: structural, settle, widens: options?.widens?.() });
 }
 
 /** The side of its trigger a popup went on (nsh's `onPosition` placement), and how it lines up along it. */

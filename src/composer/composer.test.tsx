@@ -115,6 +115,20 @@ test("the app's chords work while the composer has the focus, and only then over
   await app.waitFor("text:Mod+K pressed 2");
 });
 
+// The sidebar sliding in narrows the composer across its compact width while the user types: the text area is the same
+// view throughout, so it keeps the focus and every key, and the keymap is not unbound and bound again around it.
+test("crossing its compact width, the composer keeps its text area, its focus and the keys typed into it", async () => {
+  const app = await openComposer();
+  await app.type("label:Mentions >> label:Prompt", "wide");
+  await app.setViewport(420, 900);
+  await app.waitUntil(() => (app.layout("label:Mentions")?.width ?? 0) < 420);
+  await app.keyboard.press("n");
+  await app.waitFor("text:Draft: widen");
+  await app.setViewport(760, 900);
+  await app.keyboard.press("s");
+  await app.waitFor("text:Draft: widens");
+});
+
 test("Down keeps the highlighted row in view as it moves past the list's end", async () => {
   const app = await openComposer();
   await app.type("label:Mentions >> label:Prompt", "@note");

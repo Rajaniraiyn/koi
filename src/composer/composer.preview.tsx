@@ -109,7 +109,7 @@ function Mentions() {
     draft.set("");
   };
   return (
-    <View class="gap-2" style={{ width: 640 }} accessibilityLabel="Mentions">
+    <View class="max-w-full gap-2" style={{ width: 640 }} accessibilityLabel="Mentions">
       <Composer
         draft={draft()}
         onDraft={draft.set}
