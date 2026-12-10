@@ -2,7 +2,7 @@
 // - Side by side: a hideable sidebar beside the session, of a width the user can drag.
 // - Stacked (a phone in portrait, a narrow window): the sessions in a drawer over the page (`sessions-drawer.tsx`).
 // Persisted under the Storage key "sidebar".
-import { effect, signal, token, untracked } from "nsh";
+import { computed, effect, signal, token, untracked } from "nsh";
 import { z } from "zod";
 import { persisted } from "../lib/persisted";
 import { feedback } from "./feedback";
@@ -14,8 +14,10 @@ const layout = persisted<{ shown: boolean; width?: number }>("sidebar", { shown:
 /** The layout while its edge is dragged: kept once the drag ends. */
 const dragged = signal<{ shown: boolean; width?: number }>();
 const current = () => dragged() ?? layout();
-const sidebarShown = () => current().shown;
-export const sidebarWidth = () => current().width ?? token("sidebar-width");
+// Each read as its own value, so a drag's move (a new width) wakes only what reads the width, never what reads whether
+// the sidebar is shown or docked.
+const sidebarShown = computed(() => current().shown);
+export const sidebarWidth = computed(() => current().width ?? token("sidebar-width"));
 
 /** The sessions over the page, stacked: the drawer is open. */
 export const drawerOpen = signal(false);
@@ -32,7 +34,7 @@ export const escapeDrawer = () => keyDrawer(false);
 // The drawer belongs to the stacked layout: a window that widens shuts it, and a narrowed one starts shut.
 effect(() => (stacked(), untracked(closeDrawer)));
 /** Whether the sidebar is beside the session now (side by side, and not hidden). */
-export const sidebarDocked = () => sidebarShown() && !stacked();
+export const sidebarDocked = computed(() => sidebarShown() && !stacked());
 /** The sidebar is a drawer over the session (stacked), not beside it. */
 export const drawer = () => stacked();
 
@@ -42,7 +44,7 @@ let left: ReturnType<typeof setTimeout> | undefined;
 /** The sidebar's content is laid out: beside the session, or sliding away from it. Else it takes no part in layout,
  * focus or the accessibility tree (a hidden subtree still takes Tab on GTK), and comes back as it was (its scroll, what
  * it had open). */
-export const sidebarLaidOut = () => sidebarDocked() || leaving();
+export const sidebarLaidOut = computed(() => sidebarDocked() || leaving());
 
 /** The sidebar's frame moving: a `glide`, whose layout animation springs the commit's frames on the UI thread from one
  * layout, so the pane beside it moves without being laid out again each frame. Nothing fades. From the pointer and the

@@ -42,6 +42,9 @@ export function ResizeHandle(props: {
       onAccessibilityAction={({ actionName }) => props.onStep?.(actionName === "increment" ? step : -step)}
       onPress={(event) => event.clickCount === 2 && props.onReset?.()}
       desktop={{ windowDrag: false }}
+      // A drag of the edge is not a press elsewhere: it leaves the composer's editing (and its keymap) as it is, as a
+      // bar's buttons do (`KeepsFocus`). Screen readers still adjust it.
+      focusable={false}
       class="group z-10 cursor-col-resize items-center"
       style={{ width: across(), marginHorizontal: (props.width - across()) / 2, marginTop: props.top ?? 0 }}
     >

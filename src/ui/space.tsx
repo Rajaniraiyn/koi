@@ -31,8 +31,8 @@ import { uiKitSizeClasses } from "../lib/traits";
 
 const widthClasses = ["compact", "medium", "expanded", "large"] as const;
 const heightClasses = ["compact", "medium", "expanded"] as const;
-export type WidthClass = (typeof widthClasses)[number];
-export type HeightClass = (typeof heightClasses)[number];
+type WidthClass = (typeof widthClasses)[number];
+type HeightClass = (typeof heightClasses)[number];
 
 /** The room along each axis: `width` decides the structure, `height` how much chrome fits (a phone on its side, a
  * short window). */
@@ -77,7 +77,8 @@ function along<C extends string>(classes: readonly C[], lines: readonly number[]
   return classes[at === -1 ? lines.length : at];
 }
 
-const sameSpace = (one: Space, other: Space) => one.width === other.width && one.height === other.height;
+/** Two rooms of the same classes: a resize within a class is no change of room. */
+export const sameSpace = (one: Space, other: Space) => one.width === other.width && one.height === other.height;
 
 /** The size classes of `size`, given the ones it had (for the settle band). */
 export const spaceOf = (size: Size, was?: Space): Space => ({

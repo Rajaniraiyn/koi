@@ -115,10 +115,12 @@ removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictur
 |---|---|---|---|
 | Sidebar slides in (its button, Mod+B, the palette, the menu bar) | Glide on `structuralMove`, from the press's frame; its list is laid out in that commit. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames. The conversation's text is set in its new lines from the first frame (nsh #5398) | One layout at the start | At once |
 | Sidebar slides out; its edge snaps shut or open | Glide; its content keeps its width, clipped, until it settles, then leaves layout, focus and the accessibility tree (a hidden subtree still takes Tab on GTK) | As above | At once |
-| Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own | Per move | Same |
+| Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own. Only the sidebar's frames read the width (shown, docked and every class are compared values), the edge takes no focus, and Storage is written on release. NSH's `ResizablePanelGroup` was measured and costs the core as much per move (`~/Pictures/koi-references/koi/sidebar-resize-2026-12-10/`) | Per move | Same |
 | Dock: Maximize / Restore, closing a group's last tab | Glide | Frames only | At once |
 | Dock's compact drawer and sheet | nsh's own slide | UI thread | nsh's |
 | Sidebar folds, Show more / less, the search field opening | Glide: the lines below spring; folded or added lines go or show at once where they stand | Frames only | At once |
+| Sidebar scroll: a workspace heading sticks, the next pushes it off | Native: the platform pins sticky cells each scroll frame; no snap on any input (`# Sidebar`) | UI thread | Same |
+| Sidebar reveals the opened session's line (Next session, palette) | `scrollToIndex` to the middle; at once from the keyboard | UI thread | At once |
 | Archived ↔ Sessions | At once. It was a glide that moved no frame (the footer stays put) and laid the other list out under a running animation | — | — |
 | Composer pill ↔ card (compact rooms) | One grid whose parts change places (`places` in `composer.tsx`): scoped `animateLayout` on its spring, gated as a glide, moves the text, attach and the end's controls (mic, Send or Stop) with the edge they stand on, and carries into the transcript it resizes. Attach and Send are the same views in both shapes, never a removal and an insertion | Frames only | At once |
 | Composer's chips (model, mode, options) with the card | Come in at their places and fade in a `beat` after the height starts; go at once as it folds (a scoped layout animation animates no removal) | UI thread | At once |
