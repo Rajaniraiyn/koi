@@ -3,22 +3,11 @@ import { computed } from "nsh";
 import { busy, type Host } from "../host";
 import { isAgent } from "../host/agents";
 import { type AgentMessage, type AgentPart, type RunIndex, runIndex, type SubagentRun } from "../host/messages";
-import { second } from "../ui/ticker";
-import { type AgentContext, type AgentNode, agentTree, flatten, nodeOf, tookMs } from "./agents";
+import { duration, runningSince } from "../ui/time";
+import { type AgentContext, type AgentNode, agentTree, flatten, nodeOf, runningFrom, tookMs } from "./agents";
 import { machineOf } from "./remotes";
 import type { ToolScope } from "./scope";
 import { look } from "./tool-views";
-
-/** "8s", "1m 05s", "1h 15m". */
-export const elapsed = (seconds: number) =>
-  seconds < 60
-    ? `${seconds}s`
-    : seconds < 3600
-      ? `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`
-      : `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-
-/** The time, refreshed each second while `active` holds, and the time it is read at otherwise. */
-export const ticking = (active: () => boolean) => () => (active() ? second() : Date.now());
 
 export function stepTitle(part: AgentPart, workspace?: string) {
   if (isTextUIPart(part)) return part.text.trim().split("\n", 1)[0].replace(/\*\*|__|`/g, "").replace(/^[#>\s]+/, "");
@@ -29,11 +18,17 @@ export function stepTitle(part: AgentPart, workspace?: string) {
 
 export const stepsSaid = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
 
-/** How long an agent took (or has been going, read at `now`), in words; none when nothing says. */
-export const tookOf = (node: Parameters<typeof tookMs>[0], now: number) => said(tookMs(node, now));
+/**
+ * How long an agent took, in words; none when nothing says. While it runs, read in a binding, it counts live: the binding
+ * wakes when the count's text changes (`runningSince`), or reads the span at `at` when given.
+ */
+export function tookOf(node: Parameters<typeof tookMs>[0], at?: number) {
+  const from = runningFrom(node);
+  return said(tookMs(node, at ?? (from === undefined ? 0 : runningSince(from))));
+}
 
 /** A time in ms, in words. */
-export const said = (ms?: number) => (ms === undefined ? undefined : elapsed(Math.max(0, Math.floor(ms / 1000))));
+export const said = (ms?: number) => (ms === undefined ? undefined : duration(ms));
 
 /**
  * How the session stands for `agentTree`: the host drives a run while its reply is the one being written, or (a background

@@ -18,7 +18,7 @@ import { BottomSheet } from "../ui/sheet";
 import { Reveal } from "../ui/reveal";
 import { type } from "../ui/type";
 import { compact, ContextGauge, exact, type Figure, Figures, type Mix, mixOf, type Share, Shares, TokenMix } from "../ui/usage-charts";
-import { elapsed } from "./runs";
+import { duration } from "../ui/time";
 
 export { compact };
 
@@ -104,17 +104,18 @@ function ownUsage(metadata: AgentMetadata | undefined, modelName: ModelName) {
   if (tokens === undefined && costUsd === undefined && !harness) return undefined;
   const agent = harness && isAgent(harness) ? harness : undefined;
   const harnessLabel = agent ? agents[agent].label : harness;
-  const seconds = durationMs === undefined ? undefined : Math.round(durationMs / 1000);
+  // To the nearest second: a finished turn's time, not a count.
+  const took = durationMs === undefined ? undefined : duration(Math.round(durationMs / 1000) * 1000);
   const line = [
     tokens === undefined ? "" : `${compact(tokens)} tokens`,
     costUsd === undefined ? "" : dollars(costUsd),
     model ? modelName(model, harness) : harnessLabel,
-    seconds === undefined ? "" : elapsed(seconds),
+    took ?? "",
   ].filter(Boolean);
   const effortLabel = effort && (efforts.find(({ id }) => id === effort)?.label ?? effort);
   return {
     line: line.join(" · "),
-    figures: [...figuresOf(tokens, costUsd), ...(seconds === undefined ? [] : [{ label: "Took", value: elapsed(seconds) }])],
+    figures: [...figuresOf(tokens, costUsd), ...(took === undefined ? [] : [{ label: "Took", value: took }])],
     mix: usage && mixOf({
       totalTokens: tokens,
       inputTokens: usage.inputTokens,

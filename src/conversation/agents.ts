@@ -136,9 +136,15 @@ export type AgentNode = {
  */
 export type AgentContext = { live(run: SubagentRun): boolean; harness(run: SubagentRun): Agent | undefined; workspace?: string; reachable?(run: SubagentRun): boolean };
 
+/** Where a node's live count runs from: its start, while it is active with no end; none once it says how long it took. */
+export const runningFrom = (node: Pick<AgentNode, "startedAt" | "endedAt" | "status">) => (node.endedAt === undefined && active(node.status) ? node.startedAt : undefined);
+
 /** How long an agent took (or has been going, read at `now`), in ms; none when nothing says. Whether it goes is its status's. */
-export const tookMs = (node: Pick<AgentNode, "startedAt" | "endedAt" | "durationMs" | "status">, now: number) =>
-  node.endedAt === undefined && active(node.status) && node.startedAt !== undefined ? Math.max(0, now - node.startedAt) : runMs({ startedAt: node.startedAt, endedAt: node.endedAt, usage: { durationMs: node.durationMs } });
+
+export const tookMs = (node: Pick<AgentNode, "startedAt" | "endedAt" | "durationMs" | "status">, now: number) => {
+  const from = runningFrom(node);
+  return from !== undefined ? Math.max(0, now - from) : runMs({ startedAt: node.startedAt, endedAt: node.endedAt, usage: { durationMs: node.durationMs } });
+};
 
 const firstLine = (text?: string) => text?.trim().split("\n", 1)[0].replace(/\*\*|__|`/g, "").replace(/^[#>\s-]+/, "") || undefined;
 

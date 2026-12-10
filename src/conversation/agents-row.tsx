@@ -31,7 +31,8 @@ import { disclosure } from "./disclosure";
 import { QuestionCard } from "./question";
 import { machineOf } from "./remotes";
 import { Row, type Tone as RowTone } from "./row";
-import { agentsOf, elapsed, ticking, tookOf } from "./runs";
+import { agentsOf, said, tookOf } from "./runs";
+import { runningSince } from "../ui/time";
 import { ToolScope, useChatLease } from "./scope";
 import { isTool, type Segment, sameSegments, segments } from "./segments";
 import { ToolRow } from "./tool-row";
@@ -130,7 +131,6 @@ function AgentDetail(props: { node: AgentNode; onOpen?: (node: AgentNode) => voi
 function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; announce?: boolean }) {
   const choices = disclosure(ToolScope());
   const node = () => props.node;
-  const now = ticking(() => active(node().status));
   const key = () => `agent:${node().id}`;
   const open = () => choices.opened(key()) ?? false;
   const level = () => node().depth + 1;
@@ -143,7 +143,7 @@ function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; 
       label={`Agent ${node().title}`}
       description={spoken()}
       announce={props.announce}
-      status={statusLine(node(), tookOf(node(), now()))}
+      status={statusLine(node(), tookOf(node()))}
       tone={rowTone(node().status)}
       running={node().status === "running"}
       indent={node().depth < indentLevels ? "nest" : "flat"}
@@ -212,15 +212,15 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
   const scope = ToolScope();
   const forest = agentsOf(scope, () => props.ids);
   const everyone = computed(() => flatten(forest()), { equals: (a, b) => a.length === b.length && a.every((node, index) => node === b[index]) });
-  // Apart from what reads the clock: it ticks while any agent is active.
   const statuses = computed(() => statusesOf(forest()), { equals: (a, b) => a.length === b.length && a.every((each, index) => each === b[index]) });
-  const now = ticking(() => statuses().some(active));
   const choices = disclosure(scope);
   const open = () => choices.opened(props.id) ?? false;
   const titles = () => everyone().map((agent) => agent.title);
+  // While any agent runs, the span ends now and counts from the earliest start: it wakes when that count's text changes.
   const took = () => {
-    const ms = span(everyone().map((agent) => ({ startedAt: agent.startedAt, endedAt: agent.endedAt, active: active(agent.status) })), now());
-    return ms === undefined ? undefined : elapsed(Math.floor(ms / 1000));
+    const runs = everyone().map((agent) => ({ startedAt: agent.startedAt, endedAt: agent.endedAt, active: active(agent.status) }));
+    const starts = runs.flatMap((run) => (run.startedAt === undefined ? [] : [run.startedAt]));
+    return said(span(runs, starts.length && runs.some((run) => run.active) ? runningSince(Math.min(...starts)) : 0));
   };
   const blocked = () => everyone().filter((agent) => agent.status === "blocked" && agent.origin === "delegated");
   const openAgent = () => (scope && opensPanels(scope) ? (agent: AgentNode) => openPanel(scope.host, scope.session, panelOf(agent, scope.rowMessages)) : undefined);

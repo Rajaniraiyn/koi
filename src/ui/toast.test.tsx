@@ -28,3 +28,18 @@ test("on an Android phone it is a snackbar at the bottom", async () => {
   await app.waitFor("text:Copied");
   expect(app.layout("label:Copied")?.y ?? 0).toBeGreaterThan(400);
 });
+
+test("a toast leaves at its moment, on one timeout: in 400 ms, shown 2 s, out in 200 ms", async () => {
+  const app = await open("./toast.preview.tsx", { platform: "macos", width: 900, height: 600, clock: {} });
+  const clock = app.clock;
+  if (!clock) throw new Error("no manual clock");
+  await app.press("role:button[Copy]");
+  await clock.runFor(2500);
+  expect(app.shows("text:Copied")).toBe(true);
+  const before = app.workCounts().commits;
+  await clock.runFor(50);
+  // Nothing moves while it is shown: no tick redraws it.
+  expect(app.workCounts().commits).toBe(before);
+  await clock.runFor(100);
+  await app.waitFor("text:Copied", { state: "gone", timeout: 50 });
+});

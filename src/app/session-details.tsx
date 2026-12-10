@@ -13,7 +13,8 @@ import type { SessionInfo } from "../host/sessions";
 import { SessionUsageOf } from "../conversation/usage";
 import { kindOf, kinds } from "../sidebar/machine";
 import { isScratch, stateLabels, stateOf, targetName } from "../sidebar/model";
-import { ago, fullTime } from "../ui/age";
+import { display } from "../theme/preferences";
+import { fullTime } from "../ui/time";
 import { Icon } from "../ui/glyph";
 import { Surface } from "../ui/material";
 import { Reveal } from "../ui/reveal";
@@ -34,7 +35,7 @@ export function SessionDetails(props: { host: Host; session: SessionInfo; title:
         <Text class={`${type.body} font-semibold text-foreground`}>{props.title}</Text>
         {/* What the row's mark and age only hint at (a hover's tooltip there): the state in words and the exact time. */}
         <If when={state() !== "idle" ? stateLabels[state()] : undefined}>{(label) => <Text class={`${type.meta} text-foreground`}>{label()}</Text>}</If>
-        <If when={ago(props.session.updated)}>
+        <If when={display().times !== "off" && props.session.updated}>
           <Text class={`${type.meta} text-muted-foreground`}>{`Updated ${fullTime(props.session.updated)}`}</Text>
         </If>
         <View class="flex-row items-start gap-2">

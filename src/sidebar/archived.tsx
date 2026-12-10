@@ -3,7 +3,7 @@
 // heading shows only when several machines have archived sessions, as the main list names a machine only among several.
 import { computed, signal, Text, View } from "nsh";
 import type { Host, SessionInfo } from "../host";
-import { ago, fullTime } from "../ui/age";
+import { ago, fullTime } from "../ui/time";
 import { Actions } from "../ui/actions";
 import type { MenuAction } from "../ui/menu";
 import { groupsOf } from "../ui/menu";

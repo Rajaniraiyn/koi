@@ -10,14 +10,14 @@ import { Button as Pressable, Collapsible } from "nsh/base";
 import { openPanel } from "../panels";
 import { type AgentMessage, type Wake, wakeOf, runIndex } from "../host/messages";
 import type { Host } from "../host";
-import { timeAt } from "../ui/age";
+import { clockTime } from "../ui/time";
 import { Glyph, Icon } from "../ui/glyph";
 import { iconSize, row, smallHeight } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
-import { active, agentStatus, nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun, wakeRunMs } from "./agents";
+import { agentStatus, nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun } from "./agents";
 import { AgentMark, panelOf, toneClass } from "./agents-row";
 import { disclosure } from "./disclosure";
-import { agentsOf, said, ticking } from "./runs";
+import { agentsOf, said, tookOf } from "./runs";
 import { ToolScope } from "./scope";
 import { textOf } from "./turns";
 import { wakeHeading, wakeRailLabel, wakeSpoken, wakeTitle, clipName, runNameText, type WakeInfo, type WakeRunLike } from "./wake-copy";
@@ -73,8 +73,12 @@ export function WakeDivider(props: { wake: Wake }) {
   const nodes = agentsOf(scope, () => marks.map((mark) => mark.toolCallId));
   const runs = marks.map((mark) => {
     const run = computed(() => wakeRun(mark, nodeOf(nodes(), mark.toolCallId)), { equals: (a, b) => a.node === b.node && a.status === b.status && a.title === b.title && a.snapshot === b.snapshot });
-    const now = ticking(() => active(run().status));
-    return { run, took: () => said(wakeRunMs(run(), now())) };
+    // Its node counts live while it runs; a run not among the loaded replies says what its marker recorded.
+    const took = () => {
+      const found = run();
+      return found.node ? tookOf(found.node) : said(found.mark.durationMs);
+    };
+    return { run, took };
   });
   const ended = () => runs.map(({ run }) => ({ name: run().title, status: run().status, machine: run().node?.machine?.name }));
   const info = (): WakeInfo => ({ cause: props.wake.cause, runs: ended() });
@@ -87,7 +91,7 @@ export function WakeDivider(props: { wake: Wake }) {
   const failed = () => ended().some((run) => run.status === "failed" || run.status === "unreachable");
   const tone = (status: AgentStatus) => toneClass[statusTable[status].text];
   const pressable = `min-w-0 shrink flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`;
-  const when = () => timeAt(props.wake.at, Date.now());
+  const when = () => clockTime(props.wake.at);
   const several = runs.length > 1;
   const choices = disclosure(scope);
   const id = `wake:${marks.map((mark) => mark.toolCallId).join(",")}`;

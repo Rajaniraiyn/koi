@@ -5,7 +5,7 @@ import { Bubble, Words } from "../conversation/message";
 import { TurnReply } from "../conversation/turn";
 import type { Turn } from "../conversation/turns";
 import { conversationBackground, display, look } from "../theme/preferences";
-import { ago } from "../ui/age";
+import { ago } from "../ui/time";
 import { row } from "../ui/scale";
 
 function Preview(props: { label: string; children: JSX.Element; background?: string }) {

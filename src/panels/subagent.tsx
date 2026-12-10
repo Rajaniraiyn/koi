@@ -5,7 +5,7 @@ import { locateRun } from "../conversation/locate";
 import { useChatLease } from "../conversation/scope";
 import type { Host } from "../host";
 import type { AgentMessage } from "../host/messages";
-import { active, ancestors, statusTable } from "../conversation/agents";
+import { ancestors, statusTable } from "../conversation/agents";
 import { AgentMark, AgentsRow } from "../conversation/agents-row";
 import { Button } from "../ui/button";
 import { openParent } from "./parent";
@@ -15,7 +15,7 @@ import { followLink } from "../app/links";
 import { Glyph } from "../ui/glyph";
 import { z } from "zod";
 import { definePanel, type Where } from "./kind";
-import { agentOf, sessionAgents, stepsSaid, ticking, tookOf } from "../conversation/runs";
+import { agentOf, sessionAgents, stepsSaid, tookOf } from "../conversation/runs";
 import { ToolScope } from "../conversation/scope";
 import { compact } from "../conversation/usage";
 import { type Segment, sameSegments, segments } from "../conversation/segments";
@@ -84,10 +84,6 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
   };
   // The agent as every surface reads it: from the session's runs by id (its tree, so that it knows its place), not from the reply a view happens to hold.
   const { forest, node } = agentOf(() => scope, () => props.panel.toolCallId, () => props.workspace);
-  const now = ticking(() => {
-    const status = node()?.status;
-    return !!status && active(status);
-  });
   let gone = false;
   cleanup(() => { gone = true; });
   effect(() => {
@@ -105,7 +101,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
             agent().type,
             agent().model,
             agent().steps ? stepsSaid(agent().steps) : "",
-            tookOf(agent(), now()) ?? "",
+            tookOf(agent()) ?? "",
             agent().tokens ? `${compact(agent().tokens ?? 0)} tokens` : "",
           ].filter(Boolean);
         const steps = computed<Segment[]>((before) => segments(agent().run.message.parts, agent().id, before), { equals: sameSegments });

@@ -8,7 +8,7 @@
 import { Text, View } from "nsh";
 import { previewOf, type NewDraft } from "../composer/drafts";
 import { hovering } from "../lib/input";
-import { ago, fullTime } from "../ui/age";
+import { ago, fullTime } from "../ui/time";
 import { Actions } from "../ui/actions";
 import { IconButton, Tip } from "../ui/button";
 import { Icon } from "../ui/glyph";

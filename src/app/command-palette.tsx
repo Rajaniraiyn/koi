@@ -12,7 +12,7 @@ import { hosts } from "./machines";
 import { addWorkspaceOn, isScratch, startIn, stateOf } from "../sidebar/model";
 import { StateMark } from "../sidebar/state-mark";
 import { Shortcut } from "../ui/shortcut";
-import { ago, fullTime } from "../ui/age";
+import { ago, fullTime } from "../ui/time";
 import { Tip } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { controlHeight, fieldHeight, iconSize } from "../ui/scale";

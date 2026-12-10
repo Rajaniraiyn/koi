@@ -14,7 +14,7 @@ import { replyImage } from "./reply-image";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
 import { isTool, type Step, stepKey } from "./segments";
-import { elapsed, ticking } from "./runs";
+import { duration, runningSince } from "../ui/time";
 import { ToolRow } from "./tool-row";
 import { Button } from "../ui/button";
 import * as icon from "../ui/icon";
@@ -60,15 +60,14 @@ function Thought(props: { step: ReasoningUIPart; id: string }) {
   const shown = disclosure(scope);
   const open = () => shown.opened(props.id) ?? false;
   const streaming = () => props.step.state === "streaming";
-  const now = ticking(streaming);
   const key = `${scope?.session ?? ""}:${props.id}`;
+  // Seen streaming, it counts from then, live; once it ends, the span it took. One seen only after it ended says none.
   const took = () => {
-    const at = now();
-    const span = thoughts.get(key) ?? (streaming() ? thoughts.set(key, { from: at }) : undefined);
+    const live = streaming();
+    const span = thoughts.get(key) ?? (live ? thoughts.set(key, { from: Date.now() }) : undefined);
     if (!span) return undefined;
-    if (!streaming()) span.to ??= at;
-    const seconds = Math.floor(((span.to ?? at) - span.from) / 1000);
-    return seconds >= 1 ? elapsed(seconds) : undefined;
+    const to = live ? runningSince(span.from) : (span.to ??= Date.now());
+    return to - span.from >= 1000 ? duration(to - span.from) : undefined;
   };
   return (
     <Row

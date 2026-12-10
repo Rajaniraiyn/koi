@@ -126,7 +126,7 @@ removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictur
 | Attachment added / removed | The thumb comes in from 90 % and clear over `state`; the composer's growth glides (at once from the keyboard) | UI thread | At once |
 | Tray card arrives / leaves | Rises from behind the composer (a transform over `morph`, to its place in a deck); the stack settles on `structuralMove` where a glide would run (not while streaming, not from the keyboard); a card leaves at once (nsh has no exit motion outside a layout animation), and the deck closes over the gap on the same spring | UI thread | At once |
 | Tray deck fans / stacks | Frames on `structuralMove` (the tray's `animateLayout`), each card's lift and scale on `structural` from where it is (its motion), so a fan reverses mid-way; at once from the keyboard and while streaming | UI thread | At once |
-| Toast | Slides in from its edge over `morph`, leaves over `state` shrinking to 95 %; the stack's springs are nsh's. A 50 ms JS tick advances its timeouts while one shows (`ToastManager` gives no deadline to wait for) | 20 Hz timer while a toast shows | At once |
+| Toast | Slides in from its edge over `morph`, leaves over `state` shrinking to 95 %; the stack's springs are nsh's. Nothing counts down on screen; one timeout waits for the manager's next phase (its entry, timeout or exit ending), kept beside it since `ToastManager` reports no deadline | One timeout per phase change while a toast shows | At once |
 | Popups (menus, popovers, Reveal) | `popupMotion`: from the trigger's corner, 96 % and clear | UI thread | At once |
 | Segmented control's thumb | Shared element on `structuralMove`; none from the keyboard | UI thread | At once |
 | Sessions drawer, the phone's panels page | Animated value; a release springs on `structural` with the finger's velocity, interrupted from where it is | UI thread | At once |
@@ -169,3 +169,31 @@ a reply's agents. The same thing looks and behaves the same whatever surrounds i
 | A row opens or closes | `Collapsible` reveal (nsh's), at once from the keyboard (`reveals()`) | At once |
 | A step starts or ends running | Spinner in the icon slot, `Shimmer` on the title (plain text on Linux and in a terminal) | Still spinner, plain text |
 | Hover / press on a row or a link | `states.ts`'s wash and fill; a link's ink and underline at once | Same |
+
+# Time labels
+
+Every time the app shows (a row's age, a time of day, "Working for 12s", an agent's or a thought's span, the stale
+cache's "expired 3 minutes ago") is one primitive, `src/ui/time.ts`: a pure text of a moment and now, in a style that
+knows when its text next changes.
+
+| Style | Text | Changes at |
+|---|---|---|
+| Age (`age`, `ago` with Times "relative") | now, 5m, 3h, 2d, 3w; the date from four weeks | the moment plus each whole unit; the date at the new year |
+| Time of day (`clockTime`, Times "absolute") | 3:12 PM today, else Mar 4 (with the year when not this one) | the next local midnight (DST-safe), then the new year |
+| Span (`duration` with `runningSince`) | 12s, 3m 5s, 1h 4m | each whole second from its start; each minute past an hour |
+| Long age (`longAge`) | 12 seconds ago, 3 minutes ago, yesterday | each whole unit |
+
+- **Exact, not polled.** A label read in a binding registers its next moment with one scheduler, a min-heap with a
+  single timeout for the earliest: "4m" turns "5m" at 5:00 after its moment, not up to a minute late, and only the
+  labels due then run again. The text binding is the only thing that reruns; nothing commits between two changes.
+- **Only while shown.** A label's registration lives with its binding: a row out of a `List`'s window (it has no cell
+  then), a closed panel, have none. A subtree laid out but hidden says so with `TimesShown` (the sidebar slid shut, the stacked
+  drawer in), and its labels wait. In the background no timeout is armed; back in front, and after a sleep, every label
+  reads the time at once. Visible without the focus (`inactive`) still counts: the window is seen.
+- **Settings → Times.** "off" reads no clock: no registration, no timer. Spans (a turn's, an agent's) are not times of
+  day and show whatever Times says.
+- **Localized.** Every text comes from cached `Intl` formatters for `locale()`: narrow `NumberFormat` units joined by
+  `ListFormat` for spans (QuickJS has no `Intl.DurationFormat`), `RelativeTimeFormat` for "now" and long ages.
+- **No other clocks.** A time-driven label never runs its own `setInterval`. Work that is not a label keeps its own
+  timer: the toast's phases, the host's hourly auto-archive rule (host-side, must run unseen and in the background).
+

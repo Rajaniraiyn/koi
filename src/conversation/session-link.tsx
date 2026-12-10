@@ -26,7 +26,7 @@ import { type } from "../ui/type";
 import { type AgentNode, type AgentStatus, statusTable, type Tone } from "./agents";
 import { AgentMark } from "./agents-row";
 import { remoteHost } from "./remotes";
-import { sessionAgents, ticking, tookOf } from "./runs";
+import { sessionAgents, tookOf } from "./runs";
 import { ToolScope } from "./scope";
 import * as icon from "../ui/icon";
 
@@ -125,11 +125,9 @@ export function SessionChip(props: { url: string; onLink?: (url: string) => void
 /** A link alone on its line: the session as a card of one fixed height. */
 export function SessionCard(props: { url: string; onLink?: (url: string) => void }) {
   const { look } = useLook(() => props.url);
-  const going = () => !!facts(look())?.active;
-  const now = ticking(going);
   const took = () => {
     const node = look().node;
-    return node ? tookOf(node, now()) : undefined;
+    return node ? tookOf(node) : undefined;
   };
 
   const meta = `${type.meta} tabular-nums text-muted-foreground`;

@@ -20,7 +20,7 @@ import { type Host, scratchPath, type SessionInfo } from "../host";
 import { draftOf, type NewDraft } from "../composer/drafts";
 import type { MachineEntry } from "../sync/machine";
 import { isCollapsed, isOpen, openSession, placeKey, search, toggleCollapsed } from "../app/nav";
-import { ago, fullTime } from "../ui/age";
+import { ago, fullTime } from "../ui/time";
 import { Button, IconButton, Tip } from "../ui/button";
 import { Actions } from "../ui/actions";
 import { groupsOf } from "../ui/menu";

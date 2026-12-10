@@ -1,13 +1,11 @@
 import { expect, test } from "nsh/test";
 import { titleOf } from "../host";
-import { elapsed } from "./runs";
 import type { Subagent } from "../harness/subagent";
 import type { AgentMessage, AgentPart } from "../host/messages";
 import { compact, delegatedUsage, dollars, usageOf } from "./usage";
 import { mixOf } from "../ui/usage-charts";
 
-test("times, counts and dollars as a status line says them", () => {
-  expect([elapsed(8), elapsed(65), elapsed(3599), elapsed(4500)]).toEqual(["8s", "1m 05s", "59m 59s", "1h 15m"]);
+test("counts and dollars as a status line says them", () => {
   expect([compact(940), compact(12_400), compact(999_999), compact(1_250_000)]).toEqual(["940", "12.4k", "1M", "1.3M"]);
   expect([dollars(0.08), dollars(1.2), dollars(0.001), dollars(0)]).toEqual(["$0.08", "$1.20", "<$0.01", "$0.00"]);
 });

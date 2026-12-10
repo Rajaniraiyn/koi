@@ -26,7 +26,7 @@ import { type Plan, summaryOf, TodoList } from "./todos";
 import type { Turn } from "./turns";
 import { type DelegatedUsage, delegatedUsage, type ModelName, TurnUsage, usageOf } from "./usage";
 import { StepRow, Work } from "./work";
-import { elapsed } from "./runs";
+import { duration } from "../ui/time";
 import * as icon from "../ui/icon";
 
 type Handlers = { onApprove: Approve; onLink?: (url: string) => void };
@@ -94,7 +94,7 @@ function ItemView(props: { item: Item } & Handlers) {
 
 /** Groups and narration retain their place around each steer and reply. */
 function SectionView(props: { section: Section; live: boolean; waiting: boolean; seconds: number; onHide: () => void } & Handlers) {
-  const status = () => props.waiting ? "Waiting for you" : `Working for ${elapsed(props.seconds)}`;
+  const status = () => props.waiting ? "Waiting for you" : `Working for ${duration(props.seconds * 1000)}`;
   return (
     <View class="gap-2">
       <If when={props.section.steer}>{(steer) => <Bubble text={steer().text} />}</If>

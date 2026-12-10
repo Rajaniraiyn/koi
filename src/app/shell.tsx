@@ -42,6 +42,7 @@ import { IconButton } from "../ui/button";
 import { DrawerMenu } from "../ui/icons";
 import { ownWidths, stacked } from "../ui/space";
 import { type DrawerSwipe, SessionsDrawer } from "./sessions-drawer";
+import { TimesShown } from "../ui/time";
 import "./theme";
 import * as icon from "../ui/icon";
 
@@ -78,7 +79,8 @@ export function SidebarSide(props: { children: JSX.Element }) {
     <>
       <View class={`overflow-hidden ${sidebarDocked() ? "terminal:border-r terminal:border-sidebar-border" : ""}`} style={{ width: sidebarDocked() ? sidebarWidth() : 0 }}>
         <View class={`flex-1 ${sidebarLaidOut() ? "" : "hidden"}`} style={{ width: sidebarWidth() }}>
-          {props.children}
+          {/* Hidden, its rows' times wait: they read the time afresh as it slides in. */}
+          <TimesShown.Provider value={sidebarLaidOut}>{props.children}</TimesShown.Provider>
         </View>
       </View>
       <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />

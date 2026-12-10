@@ -8,12 +8,12 @@ import { computed, List, Text, View } from "nsh";
 import { z } from "zod";
 import { followLink } from "../app/links";
 import { AgentMark } from "../conversation/agents-row";
-import { active, ancestors, machineMark, statusTable } from "../conversation/agents";
+import { ancestors, machineMark, statusTable } from "../conversation/agents";
 import { turnClock } from "../conversation/clock";
 import { Prompt, Words } from "../conversation/message";
 import { follow } from "../conversation/position";
 import { machineOf } from "../conversation/remotes";
-import { agentOf, sessionAgents, ticking, tookOf } from "../conversation/runs";
+import { agentOf, sessionAgents, tookOf } from "../conversation/runs";
 import { ToolScope, useChatLease } from "../conversation/scope";
 import { TurnReply } from "../conversation/turn";
 import { sameTurns, type Turn, turnsOf } from "../conversation/turns";
@@ -110,13 +110,9 @@ export function DelegatedPanel(props: Where & { panel: DelegatedData }) {
   const machine = () => info()?.remote?.machineName ?? where().host?.name ?? "The machine";
   const mark = () => machineMark(info()?.remote?.os);
   const status = () => node()?.status;
-  const now = ticking(() => {
-    const shown = status();
-    return !!shown && active(shown);
-  });
   const took = () => {
     const found = node();
-    return found && tookOf(found, now());
+    return found && tookOf(found);
   };
   const title = () => node()?.title ?? props.panel.title ?? "Delegated task";
   const target = computed(() => {

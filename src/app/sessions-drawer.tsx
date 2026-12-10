@@ -33,6 +33,7 @@ import { structural } from "../ui/motion";
 import { rightToLeft, stacked } from "../ui/space";
 import { atHome } from "./nav";
 import { closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "../ui/sidebar-layout";
+import { TimesShown } from "../ui/time";
 
 /** How far the drawer's content travels, and the finger with it, of the width (ChatGPT's: about two fifths). */
 const reach = 0.42;
@@ -206,7 +207,8 @@ export function SessionsDrawer(props: {
             paddingRight: safeArea().right,
           }}
         >
-          {props.drawer}
+          {/* Shut, its rows' times wait: they read the time afresh as it comes out. */}
+          <TimesShown.Provider value={out}>{props.drawer}</TimesShown.Provider>
         </View>
         <If when={pageSteps.length > 0}>
           <View {...still} class="pointer-events-none absolute inset-0" style={{ visibility: blurring() }}>
