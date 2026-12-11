@@ -181,7 +181,8 @@ function WorkspaceDock(props: { first: Place }) {
       leading={sidebarDocked() ? undefined : () => <Leading />}
       conversation={() => (
         <View class="flex-1 bg-background" style={{ backgroundImage: conversationBackground() }}>
-          {session() ? <Conversation host={untracked(host)} id={untracked(session) ?? ""} /> : null}
+          {/* One conversation for every session: its id is data, so a switch swaps the transcript and keeps the shell. */}
+          <If when={session()}>{(id) => <Conversation host={host()} id={id()} />}</If>
           <If when={session() ? undefined : target()}>{(draft) => <Draft target={draft()} />}</If>
         </View>
       )}

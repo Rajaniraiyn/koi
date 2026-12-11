@@ -6,6 +6,8 @@ import { sleep } from "../lib/sleep";
 import { sameItems } from "../lib/same";
 import { selectRun } from "../composer/selection";
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+import { freezeWhileHidden } from "../lib/freeze";
+import { sessionViews } from "../lib/view-state";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { paced, streaming } from "../ui/motion";
@@ -33,6 +35,7 @@ import { conventions } from "../lib/traits";
 import type { Approve } from "./approval";
 import { turnClock } from "./clock";
 import { disclosure, onToggleSteps, stepsOpen } from "./disclosure";
+import { firstWindow } from "./settle";
 import { foldTurn } from "./fold";
 import { PendingSteers, Prompt } from "./message";
 import { conversationPosition, follow, tracker } from "./position";
@@ -113,7 +116,10 @@ export function Conversation(props: { host: Host; id: string }) {
   useChatLease(() => props.host, () => props.id);
   const chat = () => props.host.chat(props.id);
   const messages = () => chat().messages;
-  const indexed = signal<{ prompts: { id: string; recall: RecallPrompt }[]; before?: number }>();
+  const indexed = signal<{ key: string; prompts: { id: string; recall: RecallPrompt }[]; before?: number }>();
+  /** Where the shell shows: the machine and the session, which are data (this conversation stays as another session shows). */
+  const key = computed(() => `${props.host.id}\n${props.id}`);
+  const indexedHere = () => { const read = indexed(); return read?.key === key() ? read : undefined; };
   const recentBefore = () => props.host.historyBefore?.(props.id);
   let disposed = false;
   cleanup(() => { disposed = true; });
@@ -122,7 +128,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const window = transcript({
     live: messages,
     base: recentBefore,
-    key: () => `${props.host.id}\n${props.id}`,
+    key,
     history: () => {
       const read = props.host.history?.bind(props.host);
       const id = props.id;
@@ -132,7 +138,7 @@ export function Conversation(props: { host: Host; id: string }) {
   });
   // A paired host's recent window can move forward when a turn starts, or the session changes: its prompt index starts over.
   effect(() => {
-    void [props.host, props.id, recentBefore()];
+    void [key(), recentBefore()];
     untracked(() => indexed.set(undefined));
   });
   const info = computed(() => sessionOf(props.host, props.id));
@@ -147,16 +153,42 @@ export function Conversation(props: { host: Host; id: string }) {
   // page is still being read: the new-session form (the composer in the middle) is only for a session with none.
   // The prompt tracker is not the first frame's: its ticks (one view or more per prompt, a hundred and more in a long
   // session) mount once the transcript's rows have, so a switch paints the turns first.
-  const settled = signal(false);
-  const settling = setTimeout(() => settled.set(true), railDelay);
-  cleanup(() => clearTimeout(settling));
+  // The settle gate: the first commit after a switch draws the first turns only (`settle.ts`), and what can wait (the rest of
+  // the turns, the tracker, filling the viewport from the store) comes once it has stood for `railDelay`.
+  const settledFor = signal<string>();
+  const settled = computed(() => settledFor() === key());
   const started = computed(() => messages().length > 0 || info()?.hasMessages === true);
   const turns = computed<Turn[]>((before) => turnsOf(window.messages(), before), { equals: sameTurns });
   const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameItems });
+  // The row the reader left the session at, taken as the session comes to show: the first commit draws from there.
+  const leftAt = computed(() => {
+    void key();
+    const anchor = untracked(() => sessionViews.peek(key())?.anchor);
+    return typeof anchor === "object" ? anchor.row : undefined;
+  });
+  /** The turns the list holds: the first ones until the switch has settled, then all. */
+  const drawn = computed<Turn[]>(() => (settled() ? turns() : [...firstWindow(turns(), leftAt())]), { equals: sameTurns });
+  const drawnKeys = computed(() => drawn().map(({ key }) => key), { equals: sameItems });
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  let armedFor: string | undefined;
+  cleanup(() => clearTimeout(settling));
+  effect(() => {
+    const here = key();
+    const there = turns().length > 0;
+    untracked(() => {
+      if (armedFor !== here) {
+        armedFor = here;
+        clearTimeout(settling);
+        settling = undefined;
+      }
+      if (!there || settling !== undefined || settled()) return;
+      settling = setTimeout(() => { settling = undefined; settledFor.set(here); }, railDelay);
+    });
+  });
   // The prompt index covers what lies before the chat's own messages.
   const promptBefore = () => {
     const live = recentBefore();
-    const page = indexed();
+    const page = indexedHere();
     if (live === undefined || (page && page.before === undefined)) return;
     return page?.before ?? live;
   };
@@ -180,7 +212,7 @@ export function Conversation(props: { host: Host; id: string }) {
     const promise = host.prompts(id, before).then((page) => {
       if (disposed || readingPrompts !== read || promptScope() !== scope) return;
       const prompts = [...page.rows].reverse().map(({ id: message }) => ({ id: message, recall: { text: () => prompt.call(host, id, message) } }));
-      indexed.set({ prompts: [...prompts, ...(indexed()?.prompts ?? [])], before: page.before });
+      indexed.set({ key: key(), prompts: [...prompts, ...(indexedHere()?.prompts ?? [])], before: page.before });
     }).finally(() => {
       if (readingPrompts === read) readingPrompts = undefined;
     });
@@ -194,7 +226,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const users = computed(() => [...heldUsers(), ...usersOf(chat())], { equals: sameItems });
   const history = computed<RecallPrompt[]>(() => {
     const ids = new Set(users().map(({ id }) => id));
-    return [...(indexed()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users().map(textOf)];
+    return [...(indexedHere()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users().map(textOf)];
   }, { equals: sameItems });
   // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
   const lastKey = computed(() => turns().at(-1)?.key);
@@ -203,7 +235,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const entries = promptIndex({
     host: () => props.host,
     session: () => props.id,
-    key: () => `${props.host.id}\n${props.id}`,
+    key,
     older: () => recentBefore() !== undefined,
     cursor: window.cursor,
     users,
@@ -239,11 +271,14 @@ export function Conversation(props: { host: Host; id: string }) {
     void selectRun(props.host, props.id, next, model).catch((error) => sender.fail(messageOf(error))).finally(() => { selecting = false; });
   };
 
-  const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys });
+  const position = conversationPosition({ key, turns: turnKeys, rows: drawnKeys });
   const railCurrent = computed(() => promptOf(position.reading()));
   const railSpan = computed(() => ({ first: promptOf(position.viewing().first), last: promptOf(position.viewing().last) }), { equals: (a, b) => a.first === b.first && a.last === b.last });
   /** The prompt whose page is being read for a jump: the tracker shows it as current meanwhile. */
   const reaching = signal<number>();
+  // What the tracker shows: the session's, once the switch has settled; before, what it showed (`lib/freeze.ts`).
+  const tracked = freezeWhileHidden(() => ({ entries: entries(), current: railCurrent(), span: railSpan(), pending: reaching() }), settled);
+  const jumpToSettled = (index: number, glide: boolean) => void (settled() && jumpTo(index, glide));
   let jumps = 0;
   /**
    * Goes to prompt `index`. A prompt whose page is not drawn is read first: the list is one unbroken run, so the pages
@@ -254,38 +289,57 @@ export function Conversation(props: { host: Host; id: string }) {
     const entry = entries()[index];
     if (!entry) return;
     const mine = ++jumps;
+    const session = untracked(key);
     const at = () => turns().findIndex(({ key }) => key === entry.id);
     if (at() < 0) {
       reaching.set(index);
       const reached = entry.ordinal !== undefined && (await window.reach(entry.ordinal));
       if (mine === jumps) reaching.set(undefined);
-      if (mine !== jumps || disposed || !reached) return;
+      if (mine !== jumps || disposed || !reached || untracked(key) !== session) return;
       // The list takes the pages in with the next frame.
       await sleep(0);
-      if (mine !== jumps || disposed) return;
+      if (mine !== jumps || disposed || untracked(key) !== session) return;
       glide = false;
     }
     const found = at();
     if (found >= 0) position.jump(found, glide);
   }
-  const seconds = turnClock(messages, busy);
+  const seconds = turnClock(messages, busy, key);
   const floating = () => started() && floats;
   const dock = signal(0);
   /** The pane's width: the rail sits in a gutter of its own while the room beside the thread holds it, else over the thread's edge. */
   const pane = signal(0);
-  const list = signal<ListRef>();
+  /** The list made for a session, and whose it is: the shell stays as another session shows, so a list that is going is not this session's. */
+  const made = signal<{ key: string; node: ListRef }>();
+  const list = () => (made()?.key === key() ? made()?.node : undefined);
   const flashes = flasher();
+  // Another session shows: a jump or a landing under way is not its, nor is a turn marked, nor a tracker's page being read.
+  effect(() => {
+    void key();
+    untracked(() => {
+      jumps++;
+      reaching.set(undefined);
+      flashes.stop();
+    });
+  });
   /**
    * Lands on the message at `ordinal` (a place in the store, a search hit's): the pages back to it are read, as a jump to a far
    * prompt's are, then the list goes to the turn holding it at once and the turn is marked for a moment.
    */
   async function land(ordinal: number) {
     const mine = ++jumps;
+    const session = untracked(key);
     const reached = await window.reach(ordinal);
-    if (mine !== jumps || disposed || !reached) return;
+    if (mine !== jumps || disposed || !reached || untracked(key) !== session) return;
     // The list takes the pages in with the next frame.
     await sleep(0);
-    if (mine !== jumps || disposed) return;
+    if (mine !== jumps || disposed || untracked(key) !== session) return;
+    // The turn may lie outside the first commit's: the rest is drawn now, and the list takes it in with the next frame.
+    if (!untracked(settled)) {
+      settledFor.set(session);
+      await sleep(0);
+      if (mine !== jumps || disposed || untracked(key) !== session) return;
+    }
     const message = window.messages()[ordinal - window.cursor()];
     const at = message ? turns().findIndex((turn) => turn.messages.includes(message)) : -1;
     if (at < 0) return;
@@ -315,7 +369,7 @@ export function Conversation(props: { host: Host; id: string }) {
   // a page at a time, until the viewport's start lies inside it. Measured, not counted: a turn of big outputs fills a
   // viewport alone, and a page of those is megabytes to read and check.
   effect(() => {
-    if (!window.earlier() || window.loading() || window.error()) return;
+    if (!settled() || !window.earlier() || window.loading() || window.error()) return;
     const count = window.messages().length;
     const node = list();
     untracked(() => {
@@ -342,7 +396,7 @@ export function Conversation(props: { host: Host; id: string }) {
     const issue = !started() && info() ? catalog.issues()[agent()] : undefined;
     return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: () => catalog.check() }] } : undefined;
   };
-  const pending = pendingDock({ host: props.host, session: props.id });
+  const pending = pendingDock({ get host() { return props.host; }, get session() { return props.id; } });
   const sender = promptSender({ host: () => props.host, key: () => props.id, issue: agentNotice });
   const send = (intent: SendIntent = "send") => {
     const steer = busy();
@@ -359,8 +413,9 @@ export function Conversation(props: { host: Host; id: string }) {
   const followIn: OnLink = (url, modifiers) => void followLink(props.host, workspace(), url, { modifiers });
   const modelName = computed(() => modelNameIn(catalog()));
 
-  // Rows find their session's open states and file actions through this.
-  const scope = { host: props.host, session: props.id, answersBelow: true as const, workspace: workspaceOf };
+  // Rows find their session's open states and file actions through this: one for each session the shell shows, which the
+  // rows made for it keep (a row of the session before never reads the next one's).
+  const scope = computed(() => ({ host: props.host, session: props.id, answersBelow: true as const, workspace: workspaceOf }));
   /** The expandable groups in turn `index`. */
   const groupsOf = (index: number) => {
     const turn = turns()[index];
@@ -373,94 +428,122 @@ export function Conversation(props: { host: Host; id: string }) {
     );
   };
   /** Opens the steps of the turn being read (or the nearest one above with steps), or closes them, putting its top in view. */
-  onToggleSteps(scope, () => {
-    for (let index = Math.min(position.reading(), turns().length - 1); index >= 0; index--) {
-      const groups = groupsOf(index);
-      if (!groups.length) continue;
-      const open = groups.some(({ key, count }) => stepsOpen(scope, key, count));
-      const choices = disclosure(scope);
-      groups.forEach(({ key }) => choices.choose(key, !open));
-      if (open) position.reveal(index);
-      return;
-    }
+  effect(() => {
+    const here = scope();
+    return onToggleSteps(here, () => {
+      for (let index = Math.min(position.reading(), turns().length - 1); index >= 0; index--) {
+        const groups = groupsOf(index);
+        if (!groups.length) continue;
+        const open = groups.some(({ key, count }) => stepsOpen(here, key, count));
+        const choices = disclosure(here);
+        groups.forEach(({ key }) => choices.choose(key, !open));
+        if (open) position.reveal(turns()[index].key);
+        return;
+      }
+    });
   });
 
   return (
     <AttachmentDrop count={sender.files().length} onAttach={(added) => sender.setFiles([...sender.files(), ...added])} class="flex-1">
-      <If when={started()}>
-        <ToolScope.Provider value={scope}>
-          {/* Turns keep their objects while unchanged (`turnsOf`) and are matched by key, so an update reaches only the
-              rows that changed; NSH keeps the rows on screen in place as turns come in above them (an older page)
-              while the newest grows below, with no change fed in steps. */}
-          {/* At the end, it stays at the end as the content grows. Only what a turn brings (a card, a chart landing in a
-              live reply) is followed by an animated scroll: a layout that changes the rows' heights at rest (the pane
-              narrowing as the sidebar slides in, its lines breaking anew each frame) keeps the end where it is, at
-              once, or the transcript would drift for a third of a second after each change. */}
-          <List
-            ref={(node) => (list.set(node), position.ref(node))}
-            each={turns()}
-            keyExtractor={(turn) => turn.key}
-            initialScrollAtEnd={!position.resume()}
-            initialScrollIndex={position.resume()?.index}
-            maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() && busy() }}
-            estimatedItemSize={240}
-            onScroll={position.onScroll}
-            onViewableItemsChange={position.onViewable}
-            onRefresh={window.earlier() ? () => void window.up() : undefined}
-            onLoadMoreAtStart={() => void window.up()}
-            loadMoreAtStartThreshold={2}
-            header={() => <Earlier window={window} />}
-            scrollValue={scrolled}
-            scrollEventThrottle={50}
-            keyboardDismissMode={conventions.keyboardDismiss}
-            contentStyle={{ paddingTop: top, paddingBottom: under(), gap: between }}
-            scrollbarInset={{ bottom: floating() ? dock() : 0 }}
-            testID="conversation"
-            class="flex-1"
-          >
-            {(turn, index) => {
-              const last = () => turn().key === lastKey();
-              const rowScope = { ...scope, rowMessages: () => turn().messages };
-              return (
-                <ToolScope.Provider value={rowScope}>
-                  <View testID={`turn ${turn().key}`} class={`w-full max-w-(--thread-width) gap-6 self-center rounded-(--radius) px-4 transition-colors ${paced.morph} motion-reduce:transition-none ${flashes.is(turn().key) ? "bg-selected" : "bg-transparent"}`}>
-                    <Contained what="This turn">
-                      <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
-                      <If when={wakeOf(turn().messages[0])}>{(wake) => <WakeDivider wake={wake()} />}</If>
-                      <TurnReply
-                        turn={turn()}
-                        live={busy() && last()}
-                        waiting={!!info()?.waiting}
-                        seconds={last() ? seconds() : 0}
-                        modelName={modelName()}
-                        onHide={() => position.reveal(index())}
-                        onApprove={approve}
-                        onLink={followIn}
-                      />
-                      <If when={!busy() && last() ? chat().error : undefined}>
-                        {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
-                      </If>
-                      <PendingSteers messages={turn().messages} live={busy() && last()} onInterrupt={interruptible() ? (steer) => props.host.interrupt(props.id, steer) : undefined} onError={sender.fail} />
-                    </Contained>
-                  </View>
-                </ToolScope.Provider>
-              );
-            }}
-          </List>
-        </ToolScope.Provider>
-      </If>
+      {/* One list for each session the shell shows, made as it comes to show and gone as another does: a switch builds the
+          transcript's rows and keeps everything around them (the composer, the tracker, the dock). */}
+      <Each of={started() ? [key()] : []}>
+        {(session) => {
+          const here = session();
+          const mine = untracked(scope);
+          // Where the reader left this session, if the row is held; the list opens there (`position.ts`).
+          const { resume, end } = position.start();
+          cleanup(() => {
+            end();
+            if (made()?.key === here) made.set(undefined);
+          });
+          return (
+          <ToolScope.Provider value={mine}>
+            {/* Turns keep their objects while unchanged (`turnsOf`) and are matched by key, so an update reaches only the
+                rows that changed; NSH keeps the rows on screen in place as turns come in above them (an older page)
+                while the newest grows below, with no change fed in steps. */}
+            {/* At the end, it stays at the end as the content grows. Only what a turn brings (a card, a chart landing in a
+                live reply) is followed by an animated scroll: a layout that changes the rows' heights at rest (the pane
+                narrowing as the sidebar slides in, its lines breaking anew each frame) keeps the end where it is, at
+                once, or the transcript would drift for a third of a second after each change. */}
+            <List
+              ref={(node) => (made.set({ key: here, node }), position.ref(node, resume))}
+              each={key() === here ? drawn() : []}
+              keyExtractor={(turn) => turn.key}
+              initialScrollAtEnd={!resume}
+              initialScrollIndex={resume?.index}
+              maintainVisibleContentPosition={{ autoscrollToBottomThreshold: follow, animated: !reduceMotion() && busy() }}
+              estimatedItemSize={240}
+              onScroll={position.onScroll}
+              onViewableItemsChange={position.onViewable}
+              onRefresh={window.earlier() ? () => void window.up() : undefined}
+              onLoadMoreAtStart={() => settled() && void window.up()}
+              loadMoreAtStartThreshold={2}
+              header={() => <Earlier window={window} />}
+              scrollValue={scrolled}
+              scrollEventThrottle={50}
+              keyboardDismissMode={conventions.keyboardDismiss}
+              contentStyle={{ paddingTop: top, paddingBottom: under(), gap: between }}
+              scrollbarInset={{ bottom: floating() ? dock() : 0 }}
+              testID="conversation"
+              class="flex-1"
+            >
+              {(turn) => {
+                const last = () => turn().key === lastKey();
+                const rowScope = { ...mine, rowMessages: () => turn().messages };
+                return (
+                  <ToolScope.Provider value={rowScope}>
+                    <View testID={`turn ${turn().key}`} class={`w-full max-w-(--thread-width) gap-6 self-center rounded-(--radius) px-4 transition-colors ${paced.morph} motion-reduce:transition-none ${flashes.is(turn().key) ? "bg-selected" : "bg-transparent"}`}>
+                      <Contained what="This turn">
+                        <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
+                        <If when={wakeOf(turn().messages[0])}>{(wake) => <WakeDivider wake={wake()} />}</If>
+                        <TurnReply
+                          turn={turn()}
+                          live={busy() && last()}
+                          waiting={!!info()?.waiting}
+                          seconds={last() ? seconds() : 0}
+                          modelName={modelName()}
+                          onHide={() => position.reveal(turn().key)}
+                          onApprove={approve}
+                          onLink={followIn}
+                        />
+                        <If when={!busy() && last() ? chat().error : undefined}>
+                          {(error) => <FailedTurn message={error().message} onRetry={retry} retrying={sender.sending()} />}
+                        </If>
+                        <PendingSteers messages={turn().messages} live={busy() && last()} onInterrupt={interruptible() ? (steer) => props.host.interrupt(props.id, steer) : undefined} onError={sender.fail} />
+                      </Contained>
+                    </View>
+                  </ToolScope.Provider>
+                );
+              }}
+            </List>
+          </ToolScope.Provider>
+          );
+        }}
+      </Each>
       <If when={started()}><TopEdge offset={scrolled} /></If>
       {/* The prompt tracker: ticks on the leading edge under a pointer, a scrubber on the trailing one under a finger
           (`position.ts`, `tracker`; Settings → Conversation turns it off). */}
-      <If when={started() && settled() && tracker() === "ticks"}>
-        <View onLayout={({ bounds }) => pane.set(bounds.size.width)} class="absolute inset-x-0 top-0 flex-row" style={{ bottom: under(), pointerEvents: "box-none" }}>
-          <TurnRail entries={entries()} current={railCurrent()} span={railSpan()} pending={reaching()} place={railPlace(pane(), token("thread-width"))} onJump={jumpTo} />
-        </View>
+      {/* Mounted as the session changes and fed what it shows once the switch has settled (`tracked`): a switch swaps the
+          ticks' data and does not make or drop them, so what it costs does not depend on how many prompts either session has.
+          Until then it holds the last session's and is not touched. */}
+      <If when={started() && tracker() === "ticks"}>
+        <If when={tracked()}>
+          {(rail) => (
+            <View onLayout={({ bounds }) => pane.set(bounds.size.width)} class="absolute inset-x-0 top-0 flex-row" style={{ bottom: under(), pointerEvents: settled() ? "box-none" : "none" }}>
+              <TurnRail entries={rail().entries} current={rail().current} span={rail().span} pending={rail().pending} place={railPlace(pane(), token("thread-width"))} onJump={jumpToSettled} />
+            </View>
+          )}
+        </If>
       </If>
-      <If when={started() && settled() && tracker() === "scrubber"}>
-        <View class="absolute inset-x-0 top-0" style={{ bottom: under(), pointerEvents: "box-none" }}>
-          <TurnScrubber entries={entries()} current={railCurrent()} span={railSpan()} pending={reaching()} onJump={jumpTo} />
-        </View>
+      <If when={started() && tracker() === "scrubber"}>
+        <If when={tracked()}>
+          {(rail) => (
+            <View class="absolute inset-x-0 top-0" style={{ bottom: under(), pointerEvents: settled() ? "box-none" : "none" }}>
+              <TurnScrubber entries={rail().entries} current={rail().current} span={rail().span} pending={rail().pending} onJump={jumpToSettled} />
+            </View>
+          )}
+        </If>
       </If>
       {/* Sits above the home indicator, or above the keyboard when it is up. */}
       <View

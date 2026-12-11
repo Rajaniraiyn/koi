@@ -111,3 +111,123 @@ test("measure: what one busy turn mounts", async () => {
   // A turn of 15 calls, three levels of agents and big outputs costs its summary rows, not its calls: it was 850 items a turn.
   expect((counts[2] - counts[0]) / 2).toBeLessThan(450);
 }, 240_000);
+
+type App = Awaited<ReturnType<typeof open>>;
+
+const clockOf = (app: App) => {
+  if (!app.clock) throw new Error("no manual clock");
+  return app.clock;
+};
+
+/** What a press of `Open name` costs the core: the first commit (the clock paused, so nothing waits on a timer has run) and once the switch has settled. */
+async function switched(app: App, name: string, turns: number) {
+  const before = app.workCounts();
+  await app.press(`Open ${name}`);
+  await app.waitFor(`text:/Prompt number ${turns - 1}:/`, { timeout: 60_000 });
+  const first = app.workCounts();
+  await clockOf(app).runFor(500);
+  const after = app.workCounts();
+  return {
+    firstOps: first.ops - before.ops,
+    firstMountItems: first.mountItems - before.mountItems,
+    ops: after.ops - before.ops,
+    mountItems: after.mountItems - before.mountItems,
+    commits: after.commits - before.commits,
+  };
+}
+
+/** A cold switch (the first session shown), a warm one (another session, the shell built) and a switch back, at `turns` stored turns. */
+async function switchCosts(turns: number) {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, clock: {}, storage: { turns: String(turns), delay: "0" } });
+  await app.waitFor("Open a", { timeout: 120_000 });
+  clockOf(app).pause();
+  const cold = await switched(app, "a", turns);
+  const warm = await switched(app, "b", turns);
+  const back = await switched(app, "a", turns);
+  return { cold, warm, back };
+}
+
+test("measure: switch cost at 30 and 300 turns, and a switch's first commit does not depend on the turn count", async () => {
+  const costs = new Map<number, Awaited<ReturnType<typeof switchCosts>>>();
+  for (const turns of [30, 300]) {
+    const cost = await switchCosts(turns);
+    costs.set(turns, cost);
+    console.log(`switchcost ${turns} ${JSON.stringify(cost)}`);
+  }
+  const small = costs.get(30);
+  const big = costs.get(300);
+  if (!small || !big) throw new Error("no costs");
+  // Ten times the turns, the same first commit: the rest of the turns come once it has settled.
+  for (const step of ["warm", "back"] as const) {
+    for (const count of ["firstMountItems", "firstOps"] as const) {
+      expect(big[step][count]).toBeLessThan(small[step][count] * 1.15 + 50);
+    }
+  }
+}, 300_000);
+
+/** The numbers of the prompts on screen. */
+const promptsShown = (app: App) =>
+  app.texts().flatMap((text) => (/^Prompt number (\d+):/.exec(text) ? [Number(/\d+/.exec(text)?.[0])] : []));
+
+test("a session comes back where it was left, with what was open", async () => {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns: "300", delay: "0" } });
+  await app.waitFor("Open a", { timeout: 60_000 });
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 299:/");
+  await app.wait(300);
+  await app.scroll("id:conversation", -3000);
+  await app.wait(400);
+  const left = promptsShown(app);
+  expect(left.length).toBeGreaterThan(0);
+  expect(left).not.toContain(299);
+  const first = Math.min(...left);
+  await app.press("Open b");
+  await app.waitFor("text:/Prompt number 299:/");
+  await app.press("Open a");
+  await app.wait(400);
+  expect(promptsShown(app)).toContain(first);
+  expect(promptsShown(app)).not.toContain(299);
+}, 120_000);
+
+test("a conversation holds the chat of the session it shows, and no other", async () => {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns: "20", delay: "0" } });
+  await app.waitFor("Open a", { timeout: 60_000 });
+  const leases = async () => {
+    await app.press("Leases");
+    return Object.fromEntries((app.texts().find((text) => text.startsWith("leases ")) ?? "").slice("leases ".length).split(" ").filter(Boolean).map((entry) => entry.split(":")));
+  };
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 19:/");
+  expect(await leases()).toEqual({ a: "1" });
+  await app.press("Open b");
+  await app.waitFor("text:/Prompt number 19:/");
+  expect(await leases()).toEqual({ a: "0", b: "1" });
+  await app.press("Close");
+  expect(await leases()).toEqual({ a: "0", b: "0" });
+}, 120_000);
+
+test("a request waiting in one session is not shown in the next", async () => {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns: "3", delay: "0", pending: "1" } });
+  await app.waitFor("Open pending", { timeout: 60_000 });
+  await app.press("Open pending");
+  await app.waitFor("label:Needs your answer");
+  await app.press("Open d");
+  await app.waitFor("text:/Prompt number 2:/");
+  expect(app.shows("label:Needs your answer")).toBe(false);
+  await app.press("Open pending");
+  await app.waitFor("label:Needs your answer");
+}, 120_000);
+
+test("a prompt typed as another session shows is kept for the session it was typed in", async () => {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns: "5", delay: "0" } });
+  await app.waitFor("Open a", { timeout: 60_000 });
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 4:/");
+  await app.type("label:Prompt", "only for a");
+  await app.press("Open b");
+  await app.press("Open c");
+  await app.waitFor("text:/Prompt number 4:/");
+  expect(app.shows("only for a")).toBe(false);
+  await app.press("Open a");
+  await app.waitFor("only for a");
+}, 120_000);

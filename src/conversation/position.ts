@@ -1,12 +1,13 @@
-// Scroll state of a conversation. A session reopens where it was left, in every room: where a thread was being read is
+// Scroll state of a conversation. The conversation is one shell and its list is made again for each session it shows, so a
+// session reopens where it was left (its anchor, in `lib/view-state.ts`), in every room: where a thread was being read is
 // the reader's, not the window's (a phone turned on its side reads on where it was).
 // `reading` is the first row on screen, or the last turn at the end: the list reports which rows show as that changes
-// (`onViewable`), and the place it reopens at is measured once a scroll comes to rest.
-import { cleanup, effect, type ListRef, reduceMotion, signal, untracked, type ViewToken } from "nsh";
+// (`onViewable`), and the place it reopens at is measured once a scroll comes to rest and as the list goes.
+import { cleanup, computed, effect, type ListRef, reduceMotion, signal, untracked, type ViewToken } from "nsh";
 import { hovering } from "../lib/input";
 import { cells } from "../lib/traits";
 import { promptTracker } from "../theme/preferences";
-import { recent } from "./recent";
+import { type Anchor, type SessionView, sessionViews } from "../lib/view-state";
 
 /** Pixels from the end within which the list keeps following a growing reply. */
 export const follow = 48;
@@ -15,9 +16,6 @@ export const follow = 48;
 const nearScreens = 2;
 const nearTurns = 3;
 
-type Place = { row: string; offset: number } | "end";
-/** Where each recent session was left. */
-const places = recent<string, Place>(64);
 /** Ms a scroll rests before the place it left is measured, to reopen at. */
 const rest = 150;
 /**
@@ -28,97 +26,189 @@ const rest = 150;
 export const tracker = (): "ticks" | "scrubber" | undefined => (cells || !promptTracker() ? undefined : hovering() ? "ticks" : "scrubber");
 
 export function conversationPosition(options: {
-  key: string;
+  /** Names the session shown (tracked). */
+  key: () => string;
+  /** Every turn of it, oldest first (tracked). */
   turns: () => readonly string[];
+  /** The turns the list holds now: all of them, or fewer while the first commit after a switch is settling (tracked). */
+  rows: () => readonly string[];
 }) {
   let list: ListRef | undefined;
+  /** The list made last, which a list going cannot let go of the state of. */
+  let current: object | undefined;
+  /** The view of the session the list was made for: where it is left goes there, whatever shows by then. */
+  let view: SessionView | undefined;
   const away = signal(false);
   // Within `follow` of the end: the list follows a growing reply.
   const following = signal(true);
-  const left = places.get(options.key);
-  const resume = () => {
-    if (typeof left !== "object") return;
-    const index = options.turns().indexOf(left.row);
-    if (index >= 0) return { index, offset: left.offset };
+  // The first and last turns on screen, by key: the rows the list holds change as the first commit settles, the keys do not.
+  const firstKey = signal<string>();
+  const lastKey = signal<string>();
+  const indexOf = (key: string | undefined, fallback: number) => {
+    const at = key === undefined ? -1 : options.turns().indexOf(key);
+    return at < 0 ? fallback : at;
   };
-  const reading = signal(untracked(() => resume()?.index ?? options.turns().length - 1));
+  const reading = computed(() => {
+    const end = options.turns().length - 1;
+    return following() ? end : indexOf(firstKey(), end);
+  });
   // The first and last rows on screen: the tracker marks the prompts between them.
-  const viewing = signal<{ first: number; last: number }>({ first: untracked(reading), last: untracked(reading) }, { equals: (a, b) => a.first === b.first && a.last === b.last });
+  const viewing = computed(() => ({ first: indexOf(firstKey(), reading()), last: indexOf(lastKey(), reading()) }), { equals: (a, b) => a.first === b.first && a.last === b.last });
   const animated = () => !reduceMotion();
   // Where the last scroll left the list: how far its end is, in screens.
   let screensFromEnd = 0;
   const toEnd = () => {
     list?.scrollToEnd({ animated: animated() && screensFromEnd <= nearScreens });
   };
+  /** The place a list is made at: its row in `rows`, if the view's anchor is there. */
+  const resumeAt = (anchor: Anchor | undefined) => {
+    if (typeof anchor !== "object") return;
+    const index = untracked(options.rows).indexOf(anchor.row);
+    if (index >= 0) return { index, offset: anchor.offset };
+  };
+  /** An anchor whose row was not held when the list was made (a chat read again): the list goes there once it is. */
+  let owed: { anchor: Extract<Anchor, object>; view: SessionView } | undefined;
+  const keepOwed = () => {
+    if (!owed || !list || owed.view !== view) return;
+    const { anchor } = owed;
+    const at = untracked(options.rows).indexOf(anchor.row);
+    if (at < 0) return;
+    owed = undefined;
+    list.scrollToIndex({ index: at, viewOffset: -anchor.offset, animated: false });
+  };
+  effect(() => {
+    void options.rows();
+    untracked(keepOwed);
+  });
   /**
    * How many turns there were when a prompt was sent whose turn is not in yet. Its turn comes later than the scroll
    * to the end that sending starts (a mirror's a round trip later), maybe while that scroll still runs, short of the
    * end the list follows from; so the list goes to the end again once it is in.
    */
-  let awaited: number | undefined;
+  let awaited: { key: string; count: number } | undefined;
   effect(() => {
+    const key = options.key();
     const count = options.turns().length;
-    if (awaited === undefined || count <= awaited) return;
+    if (awaited === undefined || awaited.key !== key || count <= awaited.count) return;
     awaited = undefined;
     untracked(toEnd);
   });
-  /** The first row on screen, as the list last reported it. */
-  let first = untracked(reading);
-  const settleReading = () => reading.set(following() ? untracked(options.turns).length - 1 : first);
   // The place it reopens at: measured once a scroll rests, the latest scroll's only.
   let resting: ReturnType<typeof setTimeout> | undefined;
-  let measuring = 0;
+  /** The measure the rest is waiting to take, which a list going takes at once. */
+  let due: (() => void) | undefined;
+  /** The latest measure asked for each view: an older one that answers late is dropped. */
+  const measuring = new WeakMap<SessionView, number>();
   cleanup(() => clearTimeout(resting));
+  /** Measures where the list is and keeps it as the anchor of `of`; the rows are those the list holds as it is asked. */
+  const measure = (of: SessionView, rows: readonly string[]) => {
+    const asked = (measuring.get(of) ?? 0) + 1;
+    measuring.set(of, asked);
+    void list?.measureScrollPosition().then((position) => {
+      if (!position || asked !== measuring.get(of)) return;
+      const row = rows[position.index];
+      if (row !== undefined) of.anchor = { row, offset: position.offset };
+    }, () => {});
+  };
+  const flush = () => {
+    clearTimeout(resting);
+    const take = due;
+    due = undefined;
+    take?.();
+  };
   const keepPlace = (atEnd: boolean) => {
     clearTimeout(resting);
-    const asked = ++measuring;
-    if (atEnd) return void places.set(options.key, "end");
-    resting = setTimeout(() => void list?.measureScrollPosition().then((position) => {
-      if (!position || asked !== measuring) return;
-      const row = untracked(options.turns)[position.index];
-      if (row !== undefined) places.set(options.key, { row, offset: position.offset });
-    }), rest);
+    if (!view) return;
+    const of = view;
+    measuring.set(of, (measuring.get(of) ?? 0) + 1);
+    if (atEnd) return void (of.anchor = "end");
+    const rows = untracked(options.rows);
+    resting = setTimeout(() => ((due = undefined), measure(of, rows)), rest);
+    due = () => measure(of, rows);
   };
   return {
     away,
     following,
-    reading,
+    reading: () => reading(),
     /** The first and last turn on screen. */
     viewing: () => viewing(),
-    resume,
-    ref(node: ListRef) {
+    /**
+     * A list is made for the session shown: its state starts over, and where the reader left this session (its anchor, if the
+     * row is held) is where the list opens. 
+     */
+    start() {
+      // The list before it keeps the place it was at now, not after a rest.
+      flush();
+      const mine = {};
+      current = mine;
+      const key = untracked(options.key);
+      view = sessionViews.of(key);
+      const resume = resumeAt(view.anchor);
+      const anchor = view.anchor;
+      owed = typeof anchor === "object" && !resume ? { anchor, view } : undefined;
+      const row = typeof anchor === "object" ? anchor.row : undefined;
+      following.set(typeof anchor !== "object");
+      away.set(false);
+      firstKey.set(row);
+      lastKey.set(row);
+      screensFromEnd = 0;
+      awaited = undefined;
+      return {
+        resume,
+        /** The list goes (another session shows, or this one has no turns): the place it was at is kept now, not after a rest. A list
+         * already made for the next session is left alone, whichever order the two are made and let go in. */
+        end() {
+          if (current !== mine) return;
+          current = undefined;
+          flush();
+          list = undefined;
+          view = undefined;
+          owed = undefined;
+        },
+      };
+    },
+    ref(node: ListRef, resume: { index: number; offset: number } | undefined) {
       list = node;
-      const at = resume();
-      if (at) node.scrollToIndex({ index: at.index, viewOffset: -at.offset, animated: false });
+      if (resume) node.scrollToIndex({ index: resume.index, viewOffset: -resume.offset, animated: false });
+      keepOwed();
     },
     onScroll({ offset, contentSize, size }: { offset: { y: number }; contentSize: { height: number }; size: { height: number } }) {
       const fromEnd = contentSize.height - offset.y - size.height;
       screensFromEnd = size.height > 0 ? fromEnd / size.height : 0;
       away.set(fromEnd > size.height);
       following.set(fromEnd <= follow);
-      settleReading();
       keepPlace(fromEnd <= follow);
     },
     /** The list's `onViewableItemsChange`: the first row that shows is the one being read. */
     onViewable({ viewableItems }: { viewableItems: ViewToken<unknown>[] }) {
       if (!viewableItems.length) return;
+      const rows = untracked(options.rows);
       const indexes = viewableItems.map((token) => token.index);
-      first = Math.min(...indexes);
-      viewing.set({ first, last: Math.max(...indexes) });
-      settleReading();
+      const first = rows[Math.min(...indexes)];
+      const last = rows[Math.max(...indexes)];
+      if (first === undefined || last === undefined) return;
+      firstKey.set(first);
+      lastKey.set(last);
     },
     toEnd,
     /** Goes to the end, and to the new turn once it is in; `sent` is whether the prompt went, else none is awaited. */
     async toNewTurn(sent: Promise<boolean>) {
-      const before = (awaited = untracked(options.turns).length);
+      const mine = { key: untracked(options.key), count: untracked(options.turns).length };
+      awaited = mine;
       toEnd();
       const went = await sent;
-      if (!went && awaited === before) awaited = undefined;
+      if (!went && awaited === mine) awaited = undefined;
       return went;
     },
-    /** Goes to turn `index`: gliding when it is near and `glide` (a press), at once for a step (a key, a wheel notch). */
-    jump: (index: number, glide: boolean) => list?.scrollToIndex({ index, animated: glide && animated() && Math.abs(index - reading()) <= nearTurns }),
-    /** Puts turn `index`'s top in view at once, as its steps close under the reader. */
-    reveal: (index: number) => list?.scrollToIndex({ index, animated: false }),
+    /** Goes to turn `index` of the session's turns: gliding when it is near and `glide` (a press), at once for a step (a key, a wheel notch). */
+    jump(index: number, glide: boolean) {
+      const at = untracked(options.rows).indexOf(untracked(options.turns)[index]);
+      if (at >= 0) list?.scrollToIndex({ index: at, animated: glide && animated() && Math.abs(index - untracked(reading)) <= nearTurns });
+    },
+    /** Puts the top of the turn `key` in view at once, as its steps close under the reader. */
+    reveal(key: string) {
+      const at = untracked(options.rows).indexOf(key);
+      if (at >= 0) list?.scrollToIndex({ index: at, animated: false });
+    },
   };
 }

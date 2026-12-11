@@ -1,0 +1,46 @@
+// What a session's conversation remembers of how it was looked at while another session shows: where the reader was
+// (the first row on screen and how far into it) and what they opened. A conversation is one mounted shell whose session
+// is data (docs/architecture/rendering.md, stage 4), so this is all of a session's view that outlives its being shown: a
+// few numbers and keys, never a node. In memory only, as the panels' views are (`panels/view.ts`): a view's convenience,
+// not the user's data. At most `viewLimit` sessions are kept, the least recently used going first.
+
+/** Where a session was left: the key of the first turn on screen and the points it is scrolled into, or at the end (following). */
+export type Anchor = { row: string; offset: number } | "end";
+
+/** One session's view as data. */
+export type SessionView = {
+  /** None: never scrolled, which opens at the end. */
+  anchor?: Anchor;
+  /** What was explicitly opened or closed, by row id: a turn's steps (a tool group's key), a call's detail. Without a choice the row's default holds. */
+  opened: Map<string, boolean>;
+};
+
+/** How many sessions' views are kept. */
+export const viewLimit = 256;
+
+export function createSessionViews(limit: number) {
+  // A Map is in insertion order: reading an entry moves it to the end, so the first is the least recent.
+  const kept = new Map<string, SessionView>();
+  return {
+    /** The number of sessions kept. */
+    get size() {
+      return kept.size;
+    },
+    /** `key`'s view, made empty if it has none; it counts as used now. */
+    of(key: string): SessionView {
+      const found = kept.get(key) ?? { opened: new Map() };
+      kept.delete(key);
+      kept.set(key, found);
+      for (const oldest of kept.keys()) {
+        if (kept.size <= limit) break;
+        kept.delete(oldest);
+      }
+      return found;
+    },
+    /** `key`'s view if it has one, without making or touching it. */
+    peek: (key: string) => kept.get(key),
+  };
+}
+
+/** The sessions' views of this run, by machine and session (`${host.id}\n${session}`). */
+export const sessionViews = createSessionViews(viewLimit);

@@ -1,38 +1,33 @@
-// What the user opened and closed in a session's conversation: a turn's steps, a row's detail. The conversation's list
-// reuses its cells for other turns and a session's view goes when another session shows, so this lives in data keyed
-// by session, then by id (a tool group's key, a call's id), in memory like the scroll places (`position.ts`). Only
-// explicit choices are kept; without one, the caller's default holds.
-import { cleanup, type Signal, signal } from "nsh";
+// What the user opened and closed in a session's conversation: a turn's steps, a row's detail. The conversation is one
+// shell whose session is data and its list reuses its cells for other turns, so the choices live in the session's view
+// (`lib/view-state.ts`, in memory like the scroll places), by row id (a tool group's key, a call's id). Only explicit
+// choices are kept; without one, the caller's default holds.
+import { type Signal, signal } from "nsh";
 import { budgetsFor } from "../lib/budgets";
+import { type SessionView, sessionViews } from "../lib/view-state";
 import { display } from "../theme/preferences";
-import { recent } from "./recent";
 import type { ToolScope } from "./scope";
 
 type Scope = ReturnType<typeof ToolScope>;
 
-/** One session's explicit choices: what each id was set to, and a signal per id that a row has read, so a choice wakes its own row alone. */
-type Choices = { values: Map<string, boolean>; cells: Map<string, Signal<boolean | undefined>> };
-
-// The recent sessions' only.
-const sessions = recent<string, Choices>(64);
+/** A signal per id a row has read, so a choice wakes its own row alone. The choices are the view's data; these are the rows' reads of it, which go with the view. */
+const cells = new WeakMap<SessionView, Map<string, Signal<boolean | undefined>>>();
 const keyOf = (scope: Scope) => (scope ? `${scope.host.id}\n${scope.session}` : "");
-const choicesOf = (scope: Scope) => {
-  const key = keyOf(scope);
-  return sessions.get(key) ?? sessions.set(key, { values: new Map(), cells: new Map() });
-};
+const cellsOf = (view: SessionView) => cells.get(view) ?? cells.set(view, new Map()).get(view)!;
 
 /** The session's choices: `opened(id)` is the explicit one, if any (a row reads its own id's); `choose` sets it. */
 export function disclosure(scope: Scope) {
-  const choices = choicesOf(scope);
+  const view = sessionViews.of(keyOf(scope));
+  const reads = cellsOf(view);
   return {
     opened: (id: string): boolean | undefined => {
-      let cell = choices.cells.get(id);
-      if (!cell) choices.cells.set(id, (cell = signal<boolean | undefined>(choices.values.get(id))));
+      let cell = reads.get(id);
+      if (!cell) reads.set(id, (cell = signal<boolean | undefined>(view.opened.get(id))));
       return cell();
     },
     choose: (id: string, open: boolean) => {
-      choices.values.set(id, open);
-      choices.cells.get(id)?.set(open);
+      view.opened.set(id, open);
+      reads.get(id)?.set(open);
     },
   };
 }
@@ -54,11 +49,11 @@ const sudden = signal(false);
 /** Whether a log opening or closing now plays its reveal: a press on its row does, a keyboard command does not. */
 export const reveals = () => !sudden();
 
-/** Lets `toggleSteps` reach this conversation's turn being read, until the caller's owner goes. */
+/** Lets `toggleSteps` reach the turn being read in the conversation that shows `scope`'s session; the answer ends that (an effect's cleanup). */
 export function onToggleSteps(scope: Scope, toggle: () => void) {
   const key = keyOf(scope);
   togglers.set(key, toggle);
-  cleanup(() => togglers.get(key) === toggle && togglers.delete(key));
+  return () => void (togglers.get(key) === toggle && togglers.delete(key));
 }
 
 /** Opens or closes the steps of the turn being read in a session's shown conversation. */
