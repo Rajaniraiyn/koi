@@ -405,7 +405,8 @@ export function Conversation(props: { host: Host; id: string }) {
     });
   });
   // A window that does not fill the viewport cannot be scrolled to its top, where older messages are asked for: it is filled,
-  // a page at a time, until the viewport's start lies inside it. Measured, not counted: a turn of big outputs fills a
+  // a page at a time, until the viewport's start lies inside it (the first turn is the first row, and its top is not scrolled
+  // past: an offset below 0 is the space the list keeps above its content). Measured, not counted: a turn of big outputs fills a
   // viewport alone, and a page of those is megabytes to read and check.
   effect(() => {
     if (!settled() || !window.earlier() || window.loading() || window.error()) return;
@@ -414,7 +415,7 @@ export function Conversation(props: { host: Host; id: string }) {
     untracked(() => {
       const fill = (short: boolean) => !disposed && short && void window.up();
       if (!node) return void fill(count < pageSize);
-      void node.measureScrollPosition().then((place) => fill(place ? place.index === 0 && place.offset === 0 : count < pageSize), () => fill(count < pageSize));
+      void node.measureScrollPosition().then((place) => fill(place ? place.index === 0 && place.offset <= 0 : count < pageSize), () => fill(count < pageSize));
     });
   });
   // The list feeds its scroll offset here; the top edge binds to it (`top-edge.tsx`).
