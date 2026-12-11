@@ -4,8 +4,10 @@
 // few numbers and keys, never a node. In memory only, as the panels' views are (`panels/view.ts`): a view's convenience,
 // not the user's data. At most `viewLimit` sessions are kept, the least recently used going first.
 
-/** Where a session was left: the key of the first turn on screen and the points it is scrolled into, or at the end (following). */
-export type Anchor = { row: string; offset: number } | "end";
+/** Where a session was left: the key of the first turn on screen and the points it is scrolled into, or at the end (following).
+ * `ordinal` is that turn's place in the store, where the store knows it: a chat read again holds only its recent pages, and an
+ * anchor older than them is read back to by it (`conversation/position.ts`). */
+export type Anchor = { row: string; offset: number; ordinal?: number } | "end";
 
 /** Where the composer's caret and selection were in a session's draft (where it started and where it was extended to): positions in the editor's own units, valid for `text`
  * (a draft that changed meanwhile, sent or recalled, places the caret at its end instead). The undo history is not here: nsh

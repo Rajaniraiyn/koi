@@ -788,11 +788,22 @@ Hybrid (principle 8): not built, on the numbers. A frozen previous list could sa
 the chat stays warm within `budgetsFor(host).warmChats`, and the place and the open rows are data. Prewarm on intent is the data
 half and already exists (`prefetchNeighbours`, the sidebar's hover prefetch).
 
-Left: freezing the previous list if the settled cost matters (needs `shown` in `ToolScope`); an anchor older than the first page
-of a session whose chat was let go opens at the end (reading the pages back to it is `transcript.reach`); the composer's editor
+Left: freezing the previous list if the settled cost matters (needs `shown` in `ToolScope`); the composer's editor
 state (undo, caret) is one editor across sessions, only its text is per session (fixed after, below); the tracker's ticks cost at
 settle is unchanged. The phone session page and the desktop dock use this one shell (`workspace.tsx`); docked subagent panels keep their own
 scope and `shown` leases (stage 5/6).
+
+*Follow-up: an anchor older than the pages a chat holds.* A chat read again holds only its recent pages, so a place left further up
+used to open at the end. Now the anchor carries `ordinal` (the turn's place in the store, `lib/view-state.ts`), taken from a
+snapshot of the held messages made while the session is the one shown (the measure answers after a switch, when the window
+already holds the next session's). The conversation computes `owedPlace` (the anchor's ordinal while it lies before the window's
+`cursor`), reads back to it with `window.reach(ordinal)` (the call search's jump-to-match uses) and makes the list only once the
+pages are in: it opens through `resume` / `initialScrollIndex` on `firstWindow` around the row, so the first commit is the turns
+around the place and not the pages between it and the end, and the settle timer waits for it. A read that fails leaves the list
+opening at the end as before. `reach` is bound to the session, not to one generation of its transcript: the transcript starts over
+when the chat of a returning session comes in (empty to filled), which used to drop the read under way and resolve false; it goes on
+from what is held then (the first version of the fix retried on timers and was replaced). Test: `switch.test.tsx` (scroll up a
+300-turn session through its pages, switch away and back: the same prompt shows, not the end, within a bounded first commit).
 
 *Follow-up: the composer's editor and dictation per session.*
 - Editor state is per session. nsh's editor takes its state (document, history, selection) when it is made; it has no way to

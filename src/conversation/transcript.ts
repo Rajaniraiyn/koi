@@ -126,17 +126,21 @@ export function transcript(source: Source) {
   /**
    * Holds the pages back to the one with `ordinal` (a place in the store), each read after the last: the list is one
    * unbroken run of messages, so what lies between the held pages and a far prompt is read too, a page at a time, and no
-   * more than that. Resolves whether `ordinal` is held, false where a read failed, the transcript changed or the view went.
+   * more than that. The session's own transcript starting over (its chat came in, or went) does not end it: the read goes on
+   * from what is held then. Resolves whether `ordinal` is held, false where a read failed, the session changed or the view went.
    */
   async function reach(ordinal: number) {
-    const mine = generation;
-    while (!disposed && mine === generation && untracked(cursor) > ordinal) {
+    const session = untracked(source.key);
+    const here = () => !disposed && untracked(source.key) === session;
+    while (here() && untracked(cursor) > ordinal) {
       const before = untracked(cursor);
+      const mine = generation;
       if (inflight) await inflight;
       else await up();
-      if (untracked(failure) || (untracked(cursor) >= before && !inflight)) break;
+      if (untracked(failure)) break;
+      if (generation === mine && untracked(cursor) >= before && !inflight) break;
     }
-    return !disposed && mine === generation && untracked(cursor) <= ordinal;
+    return here() && untracked(cursor) <= ordinal;
   }
 
   const retry = () => {

@@ -174,12 +174,32 @@ export function Conversation(props: { host: Host; id: string }) {
   /** The turns the list holds: the first ones until the switch has settled, then all. */
   const drawn = computed<Turn[]>(() => (settled() ? turns() : [...firstWindow(turns(), leftAt())]), { equals: sameTurns });
   const drawnKeys = computed(() => drawn().map(({ key }) => key), { equals: sameItems });
+  /** The session whose place has been read back to (or could not be): its list is made. Cleared as another session shows. */
+  const placed = signal<string>();
+  /**
+   * The place in the store the reader left the session at, while it is older than the pages held (a chat read again holds only
+   * its recent ones). The list is made once the pages back to it are in, so it opens there with the turns around it
+   * (`firstWindow`), not at the end and not with everything in between.
+   */
+  const owedPlace = computed(() => {
+    const here = key();
+    if (placed() === here) return;
+    const anchor = untracked(() => sessionViews.peek(here)?.anchor);
+    if (typeof anchor !== "object" || anchor.ordinal === undefined || window.cursor() <= anchor.ordinal) return;
+    return anchor.ordinal;
+  });
+  effect(() => {
+    const ordinal = owedPlace();
+    if (ordinal === undefined) return;
+    const here = untracked(key);
+    untracked(() => void window.reach(ordinal).then(() => untracked(key) === here && placed.set(here)));
+  });
   let settling: ReturnType<typeof setTimeout> | undefined;
   let armedFor: string | undefined;
   cleanup(() => clearTimeout(settling));
   effect(() => {
     const here = key();
-    const there = turns().length > 0;
+    const there = turns().length > 0 && owedPlace() === undefined;
     untracked(() => {
       if (armedFor !== here) {
         armedFor = here;
@@ -276,7 +296,20 @@ export function Conversation(props: { host: Host; id: string }) {
     void selectRun(props.host, props.id, next, model).catch((error) => sender.fail(messageOf(error))).finally(() => { selecting = false; });
   };
 
-  const position = conversationPosition({ key, turns: turnKeys, rows: drawnKeys });
+  const position = conversationPosition({
+    key,
+    turns: turnKeys,
+    rows: drawnKeys,
+    ordinals: () => {
+      const held = window.messages();
+      const first = window.cursor();
+      const known = recentBefore() !== undefined;
+      return (row) => {
+        const at = known ? held.findIndex(({ id }) => id === row) : -1;
+        return at < 0 ? undefined : first + at;
+      };
+    },
+  });
   const railCurrent = computed(() => promptOf(position.reading()));
   const railSpan = computed(() => ({ first: promptOf(position.viewing().first), last: promptOf(position.viewing().last) }), { equals: (a, b) => a.first === b.first && a.last === b.last });
   /** The prompt whose page is being read for a jump: the tracker shows it as current meanwhile. */
@@ -325,6 +358,7 @@ export function Conversation(props: { host: Host; id: string }) {
       jumps++;
       reaching.set(undefined);
       flashes.stop();
+      placed.set(undefined);
     });
   });
   /**
@@ -452,7 +486,7 @@ export function Conversation(props: { host: Host; id: string }) {
     <AttachmentDrop count={sender.files().length} onAttach={(added) => sender.setFiles([...sender.files(), ...added])} class="flex-1">
       {/* One list for each session the shell shows, made as it comes to show and gone as another does: a switch builds the
           transcript's rows and keeps everything around them (the composer, the tracker, the dock). */}
-      <Each of={started() ? [key()] : []}>
+      <Each of={started() && owedPlace() === undefined ? [key()] : []}>
         {(session) => {
           const here = session();
           const mine = untracked(scope);

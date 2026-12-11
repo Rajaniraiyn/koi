@@ -189,6 +189,36 @@ test("a session comes back where it was left, with what was open", async () => {
   expect(promptsShown(app)).not.toContain(299);
 }, 120_000);
 
+test("a place older than the pages a chat holds is read back to, and the first commit stays small", async () => {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns: "300", delay: "0" } });
+  await app.waitFor("Open a", { timeout: 60_000 });
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 299:/");
+  await app.wait(300);
+  // Up through the pages the store gives, to a prompt well before the chat's own recent window.
+  for (let step = 0; step < 40 && Math.min(...promptsShown(app), 299) > 150; step++) {
+    await app.scroll("id:conversation", -6000);
+    await app.wait(150);
+  }
+  await app.wait(400);
+  const left = Math.min(...promptsShown(app));
+  expect(left).toBeLessThan(160);
+  await app.press("Open b");
+  await app.waitFor("text:/Prompt number 299:/");
+  await app.wait(300);
+  // Coming back: the chat holds its recent pages only, so the place is read back to and the list opens there, not at the end.
+  const before = app.workCounts().mountItems;
+  await app.press("Open a");
+  await app.waitUntil(() => promptsShown(app).length > 0 && !promptsShown(app).includes(299), { timeout: 10_000 });
+  // The first commit draws the turns around the place, not the pages between it and the end.
+  expect(app.workCounts().mountItems - before).toBeLessThan(2_500);
+  await app.wait(500);
+  const shown = promptsShown(app);
+  expect(shown).not.toContain(299);
+  expect(Math.min(...shown)).toBeLessThanOrEqual(left + 1);
+  expect(Math.max(...shown)).toBeGreaterThanOrEqual(left);
+}, 180_000);
+
 test("a conversation holds the chat of the session it shows, and no other", async () => {
   const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns: "20", delay: "0" } });
   await app.waitFor("Open a", { timeout: 60_000 });

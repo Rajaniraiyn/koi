@@ -32,6 +32,10 @@ export function conversationPosition(options: {
   turns: () => readonly string[];
   /** The turns the list holds now: all of them, or fewer while the first commit after a switch is settling (tracked). */
   rows: () => readonly string[];
+  /** Takes the session's places in the store as they are now, and gives the place of a turn `row` in them where it is known:
+   * kept with the anchor, to read the pages back to it. Taken when the measure is asked, as its answer comes after a switch
+   * may have given the conversation another session's messages. */
+  ordinals?: () => (row: string) => number | undefined;
 }) {
   let list: ListRef | undefined;
   /** The list made last, which a list going cannot let go of the state of. */
@@ -101,13 +105,13 @@ export function conversationPosition(options: {
   const measuring = new WeakMap<SessionView, number>();
   cleanup(() => clearTimeout(resting));
   /** Measures where the list is and keeps it as the anchor of `of`; the rows are those the list holds as it is asked. */
-  const measure = (of: SessionView, rows: readonly string[]) => {
+  const measure = (of: SessionView, rows: readonly string[], ordinalOf: ((row: string) => number | undefined) | undefined) => {
     const asked = (measuring.get(of) ?? 0) + 1;
     measuring.set(of, asked);
     void list?.measureScrollPosition().then((position) => {
       if (!position || asked !== measuring.get(of)) return;
       const row = rows[position.index];
-      if (row !== undefined) of.anchor = { row, offset: position.offset };
+      if (row !== undefined) of.anchor = { row, offset: position.offset, ordinal: ordinalOf?.(row) };
     }, () => {});
   };
   const flush = () => {
@@ -123,8 +127,10 @@ export function conversationPosition(options: {
     measuring.set(of, (measuring.get(of) ?? 0) + 1);
     if (atEnd) return void (of.anchor = "end");
     const rows = untracked(options.rows);
-    resting = setTimeout(() => ((due = undefined), measure(of, rows)), rest);
-    due = () => measure(of, rows);
+    // Taken now, while this session is the one shown: the measure is taken after a switch as well.
+    const ordinalOf = untracked(() => options.ordinals?.());
+    resting = setTimeout(() => ((due = undefined), measure(of, rows, ordinalOf)), rest);
+    due = () => measure(of, rows, ordinalOf);
   };
   return {
     away,
