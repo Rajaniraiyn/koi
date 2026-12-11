@@ -362,6 +362,22 @@ test("on a phone a swipe toward the trailing edge takes the page away, and one t
   await app.waitFor("role:toolbar[Panel] >> text:README.md");
 });
 
+test("on a phone with no panel a swipe toward the leading edge opens the launcher, as the header's button does; one let go short leaves none", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  await app.drag("text:What should we work on?", { x: -300, y: 0 });
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+  await app.waitFor("role:button[Terminal]");
+  await app.press("role:button[Back]");
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  // A short drag does not take the page: the launcher it readied goes again, and the header's button still offers one.
+  await app.drag("text:What should we work on?", { x: -40, y: 0 });
+  await app.wait(500);
+  expect(app.count("role:toolbar[Panel]")).toBe(0);
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("role:toolbar[Panel] >> text:New panel");
+});
+
 test("with a panel open the conversation still takes presses", async () => {
   const app = await open("./dock.preview.tsx", desktop);
   await app.waitFor("text:What should we work on?");

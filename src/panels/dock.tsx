@@ -20,6 +20,7 @@ import { Tab, tabGap } from "../ui/tab";
 import { glide } from "../ui/motion";
 import { gap, islandClass, islands as islandsShown, TitleBar } from "../ui/title-bar";
 import {
+  addPanelIn,
   closePanelIn,
   conversationKey,
   type DockControls,
@@ -332,6 +333,7 @@ export function PanelDock(props: {
         if (launcher) page.show(launcher);
         else openPanelIn(untracked(where), { kind: "launcher", id: newPanelId() });
       }}
+      onReady={() => addPanelIn(untracked(where), { kind: "launcher", id: newPanelId() })}
       onClose={(key) => closePanelIn(untracked(where), key)}
     >
       {props.conversation()}

@@ -56,6 +56,9 @@ export function PhonePanels(props: {
   /** The panel at `key` is a new tab's page (the launcher): it offers every kind itself. */
   fresh: (key: string) => boolean;
   onNew: () => void;
+  /** Puts the new panel's page (the launcher) in place without showing it, and gives its key: a swipe brings the page up
+   * while there is no panel, as the header's button does, and the page has the launcher under the finger. */
+  onReady: () => string;
   onClose: (key: string) => void;
   children: JSX.Element;
 }) {
@@ -80,7 +83,34 @@ export function PhonePanels(props: {
   // one, so both edge pages answer a finger alike; even and whole once the page is up.
   const sweep = () => edge.position().interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
   // The swipes are a hand's on the glass: the conversation opens the page, the page puts itself away.
-  const opener = edge.swipe(true, () => atHome() && page.panels().length > 0);
+  const opener = edge.swipe(true, atHome);
+  // With no panel the swipe brings up the launcher, as the header's button does: put in place as the finger starts, and
+  // put away again if the page does not come up.
+  let ready: string | undefined;
+  const opening = {
+    get pan() {
+      return opener.pan;
+    },
+    get panActivation() {
+      return opener.panActivation;
+    },
+    get onPanStart() {
+      const start = opener.onPanStart;
+      return start && (() => {
+        if (!untracked(page.panels).length) ready = props.onReady();
+        start();
+      });
+    },
+    get onPanEnd() {
+      return opener.onPanEnd;
+    },
+  };
+  effect(() => {
+    if (edge.out() || page.open() || ready === undefined) return;
+    const key = ready;
+    ready = undefined;
+    untracked(() => page.panels().length === 1 && page.panels()[0] === key && props.onClose(key));
+  });
   const closer = edge.swipe(false);
 
   // Nothing to show (another session took its panels, or the page was asked for with none): the page goes, however it
@@ -98,7 +128,7 @@ export function PhonePanels(props: {
 
   return (
     <View class="flex-1">
-      <View {...opener} class="flex-1">
+      <View {...opening} class="flex-1">
         {props.children}
       </View>
       <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: edge.out() && atHome() ? "flex" : "none" }}>

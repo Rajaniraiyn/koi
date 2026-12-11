@@ -104,6 +104,14 @@ export function openPanelIn(where: Where, panel: Panel, focus?: boolean) {
   request(where, key, focus);
 }
 
+/** Puts `panel` beside the conversation without asking to show it, and gives its key: the stacked page has it ready under
+ * a swipe that is bringing the page up. */
+export function addPanelIn(where: Where, panel: Panel) {
+  const key = keyIn(where, panel);
+  update(where, (current) => ({ layout: place(current.layout, key, conversationKey), panels: { ...current.panels, [key]: panel } }));
+  return key;
+}
+
 /** Opens `panel` in the session's conversation. */
 export const openPanel = (host: Host, session: string, panel: Panel) => openPanelIn({ host, workspace: workspaceOf(host, session), session }, panel);
 
