@@ -3,15 +3,17 @@
 // - iOS 26 and macOS 26: Liquid Glass, which draws its own edge and depth (no fill, border or shadow over it).
 // - Earlier iOS: the system's blur material under a translucent fill; earlier macOS: an NSVisualEffectView of the
 //   matching AppKit role, which follows the window's appearance and the system's Reduce Transparency itself.
-// - Windows: an acrylic-like in-app blur under a translucent fill, with Fluent's hairline and shadow (the window
-//   already has Mica Alt; Windows' own backdrop would show the desktop, not the app, through a popover).
+// - Windows: an acrylic-like in-app blur under a translucent fill, with Fluent's hairline and shadow, in the window
+//   (the docked bars, dialogs, sheets); the window itself is Mica. Anchored overlays (menus, popovers, tooltips) are
+//   popup windows of their own there, with nothing behind them to blur: they take Fluent's acrylic fallback, the solid
+//   fill (`traits.overlaysBlur`).
 // - Android: Material's elevation for depth, over a blur from Android 12 (API 31), a solid surface before it.
 // - The web: the browser's backdrop blur under a translucent fill.
 // - Where no backdrop blur draws (Linux's GTK, Android before 12): a GPU shader blurs the backdrop and tints it, over
 //   the solid fill it falls back to where shaders do not draw. Terminals: solid themed surfaces.
 // nsh reports no Reduce Transparency setting; the system materials (glass, iOS's, AppKit's) follow it themselves.
 import { Shader, shadersAvailable, token, View, type Bounds, type ScrollEdgeElement, type ViewProps, type ViewStyle } from "nsh";
-import { blurs, cells, elevation, glass, visualEffects } from "../lib/traits";
+import { blurs, cells, elevation, glass, overlaysBlur, visualEffects } from "../lib/traits";
 import { corners } from "./scale";
 
 export { blurs, glass, masksBlur } from "../lib/traits";
@@ -99,7 +101,9 @@ const uiKit = { card: undefined, bar: "regular", popover: "thick", tip: "thick",
 /** The blur's radius in `blur-bar`s; iOS applies its material in full from 30 points. */
 const radii: Record<MaterialKind, number> = { card: 0, bar: 1, popover: 2, tip: 2, sheet: 2 };
 
-const translucent = (kind: MaterialKind) => kind !== "card" && floats;
+/** The kinds anchored overlays are made of. */
+const anchored = (kind: MaterialKind) => kind === "popover" || kind === "tip";
+const translucent = (kind: MaterialKind) => kind !== "card" && floats && (overlaysBlur || !anchored(kind));
 /** Liquid Glass draws it, with its own edge and depth. */
 const glassy = (kind: MaterialKind) => glass && translucent(kind);
 /** An NSVisualEffectView draws it (macOS before 26), where it has a view of its own (`host`: a `Surface`). */

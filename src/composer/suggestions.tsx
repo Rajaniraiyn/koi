@@ -5,7 +5,7 @@ import { Icon } from "../ui/glyph";
 import type { SlashCommand } from "../host";
 import { Surface } from "../ui/material";
 import { iconSize, row } from "../ui/scale";
-import { focusRing, hover, press } from "../ui/states";
+import { hover, press, rowFocusRing } from "../ui/states";
 import * as icon from "../ui/icon";
 
 /** A row; `labelIndices` and `detailIndices` are the matched characters (UTF-16 offsets). */
@@ -38,7 +38,7 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
               selected={index() === props.highlighted}
               onPress={() => props.onChoose(index())}
               ref={(node) => (rows[index()] = node)}
-              class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 ${hover("hover:bg-hover")} ${press.fill()} selected:bg-selected ${focusRing}`}
+              class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 ${hover("hover:bg-hover")} ${press.fill()} selected:bg-selected ${rowFocusRing}`}
             >
               <Icon icon={icons[item().kind]} size={iconSize.inline} class="text-muted-foreground" />
               <Highlighted text={item().label} indices={item().labelIndices} class="shrink-0 text-sm text-foreground" />

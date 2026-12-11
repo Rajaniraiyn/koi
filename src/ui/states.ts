@@ -11,6 +11,9 @@ import { paced } from "./motion";
 // A terminal's cells have no room for a ring, so it fills the control instead. The ring comes at once: it follows the
 // keyboard, and what the keyboard does never animates.
 export const focusRing = cells ? "focus-visible:bg-ring" : "focus-visible:ring-2 focus-visible:ring-ring focus-visible:transition-none";
+/** A row's ring in a list or an overlay (a menu's, a picker's, a file tree's), drawn inside its frame: outside, it would
+ * crowd the popover's edge a few points away, or be clipped by the list's sides. */
+export const rowFocusRing = cells ? "focus-visible:bg-ring" : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:transition-none";
 
 /** `classes` while a hover has been seen (`hovering()`): a finger's last tap, or a pen's that never hovered, would stay
  * "hovered". Call it in a binding (a JSX `class`), so it follows the input. */

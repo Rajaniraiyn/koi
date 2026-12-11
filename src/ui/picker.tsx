@@ -43,7 +43,7 @@ import { buttonItems, KeepsFocus } from "./actions";
 import { Surface } from "./material";
 import { concentric, iconSize, inset, overlay, row, rowLarge } from "./scale";
 import { BottomSheet } from "./sheet";
-import { hover, focusRing, press } from "./states";
+import { hover, press, rowFocusRing } from "./states";
 import type { PopupSide } from "./motion";
 import { opening, openingMotion } from "./surface";
 import { type } from "./type";
@@ -96,7 +96,7 @@ export function ChoiceRow<Id extends string>(props: {
       accessibilityLabel={props.choice.accessibilityLabel ?? props.choice.label}
       // The chosen row keeps its fill under the pointer and the keyboard's focus: `aria-checked:` outranks `hover:`,
       // `focus:` and `active:`.
-      class={`group ${props.choice.detail ? rowLarge : row} flex-row items-center gap-3 px-3 py-2 ${hover("hover:bg-hover")} focus:bg-hover ${press.fill()} aria-checked:bg-selected disabled:opacity-40 ${focusRing}`}
+      class={`group ${props.choice.detail ? rowLarge : row} flex-row items-center gap-3 px-3 py-2 ${hover("hover:bg-hover")} focus:bg-hover ${press.fill()} aria-checked:bg-selected disabled:opacity-40 ${rowFocusRing}`}
       style={{ borderRadius: rowRadius() }}
     >
       <If when={props.choice.icon}>
@@ -120,7 +120,7 @@ export function QuietRow(props: { label: string; onPress: () => void; accessibil
     <Button
       onPress={props.onPress}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      class={`${row} flex-row items-center px-3 ${hover("hover:bg-hover")} focus:bg-hover ${press.fill()} ${focusRing}`}
+      class={`${row} flex-row items-center px-3 ${hover("hover:bg-hover")} focus:bg-hover ${press.fill()} ${rowFocusRing}`}
       style={{ borderRadius: rowRadius() }}
     >
       <Text class={`line-clamp-1 ${type.body} text-muted-foreground`}>{props.label}</Text>

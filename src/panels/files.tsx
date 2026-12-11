@@ -15,16 +15,14 @@ import { definePanel, type PanelProps } from "./kind";
 import { BarField, barInput, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { direct } from "../lib/input";
-import { cells, conventions } from "../lib/traits";
-import { hover } from "../ui/states";
+import { conventions } from "../lib/traits";
+import { hover, rowFocusRing } from "../ui/states";
 import * as icon from "../ui/icon";
 
 const tones: Record<string, string> = { M: "text-warn", A: "text-up", U: "text-up", D: "text-down", R: "text-info" };
 const matchLimit = 200;
 /** How long typing pauses before the filter asks the host, in milliseconds. */
 const searchDelay = 150;
-/** Focus ring drawn inside the row, since the list clips it at the sides. */
-const rowFocus = cells ? "focus-visible:bg-ring" : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 /** Indent per level, in points. */
 const indent = 12;
 
@@ -255,7 +253,7 @@ export function FilesPanel(props: PanelProps<FilesData>) {
             accessibilityLabel="Files"
             class="flex-1"
             listClass="py-1"
-            itemClass={`group ${treeRow} mx-1 rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${rowFocus}`}
+            itemClass={`group ${treeRow} mx-1 rounded-(--radius-control) ${hover("hover:bg-hover")} selected:bg-selected ${rowFocusRing}`}
             renderItem={renderItem}
             empty={
               <Empty

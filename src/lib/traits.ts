@@ -63,6 +63,12 @@ export const elevation = os === "android";
 export const opaqueSheets = os === "android";
 /** A backdrop blur draws: not in a terminal, not on Linux (GTK), not on Android before API 31. */
 export const blurs = !cells && os !== "linux" && !(os === "android" && major < 31);
+/** A backdrop blur draws under an anchored overlay (a menu, a popover, a select's list, a tooltip): not on Windows,
+ * where nsh draws each one in a popup window of its own, see-through around it, so the blur reads nothing and the
+ * translucent fill shows the app and desktop through it unblurred. There they are Fluent's fallback for acrylic: the
+ * solid fill. NSH gap, longbridge/nsh#5557 (filed 2026-12-11): popup windows take no system backdrop (Acrylic) yet;
+ * once they do, give anchored overlays the system material and drop this. */
+export const overlaysBlur = blurs && os !== "windows";
 /** Backdrop blurs take a mask (a progressive blur from layers): not on Windows. */
 export const masksBlur = blurs && os !== "windows";
 /**

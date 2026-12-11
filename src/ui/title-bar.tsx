@@ -11,7 +11,7 @@ import { TitleBar as Base } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import type { JSX } from "nsh/jsx-runtime";
 import { look } from "../theme/preferences";
-import { cells, conventions, systemWindows } from "../lib/traits";
+import { cells, conventions, os, systemWindows } from "../lib/traits";
 import { bar, corners } from "./scale";
 import { short, stacked } from "./space";
 
@@ -22,16 +22,18 @@ import { short, stacked } from "./space";
  * needs the number (the window's own title bar, what lines up under the band). */
 export const headerHeight = () => token("bar");
 
-/** macOS's traffic lights (14 points tall), centered in the band and as far from the left edge as from the top. GTK
- * centers its buttons in the height asked for and ignores the offset; Windows draws its caption buttons the band's
- * height. The band's height is the token's, never read back from the window: on macOS a lower offset grows the height
- * the window reports. */
+/** macOS's traffic lights (14 points tall), centered in the band and as far from the left edge as from the top. None
+ * elsewhere: Windows draws its caption buttons the band's full height in the window's corner, as its own apps do, only
+ * without an offset (one moves them in and down and shrinks their hover fills by as much again, for an inset header,
+ * which the band is not); GTK places its buttons by the desktop's decoration layout and ignores it. The band's height
+ * is the token's, never read back from the window: on macOS a lower offset grows the height the window reports. */
 const controlsOffset = () => {
+  if (os !== "macos") return null;
   const at = (headerHeight() - 14) / 2;
   return { x: at, y: at };
 };
-/** The window's own title bar, hidden for the band: nsh places the system's controls in it on each OS (the offset is
- * macOS's traffic lights'; Windows and GTK lay out their own buttons and ignore it). */
+/** The window's own title bar, hidden for the band: nsh places the system's controls in it on each OS, centered in its
+ * height (the offset is macOS's traffic lights' alone). */
 export const hiddenTitleBar = () => ({ style: "hidden" as const, height: headerHeight(), controlsOffset: controlsOffset() });
 
 /** A soft keyboard fills most of a short window (a phone on its side): the bars step aside for the field being typed
