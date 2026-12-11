@@ -21,6 +21,7 @@ import { localSystem, type System } from "./system";
 import { keptTerminals, type TerminalEvent, terminals } from "./terminals";
 import { createWorkspaces, folders, scratchPath } from "./workspaces";
 import { accessOfMode, permissionModesIn } from "../harness/access";
+import type { Origin } from "./messages";
 import { createLedger } from "./delegate/ledger";
 import { createPolicy } from "./delegate/policy";
 import type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
@@ -75,7 +76,7 @@ export type Actions = {
    * Starts a turn, with `files` (`attachmentLimits`); while one runs, steers it instead: the agent reads `text` and
    * `files` mid-turn. An agent that reads no messages mid-turn gets it queued, files and all, with a note.
    */
-  send(session: string, text: string, files?: Attachment[]): Promise<void>;
+  send(session: string, text: string, files?: Attachment[], origin?: Origin): Promise<void>;
   /**
    * Runs the session's last turn again for its prompt (Retry, once a turn failed): no second user message, the failed
    * reply dropped, the prompt sent to the agent again. Fails while a turn runs.
@@ -246,7 +247,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       setAgent: (session, agent) => actions.setAgent(session, agent),
       selectModel: (session, selection) => actions.selectModel(session, selection),
       setPermissionMode: (session, mode) => actions.setPermissionMode(session, mode),
-      send: (session, text, files) => actions.send(session, text, files),
+      send: (session, text, files, origin) => actions.send(session, text, files, origin),
       removeSession: (session) => actions.removeSession(session),
     },
   });
@@ -362,7 +363,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       if (inUse) return { removed: false, reason: "A live session is using this checkout" };
       return await worktrees.remove(path, opts);
     },
-    send: (id, text, files) => update(id, () => prompts.send(id, text, files)),
+    send: (id, text, files, origin) => update(id, () => prompts.send(id, text, files, origin)),
     regenerate: (id) => update(id, () => prompts.regenerate(id)),
     queue: (id, text, files) => sessions.withSession(id, () => prompts.queue(id, text, files)),
     async editQueued(id, prompt, text) {

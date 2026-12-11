@@ -341,6 +341,13 @@ a reply's agents. The same thing looks and behaves the same whatever surrounds i
   a finger or pen presses anywhere on the folded bubble. It opens with `glide()` (at once under reduced motion or from
   the keyboard); open or folded is the session's choice by message id (`disclosure`), kept in memory. The text is whole
   under the fold, so copying gets all of it.
+- **Who sent a prompt.** A prompt another agent sent (a delegated task's first prompt, a follow-up) shows its sender in
+  a compact line above its bubble, right-aligned with it (`sender.tsx`): the sender harness's mark and its session's
+  title, one ghost chip button ("From <title>, open it"), which opens that session as a `koi://session` link does. The
+  title is read live from the sender's machine, so a rename shows; a removed session says "Removed session", a machine
+  that is away or not paired here "Another agent", and both stay pressable. The origin is the user message's
+  `metadata.origin` (host id, session, harness, model), persisted and mirrored with it; a prompt without one is the
+  user's, and its bubble is as ever. A steer or queued prompt does not carry it yet.
 - **Nothing only on hover.** No hover cards: what a title cuts short (a long command) is the first thing its row opens
   to, four lines of it; a command's output and a diff scroll inside their own bounded frames (`max-h-60`, 320).
 - **Agents.** An agent is drawn as who runs it: a circle with its harness's mark (`HarnessIcon`), in the icon slot.

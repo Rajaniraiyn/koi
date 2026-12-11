@@ -5,6 +5,8 @@
 //   Agents  one subagent (its row opens its panel); several, opened; a delegated mix
 //   Live    a streaming turn: narration, a thinking step, a running call in a group, a running subagent, a steer taken
 //           mid-turn and one still waiting, "Working for …"
+//   Sender  a prompt another agent sent (its harness mark and its session's title above the bubble, pressing it opens that
+//           session; one whose session is gone), then the user's own, which shows none
 //   Long    a long turn: narration between groups, a steer, a failed command, edits, the footer
 import { previewHost } from "../preview";
 import { mount, Scroll, signal, Text, View } from "nsh";
@@ -12,6 +14,8 @@ import { Button } from "../ui/button";
 import type { Host } from "../host";
 import type { AgentMessage, AgentPart } from "../host/messages";
 import { requested } from "../panels";
+import { serveIntents } from "../app/intent";
+import { shown as opened } from "../app/nav";
 import { disclosure } from "./disclosure";
 import { PendingSteers, Prompt } from "./message";
 import { ToolScope } from "./scope";
@@ -130,6 +134,7 @@ const sheets: Record<string, { status: "ready" | "streaming"; messages: AgentMes
       },
     ],
   },
+  Sender: { status: "ready", messages: [] },
   Long: {
     status: "ready",
     messages: [
@@ -172,6 +177,7 @@ const sheets: Record<string, { status: "ready" | "streaming"; messages: AgentMes
 const names = Object.keys(sheets);
 
 const desk = previewHost();
+serveIntents((id) => (id === desk.id ? host : undefined));
 const ids = signal<string[]>([]);
 const sheetOf = (session: string) => sheets[names[ids().indexOf(session)] ?? ""];
 const host: Host = { ...desk, chat: (session) => ({ messages: sheetOf(session)?.messages ?? [], status: sheetOf(session)?.status ?? "ready", error: undefined }) };
@@ -181,7 +187,22 @@ void Promise.all(names.map(() => host.createSession("/work"))).then((made) => {
     sheets[names[index]].open?.forEach((key) => choices.choose(key, true));
     sheets[names[index]].closed?.forEach((key) => choices.choose(key, false));
   });
-  ids.set(made);
+  // The Sender sheet: a prompt a session of this machine sent (its title is read live), one from a session that is gone, the user's own.
+  const sender = made[0];
+  void host.send(sender, "Plan the loader move").then(() => {
+    const from = (id: string, session: string, text: string): AgentMessage => ({
+      id, role: "user", parts: [say(text)], metadata: { origin: { host: host.id, session, agent: "claude-code", model: "claude-sonnet-5" } },
+    });
+    sheets.Sender.messages = [
+      from("sd-1", sender, "Review src/loader.ts and report what is left to move."),
+      { id: "sd-1r", role: "assistant", parts: [say("Two call sites still import the old path.")] },
+      from("sd-2", "gone", "Run the tests again."),
+      { id: "sd-2r", role: "assistant", parts: [say("All 48 tests pass.")] },
+      ask("sd-3", "Thanks, that is all."),
+      { id: "sd-3r", role: "assistant", parts: [say("Done.")] },
+    ];
+    ids.set(made);
+  });
 });
 const shown = signal(0);
 /** A narrow pane (a phone, a split), as the window of the screenshots cannot be resized: the thread reads its own width. */
@@ -222,6 +243,8 @@ mount(() => (
       </Each>
       <Button label={narrow() ? "Wide" : "Narrow"} variant="ghost" onPress={() => narrow.set(!narrow())} />
       {/* What a row last opened in the panels (the gallery has none to show it in). */}
+      {/* The session a sender's button opened (the gallery has no window to show it in). */}
+      <Text accessibilityLabel="Session opened" class="self-center text-xs text-muted-foreground">{opened() ? `Opened: ${desk.sessions().find((each) => each.id === opened()?.id)?.title ?? ""}` : ""}</Text>
       <Text accessibilityLabel="Opened" class="self-center text-xs text-muted-foreground">{requested()?.key ?? ""}</Text>
     </View>
     <View class={narrow() ? "w-96 flex-1 border-r-(length:--hairline) border-border" : "flex-1"}>

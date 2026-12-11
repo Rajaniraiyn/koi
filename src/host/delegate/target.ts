@@ -5,6 +5,7 @@ import { z } from "zod";
 import { accessLevels, accessOf, modeWithin, permissionModesIn } from "../../harness/access";
 import type { PermissionMode } from "../../harness/define";
 import { sleep } from "../../lib/sleep";
+import type { Origin } from "../messages";
 import { type Actions, type SessionInfo } from "..";
 import { type Agent, agentIds, agents, isAgent, type RegisteredHarnesses } from "../agents";
 import type { createCatalog } from "../catalog";
@@ -43,6 +44,9 @@ const delegatedSchema = z.object({
 });
 
 /** A request's identity: its own id, within the machine and session that sent it, so two callers' ids never meet. */
+/** The delegating agent the first prompt shows as its sender; none from a machine whose Koi predates it. */
+const originOf = ({ from }: TaskRequest): Origin | undefined => (from.host ? { host: from.host, session: from.session, agent: from.agent, model: from.model } : undefined);
+
 const requestKey = ({ from, clientRequestId }: TaskRequest) => `${from.machine}/${from.session}/${clientRequestId}`;
 
 /** How long the profile waits for this launch's answer of a slow agent catalog (under the delegating side's own wait) before it lists what the last launch kept. */
@@ -85,7 +89,7 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
     const earlier = known && sessions.info(known.session);
     if (known && earlier) {
       // A start that stopped before its prompt went out is finished now; one that went out is not repeated.
-      if (!earlier.hasMessages && earlier.status === "ready") await actions.send(known.session, request.prompt);
+      if (!earlier.hasMessages && earlier.status === "ready") await actions.send(known.session, request.prompt, [], originOf(request));
       return { ...known, access: request.access };
     }
     // TODO(t3-parity): T3 refuses `isolation: "worktree"` for a remote child; Koi prepares the checkout here, on the machine
@@ -102,7 +106,7 @@ export function createTarget({ storage, system, harnesses, workspaces, defaults,
       const startedAt = Date.now();
       const answer = { session, agent, model: info?.model, mode: mode.id, access: request.access, startedAt, checkout };
       delegated.set(session, { from: request.from, request: key, answer });
-      await actions.send(session, request.prompt);
+      await actions.send(session, request.prompt, [], originOf(request));
       // The sender's title wins over the prompt's first line.
       if (request.title) sessions.set(session, { title: request.title });
       return answer;

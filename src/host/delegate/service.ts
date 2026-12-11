@@ -12,6 +12,7 @@ import { messageOf } from "../../lib/errors";
 import { sleep } from "../../lib/sleep";
 import type { Connection, Host } from "..";
 import type { EndedRun } from "../chunks";
+import type { Origin } from "../messages";
 import { reportLimit } from "../wake";
 import { follow, lastReply, type Observed, type Outcome } from "./follower";
 import { matchWorkspace } from "./identity";
@@ -176,6 +177,8 @@ export function createDelegation(options: DelegationOptions) {
   const sending = new Map<string, Promise<SendView>>();
   let closed = false;
 
+  /** The delegating agent as the prompts it sends show their sender: this machine's id, the session, the harness and model it runs. */
+  const originOf = (session: string): Origin => ({ host: self.id, session, agent: bridge.callerOf(session)?.agent, model: bridge.callerOf(session)?.model });
   const peers = () => options.hosts().filter((host) => host.id !== self.id);
   const everyMachine = () => [options.local(), ...peers()];
   const isLocal = (host: Host) => host.id === self.id;
@@ -529,7 +532,7 @@ export function createDelegation(options: DelegationOptions) {
       const task: Task = {
         id: `task-${generateId()}`, session, run, clientRequestId: requestId, machine: { id: host.id, name: host.name, os: profile.os }, workspace: path,
         title: input.title?.trim() || input.task.split("\n", 1)[0].slice(0, 80), prompt: input.task, agent: harness, model, access, isolation: input.isolation,
-        from: { machine: self.name, session }, status: "running", startedAt: Date.now(), delivered: false,
+        from: { machine: self.name, ...originOf(session) }, status: "running", startedAt: Date.now(), delivered: false,
       };
       ledger.add(task);
       const tracked = track(task);
@@ -682,7 +685,7 @@ export function createDelegation(options: DelegationOptions) {
         throw new DelegationError("thread_not_sendable", "A question or approval blocks the child; the user answers it on the child's session", "send with `mode:'queue'` to have it read on the child's next turn, or end your turn: completion wakes this session");
       }
       const queuedBefore = host.sessions().find((info) => info.id === child)?.queue.length ?? 0;
-      await deliver(() => (mode === "queue" ? host.queue(child, input.message) : host.send(child, input.message)));
+      await deliver(() => (mode === "queue" ? host.queue(child, input.message) : host.send(child, input.message, [], originOf(session))));
       // `send` queues what a harness cannot read mid-turn; a mirror's list may not show it yet, so this is the host's word when it has one.
       const queued = mode === "queue" || (host.sessions().find((info) => info.id === child)?.queue.length ?? 0) > queuedBefore;
       const delivery = queued ? "queued" : "steered";
@@ -705,7 +708,7 @@ export function createDelegation(options: DelegationOptions) {
     ]);
     const startedAt = Date.now();
     // An idle child's queue would start at once, unless a stop or error held it: a plain send starts the turn either way.
-    await deliver(() => host.send(child, input.message));
+    await deliver(() => host.send(child, input.message, [], originOf(session)));
     const task: Task = {
       id: `task-${generateId()}`, session, run, clientRequestId: requestId, machine: last.machine, workspace: last.workspace,
       title: last.title, prompt: input.message, agent: last.agent, model: last.model, access: last.access, isolation: last.isolation, from: last.from,

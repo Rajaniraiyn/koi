@@ -2,6 +2,7 @@
 import { generateId } from "ai";
 import { agents } from "./agents";
 import { checkAttachments, type Attachment } from "./attachments";
+import type { Origin } from "./messages";
 import type { SessionStorage } from "./session-store";
 import type { QueuedPrompt, Sessions } from "./sessions";
 
@@ -120,12 +121,13 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
   }
 
   return {
-    send(id: string, text: string, files: Attachment[] = []) {
+    /** `origin`: the agent that sends it, shown on the prompt a turn of its own makes; a steer or a queued prompt does not carry it. */
+    send(id: string, text: string, files: Attachment[] = [], origin?: Origin) {
       return serial(id, async () => {
         checkAttachments(files);
         if (!sessions.running(id) && !sessions.busy(id)) {
           held.delete(id);
-          sessions.begin(id, text, files);
+          sessions.begin(id, text, files, undefined, origin);
           return;
         }
         if (await sessions.steer(id, text, files)) return;

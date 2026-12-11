@@ -24,7 +24,7 @@ export const taskSchema = z.object({
   model: z.string().optional(),
   access: accessSchema,
   isolation: z.enum(["shared", "worktree"]).optional(),
-  from: z.object({ machine: z.string(), session: z.string() }),
+  from: z.object({ machine: z.string(), session: z.string(), host: z.string().optional(), agent: z.string().optional(), model: z.string().optional() }),
   /** The child session, once the machine took the task. */
   remote: z.object({
     session: z.string(), startedAt: z.number(), checkout: checkoutSchema.optional(),

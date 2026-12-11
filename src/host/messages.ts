@@ -43,7 +43,17 @@ export const providerMetadataSchema = z.object({
   codex: z.object({ threadId: z.string(), turnId: z.string() }).partial().catchall(z.json()).optional(),
 }).catchall(jsonObject);
 
+/**
+ * Who sent a prompt when it came from another agent rather than the user (a delegated task's first prompt, a follow-up
+ * `thread_send`): the sender's machine (its host id) and session, which the transcript shows by their live title, and the
+ * harness and model it ran, for its mark. A prompt with none is the user's own.
+ */
+export const originSchema = z.object({ host: z.string(), session: z.string(), agent: z.string().optional(), model: z.string().optional() });
+export type Origin = z.infer<typeof originSchema>;
+
 export const metadataSchema = z.object({
+  /** A prompt's: the agent that sent it, when one did. */
+  origin: originSchema.optional(),
   /** A prompt's: when the host took it (ms since the epoch, host clock). */
   createdAt: z.number().optional(),
   /** A reply's completion time on the host clock. */

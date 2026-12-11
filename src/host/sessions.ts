@@ -8,7 +8,7 @@ import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
 import { type Attachment, attachmentParts, inlineImage, sessionAttachments } from "./attachments";
-import { type AgentChunk, type AgentMessage, type AgentPart, holderOf } from "./messages";
+import { type AgentChunk, type AgentMessage, type AgentPart, holderOf, type Origin } from "./messages";
 import { type ContextUse, finishedContext, type PromptCache } from "./context";
 import type { EndedRun } from "./chunks";
 import { permissionModesIn } from "../harness/access";
@@ -462,11 +462,11 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     remember(id);
   }
 
-  function outgoing(id: string, text: string, files: Attachment[], message?: string) {
+  function outgoing(id: string, text: string, files: Attachment[], message?: string, origin?: Origin) {
     const now = Date.now();
     const chat = open(id).chat;
     const title = chat.messages.length ? undefined : titleOf(text) || (files.every((file) => inlineImage(file.mediaType)) ? "Image" : files[0]?.name || "Attachment");
-    const metadata = { createdAt: now };
+    const metadata = origin ? { createdAt: now, origin } : { createdAt: now };
     const parts = [...attachmentParts(files), ...(text ? [{ type: "text" as const, text }] : [])];
     return { now, title, message: { id: message ?? generateId(), role: "user" as const, parts, metadata } };
   }
@@ -619,8 +619,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       await open(id).transport.setPermissionMode(mode);
     },
     /** Starts a turn, stamped by the host's clock so every view counts from the same time. */
-    begin(id: string, text: string, files: Attachment[], message?: string) {
-      launch(id, outgoing(id, text, files, message));
+    begin(id: string, text: string, files: Attachment[], message?: string, origin?: Origin) {
+      launch(id, outgoing(id, text, files, message, origin));
     },
     /** Commit the outgoing prompt and remove the queue row before asking its harness to run. */
     async claimFollowUp(id: string, prompt: QueuedPrompt, files: Attachment[]) {

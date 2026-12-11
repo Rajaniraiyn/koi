@@ -69,3 +69,20 @@ test("live, the turn says once that it works: a running step spins, nothing else
   expect(app.shows("text:Working…")).toBe(false);
   expect(app.shows("text:Running…")).toBe(false);
 });
+
+test("a prompt an agent sent shows its sender, which opens that session; the user's own shows none", async () => {
+  const app = await start("Sender");
+  const from = "role:button[From Plan the loader move, open it]";
+  await app.waitFor(from);
+  // The sender is only on what an agent sent: three prompts, one without.
+  expect(app.shows("role:button[/^From /] >> nth=1")).toBe(true);
+  expect(app.shows("role:button[/^From /] >> nth=2")).toBe(false);
+  expect(app.shows("text:Thanks, that is all.")).toBe(true);
+  await app.press(from);
+  await app.waitFor("text:Opened: Plan the loader move");
+});
+
+test("a sender whose session is gone says so and stays a button", async () => {
+  const app = await start("Sender");
+  await app.waitFor("role:button[From Removed session, open it]");
+});

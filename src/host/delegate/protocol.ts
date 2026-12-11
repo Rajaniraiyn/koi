@@ -18,7 +18,7 @@ export const taskRequestSchema = z.object({
   isolation: z.enum(["shared", "worktree"]).optional(),
   title: z.string().optional(),
   /** Who delegated: the machine's name and the session there, for the child's header. */
-  from: z.object({ machine: z.string(), session: z.string() }),
+  from: z.object({ machine: z.string(), session: z.string(), host: z.string().optional(), agent: z.string().optional(), model: z.string().optional() }),
 });
 export type TaskRequest = z.infer<typeof taskRequestSchema>;
 

@@ -17,6 +17,7 @@ import { chevronDown, chevronUp } from "../ui/icon";
 import { Icon } from "../ui/glyph";
 import { direct } from "../lib/input";
 import { disclosure } from "./disclosure";
+import { Sender } from "./sender";
 import { ToolScope } from "./scope";
 import { clipInside } from "../upstream/clip-leak";
 import { untaken, type Words as SegmentWords } from "./segments";
@@ -161,7 +162,7 @@ export function PendingSteers(props: { messages: AgentMessage[]; live: boolean; 
   );
 }
 
-/** A prompt: its images and words. A reply is drawn by its turn (`turn.tsx`). */
+/** A prompt: its images and words, under who sent it when an agent did (`Sender`). A reply is drawn by its turn (`turn.tsx`). */
 export function Prompt(props: { message: AgentMessage }) {
   // Kept by message id in the session's choices, so a long prompt stays open when the list reuses its cell.
   const choices = disclosure(ToolScope());
@@ -169,6 +170,7 @@ export function Prompt(props: { message: AgentMessage }) {
   const files = () => props.message.parts.filter((part) => part.type === "file");
   return (
     <View class="gap-2">
+      <If when={props.message.metadata?.origin}>{(origin) => <Sender origin={origin()} />}</If>
       <MessageAttachments files={files()} />
       <If when={textOf(props.message)}>{(text) => <Bubble text={text()} open={choices.opened(id()) ?? false} onOpenChange={(open) => choices.choose(id(), open)} />}</If>
     </View>

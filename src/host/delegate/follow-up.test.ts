@@ -72,6 +72,9 @@ test("a follow-up to a finished child starts its next turn as a new task with it
   // The child keeps its context: the same session, its second turn.
   await until(() => host.chat(first.childThreadId).messages.length === 4 && host.chat(first.childThreadId).status === "ready");
   expect(host.chat(first.childThreadId).messages.map((message) => textOf(message))).toEqual(["first", "echo: first", "second", "echo: second"]);
+  // Both prompts the child took say who sent them, its sender being the delegating session; a user's own would say none.
+  const prompts = host.chat(first.childThreadId).messages.filter((message) => message.role === "user");
+  expect(prompts.map((message) => message.metadata?.origin)).toEqual([{ host: host.id, session: id, agent: "codex" }, { host: host.id, session: id, agent: "codex" }]);
   // The follow-up is a run of its own, done with the new reply (never the old one), and it wakes the agent.
   await until(() => runsOf(host.chat(id).messages).length === 2 && runsOf(host.chat(id).messages)[1].status === "done");
   expect(runsOf(host.chat(id).messages).map((run) => run.result)).toEqual(["echo: first", "echo: second"]);
@@ -158,6 +161,9 @@ test("a follow-up reaches a child on a paired machine, and its long result comes
   await until(() => runsOf(source.chat(id).messages)[1]?.status === "done");
   expect(runsOf(source.chat(id).messages)[1].result).toBe(`echo: ${long}`);
   expect(target.chat(child).messages.map((message) => textOf(message))).toEqual(["first", "echo: first", long, `echo: ${long}`]);
+  // Both prompts carry the delegating machine's id and session, which a mirror of the child resolves to the live title.
+  expect(target.chat(child).messages.filter((message) => message.role === "user").map((message) => message.metadata?.origin?.session)).toEqual([id, id]);
+  expect(target.chat(child).messages[0].metadata?.origin?.host).toBe(source.id);
   await until(() => source.chat(id).messages.length === 6 && source.chat(id).status === "ready");
   const path = /in (\S+\.md)/.exec(textOf(source.chat(id).messages[5]))?.[1] ?? "";
   expect(path.startsWith(`/home/a/.koi/tasks/${source.id}/`)).toBe(true);
