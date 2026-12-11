@@ -399,6 +399,38 @@ a reply's agents. The same thing looks and behaves the same whatever surrounds i
 | A step starts or ends running | Spinner in the icon slot, `Shimmer` on the title (plain text on Linux and in a terminal) | Still spinner, plain text |
 | Hover / press on a row or a link | `states.ts`'s wash and fill; a link's ink and underline at once | Same |
 
+# Switching sessions
+
+A switch paints at once whatever the size of the store, on every input and platform class; keyed to the space (the shape
+of the screen), never the device.
+
+- **The form follows the session's row, not its page.** A session whose row says `hasMessages` is drawn as a transcript
+  (the composer docked at the bottom, an empty list over it) from the first frame, while its newest page is read. The
+  new-session form (the composer in the middle, "What should we work on?") is only for a session with no messages.
+  No spinner: the list is quiet until the page arrives (a read is a few milliseconds, a mirror's a round trip).
+- **Budgets follow the source, not the device** (`lib/budgets.ts`). Data from this machine's store is milliseconds a page;
+  data over the wire (a paired machine, SSH, a relay) pays a round trip and bytes, so it gets the smaller budgets. A phone
+  gets them because its every host is remote, not because it is a phone. A terminal's cells open groups as the wire does.
+- **Warm, bounded.** A host keeps the last six chats a view left loaded (`createSessions` `warm`), a mirror its last two
+  (the wire's budget); past the bound the least recently left goes. A chat that is viewed, running or has background
+  work is never unloaded. Showing a warm one again reads nothing from the store (a mirror asks the host once to catch up).
+- **Intent prefetches the newest page only.** A pointer resting 80 ms on a sidebar row, the keyboard focus reaching it,
+  the highlight resting on a palette session, and the sessions before and after the one shown (Mod+Shift+[ and ])
+  once it has rested 120 ms. A session with no messages, an archived one, a gone one: nothing.
+- **A mirror's first page is bounded in bytes** (about 160 KB, never fewer than the last two messages), the pages before it
+  follow by `history` as the transcript fills.
+
+- **Cost follows what is asked for.** "Expand tool groups" opens a group by default only up to 8 steps (4 for a session over
+  the wire or in a terminal); a longer one is its one summary row until opened, so a turn of fifteen calls and a tree of agents costs a
+  row. The prompt tracker mounts 60 ms after the rows. Parked browser pages are kept for the last 3 other conversations
+  (1 for a session over the wire or in a terminal); a panel is data, its page is built again on return. The window is filled with older
+  pages only while the viewport's start lies inside it (measured), never by message count.
+
+| Change | Motion | Reduced motion |
+|---|---|---|
+| A session's page arrives into its docked transcript | None: rows appear at the end, as streamed ones do | Same |
+| A session with no messages becomes one with | The composer moves from the middle to the bottom with the app's glide (unchanged) | At once |
+
 # Time labels
 
 Every time the app shows (a row's age, a time of day, "Working for 12s", an agent's or a thought's span, the stale
@@ -426,3 +458,30 @@ knows when its text next changes.
 - **No other clocks.** A time-driven label never runs its own `setInterval`. Work that is not a label keeps its own
   timer: the toast's phases, the host's hourly auto-archive rule (host-side, must run unseen and in the background).
 
+
+# Prompt tracker
+
+A way to see where you are in a long session and get to any prompt of it (`src/conversation/turn-rail.tsx`,
+`turn-scrubber.tsx`, `prompt-index.ts`; T3 Code's timeline minimap is the reference). It lists every prompt of the
+session, not the pages held: the store's prompt index (`Host.promptIndex`, one query that reads no transcript page, once
+a session opens and only where the store has prompts before the chat's) joined with the prompts drawn, so a new prompt, an
+older page or a truncation changes it with no second read. Settings → Conversation → Prompt tracker turns it off (on by
+default, `promptTracker`). Autonomous (wake) turns are not prompts and are not listed.
+
+| Decision axis | Form |
+|---|---|
+| Input: a pointer has hovered (any OS, any room) | Ticks on the leading edge: one per prompt, sharing a tick when they outnumber the rail's height (a tick is least 6 pt); the pointer's height inside a shared tick picks the exact prompt. The prompt being read is longest and brightest, those on screen are lit, a fisheye around the hovered tick. Hover (a tooltip): the words, "n of N · age" (Settings → Times off drops the age). Press jumps, wheel steps (a notch one prompt, a touchpad per 48 pt), Mod+Alt+Up / Down step from anywhere. Tab reaches the ticks; Enter and Space jump |
+| Input: a finger or pen that has not hovered | A thumb on the trailing edge, as iOS's scroll indicator and Android's fast scroller are. It fades in while the reading moves and a moment after (1.6 s), and takes touches only while it shows; a vertical drag on it scrubs the whole session proportionally, a preview card follows beside it (words, "n of N · age"), a haptic tick marks each prompt crossed, lifting jumps. A drag that goes sideways first is not the thumb's: the drawer's and the panels page's swipes still take it. Clear of the screen's edge (Android's back gesture). A screen reader gets an adjustable "Prompts" with next / previous actions |
+| Input: keyboard | The same steps (Mod+Alt+Up / Down) in both forms |
+| Platform class: terminal cells | None |
+| Settings: Prompt tracker off | None, either form |
+| State: the target's page is not held | The jump reads the pages back to it (`transcript.reach`: one page at a time, each after the last, since the list is one unbroken run of messages), then goes to it at once. The tracker shows the target as current meanwhile. Nothing before it is read |
+
+| Change | Motion | Cost | Reduced motion |
+|---|---|---|---|
+| Rail: a tick gets current / lit / hovered | Width and colour class change at once, as a scrub wants; the rail's opacity fades 50 % to 100 % on hover over `quick` | One binding per tick (O(visible ticks), never the transcript) | Opacity at once |
+| Rail: a press on a near prompt | The list glides there; a step by key or wheel, and every jump that read a page, lands at once | UI thread | At once |
+| Scrubber: the thumb moves with the reading | Springs on `structural` to the prompt's share of the track; at once the first time | UI thread | At once |
+| Scrubber: shows and hides | Fades in over `quick`, out over `state` after 1.6 s | UI thread | At once |
+| Scrubber: dragged | The thumb and the preview follow the finger 1:1 (`pan` bound to an animated value, the card's place derived from it and held inside the track). The preview grows from the thumb's side (92 % and clear) and the thumb widens, on `structural`. JS hears only `onTouchMove` (arithmetic and a write when the prompt changes, nothing laid out; nsh-upstream.md, "Pans and animated values give the UI thread no per-move or crossing callback") | UI thread, JS per touch event for the index only | At once |
+| Scrubber: lifted | The thumb stays where the finger left it, then springs to where the jump lands | UI thread | At once |
