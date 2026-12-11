@@ -139,7 +139,8 @@ fn isolate(command: &mut Command) {
     std::os::unix::process::CommandExt::process_group(command, 0);
 }
 
-/// No console window of its own.
+/// No console window of its own: Koi is a GUI process with no console, so a console program it starts would open one.
+/// The child's hidden console is inherited by what it starts (a shell, git, node), so none of them flashes one either.
 #[cfg(windows)]
 fn isolate(command: &mut Command) {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -160,5 +161,16 @@ fn signal(pid: u32, force: bool) {
 /// Windows has no signals: `taskkill` ends the tree at once, so `force` makes no difference.
 #[cfg(windows)]
 fn signal(pid: u32, _force: bool) {
-    let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    // Without a console of its own, as every child Koi starts: a stopped turn or a closed probe (the slash commands'
+    // listing) would otherwise flash a console window.
+    let mut command = Command::new("taskkill");
+    command.args(["/PID", &pid.to_string(), "/T", "/F"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    isolate(&mut command);
+    // Not waited on here: ending a tree takes taskkill a while, and the caller (a stop, a closed probe) must not stall
+    // on it. A thread reaps it.
+    if let Ok(mut child) = command.spawn() {
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
