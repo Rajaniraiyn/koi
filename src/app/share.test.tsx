@@ -31,9 +31,14 @@ test("sharing uses the menu trigger, sidebar row, or a dock anchor that survives
   await app.chooseMenuItem("Share transcript");
   await until(() => anchors.length === 2);
 
-  // Adding a sibling tab replaces the session header. The palette can still share the session.
+  // A panel opened beside the conversation (it is alone in its group, so the launcher goes in a group of its own) leaves
+  // the session header where it is.
   await app.press("label:Open a panel");
   await app.waitFor("role:tab[New tab]");
+  expect(app.shows("id:session-title")).toBe(true);
+  // A medium window shows every tab in one group, the conversation's first: its tab is no longer alone, so the header
+  // gives way to the strip. The palette can still share the session, from an anchor that is still a live view.
+  await app.setViewport(820, 700);
   await app.waitFor("id:session-title", { state: "gone" });
   await app.keyboard.press("mod+k");
   await app.type("label:Search commands", "share transcript");
