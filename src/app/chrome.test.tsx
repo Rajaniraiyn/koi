@@ -35,12 +35,12 @@ async function docked(width: number, height: number, platform: "linux" | "macos"
   const app = await open(preview, { platform, width, height });
   await app.setViewport(width, height);
   await app.waitFor("label:Prompt");
-  // A session has panels of its own: the bottom one and the right one are set up in it. The right one comes last: where
-  // the area beside the sidebar is compact it comes as a drawer, over the bottom one and the preview's buttons.
+  // A session has panels of its own: a terminal in a split under the conversation, then Changes beside the
+  // conversation, in a group of its own above the terminal.
   await app.press("label:Show session");
-  await app.press("label:Open bottom panel");
+  await app.press("label:Split a panel below");
   await app.waitFor("text:Terminal");
-  await app.press("label:Open right panel");
+  await app.press("label:Open a panel beside");
   return app;
 }
 /** The band's height: the sidebar's top row's. */
@@ -53,7 +53,7 @@ for (const platform of ["linux", "macos", "windows"] as const)
       const bar = barOf(app);
       expect(bar).toBeGreaterThan(0);
       const bars = all(app, "id:title-bar").filter((box) => box.y < bar);
-      // The sidebar's row, the conversation's rail and the side panel's rail.
+      // The sidebar's row, the conversation's rail and the rail of the group beside it.
       expect(bars.length).toBeGreaterThanOrEqual(3);
       for (const box of bars) expect([box.y, box.height]).toEqual([0, bar]);
       const islands = all(app, "id:island");
@@ -72,7 +72,7 @@ for (const platform of ["linux", "macos", "windows"] as const)
         }
       expect(apart.length).toBeGreaterThan(0);
       for (const each of apart) expect(close(each, gap)).toBe(true);
-      // Under the conversation, the bottom dock's rail is all that lies between the two islands: a bar, as the band is.
+      // Under the conversation, the terminal's rail is all that lies between the two islands: a bar, as the band is.
       const [top, under] = islands.filter((box) => close(box.x, islands[0].x)).sort((a, b) => a.y - b.y);
       expect(under.y - (top.y + top.height)).toBe(bar);
     });
@@ -140,9 +140,9 @@ function rails(app: App) {
 const shapes: [string, (app: App) => Promise<void>][] = [
   ["one group", async () => {}],
   ["left and right", async (app) => void (await app.keyboard.press("mod+\\"))],
-  ["top and bottom", async (app) => void (await app.press("label:Open bottom panel"))],
+  ["top and bottom", async (app) => void (await app.press("label:Split a panel below"))],
   ["nested", async (app) => {
-    await app.press("label:Open bottom panel");
+    await app.press("label:Split a panel below");
     await app.waitFor("text:Terminal");
     await app.keyboard.press("mod+\\");
   }],
@@ -214,7 +214,7 @@ async function counting(options: { reducedMotion?: boolean } = {}) {
 
 test("what a pointer asks of the docks glides: Maximize, a tab's close", async () => {
   const { app, glides } = await counting();
-  await app.press("label:Open bottom panel");
+  await app.press("label:Split a panel below");
   await app.waitFor("text:Terminal");
   const before = glides.count;
   await app.press("label:Maximize >> nth=0");
@@ -252,7 +252,7 @@ test("under reduced motion the same presses change the layout at once", async ()
 // every frame, terminals and editors included, and stuttered.
 test("the sidebar's button and its edge's snap glide, the panes' content kept", async () => {
   const { app, glides } = await counting();
-  await app.press("label:Open bottom panel");
+  await app.press("label:Split a panel below");
   await app.waitFor("text:Terminal");
   const before = glides.count;
   await app.press("label:Hide sidebar");
@@ -271,24 +271,25 @@ test("the sidebar's button and its edge's snap glide, the panes' content kept", 
   expect(app.shows("text:Terminal")).toBe(true);
 });
 
-// A narrow area with a split under the conversation (the user's tiled window) keeps it as the sidebar comes and goes:
-// the width decides only what sits side by side, so showing the sidebar never swaps the bottom dock for a sheet.
-test("with a bottom split in a narrow window, hiding and showing the sidebar keeps both, the split and the sidebar", async () => {
+// A medium window (the user's tiled one) shows the panels as tabs of one group beside the sessions sidebar, and keeps
+// them so as the sidebar comes and goes: the window's width decides, never the room the sidebar leaves the pane.
+test("in a medium window, hiding and showing the sidebar keeps the panels as they are, and the sidebar", async () => {
   const app = await open("../app/app.preview.tsx", { platform: "linux", width: 757, height: 927 });
   await app.setViewport(757, 927);
   await app.waitFor("label:Prompt");
   await app.keyboard.press("mod+`");
   await app.waitFor("text:Terminal");
   const islands = () => all(app, "id:island").length;
-  expect(islands()).toBe(2);
+  const rails = () => app.count("role:tablist");
+  expect([islands(), rails()]).toEqual([1, 1]);
   await app.press("label:Hide sidebar");
   await app.waitFor("label:Show sidebar");
-  expect(islands()).toBe(2);
+  expect([islands(), rails()]).toEqual([1, 1]);
   await app.press("label:Show sidebar");
   await app.waitFor("label:Hide sidebar");
   expect(all(app, "text:Koi").length).toBe(1);
   expect(app.layout("id:title-bar >> nth=0")?.x).toBe(0);
-  expect(islands()).toBe(2);
+  expect([islands(), rails()]).toEqual([1, 1]);
   expect(app.shows("text:Terminal")).toBe(true);
 });
 
@@ -324,8 +325,8 @@ for (const density of ["comfortable", "compact"] as const)
           const app = await open(preview, { platform: "linux", width: 1400, height: 800, storage, reducedMotion });
           await app.waitFor("label:Prompt");
           await app.press("label:Show session");
-          await app.press("label:Open right panel");
-          await app.press("label:Open bottom panel");
+          await app.press("label:Open a panel beside");
+          await app.press("label:Split a panel below");
           await app.waitFor("text:Terminal");
           const bar = barOf(app);
           expect(new Set(all(app, "id:title-bar").map((box) => box.height))).toEqual(new Set([bar]));

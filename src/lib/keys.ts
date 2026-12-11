@@ -25,12 +25,11 @@ const defaults = {
   "koi::ToggleSidebar": pick("mod+b", "alt+b"),
   "koi::PreviousSession": pick("mod+shift+[", "alt+shift+["),
   "koi::NextSession": pick("mod+shift+]", "alt+shift+]"),
-  /** VS Code's Toggle Secondary Side Bar. */
-  "koi::ToggleSidePanels": "mod+alt+b",
+  /** A stacked window's page of panels (VS Code's Toggle Secondary Side Bar, whose keys it took over). */
+  "koi::TogglePanels": "mod+alt+b",
   /** VS Code's Split Editor. */
   "koi::SplitRight": pick("mod+\\", "alt+\\"),
-  "koi::ToggleTerminal": "mod+`",
-  "koi::ToggleBottomPanel": pick("mod+j", "alt+j"),
+  "koi::ShowTerminal": "mod+`",
   "koi::ShowChanges": pick("mod+d", "alt+shift+d"),
   "koi::ToggleSteps": pick("mod+alt+e", "alt+shift+e"),
   "koi::Stop": "mod+.",

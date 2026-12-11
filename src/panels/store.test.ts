@@ -1,11 +1,11 @@
 // The panels of every conversation, stored: each its own, kept for the next launch, gone with the session, carried from
-// a draft to the session it became, and never an open dock with nothing in it.
+// a draft to the session it became, each opened beside the conversation in one tree.
 import { Storage } from "nsh";
 import { expect, test } from "nsh/test";
 import { previewHost } from "../preview";
 import { sleep } from "../lib/sleep";
 import { carryDraft, closePanelIn, conversationKey, forgetDraft, forgetSession, keyIn, newPanelId, openBeside, openPanelIn, panelsIn, type Panel } from "./index";
-import { keysOf } from "./layout";
+import { groupsIn, keysOf } from "./layout";
 import { slotSchema } from "./slot";
 
 const host = previewHost({ name: "stored" });
@@ -27,21 +27,21 @@ test("each conversation has its own panels, and the default until something is s
   expect(Object.keys(panelsIn(b).panels)).toEqual([keyIn(b, files)]);
 });
 
-test("a dock is never open with nothing in it: closing its last tab closes it, a new tab is the launcher", () => {
-  const where = { host, workspace: "/work", session: "empties" };
-  const launcher: Panel = { kind: "launcher", id: newPanelId() };
-  openPanelIn(where, launcher, "right");
-  expect(panelsIn(where).layout.right?.open).not.toBe(false);
-  closePanelIn(where, keyIn(where, launcher));
-  expect(panelsIn(where).layout.right?.open).toBe(false);
-  expect(keysOf(panelsIn(where).layout)).toEqual([conversationKey]);
-  // Opening a panel in it again opens it, with the size it had.
-  openPanelIn(where, files, "right");
-  expect(panelsIn(where).layout.right?.open).toBe(true);
-  expect(panelsIn(where).layout.right?.size).toBe(440);
+test("a panel opens beside the conversation, in a group of its own and then as its tabs; closing them all leaves the conversation alone", () => {
+  const where = { host, workspace: "/work", session: "beside" };
+  const terminal: Panel = { kind: "terminal", id: newPanelId() };
+  openPanelIn(where, files);
+  openPanelIn(where, terminal);
+  const groups = () => groupsIn(panelsIn(where).layout.center).map((group) => group.panels);
+  expect(groups()).toEqual([[conversationKey], [keyIn(where, files), keyIn(where, terminal)]]);
+  // No docks: the tree is the whole layout.
+  expect(Object.keys(panelsIn(where).layout)).toEqual(["center"]);
   // Beside another tab, a new tab joins the group.
+  const launcher: Panel = { kind: "launcher", id: newPanelId() };
   openBeside(where, keyIn(where, files), launcher);
-  expect(keysOf(panelsIn(where).layout)).toContain(keyIn(where, launcher));
+  expect(groups()[1]).toContain(keyIn(where, launcher));
+  for (const panel of [files, terminal, launcher]) closePanelIn(where, keyIn(where, panel));
+  expect(keysOf(panelsIn(where).layout)).toEqual([conversationKey]);
 });
 
 test("the conversation never closes", () => {
@@ -54,14 +54,13 @@ test("what is set up is written for the next launch, and reads back as it was", 
   const where = { host, workspace: "/work", session: "kept" };
   const page: Panel = { kind: "browser", url: "localhost:3000", id: "p1" };
   openPanelIn(where, page);
-  openPanelIn(where, { kind: "terminal", id: "t9" }, "bottom");
+  openPanelIn(where, { kind: "terminal", id: "t9" });
   await sleep(700);
   const saved: Record<string, unknown> = JSON.parse((await Storage.getItem("panels")) ?? "{}");
   const entry = saved[`${host.id}\nkept`];
   expect(entry).toBeDefined();
   const read = slotSchema.parse(entry);
   expect(read.panels[keyIn(where, page)]).toEqual(page);
-  expect(read.layout.bottom?.size).toBe(260);
   expect(keysOf(read.layout)).toEqual(keysOf(panelsIn(where).layout));
   // A conversation with nothing set up is not kept.
   expect(saved[`${host.id}\nnever`]).toBe(undefined);
@@ -82,7 +81,7 @@ test("a new session's panels are its draft's until its first prompt makes it; th
   const draft = { host, workspace: "/work", draft: "d1" };
   const made = { host, workspace: "/work", session: "born" };
   openPanelIn(draft, files);
-  openPanelIn(draft, { kind: "terminal", id: "t5" }, "bottom");
+  openPanelIn(draft, { kind: "terminal", id: "t5" });
   // Not kept for another launch: the draft's id is made anew each time.
   await sleep(600);
   expect(Object.keys(JSON.parse((await Storage.getItem("panels")) ?? "{}")).some((name) => name.includes("new\nd1"))).toBe(false);

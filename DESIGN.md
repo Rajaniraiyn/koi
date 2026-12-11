@@ -32,6 +32,30 @@ follows its own width, its completion list pointer × room, its keyboard etiquet
 - **Gestures** follow `direct()` and the layout's direction: the drawer and the panels page swipe for a finger or a pen,
   mirrored in right-to-left languages (`rightToLeft()`).
 
+# Panels
+
+A conversation's panels (a subagent, a file, changes, a page, a terminal) and the conversation itself are tabs of one
+tree of tab groups in splits (`panels/layout.ts`, drawn by `panels/dock.tsx`), kept per conversation (`panels/index.ts`).
+There are no docks on the pane's edges, no secondary sidebar, nothing to show or hide.
+
+- **The conversation is a special tab.** Exactly one, never closed, never out of its window's tree; it drags between
+  groups as any tab does, and alone in its group its header leads the rail.
+- **Opening a panel** (a row, a link, the palette, the launcher's "Open a panel") puts it beside the conversation: a
+  tab of the group across the nearest side-by-side split from the conversation's (the one after it first), else a
+  group of its own to its right, the two sharing the room evenly. A group under the conversation is not beside it. A
+  panel open already is shown where it is. Split right and down, a tab dragged to a group's edge, and New tab on a rail
+  arrange the rest; Maximize zooms a group while there are several.
+- **Room.** The window's width class decides how the tree shows, as it decides the sessions sidebar's docking, never
+  the pane's own width: the sidebar shown, hidden or dragged never rearranges the panels. Expanded and wider, the tree
+  as laid out. Medium (the sidebar docked beside a pane too narrow for two columns), every tab in one group in the
+  tree's order, the conversation's among them, locked against drags; the tree waits as it was and comes back as the
+  window widens, showing the tab chosen meanwhile. Stacked, the panels are a page over the conversation (the phone's
+  panels page), brought up by the header's Panels, Mod+Alt+B or a swipe.
+- **Keys.** Mod+\\ splits the active group with the launcher; Mod+` shows a terminal (the one in front, else a new one
+  beside the conversation), focused; Mod+D shows the changes. None shows or hides a region.
+- **Kept layouts** from before the one tree, with right and bottom docks, open with those docks' panels folded in
+  beside the conversation, the right dock's over the bottom one's (`folded`, read by `slot.ts`).
+
 # Composer tray
 
 The cards over the composer (`composer/tray.tsx`): the shape keys to the room, the opening to the input.
@@ -116,8 +140,7 @@ removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictur
 | Sidebar slides in (its button, Mod+B, the palette, the menu bar) | Glide on `structuralMove`, from the press's frame; its list is laid out in that commit. The bar's Show sidebar / New session leave at the start, under the arriving sidebar, and the title glides to its place with the frames. The conversation's text is set in its new lines from the first frame (nsh #5398) | One layout at the start | At once |
 | Sidebar slides out; its edge snaps shut or open | Glide; its content keeps its width, clipped, until it settles, then leaves layout, focus and the accessibility tree (a hidden subtree still takes Tab on GTK) | As above | At once |
 | Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own. Only the sidebar's frames read the width (shown, docked and every class are compared values), the edge takes no focus, and Storage is written on release. NSH's `ResizablePanelGroup` was measured and costs the core as much per move (`~/Pictures/koi-references/koi/sidebar-resize-2026-12-10/`) | Per move | Same |
-| Dock: Maximize / Restore, closing a group's last tab | Glide | Frames only | At once |
-| Dock's compact drawer and sheet | nsh's own slide | UI thread | nsh's |
+| Panels: a group coming or going (a panel opened beside the conversation, Maximize / Restore, closing a group's last tab) | Glide | Frames only | At once |
 | Sidebar folds, Show more / less, the search field opening | Glide: the lines below spring; folded or added lines go or show at once where they stand | Frames only | At once |
 | Sidebar scroll: a workspace heading sticks, the next pushes it off | Native: the platform pins sticky cells each scroll frame; no snap on any input (`# Sidebar`) | UI thread | Same |
 | Sidebar reveals the opened session's line (Next session, palette) | `scrollToIndex` to the middle; at once from the keyboard | UI thread | At once |

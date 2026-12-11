@@ -10,7 +10,7 @@ import type { ViewRef } from "nsh";
 import { agents, busy, type Host, type SessionInfo } from "../host";
 import { permissionModesIn } from "../harness/access";
 import { hosts, pairing } from "./machines";
-import { activeShares, conversationPlace, dockControls, moveConversation, moveToSplit, newPanelId, openInShown, splitShown, toggleDock, toggleTerminal } from "../panels";
+import { activeShares, dockControls, moveToSplit, newPanelId, openInShown, showTerminal, splitShown, togglePanels } from "../panels";
 import { stacked } from "../ui/space";
 import { addWorkspace, isScratch, newSession, startScratch } from "../sidebar/model";
 import { copyPath, deleteSession, share } from "../sidebar/actions";
@@ -109,21 +109,19 @@ export const registry: Command[] = [
   { id: "sidebar", title: "Toggle sidebar", icon: icon.sidebar, group: "Commands", keywords: ["hide", "show", "view"], action: "koi::ToggleSidebar", menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
   { id: "previous", title: "Previous session", icon: icon.arrowUp, group: "Commands", keywords: ["up", "go"], action: "koi::PreviousSession", menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
   { id: "next", title: "Next session", icon: icon.arrowDown, group: "Commands", keywords: ["down", "go"], action: "koi::NextSession", menu: { in: "View", title: "Next Session" }, run: () => step(1) },
-  // The keyboard's way to the side panels (VS Code's Mod+Alt+B); a pointer's are the rails' New tab, a tab dragged to
-  // an edge and the palette. Empty, they open with the launcher; on a phone they are the panels' page.
-  { id: "panel", title: "Toggle side panels", icon: icon.panelRight, group: "Panels", keywords: ["dock", "right", "secondary", "sidebar", "hide", "show"], action: "koi::ToggleSidePanels", handler: "keymap", menu: { in: "View", title: "Toggle Side Panels", separated: true }, when: docked, run: () => toggleDock("right") },
-  { id: "split-right", title: "Split right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "side", "editor"], action: "koi::SplitRight", handler: "keymap", menu: { in: "View", title: "Split Right" }, when: splits, run: () => splitShown("right") },
+  // Side by side the panels are tabs and splits of one tree with the conversation (a panel opens beside it), so there
+  // is no dock to show or hide. Stacked they are a page over the conversation, which the keyboard brings up and takes
+  // away (empty, with the launcher), as the header's Panels does.
+  { id: "panel", title: "Show or hide panels", icon: icon.panelRight, group: "Panels", keywords: ["page", "hide", "show"], action: "koi::TogglePanels", handler: "keymap", when: () => docked() && stacked(), run: () => togglePanels() },
+  { id: "split-right", title: "Split right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "side", "editor"], action: "koi::SplitRight", handler: "keymap", menu: { in: "View", title: "Split Right", separated: true }, when: splits, run: () => splitShown("right") },
   { id: "split-down", title: "Split down", icon: icon.splitDown, group: "Panels", keywords: ["split", "group", "below", "editor"], menu: { in: "View", title: "Split Down" }, when: splits, run: () => splitShown("down") },
   { id: "move-right", title: "Move tab into a split on the right", icon: icon.splitRight, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("right") },
   { id: "move-down", title: "Move tab into a split below", icon: icon.splitDown, group: "Panels", keywords: ["split", "group", "move", "editor"], when: () => splits() && activeShares(), run: () => moveToSplit("down") },
-  { id: "terminal", title: "Toggle terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console", "bottom", "panel", "dock", "hide", "show"], action: "koi::ToggleTerminal", handler: "keymap", menu: { in: "View", title: "Toggle Terminal" }, when: docked, run: () => toggleTerminal() },
-  { id: "bottom", title: "Toggle bottom panel", icon: icon.panelBottom, group: "Panels", keywords: ["dock", "hide", "show"], action: "koi::ToggleBottomPanel", handler: "keymap", menu: { in: "View", title: "Toggle Bottom Panel" }, when: docked, run: () => toggleDock("bottom") },
+  { id: "terminal", title: "Show terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console", "panel"], action: "koi::ShowTerminal", handler: "keymap", menu: { in: "View", title: "Show Terminal" }, when: docked, run: () => showTerminal() },
   { id: "changes", title: "Show changes", icon: icon.diff, group: "Panels", keywords: ["diff", "git", "review"], action: "koi::ShowChanges", handler: "keymap", menu: { in: "View", title: "Show Changes" }, when: docked, run: () => openInShown({ kind: "changes" }) },
   { id: "files", title: "Show files", icon: icon.fileTree, group: "Panels", keywords: ["tree", "explorer", "browse"], menu: { in: "View", title: "Show Files" }, when: docked, run: () => openInShown({ kind: "files" }) },
   { id: "new-terminal", title: "New terminal", icon: icon.terminal, group: "Panels", keywords: ["shell", "console"], when: docked, run: () => openInShown({ kind: "terminal", id: newPanelId() }) },
   { id: "browser", title: "Open browser", icon: icon.web, group: "Panels", keywords: ["web", "preview", "page", "localhost"], when: docked, run: () => openInShown({ kind: "browser", url: "", id: newPanelId() }) },
-  { id: "move-conversation", title: "Move conversation to the side panel", icon: icon.panelRight, group: "Panels", keywords: ["chat", "dock", "right"], when: () => docked() && conversationPlace() === "center", run: () => moveConversation("right") },
-  { id: "center-conversation", title: "Move conversation to the center", icon: icon.chat, group: "Panels", keywords: ["chat", "dock", "editor"], when: () => docked() && conversationPlace() !== "center", run: () => moveConversation("center") },
   onSession({
     id: "steps",
     title: "Show or hide this turn's steps",

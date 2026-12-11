@@ -3,7 +3,6 @@
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
 import type { Panel } from "./kinds";
-import type { Side } from "./layout";
 import type { z } from "zod";
 import type { Action } from "../lib/keys";
 
@@ -46,15 +45,13 @@ type Suggestions<P> = { title: string; rows: { id: string; icon: string; title: 
 
 export type PanelKind<P extends { kind: string }> = {
   kind: P["kind"];
-  /** What it is called: its launcher tile, the header of a compact bottom sheet of nothing else, its tab when it has no title of its own. */
+  /** What it is called: its launcher tile, its tab when it has no title of its own. */
   name: string;
   icon: string;
   /** What tells two panels of the kind apart (a file's path, a shell's id), in its key; none when a workspace has one (Files). */
   id?: (panel: P) => string | undefined;
   /** Its tab's title from what it shows (a file's name, a page's host); by default its name. */
   title?: (panel: P) => string;
-  /** The dock it opens into when it is not in the layout; by default the right one. */
-  side?: Side;
   /** What of a panel is kept between launches, and what is read back (what lives only while it shows, a turn's messages, is left out). */
   data: z.ZodType<P>;
   /** What it shows. */

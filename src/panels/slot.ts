@@ -7,7 +7,7 @@ import type { DockAreaLayout, DockNode } from "nsh/base";
 import { newDraftKey } from "../composer/drafts";
 import type { Where } from "./kind";
 import { type Panel, keyOf, panelSchema } from "./kinds";
-import { append, keysIn, keysOf, regionIn, without } from "./layout";
+import { append, folded, keysOf, without } from "./layout";
 
 /** The conversation's key in the layout; it is never closed. */
 export const conversationKey = "conversation";
@@ -30,25 +30,18 @@ export const isEmpty = (slot: Slot) => keysOf(slot.layout).every((key) => key ==
 
 /**
  * `slot` as every slot is: what no edit nor anything kept may break.
- * - The conversation is in the layout, and every other key has its panel and every panel its key.
- * - A dock without panels is closed: a dock shown is never empty (its new tab is the launcher, `toggleIn`).
- * - The left dock is the area's own (`dock.tsx` parks pages there), never a slot's.
+ * - The layout is one tree, the center's: a layout kept with right or bottom docks has their panels folded in beside the
+ *   conversation (`folded`), and the area's own left dock (`dock.tsx` parks pages there) is never a slot's.
+ * - The conversation is in the tree, and every other key has its panel and every panel its key.
  */
 export function settled(slot: Slot): Slot {
-  const listed = keysOf(slot.layout);
+  const tree = folded(slot.layout, conversationKey);
+  const listed = keysOf(tree);
   const orphans = listed.filter((key) => key !== conversationKey && !slot.panels[key]);
-  let layout = orphans.length ? without(slot.layout, orphans) : slot.layout;
-  if (!keysOf(layout).includes(conversationKey)) layout = append(layout, conversationKey, "center", () => 0);
-  const closed = (side: "right" | "bottom") => {
-    const dock = layout[side];
-    return dock && dock.open !== false && !keysIn(regionIn(layout, side)).length ? { ...dock, open: false } : dock;
-  };
-  const { left: _, ...rest } = layout;
+  let layout = orphans.length ? without(tree, orphans) : tree;
+  if (!keysOf(layout).includes(conversationKey)) layout = append(layout, conversationKey);
   const kept = new Set(keysOf(layout));
-  return {
-    layout: { ...rest, right: closed("right"), bottom: closed("bottom") },
-    panels: Object.fromEntries(Object.entries(slot.panels).filter(([key]) => kept.has(key))),
-  };
+  return { layout, panels: Object.fromEntries(Object.entries(slot.panels).filter(([key]) => kept.has(key))) };
 }
 
 const withoutIds = (node: DockNode): DockNode => {
@@ -62,12 +55,14 @@ const nodeSchema: z.ZodType<DockNode> = z.lazy(() =>
     z.object({ type: z.literal("split"), id: z.number().optional(), axis: z.enum(["horizontal", "vertical"]), children: z.array(nodeSchema), sizes: z.array(z.number().nullable()).optional() }),
   ]),
 );
+/** A dock Koi kept before the center was the one tree: read so `settled` folds its panels in. */
 const dockSchema = z.object({ layout: nodeSchema, size: z.number().nullish(), open: z.boolean().nullish(), collapsible: z.boolean().nullish() });
 
 /**
  * A slot as kept: the layout (its nodes' ids are the area's, handed out again as it reads it), the panels that are valid
  * kinds with what their kind keeps. What the user cut out of the data it was kept as (an unknown panel) is gone, and the
- * rest is `settled`: a layout that lost a panel is whole again. No older format is read.
+ * rest is `settled`: a layout that lost a panel is whole again, and one kept with right and bottom docks (before the
+ * center was the one tree) has their panels beside the conversation.
  */
 export const slotSchema = z
   .object({

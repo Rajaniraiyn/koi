@@ -279,7 +279,6 @@ export const terminalPanel = definePanel<TerminalData>({
   name: "Terminal",
   icon: icon.terminal,
   id: (panel) => panel.id,
-  side: "bottom",
   data: z.object({ kind: z.literal("terminal"), id: z.string() }),
   Content: TerminalPanel,
   closed: (panel, where) => {
@@ -293,7 +292,7 @@ export const terminalPanel = definePanel<TerminalData>({
   },
   tile: {
     hint: (where) => (where.host.connection ? `A shell on ${where.host.name}` : `A shell in ${nameOf(where.workspace)}`),
-    shortcut: "koi::ToggleTerminal",
+    shortcut: "koi::ShowTerminal",
     panel: () => ({ kind: "terminal", id: newPanelId() }),
   },
 });

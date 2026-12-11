@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { targetTokens } from "../theme/tokens";
 
 // The title row: the sidebar's, the conversation's (its header, Open a panel, the session's actions, Maximize) and the
-// side panel's (its tab, New tab, Maximize). None may cover another or be cut off.
+// group's beside it (its tab, New tab, Maximize). None may cover another or be cut off.
 const title = "Fix the title bar layout on the desktop and the secondary sidebar";
 const items = [
   "text:Koi",
@@ -32,7 +32,7 @@ for (const width of [900, 1400])
     await app.waitFor(`text:${title}`);
     const row = app.layout("role:tablist >> nth=0");
     expect(row).not.toBeNull();
-    // The side panel gives the conversation room before it crowds the bar: it shrinks toward its own least first.
+    // The conversation and the group beside it share the pane evenly: half of it is room enough for the bar.
     expect(row?.width ?? 0).toBeGreaterThanOrEqual(320);
     const bottom = (row?.y ?? 0) + (row?.height ?? 0);
     const boxes: Box[] = [];
@@ -60,17 +60,17 @@ function glyphInset(app: Awaited<ReturnType<typeof open>>, selector: string, gly
   return bar && bar.x + bar.width - (button.x + button.width) + (button.width - glyph) / 2;
 }
 
-/** The title row's last control: the rightmost Maximize (the side panel's rail's). */
+/** The title row's last control: the rightmost Maximize (the rail of the group beside the conversation). */
 function lastOf(app: Awaited<ReturnType<typeof open>>) {
   const xs = Array.from({ length: app.count("label:Maximize") }, (_, index) => app.layout(`label:Maximize >> nth=${index}`)?.x ?? -1);
   return `label:Maximize >> nth=${xs.indexOf(Math.max(...xs))}`;
 }
 
 test("the title row ends as a rail's controls do: no divider, its last control as far in from the rail's end as its first tab is from its start", async () => {
-  // A pointer's dense rail: the last control's frame as far from the rail's end as the dock's tab is from its start.
+  // A pointer's dense rail: the last control's frame as far from the rail's end as the panel's tab is from its start.
   const desk = await open("../app/shell.preview.tsx", { platform: "linux", width: 1400, height: 760 });
   await desk.waitFor("label:Prompt");
-  await desk.press("label:Open right panel");
+  await desk.press("label:Open a panel beside");
   await desk.waitFor("id:tab");
   const toggle = glyphInset(desk, lastOf(desk), desk.layout(lastOf(desk))?.width ?? 0);
   const tab = desk.layout("id:tab");

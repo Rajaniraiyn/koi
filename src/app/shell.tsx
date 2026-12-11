@@ -30,7 +30,7 @@ import { draftTarget, newSession, targetName, targetOf } from "../sidebar/model"
 import { systemMenu } from "../ui/menu";
 import { shareAnchor } from "./share";
 import { Settings, SettingsPage, settingsTitle } from "../settings/settings";
-import { dockControls, toggleDock } from "../panels";
+import { dockControls, togglePanels } from "../panels";
 import { waitingCount } from "./presence";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { SignInSheet } from "./sign-in";
@@ -89,7 +89,7 @@ export function SidebarSide(props: { children: JSX.Element }) {
 }
 
 /** The panels page is up over the conversation (stacked). */
-const panelsUp = () => dockControls()?.shown("right") ?? false;
+const panelsUp = () => dockControls()?.page?.shown() ?? false;
 
 /**
  * Stacked, the sessions, the conversation and its panels lie left to right, and one side shows at a time: the drawer
@@ -98,7 +98,7 @@ const panelsUp = () => dockControls()?.shown("right") ?? false;
  */
 function oneSideAtATime() {
   effect(() => {
-    if (drawerOpen()) untracked(() => dockControls()?.shown("right") && dockControls()?.hide("right"));
+    if (drawerOpen()) untracked(() => panelsUp() && dockControls()?.page?.hide());
   });
   effect(() => {
     if (panelsUp()) untracked(closeDrawer);
@@ -113,10 +113,10 @@ function oneSideAtATime() {
 function Home(props: { swipe: DrawerSwipe }) {
   const title = () => shownSession()?.session.title ?? "New session";
   const sessions = () => <IconButton kind="bar" icon={DrawerMenu} label="Sessions" onPress={openDrawer} />;
-  const showPanels = () => toggleDock("right");
+  const showPanels = () => togglePanels();
   const right = () => (
     <View class="flex-row items-center gap-(--bar-gap)">
-      <If when={dockControls()}>
+      <If when={dockControls()?.page}>
         <IconButton kind="bar" icon={icon.panelRight} label="Panels" onPress={showPanels} />
       </If>
       <IconButton kind="bar" icon={icon.newChat} label="New session" onPress={newPrompt} />
@@ -139,7 +139,7 @@ function Home(props: { swipe: DrawerSwipe }) {
     const here = shownSession();
     return [
       { key: "new", symbol: "square.and.pencil", label: "New session", onPress: newPrompt },
-      ...(dockControls() ? [{ key: "panels", symbol: "sidebar.right", label: "Panels", onPress: showPanels }] : []),
+      ...(dockControls()?.page ? [{ key: "panels", symbol: "sidebar.right", label: "Panels", onPress: showPanels }] : []),
       // The session's actions but New session, which the bar has.
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: systemMenu(sessionActions.filter((action) => action.id !== "new"), (id) => void runSessionAction(here.host, here.session, id)) }] : []),
     ];

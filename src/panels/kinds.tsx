@@ -61,8 +61,6 @@ export function keyOf(panel: Panel): string {
 export const titleOf = (panel: Panel) => kindOf(panel).title?.(panel) ?? kindOf(panel).name;
 export const iconOf = (panel: Panel) => kindOf(panel).icon;
 export const kindNameOf = (panel: Panel) => kindOf(panel).name;
-/** The dock a panel opens into when it is not in the layout: a terminal the bottom one, everything else the right one. */
-export const sideOf = (panel: Panel) => kindOf(panel).side ?? "right";
 /** A panel as it is kept and read back: one of the kinds, with what its kind keeps. */
 export const panelSchema = z.custom<Panel>((value) => Object.values(kinds()).some((each) => each.data.safeParse(value).success)).transform((panel) => kindOf(panel).data.parse(panel));
 /** A panel left its place for good: what it holds outside its view ends. */

@@ -72,7 +72,7 @@ const Shell = () => (
   <View {...inputListeners} class={`flex-1 ${groundClass}`}>
     <Split />
     <View class="absolute bottom-0 left-0 flex-row">
-      <Action label="Open right panel" onPress={() => openInShown({ kind: "changes" }, "right")} />
+      <Action label="Open a panel beside" onPress={() => openInShown({ kind: "changes" })} />
     </View>
   </View>
 );

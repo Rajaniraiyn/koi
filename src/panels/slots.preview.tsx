@@ -1,5 +1,5 @@
 // Test-only app: the dock over two sessions of one workspace. The first has Files and a plan set up; the second is shown
-// with nothing set up and its side panel opened, which is the launcher. Buttons switch between them, as the sidebar does.
+// with nothing set up but a new tab beside its conversation, which is the launcher. Buttons switch between them, as the sidebar does.
 import { previewHost } from "../preview";
 import { mount, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -16,9 +16,9 @@ async function make(name: string, panels: () => void) {
 const where = (name: string) => ({ host, workspace: "/work", session: ids[name] });
 make("first", () => {
   openPanelIn(where("first"), { kind: "files" });
-  openPanelIn(where("first"), { kind: "terminal", id: newPanelId() }, "bottom");
+  openPanelIn(where("first"), { kind: "terminal", id: newPanelId() });
 }).then(() =>
-  make("second", () => openPanelIn(where("second"), { kind: "launcher", id: newPanelId() }, "right")).then(() => openSession(host, ids.second)),
+  make("second", () => openPanelIn(where("second"), { kind: "launcher", id: newPanelId() })).then(() => openSession(host, ids.second)),
 );
 
 const Switch = (props: { name: string }) => (
