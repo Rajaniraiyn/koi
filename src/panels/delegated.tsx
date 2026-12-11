@@ -1,7 +1,7 @@
 // A delegated task's session, on the machine that runs it, read-only beside the conversation that delegated it (a page
 // of its own on a phone, as every panel is there). Its transcript lives only on that machine: this reads it live through
 // the machine's host, never copies it. No composer: the user follows it, answers what it asks (its question or approval
-// is answered on its machine, as in its own conversation) and goes back to the reply that started it ("Open parent").
+// is answered on its machine, as in its own conversation); a nested agent's task goes back to that agent ("Open parent").
 // Until the machine takes the task it says so; when the machine is gone or given up on, it shows what the run's record
 // last said instead of waiting forever.
 import { computed, List, Text, View } from "nsh";
@@ -130,7 +130,10 @@ export function DelegatedPanel(props: Where & { panel: DelegatedData }) {
           <AgentAvatar harness={node()?.harness} status={status()} />
           <Text role="header" class={`line-clamp-2 min-w-0 flex-1 ${type.body} font-medium text-foreground`}>{title()}</Text>
           <If when={status()}>{(now) => <Text class={`shrink-0 ${type.meta} text-muted-foreground`}>{statusTable[now()].label}</Text>}</If>
-          <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(props, { id: props.panel.toolCallId }, parent(), messages())} />
+          {/* Only for a task a nested agent delegated: a top-level one's parent is the conversation beside it. */}
+          <If when={parent()}>
+            {(found) => <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(props, found())} />}
+          </If>
         </View>
         {/* Under the title: past the circle and the line's gap (`gap-2`). */}
         <View style={{ paddingStart: avatarSize() + 8 }} class="flex-row items-center gap-2">

@@ -131,7 +131,10 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
                 <View class="flex-row items-center gap-2">
                   <AgentAvatar harness={agent().harness} status={agent().status} />
                   <Text role="header" class={`line-clamp-2 min-w-0 flex-1 ${type.body} font-medium text-foreground`}>{agent().title}</Text>
-                  <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(where, agent(), ancestors(forest(), agent())[0], chat().messages)} />
+                  {/* Only for a nested agent: a top-level one's parent is the conversation beside it (or under it, Back away). */}
+                  <If when={ancestors(forest(), agent())[0]}>
+                    {(parent) => <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(where, parent())} />}
+                  </If>
                 </View>
                 {/* Under the title: past the circle and the line's gap (`gap-2`). */}
                 <Text style={{ paddingStart: avatarSize() + 8 }} class={`line-clamp-1 ${type.meta} tabular-nums text-muted-foreground`}>{meta().join(" · ")}</Text>

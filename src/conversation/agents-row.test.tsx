@@ -63,7 +63,7 @@ test("what a delegated agent asks shows under the row closed, and is answered on
   await app.waitFor("label:Calls >> text:approved s-approve ask-clean allow");
 });
 
-test("a delegated card opens its session read-only, and Open parent goes back to the reply", async () => {
+test("a delegated card opens its session read-only, beside the conversation that is its parent", async () => {
   const app = await open("./agents.preview.tsx", { platform: "macos", width: 1400, height: 1200 });
   await app.waitFor("text:Seven tasks are out; two need you.");
   await app.press(release);
@@ -75,13 +75,8 @@ test("a delegated card opens its session read-only, and Open parent goes back to
   // Read-only: no composer of its own.
   expect(app.count("label:Prompt")).toBe(1);
   expect(app.shows(`${panel} >> label:Prompt`)).toBe(false);
-  expect(app.shows("text:Shown: parent")).toBe(false);
-  await app.press(release);
-  await app.waitFor(row("Run the integration suite"), { state: "gone" });
-  await app.press(`${panel} >> role:button[Open parent]`);
-  await app.waitFor("text:Shown: parent");
-  // The reply's agents open again where they were.
-  await app.waitFor(row("Run the integration suite"));
+  // Its parent is the conversation beside it: no way back to offer.
+  expect(app.shows(`${panel} >> role:button[Open parent]`)).toBe(false);
 });
 
 test("a machine out of reach shows what the run last reported, never a wait", async () => {
