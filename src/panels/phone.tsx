@@ -6,8 +6,9 @@
 // (mirrored from right to left, `rightToLeft()`). The swipes are a hand's on the glass, a finger's or a pen's (the input
 // in use, never the room): in a narrow desktop window a mouse's drag selects and scrolls, and the header's buttons and
 // the Panels toggle are its way.
-// Its header names the panel shown, whose title is the menu of the open panels; every panel stays mounted, so a
-// terminal, a page or a scroll position is as it was left.
+// Its header names the panel shown, whose title is the menu of the open panels; only that panel is mounted, and only
+// while the page is out, the rest being data (`view.ts` keeps a scroll position, the host a terminal's output, `pages.ts`
+// the pages that stay).
 import { computed, effect, keyboardFrame, Overlay, safeArea, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { atHome } from "../app/nav";
@@ -53,6 +54,8 @@ export function PhonePanels(props: {
   content: (key: string) => JSX.Element;
   /** Panels of other conversations kept mounted, out of sight, for their conversations to come back to (a page's view). */
   parked: () => string[];
+  /** A browser page of the shown conversation's that stays mounted while it is not the one shown (`pages.ts`). */
+  kept: (key: string) => boolean;
   /** The panel at `key` is a new tab's page (the launcher): it offers every kind itself. */
   fresh: (key: string) => boolean;
   onNew: () => void;
@@ -64,6 +67,8 @@ export function PhonePanels(props: {
 }) {
   const page = props.page;
   const visible = () => atHome() && page.open();
+  // Dismissed, the page still slides away over the conversation, whose presses it must not take meanwhile (as the
+  // sessions drawer's, `pointerEvents` while shut).
 
   const width = () => windowSize().width;
   const back = () => page.setOpen(false);
@@ -131,7 +136,7 @@ export function PhonePanels(props: {
       <View {...opening} class="flex-1">
         {props.children}
       </View>
-      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: edge.out() && atHome() ? "flex" : "none" }}>
+      <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: edge.out() && atHome() ? "flex" : "none", pointerEvents: visible() ? "auto" : "none" }}>
         {/* Resting up, the opaque page hides the conversation: nothing blurs behind it. Hidden, not unmounted, so a page
             going away does not build the blur's layers on its first frame. */}
         <ProgressiveBlur edge="trailing" progress={sweep()} tint={false} overlay class="absolute inset-0" style={{ visibility: edge.restsOpen() ? "hidden" : "visible" }} />
@@ -151,7 +156,9 @@ export function PhonePanels(props: {
             <Each of={page.panels()}>
               {(key) => (
                 <View class="absolute inset-0" style={{ display: key() === page.shown() ? "flex" : "none" }}>
-                  {props.content(key())}
+                  {/* Only the panel shown is a view, and only while the page is out (a panel not shown is data); a kept page
+                      stays. */}
+                  <If when={(key() === page.shown() && edge.out()) || props.kept(key())}>{props.content(key())}</If>
                 </View>
               )}
             </Each>

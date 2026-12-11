@@ -2,7 +2,7 @@
 // where known, otherwise `localhost` is this device, which the bar says.
 import { Empty } from "../ui/empty";
 import { Input } from "nsh/base";
-import { batch, effect, type InputRef, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
+import { batch, cleanup, effect, type InputRef, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Icon } from "../ui/glyph";
 import { isLocalPage, pageUrl, unreachable } from "../app/links";
 import { Button, IconButton } from "../ui/button";
@@ -13,6 +13,7 @@ import { iconSize } from "../ui/scale";
 import { z } from "zod";
 import { persistedRecord } from "../lib/persisted";
 import { definePanel, newPanelId, type PanelProps } from "./kind";
+import { panelView } from "./view";
 import { BarField, barInput } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { paced } from "../ui/motion";
@@ -65,6 +66,11 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
   const id = props.panel.id;
   let view: WebViewRef | undefined;
   let input: InputRef | undefined;
+  // Where the page was scrolled when this panel's view last went (its address is `pages`'): put back once it loads. A page
+  // let go while hidden is built again at its address, scrolled here; one kept (`pages.ts`) never went.
+  const memory = panelView.of("browser", props.viewKey);
+  let scrolled = memory.get().scroll;
+  cleanup(() => void view?.evaluate("scrollY").then(({ value }) => typeof value === "number" && memory.set({ scroll: value }), () => {}));
   // The last address asked for: navigating within the page does not change it.
   const src = signal(pages.get(id) ?? pageUrl(props.host, addressOf(props.panel.url)));
   const nav = signal<WebViewNavigation>();
@@ -101,6 +107,7 @@ export function BrowserPanel(props: PanelProps<BrowserData>) {
 
   const navigated = (event: WebViewNavigation) =>
     batch(() => {
+      if (scrolled && !event.loading) (view?.injectJavaScript(`scrollTo(0, ${scrolled})`), (scrolled = undefined));
       nav.set(event);
       if (event.url) pages.set(id, event.url);
       if (!typing()) address.set(shownAddress(event.url || src()));

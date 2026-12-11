@@ -63,15 +63,15 @@ function Report(props: { result?: string; error?: string; onLink: OnLink }) {
   );
 }
 
-export function SubagentPanel(props: Where & { panel: SubagentData }) {
+export function SubagentPanel(props: Where & { panel: SubagentData; shown?: () => boolean }) {
   return (
     <If when={props.session} else={<Empty icon={icon.agent} title="No session" detail="A subagent's work is in its session's conversation." />}>
-      {(session) => <Run host={props.host} workspace={props.workspace} session={session()} panel={props.panel} />}
+      {(session) => <Run host={props.host} workspace={props.workspace} session={session()} panel={props.panel} shown={props.shown} />}
     </If>
   );
 }
 
-function Run(props: { host: Host; workspace: string; session: string; panel: SubagentData }) {
+function Run(props: { host: Host; workspace: string; session: string; panel: SubagentData; shown?: () => boolean }) {
   useChatLease(() => props.host, () => props.session);
   const chat = () => props.host.chat(props.session);
   // A panel opened with no turn (kept links, a relaunch) whose reply the conversation does not hold is read from the store.
@@ -82,7 +82,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
     return { host: props.host, session: props.session, rowMessages: turn && (() => turn) };
   });
   // The agent as every surface reads it: from the session's runs by id (its tree, so that it knows its place), not from the reply a view happens to hold.
-  const { forest, node } = agentOf(scope, () => props.panel.toolCallId, () => props.workspace);
+  const { forest, node } = agentOf(scope, () => props.panel.toolCallId, () => props.workspace, () => props.shown?.() ?? true);
   let gone = false;
   cleanup(() => { gone = true; });
   effect(() => {
@@ -181,6 +181,7 @@ export const subagentPanel = definePanel<SubagentData>({
   id: (panel) => panel.toolCallId,
   // The turn is what the conversation shows; a subagent panel read back finds its run in the session itself.
   data: z.object({ kind: z.literal("subagent"), toolCallId: z.string() }),
+  follows: () => true,
   Content: SubagentPanel,
   // Latest first, an agent beside the one that started it.
   suggest: (where) => {

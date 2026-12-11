@@ -49,6 +49,13 @@ const keys = [
 /** A key bar key's least width: a control's, so a finger's target and a pointer's dense one. */
 const keyWidth = "min-w-(--control)";
 
+/** Lines kept above the screen. Set, not left to the view's default: what a view shows again is the host's tail replayed
+ * (`host/terminals.ts`), so more than the tail holds only costs memory. */
+const scrollback = 2000;
+
+/** What the host keeps of a shell's output (`host/terminals.ts`): a view that missed more than this draws it again. */
+const tailLength = 64 * 1024;
+
 /** The least size worth telling a shell; a view measuring less is hidden, not small. */
 const minimum = { cols: 2, rows: 2 };
 
@@ -89,10 +96,36 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
   let live = true;
   let unsubscribe = () => {};
 
+  // Shown, the shell's output goes to the view as it comes. Behind another tab (kept, or prewarmed) it is held, up to the
+  // host's tail, and written as one chunk when the tab shows; a view squashed while hidden (`collapsed`) is drawn again
+  // from the host's tail instead, and past the tail's length so is one that missed more than it holds.
+  const shown = () => props.shown?.() ?? true;
+  let pending = "";
+  let missed = false;
+  function output(data: string) {
+    if (untracked(shown)) return view?.write(data);
+    if (collapsed || missed) return;
+    pending += data;
+    if (pending.length > tailLength) [pending, missed] = ["", true];
+  }
+  effect(() => {
+    if (!shown()) return;
+    untracked(() => {
+      const terminal = id();
+      if (missed && terminal) {
+        [pending, missed] = ["", false];
+        view?.reset();
+        return attach(terminal);
+      }
+      if (pending) view?.write(pending);
+      pending = "";
+    });
+  });
+
   function attach(terminal: string) {
     unsubscribe();
     unsubscribe = props.host.terminalOutput(terminal, (event) => {
-      if ("data" in event) view?.write(event.data);
+      if ("data" in event) output(event.data);
       else if ("folder" in event) folder.set(event.folder);
       // A shell that ended cleanly (`exit`, Ctrl+D) is done with: its panel closes. Otherwise the panel says how it ended.
       else if (event.exit === 0) props.close();
@@ -210,6 +243,7 @@ export function TerminalPanel(props: PanelProps<TerminalData>) {
           unfocusable = props.focusable(() => ref.focus());
         }}
         testID="terminal"
+        scrollback={scrollback}
         accessibilityLabel="Terminal"
         sendComposing={!hardwareKeyboard()}
         cursorClass={exit() ? "bg-transparent" : "bg-foreground/60"}

@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, token, View } from "nsh";
+import { computed, effect, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Empty } from "../ui/empty";
 import { ownWidths } from "../ui/space";
 import { Button as Pressable, DiffView, type DiffFile, type DiffLineRange, type DiffStats, type DiffViewRef, ResizablePanel, ResizablePanelGroup } from "nsh/base";
@@ -16,7 +16,9 @@ import { iconSize, small, tiny } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { messageOf } from "../lib/errors";
 import { z } from "zod";
+import { freezeWhileHidden } from "../lib/freeze";
 import { definePanel, type PanelProps } from "./kind";
+import { type Memory, panelView } from "./view";
 import { gripClass, PanelBar, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { Segmented } from "../ui/segmented";
@@ -115,6 +117,9 @@ export function turnPatch(parts: AgentPart[], workspace: string) {
 
 export function ChangesPanel(props: PanelProps<ChangesData>) {
   useChatLease(() => props.host, () => props.panel.turn ? props.session : undefined);
+  // How it was looked at when last shown (`Review` keeps the diff's scroll, selection and collapsed files).
+  const memory = panelView.of("changes", props.viewKey);
+  const left = memory.get();
   const info = () => props.host.sessions().find((session) => session.id === props.session);
   // Own values: the session list changes far more often than these.
   const workspace = computed(() => props.workspace);
@@ -142,7 +147,8 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
     const patch = turnPatchText();
     return patch === undefined ? undefined : { repo: true, patch, files: patchFiles(patch) };
   });
-  const shown = () => turnChanges() ?? changes();
+  // Behind another tab it holds what it showed and wakes for nothing: the latest comes as it shows.
+  const shown = freezeWhileHidden(() => turnChanges() ?? changes(), () => props.shown?.() ?? true);
   const repo = () => {
     const now = shown();
     return now?.repo ? now : undefined;
@@ -150,14 +156,15 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
   // The diff's own counts: it diffs each hunk's lines (an agent's edit replaces a block, its lines mostly the same),
   // and leaves whitespace out while it is ignored.
   const stats = signal<DiffStats>();
-  const ignoreWhitespace = signal(false);
+  const ignoreWhitespace = signal(left.ignoreWhitespace ?? false);
   // Quoted lines go to the composer shown with the panel.
   const target = (): QuoteTarget | undefined =>
     props.session === undefined && props.draft === undefined ? undefined : { host: props.host, workspace: workspace(), session: props.session, draft: props.draft };
 
   const width = signal(0);
   const wide = () => width() >= ownWidths.changesSplit;
-  const chosenLayout = signal<"unified" | "split">(display().diffLayout);
+  const chosenLayout = signal<"unified" | "split">(left.layout ?? display().diffLayout);
+  effect(() => memory.set({ ignoreWhitespace: ignoreWhitespace(), layout: chosenLayout() }));
   const layout = () => (wide() ? chosenLayout() : "unified");
   const failure = () => {
     const error = changes.error();
@@ -222,6 +229,7 @@ export function ChangesPanel(props: PanelProps<ChangesData>) {
                 layout={layout()}
                 wide={wide()}
                 ignoreWhitespace={ignoreWhitespace()}
+                memory={memory}
                 path={props.panel.path}
                 open={props.open}
                 onStats={stats.set}
@@ -246,6 +254,8 @@ function Review(props: {
   layout: "unified" | "split";
   wide: boolean;
   ignoreWhitespace: boolean;
+  /** The panel's memory: what is put back as the diff is made again, and kept as it changes. */
+  memory: Memory<"changes">;
   path?: string;
   open: PanelProps<ChangesData>["open"];
   onStats: (stats: DiffStats) => void;
@@ -253,11 +263,16 @@ function Review(props: {
   quote?: (range: DiffLineRange) => JSX.Element;
 }) {
   const diff = signal<DiffViewRef>();
-  const selected = signal<string>();
+  // Read as the diff is made: what it reports while it settles must not replace it before it is put back.
+  const left = props.memory.get();
+  const selected = signal<string | undefined>(left.selected);
   const show = (path: string) => {
     selected.set(path);
+    props.memory.set({ selected: path });
     diff()?.scrollToFile(path);
   };
+  // The files collapsed, kept as headers are pressed.
+  const collapsed = new Set(left.collapsed);
   // Scrolls to the panel's file once the diff has it, and again for another; not again when other files change.
   const revealed = computed(() => {
     const path = props.path && shortPath(normalize(props.path), props.workspace);
@@ -268,6 +283,20 @@ function Review(props: {
     const path = revealed();
     if (!ref || !path) return;
     const timer = setTimeout(() => show(path), 0);
+    return () => clearTimeout(timer);
+  });
+  // Put back once, as the diff first has its rows (unless the panel asks for a file): the files collapsed and the lines
+  // selected first, then the scroll, which the collapsing would have moved.
+  let restored = false;
+  effect(() => {
+    const ref = diff();
+    if (!ref || restored || untracked(revealed)) return;
+    restored = true;
+    const timer = setTimeout(() => {
+      for (const path of left.collapsed ?? []) ref.collapseFile(path);
+      if (left.lines) ref.setSelectedLines(left.lines);
+      setTimeout(() => left.scroll && ref.setScrollOffset({ x: 0, y: left.scroll }), 0);
+    }, 0);
     return () => clearTimeout(timer);
   });
   const open = (path: string) => props.open({ kind: "file", path: `${props.workspace}/${path}` });
@@ -287,7 +316,7 @@ function Review(props: {
   // The narrow list is as tall as its rows, up to `listRows`.
   const row = () => token("control-sm");
   // The list's size as the user dragged it, per axis.
-  const sizes = signal<{ wide?: number; narrow?: number }>({});
+  const sizes = signal<{ wide?: number; narrow?: number }>(left.sizes ?? {});
   const listSize = () => (props.wide ? (sizes().wide ?? listWidth.size) : (sizes().narrow ?? Math.min(props.changes.files.length, listRows) * row()));
   return (
     <ResizablePanelGroup axis={props.wide ? "horizontal" : "vertical"} handleClass="bg-border" handleThumbClass={gripClass} handleAccessibilityLabel="Resize the file list" class="flex-1">
@@ -295,7 +324,10 @@ function Review(props: {
         size={listSize()}
         minSize={props.wide ? listWidth.least : row()}
         maxSize={props.wide ? undefined : props.changes.files.length * row()}
-        onResize={({ size }) => sizes.update((was) => ({ ...was, [props.wide ? "wide" : "narrow"]: size }))}
+        onResize={({ size }) => {
+          sizes.update((was) => ({ ...was, [props.wide ? "wide" : "narrow"]: size }));
+          props.memory.set({ sizes: untracked(sizes) });
+        }}
       >
         <Scroll accessibilityLabel="Changed files" class="flex-1">
           <Each of={props.changes.files} key={(file) => file.path}>
@@ -329,6 +361,13 @@ function Review(props: {
           renderFileHeader={header}
           renderAddAnnotation={props.quote}
           onStatsChange={({ stats }) => props.onStats(stats)}
+          onScroll={({ offset }) => props.memory.set({ scroll: offset.y })}
+          onLineSelectionChange={({ range }) => props.memory.set({ lines: range })}
+          onFileToggle={({ file }) => {
+            if (file.collapsed) collapsed.add(file.path);
+            else collapsed.delete(file.path);
+            props.memory.set({ collapsed: [...collapsed] });
+          }}
           class="flex-1"
         />
       </ResizablePanel>
@@ -343,6 +382,7 @@ export const changesPanel = definePanel<ChangesData>({
   id: (panel) => panel.turn,
   title: (panel) => (panel.turn ? "Turn changes" : "Changes"),
   data: z.object({ kind: z.literal("changes"), path: z.string().optional(), turn: z.string().optional() }),
+  follows: (panel) => panel.turn !== undefined,
   Content: ChangesPanel,
   tile: { hint: () => "What git sees uncommitted, as a diff", shortcut: "koi::ShowChanges", panel: () => ({ kind: "changes" }) },
 });

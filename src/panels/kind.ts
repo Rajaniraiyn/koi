@@ -24,6 +24,13 @@ export type PanelProps<P> = Where & {
   close: () => void;
   /** Says how it takes the keyboard focus (a shell's input) when asked to (Mod+`), while it shows; returns the undoing. */
   focusable: (focus: () => void) => () => void;
+  /** The panel's key in its conversation's layout, which names what it remembers of how it was looked at while it is not
+   * mounted (`views`); none where it shows alone (a preview), which then remembers nothing. */
+  viewKey?: string;
+  /** Whether the panel is in front. A view kept mounted behind another (or prewarmed) is frozen while this is false: it
+   * reads what it shows through `freezeWhileHidden` and holds a terminal's output, so it costs nothing hidden and one
+   * update shown. Without it the panel is always shown (a preview). */
+  shown?: () => boolean;
 };
 
 /** A tile of the launcher: a kind it offers to open. */
@@ -54,6 +61,9 @@ export type PanelKind<P extends { kind: string }> = {
   title?: (panel: P) => string;
   /** What of a panel is kept between launches, and what is read back (what lives only while it shows, a turn's messages, is left out). */
   data: z.ZodType<P>;
+  /** Whether its view holds the session's chat live (`useChatLease`) while mounted: such a tab is never kept mounted behind
+   * another, since a stream is work whether it shows or not. */
+  follows?: (panel: P) => boolean;
   /** What it shows. */
   Content: (props: PanelProps<P>) => JSX.Element;
   /** It left its place for good (closed, replaced, its session's gone): what it holds outside its view (a shell) ends. */

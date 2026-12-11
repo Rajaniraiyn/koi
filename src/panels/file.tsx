@@ -12,7 +12,9 @@ import { notify } from "../ui/toast";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
 import { z } from "zod";
+import { freezeWhileHidden } from "../lib/freeze";
 import { definePanel, messagesIn, type Where } from "./kind";
+import { type Memory, panelView } from "./view";
 import { PanelBar, prose, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { Segmented } from "../ui/segmented";
@@ -45,16 +47,21 @@ function crumbsOf(path: string, workspace: string, home: string) {
   return root ? [label, ...rest] : rest;
 }
 
-function FilePanel(props: Where & { panel: FileData }) {
+function FilePanel(props: Where & { panel: FileData; viewKey?: string; shown?: () => boolean }) {
+  // How it was looked at when last shown: scroll and selection (`Code`), Source or Preview here.
+  const memory = panelView.of("file", props.viewKey);
   // Its own value so opening at another line does not read the file again.
   const path = computed(() => normalize(props.panel.path));
-  const file = queries.file(() => [props.host, path()]);
+  const read = queries.file(() => [props.host, path()]);
+  // Behind another tab it holds what it showed and wakes for nothing: the latest comes as it shows.
+  const file = Object.assign(freezeWhileHidden(read, () => props.shown?.() ?? true), { error: read.error, refetch: read.refetch });
   const isMarkdown = () => markdown.test(path());
   // Markdown shows rendered unless source is on; a link naming a line turns it on.
-  const source = signal(false);
+  const source = signal(memory.get().source ?? false);
   effect(() => {
     if (props.panel.line) source.set(true);
   });
+  effect(() => memory.set({ source: source() }));
 
   const crumbs = () => crumbsOf(path(), props.workspace, props.host.home);
   const copyPath = async () => {
@@ -103,13 +110,13 @@ function FilePanel(props: Where & { panel: FileData }) {
           </If>
         }
       >
-        {(content) => <Content content={content()} host={props.host} workspace={props.workspace} path={path()} source={source()} line={props.panel.line} />}
+        {(content) => <Content content={content()} host={props.host} workspace={props.workspace} path={path()} source={source()} line={props.panel.line} memory={memory} />}
       </If>
     </View>
   );
 }
 
-function Content(props: { content: FileContent; host: Host; workspace: string; path: string; source: boolean; line?: number }) {
+function Content(props: { content: FileContent; host: Host; workspace: string; path: string; source: boolean; line?: number; memory: Memory<"file"> }) {
   const text = () => (props.content.kind === "text" ? props.content : undefined);
   const image = () => (props.content.kind === "image" ? props.content : undefined);
   const binary = () => (props.content.kind === "binary" ? props.content : undefined);
@@ -118,7 +125,7 @@ function Content(props: { content: FileContent; host: Host; workspace: string; p
     <>
       <If when={text()}>
         {(text) => (
-          <If when={!props.source && markdown.test(props.path)} else={<Code text={text().text} path={props.path} line={props.line} />}>
+          <If when={!props.source && markdown.test(props.path)} else={<Code text={text().text} path={props.path} line={props.line} memory={props.memory} />}>
             <Scroll class="flex-1" contentClass="px-5 py-4">
               <TextView selectable markdown={text().text} classes={prose()} onLinkPress={({ url, modifiers }) => void followLink(props.host, props.workspace, url, { folder: folderOf(props.path), modifiers })} />
             </Scroll>
@@ -156,14 +163,22 @@ const OpenOutside = (props: { host: Host; path: string }) => (
   </If>
 );
 
-/** Read-only code, with `line` (from 1) scrolled to and marked. */
-function Code(props: { text: string; path: string; line?: number }) {
+/** Read-only code, with `line` (from 1) scrolled to and marked; without one, scrolled and selected as it was last shown. */
+function Code(props: { text: string; path: string; line?: number; memory: Memory<"file"> }) {
   const editor = signal<EditorRef>();
+  // Read as it mounts: what the editor reports while it settles must not replace it before it is put back.
+  const left = props.memory.get();
   // Once laid out, and again for another line.
   effect(() => {
     const ref = editor();
     const line = props.line;
-    if (ref && line) setTimeout(() => ref.revealPosition({ line: line - 1, column: 0 }, true), 0);
+    if (!ref) return;
+    if (line) return void setTimeout(() => ref.revealPosition({ line: line - 1, column: 0 }, true), 0);
+    // The selections first: they scroll to the primary one, which the scroll then replaces.
+    setTimeout(() => {
+      if (left.selections?.length) ref.setSelections(left.selections);
+      if (left.scroll) ref.setScrollOffset(left.scroll);
+    }, 0);
   });
   const marked = () => (props.line ? [{ range: { start: { line: props.line - 1, column: 0 }, end: { line: props.line - 1, column: 0 } }, lineClass: "bg-selected" }] : []);
   return (
@@ -175,6 +190,8 @@ function Code(props: { text: string; path: string; line?: number }) {
       activeLine={false}
       scrollBeyondLastLine={false}
       decorations={marked()}
+      onScroll={({ offset }) => props.memory.set({ scroll: offset })}
+      onSelectionChange={({ selections }) => props.memory.set({ selections })}
       softWrap={display().wrapLines}
       fontSize={token("text-code")}
       accessibilityLabel={nameOf(props.path)}

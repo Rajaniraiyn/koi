@@ -1,7 +1,8 @@
 // The workspace's main pane as nsh's `DockArea`: one tree of tab groups in splits, the conversation's tab among them,
 // tabs draggable between groups. A panel opens beside the conversation (`layout.ts`, `place`); the area's edges hold no
-// docks. The area owns resizing, zoom and keeping content alive; this file is its look and knows no kind of panel
-// (`kinds.tsx`). Each group's tab rail lies on the window's ground and its panels on an island under it
+// docks. The area owns resizing and zoom; it makes a slot for every panel and hides the tabs not shown, so what a panel
+// holds is mounted here only while its tab is in front (a tab behind is data, `view.ts`) or, for a browser page, kept
+// (`pages.ts`). This file is its look and knows no kind of panel (`kinds.tsx`). Each group's tab rail lies on the window's ground and its panels on an island under it
 // (`ui/title-bar.tsx`), or flush as Appearance says; the rails along the window's top are the window's band.
 // How the tree shows follows the window's width class, as the sessions sidebar does, never the pane's own width, so the
 // sidebar shown, hidden or dragged never rearranges the panels:
@@ -14,6 +15,7 @@ import { cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { DockArea, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
+import { budgetsFor } from "../lib/budgets";
 import { stacked, structure } from "../ui/space";
 import { bar } from "../ui/scale";
 import { Tab, tabGap } from "../ui/tab";
@@ -40,19 +42,25 @@ import {
   slotId,
   type Where,
 } from "./index";
-import { iconOf, PanelContent, titleOf } from "./kinds";
-import { groupOf, groupsIn, keysOf, reveal, topGroupsIn } from "./layout";
+import { followsOf, iconOf, PanelContent, titleOf } from "./kinds";
+import { frontIn, groupOf, groupsIn, keysOf, reveal, topGroupsIn } from "./layout";
+import * as pages from "./pages";
 import { DragPreview } from "./dock-parts";
 import { gripClass } from "./parts";
 import { createPhonePage, PhonePanels } from "./phone";
 import { sameEntries, sameItems } from "../lib/same";
 import { adoptIds } from "../upstream/dock-ids";
 import { IconButton } from "../ui/button";
+import { intentDelay } from "../ui/row";
+
+/** How long a switch rests before the tabs beside the front one are prewarmed. */
+const settleDelay = 150;
 import * as icon from "../ui/icon";
 
 /** The tree shows as one group of tabs: a medium window, side by side but with no room for two columns beside the
  * sessions sidebar. */
 const tabbed = computed(() => !stacked() && structure() === "medium");
+
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
 const tabMargin = tabGap / 2;
@@ -61,7 +69,7 @@ const tabMargin = tabGap / 2;
  * The main pane of the conversation shown: `conversation` in its tree, its panels beside it. Another
  * conversation (`host`, `workspace`, `session`; none: a new session's) has panels of its own, which come back as they were
  * left. While mounted it is the dock on screen (`dockControls`). It stays mounted as the conversation changes, so a page
- * of another conversation keeps showing, parked out of sight, rather than being rebuilt on return.
+ * of another conversation kept (`pages.ts`) keeps showing, parked out of sight, rather than being rebuilt on return.
  *
  * `title` names the conversation's tab; alone in its group, `header` leads its group's bar. `actions` go in its
  * group's bar; `leading` is the window's controls at the title bar's start.
@@ -85,16 +93,19 @@ export function PanelDock(props: {
   const layout = () => state().layout;
   const setLayout = (next: DockAreaLayout) => setPanelsIn(untracked(where), { ...untracked(state), layout: next });
 
-  // The conversations shown since the app opened. A page of one of them that is not the one shown is parked.
-  const visited = signal<Record<string, Where>>({});
-  effect(() => {
-    const at = where();
-    untracked(() => visited.update((all) => (here() in all ? all : { ...all, [here()]: at })));
-  });
+  // What is mounted is what shows, plus the browser pages kept: a panel that is not in front is data (its place in the
+  // layout, and what it remembers of how it was looked at, `view.ts`), made again as its tab is shown. A page is the one
+  // thing too dear to rebuild at every switch (a native web view with its history), so the last `parkedPages` pages shown
+  // anywhere, in this conversation or another, stay mounted hidden (`pages.ts`); the rest are built again at their address.
+  const keep = () => budgetsFor(props.host).parkedPages;
+  const keptPages = computed(() => pages.kept(keep()));
+  /** The kept pages of other conversations, as panels: out of the shown conversation's layout, so they wait in the area's
+   * closed left dock, where the area keeps their content as it keeps any panel's. */
   const parked = computed(() =>
-    Object.entries(visited()).flatMap(([id, at]) =>
-      id === here() ? [] : Object.entries(panelsIn(at).panels).flatMap(([key, panel]) => (panel.kind === "browser" ? [{ key, panel, at }] : [])),
-    ),
+    keptPages().flatMap(({ key, at }) => {
+      const panel = slotId(at) === here() ? undefined : panelsIn(at).panels[key];
+      return panel?.kind === "browser" ? [{ key, panel, at }] : [];
+    }),
   );
   /** The place of a panel: its conversation's, which is not the one shown when the panel is parked. */
   const placeOf = (key: string) => parked().find((each) => each.key === key)?.at ?? where();
@@ -196,6 +207,69 @@ export function PanelDock(props: {
   // panel, so the tabs' titles and icons do not read again.
   const panels = computed(() => state().panels, { equals: sameEntries });
   const panelOf = (key: string): Panel | undefined => panels()[key] ?? parked().find((each) => each.key === key)?.panel;
+
+  // Mounted: each group's tab in front (stacked, the page's, while it is up), and the kept pages. A page shown is the most
+  // recent of those kept; one pushed out while hidden is unmounted, and built again when shown.
+  const inFront = computed(() => (stacked() ? (page.open() && page.shown() ? [page.shown() ?? ""] : []) : frontIn(shownLayout().center)), { equals: sameItems });
+  effect(() => {
+    for (const key of inFront()) {
+      if (panels()[key]?.kind === "browser") pages.shown({ key, at: untracked(where) }, untracked(keep));
+    }
+  });
+  // The tabs of each group kept besides the one in front: the last shown, mounted but frozen (`shown`), so a switch back is
+  // one update, not a mount, and a hidden one costs nothing. A tab that holds a chat lease is never kept.
+  const trail = signal<readonly string[]>([]);
+  effect(() => {
+    const now = inFront();
+    untracked(() => trail.update((all) => [...all.filter((key) => !now.includes(key)), ...now].slice(-64)));
+  });
+  const follows = (key: string) => {
+    const panel = panels()[key];
+    return !!panel && followsOf(panel);
+  };
+  const keptTabs = computed(
+    () => {
+      const groups = stacked() ? [page.panels()] : groupsIn(shownLayout().center).map((group) => group.panels);
+      const limit = budgetsFor(props.host).keepTabs;
+      return groups.flatMap((tabs) =>
+        [...trail()].reverse().filter((key) => key !== conversationKey && tabs.includes(key) && !inFront().includes(key) && !follows(key)).slice(0, limit),
+      );
+    },
+    { equals: sameItems },
+  );
+  // Prewarmed: a tab the pointer rests on or the keyboard focus reaches is mounted (frozen) before the switch, so shown it
+  // is one update. The last `prewarm` of them stay; one in front is no longer prewarmed, it is shown.
+  const warm = signal<readonly string[]>([]);
+  const prewarm = (key: string) => {
+    if (key === conversationKey || untracked(inFront).includes(key) || untracked(keptTabs).includes(key) || follows(key)) return;
+    warm.update((all) => [...all.filter((each) => each !== key), key].slice(-budgetsFor(props.host).prewarm));
+  };
+  // A keystroke (Mod+number, next tab) gives no word before the switch, and nsh's modifier-only presses reach no listener
+  // (ledger), so once a switch settles the tabs beside the front one are prewarmed: the likely next stops of the keyboard.
+  const settle = signal(0);
+  effect(() => {
+    inFront();
+    if (stacked()) return;
+    const timer = setTimeout(() => settle.update((n) => n + 1), settleDelay);
+    cleanup(() => clearTimeout(timer));
+  });
+  effect(() => {
+    if (!settle()) return;
+    untracked(() => {
+      const near = groupsIn(shownLayout().center).flatMap((group) => {
+        const at = group.panels.findIndex((key) => inFront().includes(key));
+        return at < 0 ? [] : [group.panels[at + 1], group.panels[at - 1]].filter((key): key is string => !!key);
+      });
+      for (const key of near.reverse()) prewarm(key);
+    });
+  });
+  const warmed = computed(() => warm().filter((key) => !inFront().includes(key) && panels()[key]), { equals: sameItems });
+  /** Whether the panel at `key` is in front: what a view kept or prewarmed freezes on. */
+  const shownNow = (key: string) => inFront().includes(key);
+  /** The kept pages of the shown conversation's, in or out of front. */
+  const keptHere = computed(() => keptPages().flatMap(({ key, at }) => (slotId(at) === here() && panels()[key]?.kind === "browser" ? [key] : [])), { equals: sameItems });
+  const mounted = computed(() => [...new Set([...inFront(), ...keptHere(), ...keptTabs(), ...warmed(), ...parkedKeys()])].sort(), { equals: sameItems });
+  const live = (key: string) => key === conversationKey || mounted().includes(key);
   const title = (key: string) => {
     if (key === conversationKey) return props.title;
     const panel = panelOf(key);
@@ -294,6 +368,8 @@ export function PanelDock(props: {
    * as it is beside islands. */
   const island = () => (islands() ? `flex-1 ${islandClass}` : "flex-1 border-t-(length:--hairline) border-line bg-background");
 
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(resting));
   const content = (key: string) => {
     // The conversation the panel belongs to, fixed while its content lives: a new session's panels are renamed as its
     // session takes them (`carryDraft`), which builds the content again.
@@ -313,6 +389,8 @@ export function PanelDock(props: {
               retitle={actions.retitle}
               close={() => close(key)}
               focusable={actions.focusable}
+              viewKey={key}
+              shown={() => shownNow(key)}
             />
           )}
         </If>
@@ -327,6 +405,7 @@ export function PanelDock(props: {
       icon={panelIcon}
       content={content}
       parked={parkedKeys}
+      kept={(key) => keptHere().includes(key) || (page.open() && keptTabs().includes(key))}
       fresh={(key) => panelOf(key)?.kind === "launcher"}
       onNew={() => {
         const launcher = page.panels().find((key) => panelOf(key)?.kind === "launcher");
@@ -366,7 +445,7 @@ export function PanelDock(props: {
       dropIndicatorClass="rounded-(--radius-pane) border-(length:--hairline) border-ring bg-primary/10"
       renderPanel={(panel) => (
         <View testID="island" desktop={{ windowDrag: false }} class={island()}>
-          {panel.id === conversationKey ? props.conversation() : content(panel.id)}
+          {panel.id === conversationKey ? props.conversation() : <If when={live(panel.id)}>{content(panel.id)}</If>}
         </View>
       )}
       // Each part is one view whatever it shows: the area places a component's root by its first kind.
@@ -375,7 +454,14 @@ export function PanelDock(props: {
         <View class="flex-1">
           <If when={!alone(tab.panel)}>
             {/* The tab's slot is the tab's, margins too: a press that slips off a tab never moves the window. */}
-            <View desktop={{ windowDrag: false }} class="flex-1 justify-center" style={{ paddingHorizontal: tabMargin }}>
+            <View
+              desktop={{ windowDrag: false }}
+              class="flex-1 justify-center"
+              style={{ paddingHorizontal: tabMargin }}
+              onMouseEnter={() => (resting = setTimeout(() => prewarm(tab.panel), intentDelay))}
+              onMouseLeave={() => clearTimeout(resting)}
+              onFocusIn={() => prewarm(tab.panel)}
+            >
               <Tab title={title(tab.panel)} detail={panelDetail(tab.panel)} icon={panelIcon(tab.panel)} closable={closable(tab.panel)} onClose={() => pressed(() => close(tab.panel))}
                 preview={tab.panel === conversationKey ? props.sessionPreview : undefined} />
             </View>

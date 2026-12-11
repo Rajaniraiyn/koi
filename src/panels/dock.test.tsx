@@ -535,3 +535,201 @@ test("stacked, the sessions drawer and the panels page take turns: Mod+B over th
   await app.waitFor("role:toolbar[Panel]");
   await app.waitUntil(() => app.accessibility("id:sessions-drawer")?.expanded !== true);
 });
+
+test("on a phone with a local host, pages parked by several other conversations never cover the conversation after the panels page goes", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  // Each conversation holds a parked page (a browser's) and a terminal of its own, then the first is shown again.
+  for (const name of ["First session", "Second session", "Other workspace"]) {
+    await app.press(`role:button[${name}]`);
+    await app.press("role:button[Open page]");
+    await app.waitFor("role:toolbar[Panel]");
+    await app.press("role:toolbar[Panel] >> role:button[New panel]");
+    await app.press("role:button[Terminal]");
+    await app.waitFor("role:toolbar[Panel] >> text:Terminal");
+    await app.back();
+    await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  }
+  await app.press("role:button[First session]");
+  await app.wait(300);
+  // The page is away: nothing of any panel is on screen, and the conversation takes presses.
+  expect(app.shows("role:button[Esc]")).toBe(false);
+  await app.press("role:button[Open file]");
+  await app.waitFor("role:toolbar[Panel] >> text:README.md");
+});
+
+type Counts = ReturnType<Awaited<ReturnType<typeof open>>["workCounts"]>;
+const since = (now: Counts, before: Counts) => ({ commits: now.commits - before.commits, mountItems: now.mountItems - before.mountItems, ops: now.ops - before.ops });
+
+test("a tab behind is data: a terminal hidden behind another tab costs nothing as its output streams, and shows it again when its tab does", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[Open terminal]");
+  await app.waitFor("label:Terminal");
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:tab[Changes]");
+  // Behind another tab it is kept but frozen: output meanwhile reaches the host, and the view is not touched.
+  await app.press("role:button[Stream output]");
+  await app.wait(300);
+  const before = app.workCounts();
+  await app.wait(2000);
+  // Measured with the terminal's view mounted behind the tab: 40 commits, 4,240 mount items over the same 2 s.
+  const hidden = since(app.workCounts(), before);
+  expect(hidden.commits).toBeLessThanOrEqual(2);
+  expect(hidden.mountItems).toBeLessThan(100);
+  expect(hidden.ops).toBeLessThan(100);
+  await app.press("role:button[Stream output]");
+  // Its tab again: the host's tail is drawn, what it kept while the view was away.
+  await app.press("role:tab[Terminal]");
+  await app.waitFor("label:Terminal");
+  await app.waitFor("text:/^line \\d+$/");
+});
+
+test("a tab shown again is put back as it was left: the files tree's open folders, selection and filter, a file's scroll, a diff's options", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.press("role:button[Open files]");
+  await app.waitFor("label:Files");
+  await app.press("text:src");
+  await app.waitFor("text:panels");
+  await app.press("text:main.ts");
+  await app.press("role:button[Open file]");
+  await app.waitFor("role:tab[README.md]");
+  await app.waitFor("text:/^line 0 /");
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:tab[Changes]");
+  await app.press("label:Hide whitespace changes");
+  // The files tree is behind README.md and Changes in its group: back with its folders open and its row chosen.
+  await app.press("role:tab[Files]");
+  await app.waitFor("label:Files panel");
+  await app.waitFor("text:main.ts");
+  expect(app.accessibility("role:treeitem[main.ts]")?.selected).toBe(true);
+  // The diff's option is as it was left.
+  await app.press("role:tab[Changes]");
+  await app.waitFor("label:Hide whitespace changes");
+  expect(app.accessibility("label:Hide whitespace changes")?.pressed).toBe("true");
+});
+
+test("on a phone only the panel shown is a view: the others are data, and each is put back as it was left", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  await app.press("role:button[Open files]");
+  await app.waitFor("label:Files panel");
+  await app.back();
+  await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+  // The page away, no panel is a view; opening another shows only that one.
+  expect(app.count("label:Files panel")).toBe(0);
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:toolbar[Panel] >> text:Changes");
+  await app.press("role:toolbar[Panel] >> role:button[Open panels]");
+  await app.press("text:Files");
+  await app.waitFor("label:Files panel");
+  await app.press("text:src");
+  await app.waitFor("text:panels");
+  await app.press("role:toolbar[Panel] >> role:button[Open panels]");
+  await app.press("text:Changes");
+  await app.waitFor("label:Hide whitespace changes");
+  await app.press("role:toolbar[Panel] >> role:button[Open panels]");
+  await app.press("text:Files");
+  await app.waitFor("text:panels");
+});
+
+test("a chat lease is held by a mounted view only: a plan behind another tab holds none", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  await app.waitFor("text:/^Leases \\d+$/");
+  const base = Number(app.texts().find((text) => /^Leases \d+$/.test(text))?.slice(7));
+  await app.press("role:button[Open plan]");
+  await app.waitFor("role:tab[Plan]");
+  await app.waitFor(`text:Leases ${base + 1}`);
+  // Another tab in front of it: the plan's view goes, and its lease with it.
+  await app.press("role:button[Open changes]");
+  await app.waitFor("role:tab[Changes]");
+  await app.waitFor(`text:Leases ${base}`);
+  await app.press("role:tab[Plan]");
+  await app.waitFor(`text:Leases ${base + 1}`);
+});
+
+test("browser pages kept mounted are bounded across conversations, not per conversation: the least recently shown is built again at its address", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  // Five pages in three conversations (the local budget keeps three of them).
+  for (const name of ["First session", "Second session", "Other workspace", "First session", "Second session"]) {
+    await app.press(`role:button[${name}]`);
+    await app.press("role:button[Open page]");
+    await app.waitFor("label:Address");
+  }
+  // In the shown conversation, one page is in front and the other hidden or gone; the others wait parked: at most the budget.
+  expect(app.count("label:Address")).toBeLessThanOrEqual(3);
+  // A page that was let go is built again at its address when its tab is shown.
+  await app.press("role:button[First session]");
+  await app.waitFor("label:Address");
+  expect(app.count("label:Address")).toBeLessThanOrEqual(3);
+});
+
+test("the last tabs shown in a group stay mounted but frozen: a hidden one costs nothing, fed or not, and switching back is one small update; one beyond them is made again, or ahead of the switch when the pointer rests on its tab", async () => {
+  const app = await open("./dock.preview.tsx", desktop);
+  await app.waitFor("text:What should we work on?");
+  const costs: Record<string, ReturnType<typeof since>> = {};
+  const measure = async (name: string, step: () => Promise<void>) => {
+    const before = app.workCounts();
+    await step();
+    await app.wait(400);
+    costs[name] = since(app.workCounts(), before);
+  };
+  await measure("new terminal", async () => {
+    await app.press("role:button[Open terminal]");
+    await app.waitFor("label:Terminal");
+  });
+  await measure("new changes", async () => {
+    await app.press("role:button[Open changes]");
+    await app.waitFor("role:tab[Changes]");
+  });
+  await measure("new file", async () => {
+    await app.press("role:button[Open file]");
+    await app.waitFor("role:tab[README.md]");
+    await app.waitFor("text:/^line 0 /");
+  });
+  // Terminal, changes and file are kept (three tabs, the budget): idle behind the file, two seconds.
+  await app.press("role:tab[README.md]");
+  let before = app.workCounts();
+  await app.wait(2000);
+  costs["hidden idle 2 s"] = since(app.workCounts(), before);
+  await app.press("role:button[Stream output]");
+  await app.wait(300);
+  before = app.workCounts();
+  await app.wait(2000);
+  costs["hidden fed 2 s"] = since(app.workCounts(), before);
+  // The shell goes quiet, so what a switch costs is the switch (the terminal's missed output is drawn from the host's tail).
+  await app.press("role:button[Stream output]");
+  await app.wait(500);
+  for (const tab of ["Changes", "README.md", "Terminal"]) await measure(`back to ${tab}`, () => app.press(`role:tab[${tab}]`));
+  await app.press("role:tab[README.md]");
+  await app.waitFor("text:/^line 0 /");
+  // Two more tabs push the oldest out of the kept three: the terminal's slot is empty again, and a tab never shown costs a mount.
+  await app.press("role:button[Open files]");
+  await app.waitFor("role:tab[Files]");
+  await app.press("role:button[Open plan]");
+  await app.waitFor("role:tab[Plan]");
+  await measure("back to evicted Terminal", () => app.press("role:tab[Terminal]"));
+  await app.press("role:tab[Plan]");
+  await app.press("role:tab[Files]");
+  await app.press("role:tab[README.md]");
+  await app.press("role:tab[Changes]");
+  // Changes is in front: once the switch settles the tabs beside it (the terminal before it) are prewarmed, as hovering does.
+  await app.wait(300);
+  await app.hover("role:tab[Terminal]");
+  await app.wait(300);
+  await measure("back to evicted Terminal, prewarmed", () => app.press("role:tab[Terminal]"));
+  console.log("TAB COSTS", JSON.stringify(costs));
+  // Before Stage 5 (every tab mounted, hidden by `display`): hidden idle 32 items per 2 s, fed 4,240; back to the terminal
+  // 874, changes 873, file 257. After Stage 5 (front only): hidden 0 and 0; back 2,452 / 268-796 / 840.
+  expect(costs["hidden idle 2 s"].mountItems).toBeLessThan(50);
+  expect(costs["hidden fed 2 s"].mountItems).toBeLessThan(50);
+  expect(costs["hidden fed 2 s"].commits).toBeLessThanOrEqual(1);
+  for (const tab of ["Changes", "README.md"]) expect(costs[`back to ${tab}`].mountItems).toBeLessThan(300);
+  // A terminal behind a tab is squashed by nsh to a cell, so shown again it draws the host's tail anew (ledger: hidden Terminal
+  // re-lays out): dearer than a toggle, still under the remount of Stage 5 (2,452).
+  expect(costs["back to Terminal"].mountItems).toBeLessThan(2452);
+  expect(costs["back to evicted Terminal, prewarmed"].mountItems).toBeLessThan(costs["back to evicted Terminal"].mountItems);
+});

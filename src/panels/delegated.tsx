@@ -173,6 +173,7 @@ export const delegatedPanel = definePanel<DelegatedData>({
   id: (panel) => panel.toolCallId,
   title: (panel) => panel.title ?? "Delegated task",
   data: z.object({ kind: z.literal("delegated"), toolCallId: z.string(), hostId: z.string(), sessionId: z.string().optional(), title: z.string().optional() }),
+  follows: () => true,
   Content: DelegatedPanel,
   // Latest first.
   suggest(where) {

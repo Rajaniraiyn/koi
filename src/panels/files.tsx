@@ -12,6 +12,7 @@ import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
 import { z } from "zod";
 import { definePanel, type PanelProps } from "./kind";
+import { panelView } from "./view";
 import { BarField, barInput, Waiting } from "./parts";
 import { showsWait, waitPhase } from "../ui/feedback";
 import { direct } from "../lib/input";
@@ -35,11 +36,15 @@ type FilesData = { kind: "files" };
 
 export function FilesPanel(props: PanelProps<FilesData>) {
   // Each folder's listing, by path from the workspace (`""` is the root).
+  // The tree as it was left: the folders open, the row chosen and the filter typed.
+  const memory = panelView.of("files", props.viewKey);
+  const left = memory.get();
   const listings = signal<Record<string, Listing>>({});
-  const expanded = signal<string[]>([]);
-  const selected = signal<string | null>(null);
+  const expanded = signal<string[]>(left.expanded ?? []);
+  const selected = signal<string | null>(left.selected ?? null);
   const refreshing = signal(false);
-  const query = signal("");
+  const query = signal(left.query ?? "");
+  effect(() => memory.set({ expanded: expanded(), selected: selected(), query: query() }));
   const matches = signal<{ query: string; found: FileMatch[] } | { query: string; failure: string }>();
 
   const listingOf = (dir: string): Promise<Listing> =>
@@ -61,7 +66,8 @@ export function FilesPanel(props: PanelProps<FilesData>) {
       refreshing.set(false);
     });
   }
-  void list("");
+  // The root and the folders that were open: each lists as it did, so the tree comes back whole.
+  for (const dir of ["", ...expanded()]) void list(dir);
 
   // Listed again when a turn ends: the agent changed files.
   const busy = computed(() => {

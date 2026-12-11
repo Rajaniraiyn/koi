@@ -42,6 +42,7 @@ export const planPanel = definePanel<PlanData>({
   name: "Plan",
   icon: icon.plan,
   data: z.object({ kind: z.literal("plan") }),
+  follows: () => true,
   Content: PlanPanel,
   tile: {
     hint: (where) => {

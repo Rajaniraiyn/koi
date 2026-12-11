@@ -60,6 +60,8 @@ export function keyOf(panel: Panel): string {
 /** A panel's own title, from what it shows (a title the panel gives itself goes over it). */
 export const titleOf = (panel: Panel) => kindOf(panel).title?.(panel) ?? kindOf(panel).name;
 export const iconOf = (panel: Panel) => kindOf(panel).icon;
+/** Whether the panel's view holds its session's chat live while mounted. */
+export const followsOf = (panel: Panel) => kindOf(panel).follows?.(panel) ?? false;
 export const kindNameOf = (panel: Panel) => kindOf(panel).name;
 /** A panel as it is kept and read back: one of the kinds, with what its kind keeps. */
 export const panelSchema = z.custom<Panel>((value) => Object.values(kinds()).some((each) => each.data.safeParse(value).success)).transform((panel) => kindOf(panel).data.parse(panel));
@@ -69,5 +71,5 @@ export const closed = (panel: Panel, where: Where) => kindOf(panel).closed?.(pan
 export function PanelContent(props: PanelProps<Panel>) {
   // A key is of one kind for good, so its content's component is chosen once.
   const Content = kindOf(props.panel).Content;
-  return <Contained what="This panel"><Content host={props.host} workspace={props.workspace} session={props.session} draft={props.draft} panel={props.panel} open={props.open} replace={props.replace} retitle={props.retitle} close={props.close} focusable={props.focusable} /></Contained>;
+  return <Contained what="This panel"><Content host={props.host} workspace={props.workspace} session={props.session} draft={props.draft} panel={props.panel} open={props.open} replace={props.replace} retitle={props.retitle} close={props.close} focusable={props.focusable} viewKey={props.viewKey} shown={props.shown} /></Contained>;
 }
