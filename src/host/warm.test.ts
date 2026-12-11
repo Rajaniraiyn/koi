@@ -107,3 +107,36 @@ test("prefetching a session with no messages reads nothing", async () => {
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(pages).toEqual([]);
 });
+
+test("out of sight the warm chats are cut to the away budget, the read ones stay, and shown again they come back from the store", async () => {
+  const ids = ["a", "b", "c", "d", "e"];
+  const { host, pages } = await fixture(ids, 4);
+  const shown = host.retainChat("e");
+  const shownChat = host.chat("e");
+  await until(() => shownChat.messages.length > 0);
+  for (const id of ["a", "b", "c", "d"]) await visit(host, id);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(host.warmChats()).toEqual(["a", "b", "c", "d"]);
+  const before = host.warmBytes();
+  const chats = ids.length;
+
+  host.rest(true);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The chat last left stays; the one a view holds is not a warm chat and is untouched.
+  expect(host.warmChats()).toEqual(["d"]);
+  const after = host.warmBytes();
+  console.log(`AWAY host held: ${chats - 1} warm chats, ${before} B -> ${host.warmChats().length}, ${after} B`);
+  expect(after).toBeLessThan(before / 3);
+  expect(host.chat("e")).toBe(shownChat);
+  expect(shownChat.messages.length).toBe(20);
+
+  // Shown again: the budget is the usual one, and a chat that went is read from the store when it is opened.
+  host.rest(false);
+  const reads = pages.length;
+  const back = host.retainChat("a");
+  await until(() => host.chat("a").messages.length === 20);
+  expect(pages.length).toBe(reads + 1);
+  back();
+  shown();
+  expect(host.warmChats().length).toBeLessThanOrEqual(4);
+});

@@ -89,3 +89,41 @@ test("a mirror's kept tails are capped in bytes as well as in number", async () 
     remote.close();
   }
 });
+
+test("out of sight a mirror keeps one parked chat within the wire's away budget, and the chat a view holds stays whole", async () => {
+  const { remote } = await mirror(["a", "b", "c", "d"], 4);
+  try {
+    const shown = remote.retainChat("d");
+    const open = remote.chat("d");
+    await until(() => open.messages.length > 0);
+    for (const id of ["a", "b", "c"]) {
+      const release = remote.retainChat(id);
+      const chat = remote.chat(id);
+      await until(() => chat.messages.length > 0);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const before = remote.parked();
+    expect(before.chats).toBe(3);
+
+    remote.rest(true);
+    const after = remote.parked();
+    console.log(`AWAY mirror parked: ${before.chats} chats, ${before.bytes} B -> ${after.chats}, ${after.bytes} B`);
+    expect(after.chats).toBe(1);
+    expect(after.bytes).toBeLessThan(before.bytes / 2);
+    // The one held by a view is untouched; the newest left is the one parked.
+    expect(remote.chat("d")).toBe(open);
+    expect(open.messages.length).toBe(20);
+    expect(remote.leases().chats).toBe(1);
+
+    // Shown again: a chat that went is fetched anew by the view that shows it, in one resume.
+    remote.rest(false);
+    const again = remote.retainChat("a");
+    const reread = remote.chat("a");
+    await until(() => reread.messages.length === 20);
+    again();
+    shown();
+  } finally {
+    remote.close();
+  }
+});

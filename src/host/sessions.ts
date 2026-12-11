@@ -149,7 +149,7 @@ export type HostTools = { tools(session: string, workspace: string): ToolSet; in
 export const defaultWarmChats = budgetsFor({ remote: false }).warmChats;
 /** The bytes the warm chats may hold together by default (`SessionsOptions.heldBytes`). */
 export const defaultHeldBytes = budgetsFor({ remote: false }).heldBytes;
-export type SessionsOptions = { warm?: number; heldBytes?: number };
+export type SessionsOptions = { warm?: number; heldBytes?: number; /** What stays while the app is out of sight (`rest`); never more than `warm` and `heldBytes`. */ away?: { warm: number; heldBytes: number } };
 
 export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">, hostTools: HostTools, options: SessionsOptions = {}) {
   const warmLimit = options.warm ?? defaultWarmChats;
@@ -166,11 +166,19 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   };
   /** The bytes the warm chats hold: the oldest are let go while they pass `heldLimit`, as they are while they pass `warmLimit`. */
   const heldBytes = () => warm.reduce((total, id) => total + (chats.get(id)?.sizes.reduce((sum, size) => sum + size, 0) ?? 0), 0);
+  /** Whether the app is out of sight (`rest`): the warm chats are kept to `options.away`, not to the source's usual budget. */
+  let away = false;
+  const awayLimit = options.away ?? { warm: budgetsFor({ remote: false }).away.warmChats, heldBytes: budgetsFor({ remote: false }).away.heldBytes };
+  const trimWarm = (keep?: string) => {
+    const chats = away ? Math.min(warmLimit, awayLimit.warm) : warmLimit;
+    const bytes = away ? Math.min(heldLimit, awayLimit.heldBytes) : heldLimit;
+    while (warm.length > chats || (warm.length > 0 && heldBytes() > bytes)) void evict(warm.shift() ?? keep ?? "");
+  };
   const warmUp = (id: string) => {
     cool(id);
     if (!managed.has(id)) return;
     warm.push(id);
-    while (warm.length > warmLimit || (warm.length > 0 && heldBytes() > heldLimit)) void evict(warm.shift() ?? id);
+    trimWarm(id);
   };
   const { sandbox } = system;
   const list = signal<SessionInfo[]>([]);
@@ -591,6 +599,17 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     },
     /** The chats kept loaded with no view, least recent first. */
     warmChats: () => [...warm],
+    /** The bytes the warm chats hold now (as they were last saved). */
+    warmBytes: heldBytes,
+    /**
+     * The app is out of sight (`away`) or shown again. Out of sight, the warm chats are cut to the away budget, the one last left
+     * staying, and the others are unloaded: one that is read, runs or has background work never is (`evict`). Shown, the usual
+     * budget applies again; what went is read from the store when it is next opened (a few ms on this machine).
+     */
+    rest(gone: boolean) {
+      away = gone;
+      trimWarm();
+    },
     /** Calls `listener` when a turn ends (finished, failed or stopped) with its status. */
     onEnd(listener: (id: string, status: ChatStatus) => void) {
       ends.add(listener);

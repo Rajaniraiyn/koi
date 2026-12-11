@@ -9,7 +9,8 @@ import type { SessionSummary } from "../host/sessions";
 import { Scrollback } from "../host/terminals";
 import type { Pairing } from "../host/pairing";
 import { budgetsFor } from "../lib/budgets";
-import { actionNames, answeredByAnother, anotherKoi, protocolVersion, remoteNames, type Event, type Remote, type StreamFrame, type SummaryPage, versionMismatch, type Views } from "./protocol";
+import { restWhenAway } from "../host/away";
+import { actionNames, answeredByAnother, anotherKoi, noViews, protocolVersion, remoteNames, type Event, type Remote, type StreamFrame, type SummaryPage, versionMismatch, type Views } from "./protocol";
 import { type Channel, caller, methods } from "./rpc";
 
 export class OfflineError extends Error {
@@ -63,6 +64,14 @@ export type Mirror = Host & {
   retainOutput(session: string, tool: string): () => void;
   /** The leases the views hold now: chats (every view of a chat counts, a run's and an output's too), the runs whose steps stream, and the tool calls whose live output does. */
   leases(): { chats: number; runs: number; outputs: number };
+  /**
+   * The app is out of sight (`away`) or shown again. Out of sight, reads that nothing holds are let go, the steps of runs and the
+   * live output of tool calls stop streaming (the leases stay with their views), and the parked chats are cut to the wire's away
+   * budget. Shown, each chat that a view of a run or an output holds resumes once, so the view catches up from the turn's start.
+   */
+  rest(away: boolean): void;
+  /** The chats parked (kept with no view) and the bytes they hold, as JSON when they were left. */
+  parked(): { chats: number; bytes: number };
   /** Closes it for good: it is offline, and what waits for it fails. */
   close(): void;
   /** Calls `listener` whenever its connection closes. */
@@ -162,6 +171,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
   let name = "The machine";
   let closed = false;
   let closeCount = 0;
+  /** The app is out of sight: a lease of a run or a tool's output follows nothing, and the parked chats are cut to the away budget (`rest`). */
+  let away = false;
   let historyPages = false;
   let chatLeases = false;
   let promptIndex = false;
@@ -297,7 +308,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
     }
   };
 
-  const viewsOf = (entry: MirroredChat | undefined): Views => ({ runs: [...(entry?.runs.keys() ?? [])], outputs: [...(entry?.outputs.keys() ?? [])] });
+  /** What the views of `entry` follow now: nothing while the app is out of sight, when no one sees a run's steps or a tool's live output (`rest`). */
+  const viewsOf = (entry: MirroredChat | undefined): Views => (away ? noViews : { runs: [...(entry?.runs.keys() ?? [])], outputs: [...(entry?.outputs.keys() ?? [])] });
 
   const transport = (chat: () => Chat): ChatTransport<AgentMessage> => ({
     resumeStreamIsReplay: true,
@@ -444,10 +456,17 @@ export async function connect(channel: Channel, secret: string, options: { retry
     });
     parked.push(session);
     entry.bytes = JSON.stringify(entry.chat.messages).length;
-    // The oldest go once there are more than `warm`, or they hold more than `heldBytes` between them (the one just left stays).
-    const held = () => parked.reduce((total, id) => total + (chats.get(id)?.bytes ?? 0), 0);
-    while (parked.length > warm || held() > heldBytes) {
-      const old = parked.shift() ?? session;
+    trimParked(session);
+  }
+
+  /** The bytes the parked chats hold, together, as JSON when they were parked. */
+  const parkedBytes = () => parked.reduce((total, id) => total + (chats.get(id)?.bytes ?? 0), 0);
+  /** The oldest parked chats go once there are more than `warm`, or they hold more than `heldBytes` between them (the one just left, `keep`, stays); out of sight, the away budget. */
+  function trimParked(keep?: string) {
+    const count = away ? Math.min(warm, budgetsFor({ remote: true }).away.warmChats) : warm;
+    const bytes = away ? Math.min(heldBytes, budgetsFor({ remote: true }).away.heldBytes) : heldBytes;
+    while (parked.length > count || parkedBytes() > bytes) {
+      const old = parked.shift() ?? keep ?? "";
       const dropped = chats.get(old);
       chats.delete(old);
       if (!dropped) continue;
@@ -471,7 +490,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
   }
 
   /** Whether the host was told of every run and output `entry` holds, so what its views need streams from the turn's start. */
-  const covered = (entry: MirroredChat) => [...entry.runs.keys()].every((run) => entry.told.runs.includes(run)) && [...entry.outputs.keys()].every((tool) => entry.told.outputs.includes(tool));
+  const covered = (entry: MirroredChat) => {
+    const views = viewsOf(entry);
+    return views.runs.every((run) => entry.told.runs.includes(run)) && views.outputs.every((tool) => entry.told.outputs.includes(tool));
+  };
 
   /**
    * A view of a run's steps or a tool's output: the chat is held while it is (the steps are a part of its replies), and the
@@ -508,7 +530,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
     return current.call(action, args);
   };
 
-  return {
+  const mirror: Mirror = {
     ...methods<Actions>(actionNames, request),
     async removeWorktree(path, opts) {
       await ready();
@@ -623,6 +645,29 @@ export async function connect(channel: Channel, secret: string, options: { retry
       const entry = openChat(session, (entry) => void entry.viewers++);
       let retained = true;
       return () => {
+    rest(gone) {
+      if (away === gone) return;
+      away = gone;
+      if (!gone) {
+        // Shown again: the views that follow a run or an output ask the host for them once, from the turn's start, as when they were taken up.
+        for (const [session, entry] of chats) if (!entry.parked && !covered(entry)) resume(session);
+        return;
+      }
+      for (const [session, entry] of chats) {
+        // A read nobody holds is let go at once, unless a turn streams into it; what a view of a run or an output follows is told to stop.
+        if (entry.idle !== undefined && entry.chat.status !== "submitted" && entry.chat.status !== "streaming") {
+          clearTimeout(entry.idle);
+          entry.idle = undefined;
+          letGo(session, entry);
+        }
+        if (!entry.parked && (entry.told.runs.length || entry.told.outputs.length)) {
+          entry.told = noViews;
+          if (untracked(connection) === "connected") void current.remote.views(session, noViews).catch(() => {});
+        }
+      }
+      trimParked();
+    },
+    parked: () => ({ chats: parked.length, bytes: parkedBytes() }),
         if (!retained) return;
         retained = false;
         entry.viewers--;
@@ -643,3 +688,5 @@ export async function connect(channel: Channel, secret: string, options: { retry
     },
   };
 }
+  restWhenAway(mirror);
+  return mirror;

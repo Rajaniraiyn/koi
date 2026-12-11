@@ -15,6 +15,9 @@ export type Budgets = {
   heldBytes: number;
   /** The most steps a tool group opens by default; a longer one draws as its summary row until opened. */
   groupOpen: number;
+  /** What is kept, of the two above, while the app is out of sight (`lifecycle() === "background"`): nobody is looking, so only the chat last left stays, and
+   * what goes is read again, or one resume away, when the app shows. At most `warmChats` and `heldBytes`. */
+  away: { warmChats: number; heldBytes: number };
   /** Browser pages that stay mounted while hidden, in all conversations together (the last shown); a page in front is
    * always mounted, and the rest are built again at their address (`panels/pages.ts`). */
   parkedPages: number;
@@ -25,8 +28,8 @@ export type Budgets = {
   prewarm: number;
 };
 
-const local: Budgets = { warmChats: 6, heldBytes: 48 * 1024 * 1024, groupOpen: 8, parkedPages: 3, keepTabs: 3, prewarm: 2 };
-const wire: Budgets = { warmChats: 2, heldBytes: 16 * 1024 * 1024, groupOpen: 4, parkedPages: 1, keepTabs: 1, prewarm: 1 };
+const local: Budgets = { warmChats: 6, heldBytes: 48 * 1024 * 1024, away: { warmChats: 1, heldBytes: 8 * 1024 * 1024 }, groupOpen: 8, parkedPages: 3, keepTabs: 3, prewarm: 2 };
+const wire: Budgets = { warmChats: 2, heldBytes: 16 * 1024 * 1024, away: { warmChats: 1, heldBytes: 4 * 1024 * 1024 }, groupOpen: 4, parkedPages: 1, keepTabs: 1, prewarm: 1 };
 
 /** The budgets for data from `host`, or from over the wire when `remote`. A terminal's cells draw every row as text, so
  * they open no more than the wire's (platform class). */

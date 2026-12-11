@@ -21,7 +21,8 @@ import { localSystem, type System } from "./system";
 import { keptTerminals, type TerminalEvent, terminals } from "./terminals";
 import { createWorkspaces, folders, scratchPath } from "./workspaces";
 import { accessOfMode, permissionModesIn } from "../harness/access";
-import type { Origin } from "./messages";
+import type { AgentPart, Origin } from "./messages";
+import { restWhenAway } from "./away";
 import { createLedger } from "./delegate/ledger";
 import { createPolicy } from "./delegate/policy";
 import type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
@@ -482,6 +483,8 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       return sessionStorage ? sessionStorage.prompts(id, before) : { rows: [] };
     },
     async promptIndex(id: string): Promise<PromptEntry[]> {
+    warmBytes: sessions.warmBytes,
+    rest: sessions.rest,
       await checkSession(id);
       return sessionStorage ? sessionStorage.promptIndex(id) : [];
     },
@@ -521,3 +524,4 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
 }
 
 export type LocalHost = ReturnType<typeof createHost>;
+  restWhenAway(host);

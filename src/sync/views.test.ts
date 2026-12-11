@@ -313,3 +313,34 @@ test("the host narrows a followed chat's views and adds none: a run the stream d
   await remote.unfollowChat(session);
   there.close();
 });
+
+test("out of sight a mirror's run leases follow nothing, and shown again each catches up in one resume", async () => {
+  const { gates, mirror, session, chat, said, close } = await stage(4, 6);
+  const conversation = mirror.retainChat(session);
+  await mirror.send(session, "go");
+  const panel = mirror.retainRun(session, "r1");
+  gates[0].resolve();
+  await until(() => stepsOf(chat.messages, "r1") === 1);
+  await quiet(() => said("r1"));
+
+  // Away: the leases stay with their views, the host stops sending the run's steps, and the main agent's own words keep coming.
+  mirror.rest(true);
+  expect(mirror.leases()).toEqual({ chats: 2, runs: 1, outputs: 0 });
+  const heard = said();
+  gates[1].resolve();
+  gates[2].resolve();
+  await until(() => lastRun(chat).some((part) => part.type === "text" && part.text.startsWith("main 2")));
+  await quiet(() => chat.messages.length);
+  expect(said()).toBe(heard);
+  expect(stepsOf(chat.messages, "r1")).toBe(1);
+
+  // Shown again: one resume brings the run's rounds, with the views the leases hold.
+  mirror.rest(false);
+  await until(() => stepsOf(chat.messages, "r1") === 3);
+  expect(stepsOf(chat.messages, "r2")).toBe(0);
+  gates[3].resolve();
+  await until(() => stepsOf(chat.messages, "r1") === 4);
+  panel();
+  conversation();
+  close();
+});
