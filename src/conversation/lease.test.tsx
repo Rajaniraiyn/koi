@@ -1,4 +1,4 @@
-// Stage 6 at its views: a mirror follows a run's steps and a call's live output only while a row of them is open, and a press that
+// Stage 6 at its views: a host is asked to follow a run's steps and a call's live output only while a row of them is open, and a press that
 // looks near follows the run a moment ahead (`sync/views.test.ts` holds the wire's side).
 import { expect, open, test } from "nsh/test";
 import { sleep } from "../lib/sleep";
@@ -8,6 +8,14 @@ const leases = async (app: Awaited<ReturnType<typeof open>>) => {
   const said = app.texts().find((text) => text.startsWith("leases ")) ?? "";
   return JSON.parse(said.slice("leases ".length)) as { chats: number; runs: number; outputs: number };
 };
+
+/** The outputs held, once they are `want`: opening the row asks the host to resume the chat, whose answer the transcript takes in again. */
+async function outputsBecome(app: Awaited<ReturnType<typeof open>>, want: number) {
+  for (const start = Date.now(); Date.now() - start < 5_000; await sleep(100)) {
+    if ((await leases(app)).outputs === want) return;
+  }
+  expect((await leases(app)).outputs).toBe(want);
+}
 
 /** The runs held, once they are `want` (the hold ends on a timer, so a test waits for it). */
 async function runsBecome(app: Awaited<ReturnType<typeof open>>, want: number, within: number) {
@@ -38,9 +46,11 @@ test("a shell call's output is followed while its row is open, and not once it c
   if (app.accessibility(call)?.expanded) await app.press(call);
   expect((await leases(app)).outputs).toBe(0);
   await app.press(call);
+  await app.waitFor(call);
   expect(app.accessibility(call)?.expanded).toBe(true);
-  expect((await leases(app)).outputs).toBe(1);
+  await outputsBecome(app, 1);
   await app.press(call);
+  await app.waitFor(call);
   expect(app.accessibility(call)?.expanded).toBe(false);
-  expect((await leases(app)).outputs).toBe(0);
+  await outputsBecome(app, 0);
 });

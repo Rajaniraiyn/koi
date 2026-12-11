@@ -1,12 +1,11 @@
-// Test app for `lease.test.tsx`: a session on a host reached over a mirror (the sync wire, in memory), whose turn started one
-// subagent run (`Task 0`) and one shell call, then waits. "Leases" reads what the mirror holds for its views.
+// Test app for `lease.test.tsx`: a session whose turn started one subagent run (`Task 0`) and one shell call, then waits, on a host
+// that counts the leases its views take (`retainRun`, `retainOutput`). "Leases" reads them. What a mirror does with them is
+// `sync/views.test.ts`'s.
 import "../app/theme";
 import { mount, signal, Text, View } from "nsh";
 import { defineHarness, noHostTools, startTurn, subagentPart } from "../harness/define";
-import { createHost } from "../host";
+import { createHost, type Host } from "../host";
 import { Button } from "../ui/button";
-import { connect, serve } from "../sync";
-import { loopback } from "../sync/loopback";
 import { Conversation } from "./conversation";
 
 const harness = defineHarness("lease", () => ({
@@ -28,19 +27,25 @@ const harness = defineHarness("lease", () => ({
   close() {},
 }));
 
-const host = createHost("desk", "desk", { "claude-code": { harness }, codex: { harness } });
-const [here, there] = loopback();
-serve(host, here, () => "token");
-const mirror = await connect(there, "token");
-await mirror.addWorkspace("/work");
-const session = await mirror.createSession("/work");
-await mirror.send(session, "go");
+const held = { runs: new Set<string>(), outputs: new Set<string>() };
+const real = createHost("desk", "desk", { "claude-code": { harness }, codex: { harness } });
+const host: Host = new Proxy(real, {
+  get(target, key) {
+    if (key === "retainRun") return (_session: string, run: string) => (held.runs.add(run), () => void held.runs.delete(run));
+    if (key === "retainOutput") return (_session: string, tool: string) => (held.outputs.add(tool), () => void held.outputs.delete(tool));
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
+await real.addWorkspace("/work");
+const session = await real.createSession("/work");
+await real.send(session, "go");
 
-const held = signal("");
+const said = signal("");
 mount(() => (
   <View class="flex-1 bg-background">
-    <Button label="Leases" onPress={() => held.set(`leases ${JSON.stringify(mirror.leases())}`)} />
-    <Text>{held()}</Text>
-    <Conversation host={mirror} id={session} />
+    <Button label="Leases" onPress={() => said.set(`leases ${JSON.stringify({ chats: 1, runs: held.runs.size, outputs: held.outputs.size })}`)} />
+    <Text>{said()}</Text>
+    <Conversation host={host} id={session} />
   </View>
 ));

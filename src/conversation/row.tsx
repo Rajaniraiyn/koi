@@ -93,13 +93,12 @@ export function Row(props: {
   /** The title up to its link, the space before the link kept. */
   const titleText = () => (props.link && props.title.endsWith(props.link.text) ? props.title.slice(0, -props.link.text.length) : props.title);
   const titleClass = () => `line-clamp-1 min-w-0 shrink ${props.mono ? `font-mono ${type.meta}` : type.body} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`;
-  const line = () => (
+  const pressable = () => (
     <Pressable
       onPress={() => (props.onPress ? props.onPress() : props.onToggle?.())}
       disabled={!expandable() && !props.onPress}
       onMouseEnter={props.onIntent && (() => (clearTimeout(resting), (resting = setTimeout(() => props.onIntent?.(), intentDelay))))}
       onMouseLeave={props.onIntent && (() => clearTimeout(resting))}
-      onFocus={props.onIntent && (() => props.onIntent?.())}
       accessibilityLabel={props.label ?? props.title}
       accessibilityDescription={props.description}
       accessibilityLiveRegion={props.announce ? "polite" : undefined}
@@ -142,6 +141,8 @@ export function Row(props: {
       </If>
     </Pressable>
   );
+  // The keyboard focus reaching the line is as near a press as a pointer resting on it.
+  const line = () => (props.onIntent ? <View onFocusIn={() => props.onIntent?.()}>{pressable()}</View> : pressable());
   return (
     <Collapsible
       reveal={reveals()}

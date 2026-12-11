@@ -77,7 +77,7 @@ function SessionActions(props: { host: Host; id: string }) {
         refocus={(chosen) => chosen !== "usage"}
         onSelect={(id, anchor) => {
           if (id === "usage") return void usage.set(true);
-          const session = untracked(info);
+          const session = untracked(() => sessionOf(props.host, props.id));
           if (session) void runSessionAction(props.host, session, id, anchor);
         }}
         accessibilityLabel="Session actions"
