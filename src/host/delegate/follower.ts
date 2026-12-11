@@ -7,6 +7,7 @@ import { sleep } from "../../lib/sleep";
 import { messageOf } from "../../lib/errors";
 import { type Connection, type Host, busy } from "..";
 import type { AgentMessage } from "../messages";
+import { queuedOf } from "../sessions";
 import type { Task } from "./ledger";
 import { codeOf, type TaskRequest } from "./protocol";
 
@@ -128,7 +129,7 @@ export async function follow(context: FollowContext): Promise<void> {
         if (last?.role === "assistant" && last.id !== remote.after) {
           // A prompt queued for the child (a follow-up with `mode: "queue"`) starts as soon as the turn before it ends, so the
           // task goes on; one that stays queued (held after a stop or an error) ends it once the child has been quiet.
-          const queued = info.queue.length > 0 && info.status !== "error";
+          const queued = queuedOf(info) > 0 && info.status !== "error";
           const finished = (last.metadata?.completedAt !== undefined && !queued) || info.status === "error";
           // A list can say "ready" a moment before the reply it announces ends; a reply that never completes while the
           // child stays quiet was stopped there.

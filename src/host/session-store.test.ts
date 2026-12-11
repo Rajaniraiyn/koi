@@ -41,7 +41,7 @@ test("stored transcript pages preserve custom parts, tool payloads, and provider
     ],
   };
   await database.save(scope, session, [{ ordinal: 0, id: message.id, payload: JSON.stringify(message) }]);
-  expect(await store.page(session.id)).toEqual({ start: 0, messages: [message], before: undefined });
+  expect(await store.page(session.id)).toMatchObject({ start: 0, messages: [message], before: undefined });
 });
 
 test("an unreadable page of session descriptors does not hide older sessions or change stored data", async () => {
@@ -64,7 +64,7 @@ test("an unreadable page of session descriptors does not hide older sessions or 
   const host = createHost(scope, "desk", echoHarnesses, undefined, store);
   await host.ready;
   expect(host.sessions().map(({ id }) => id)).toEqual(["kept"]);
-  expect((await database.list(scope)).rows[0]).toEqual(future);
+  expect((await database.list(scope)).rows[0]).toMatchObject(future);
   expect((await database.messages(scope, future.id)).rows[0]?.payload).toBe(reply.payload);
   expect((await store.usage(future.id)).total.totalTokens).toBe(12);
 });
@@ -151,7 +151,7 @@ test("the last view releases the transcript after a live turn finishes", async (
       reads++;
       return store.page(id, before);
     },
-  });
+  }, undefined, { warm: 0 }); // No warm window: the release is what this checks.
   const session = await host.createSession("/work");
   const releaseOne = host.retainChat(session);
   const releaseTwo = host.retainChat(session);

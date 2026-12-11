@@ -23,7 +23,7 @@ test("opening, reading and leaving long sessions again and again does not grow t
   const store = sessionStore("memory", SessionStore.inMemory());
   const sessions = ["a", "b", "c", "d", "e", "f"];
   await seedSessions(store, sessions, 500);
-  const host = createHost("memory", "memory", echoHarnesses, undefined, store);
+  const host = createHost("memory", "memory", echoHarnesses, undefined, store, undefined, { warm: 0 });
   await host.ready;
   const stored = await anon();
 

@@ -14,8 +14,8 @@ import { createEvents, type HostEvent } from "./events";
 import { type Changes, type FileContent, readFileContent, workspaceChanges } from "./files";
 import type { Attachment } from "./attachments";
 import { createPrompts } from "./prompts";
-import { createSessions, type SessionInfo, type ConfirmedSelection } from "./sessions";
-import type { HistoryPage, PromptPage, SessionStorage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
+import { createSessions, type SessionInfo, type SessionsOptions, type ConfirmedSelection } from "./sessions";
+import type { HistoryPage, PromptEntry, PromptPage, SearchOptions, SearchPage, SessionStorage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
 import { hostStorage } from "./storage";
 import { localSystem, type System } from "./system";
 import { keptTerminals, type TerminalEvent, terminals } from "./terminals";
@@ -44,7 +44,7 @@ export type { DefaultsChange, WorkspaceDefaults } from "./defaults";
 export type { HostEvent } from "./events";
 export { type Attachment, attachmentLimits } from "./attachments";
 export { busy, type QueuedPrompt, type SessionInfo } from "./sessions";
-export type { HistoryPage, PromptPage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
+export type { HistoryPage, PromptEntry, PromptPage, SearchHit, SearchOptions, SearchPage, UsageFilter, UsageOverview, UsageReport } from "./session-store";
 export { titleOf } from "./title";
 export type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
 export type { Access } from "../harness/access";
@@ -186,12 +186,20 @@ export type Host = Omit<Actions, "changes"> & {
   chat(session: string): ChatView;
   /** Pins a view's in-memory chat until cleanup. Agent execution belongs to the host. */
   retainChat?(session: string): () => void;
+  /** Reads the newest page of `session` ahead of its view (hover, focus, a neighbour of the one shown), keeping it warm; never throws. */
+  prefetchChat?(session: string): void;
   historyBefore?(session: string): number | undefined;
   history?(session: string, before?: number): Promise<HistoryPage>;
   prompts?(session: string, before?: number): Promise<PromptPage>;
+  /** Every prompt of `session`, oldest first, in one cheap read (the conversation's rail). A host without it is paged through `prompts`. */
+  promptIndex?(session: string): Promise<PromptEntry[]>;
   prompt?(session: string, message: string): Promise<string | undefined>;
   usage?(session: string): Promise<UsageReport | undefined>;
   usageOverview?(filter: UsageFilter): Promise<UsageOverview | undefined>;
+  /** Searches every transcript on this machine for the words of `query` (any case, all in one part): the store scans, off the JS thread. A host without storage, or a mirror of one that cannot, has none. */
+  search?(query: string, options?: SearchOptions): Promise<SearchPage>;
+  /** The whole `output` of the tool call at `part` of `message` in `session`, of which a held page has only a preview (`ToolBody`); none where it is not kept apart or this host cannot read it. */
+  body?(session: string, message: string, part: number): Promise<unknown>;
   /**
    * Calls `listener` with what the terminal wrote (the tail it keeps, as one `{ data }`), then its output as it comes,
    * and last how it exited (`{ exit }`); a closed or unknown terminal's at once. Returns the unsubscribe.
@@ -220,7 +228,7 @@ export type Connection = "connected" | "reconnecting" | "offline";
 export type HostLinks = { hosts(): Host[]; poll?: number; quiet?: number; backoff?(attempt: number): number; startWait?: number };
 
 /** The host of the machine `system` is (this one's by default): `id` keys its stored state, `name` is shown. */
-export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem(), sessionStorage?: SessionStorage, links?: HostLinks) {
+export function createHost(id: string, name: string, overrides: Harnesses = {}, system: System = localSystem(), sessionStorage?: SessionStorage, links?: HostLinks, options: SessionsOptions = {}) {
   const { home, sandbox } = system;
   const harnesses = eachAgent((agent) => overrides[agent] ?? agents[agent]);
   const storage = hostStorage(id);
@@ -237,7 +245,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     tools: (session, workspace) => sessionTools(workspace, links && !target.isDelegated(session) ? delegationTools(delegation, session) : {}),
     instructions: (session) => (links && !target.isDelegated(session) ? delegationInstructions(sessions.info(session)?.agent) : undefined),
     delivered: (session, runs) => delegation.delivered(session, runs),
-  });
+  }, options);
   const worktrees = createWorktrees({ system, clone: policy.cloneCheckouts });
   const target = createTarget({
     storage: sessionStorage, system, harnesses, workspaces: workspaces.list, defaults, catalog, sessions, cloneCheckouts: policy.cloneCheckouts, worktrees,
@@ -461,11 +469,17 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     ready,
     chat: sessions.chat,
     retainChat: sessions.retainChat,
+    prefetchChat: (id: string) => void sessions.prefetch(id).catch(() => {}),
+    warmChats: sessions.warmChats,
     historyBefore: sessions.historyBefore,
     history: sessions.history,
     async prompts(id: string, before?: number): Promise<PromptPage> {
       await checkSession(id);
       return sessionStorage ? sessionStorage.prompts(id, before) : { rows: [] };
+    },
+    async promptIndex(id: string): Promise<PromptEntry[]> {
+      await checkSession(id);
+      return sessionStorage ? sessionStorage.promptIndex(id) : [];
     },
     async prompt(id: string, message: string) {
       await checkSession(id);
@@ -477,6 +491,11 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       return sessionStorage.usage(id);
     }),
     usageOverview: sessionStorage && ((filter) => sessionStorage.usageOverview(filter)),
+    search: sessionStorage && ((query: string, options?: SearchOptions) => sessionStorage.search(query, options)),
+    body: sessionStorage && (async (id: string, message: string, part: number) => {
+      await checkSession(id);
+      return sessionStorage.body(id, message, part);
+    }),
     /** Which machines this host's agents may delegate to (`policy`), and how much a task may do there; changed here, never over the network. */
     delegation: { policy: policy.policy, access: policy.access, setAccess: policy.setAccess, cloneCheckouts: policy.cloneCheckouts, setCloneCheckouts: policy.setCloneCheckouts, autoRemoveClean: policy.autoRemoveClean, setAutoRemoveClean: policy.setAutoRemoveClean, isDelegated: target.isDelegated, delegatedBy: target.delegatedBy, /** Stops following tasks (their children go on): the host is going away. */ close: delegation.close },
     /** Isolated worktree checkouts made for delegated tasks. */

@@ -19,7 +19,8 @@ import { harnessTransport } from "./transport";
 import type { ApprovalDecision } from "../harness";
 import type { QuestionReply } from "../harness/question";
 import type { createCatalog } from "./catalog";
-import type { HistoryPage, NativeResume, SessionStorage } from "./session-store";
+import type { HistoryPage, NativeResume, SessionDigest, SessionStorage } from "./session-store";
+import { budgetsFor } from "../lib/budgets";
 
 export type SessionInfo = {
   id: string;
@@ -45,11 +46,27 @@ export type SessionInfo = {
   permissionMode: string;
   /** Ms since the epoch: created, sent to, or its status moved. */
   updated: number;
-  /** Prompts waiting for the running turn to end; the first goes next. */
+  /** Prompts waiting for the running turn to end; the first goes next. A mirror holds them only for the chats it follows (else empty): `queuedOf` counts them anywhere. */
   queue: QueuedPrompt[];
+  /** How many prompts wait, where `queue` is not held (a mirror's unfollowed session); a host's own sessions leave it out. */
+  queued?: number;
   /** Ms since the epoch it was archived at: out of the sidebar, its transcript compressed until it is unarchived. */
   archived?: number;
+  /** What a list shows of the transcript (its length, prompts, last lines, pending asks), written by the store with each save: none until a session's first. */
+  digest?: SessionDigest;
 };
+
+/** What the wire lists of a session: everything but the queue, whose prompts ride the follow of the chat that shows them. */
+export type SessionSummary = Omit<SessionInfo, "queue">;
+/** The most characters of the digest's last prompt and reply a summary carries: a row's subtitle, not a transcript. */
+export const summaryLine = 80;
+const clipped = (line: string) => (line.length > summaryLine ? `${line.slice(0, summaryLine - 1)}…` : line);
+export const summaryOf = ({ queue, digest, ...rest }: SessionInfo): SessionSummary => ({
+  ...rest,
+  ...(digest ? { digest: { ...digest, lastPrompt: clipped(digest.lastPrompt), lastReply: clipped(digest.lastReply) } } : {}),
+  queued: queue.length,
+});
+export const queuedOf = (session: Pick<SessionInfo, "queue" | "queued">) => session.queued ?? session.queue.length;
 
 /** A prompt queued while a turn ran; the host keeps it, so it goes on with no device connected. */
 export type QueuedPrompt = {
@@ -80,6 +97,8 @@ type Entry = {
   savedResume?: NativeResume;
   savedOverrides?: HarnessOptions;
   writes: Promise<void>;
+  /** The bytes each message of the chat takes as held (`SessionStorage.save`, `page`), by position; what is streaming now counts once it is saved. */
+  sizes: number[];
   timer?: ReturnType<typeof setTimeout>;
   loading?: Promise<void>;
   hydrated: boolean;
@@ -90,6 +109,8 @@ const checkpointDelay = 350;
 /** While a reply streams, each save serializes it whole again: it is saved this often, and once more as the turn ends. */
 const streamingCheckpointDelay = 5000;
 const recentMessages = 48;
+/** The bytes, about, of the tail a mirror gets from `resume` before the pages `history` brings. */
+const tailBytes = 160_000;
 
 /**
  * What a process that stopped left running can no longer finish: a tool that was running or waiting on an approval has
@@ -123,7 +144,33 @@ const patchDelay = 150;
 /** The host tools a session's agent gets, and what happens when a wake prompt carries delegated outcomes to it. */
 export type HostTools = { tools(session: string, workspace: string): ToolSet; instructions(session: string): string | undefined; delivered(session: string, runs: string[]): void };
 
-export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">, hostTools: HostTools) {
+/** How many chats a host keeps loaded after their last view left, by default (`SessionsOptions.warm`). */
+export const defaultWarmChats = budgetsFor({ remote: false }).warmChats;
+/** The bytes the warm chats may hold together by default (`SessionsOptions.heldBytes`). */
+export const defaultHeldBytes = budgetsFor({ remote: false }).heldBytes;
+export type SessionsOptions = { warm?: number; heldBytes?: number };
+
+export function createSessions(harnesses: RegisteredHarnesses, system: System, events: Events, defaults: Pick<Defaults, "of" | "remember">, storage: SessionStorage | undefined, catalog: Pick<ReturnType<typeof createCatalog>, "authentication" | "knownModel" | "options">, hostTools: HostTools, options: SessionsOptions = {}) {
+  const warmLimit = options.warm ?? defaultWarmChats;
+  const heldLimit = options.heldBytes ?? defaultHeldBytes;
+  /**
+   * The chats nobody views now, least recently left first: the last `warmLimit` stay loaded, so a switch back (or one a
+   * hover or a key press prefetched) finds its transcript in memory instead of reading the store. A chat past the bound is
+   * unloaded (`evict`, which never takes one that is read, running or has background work).
+   */
+  const warm: string[] = [];
+  const cool = (id: string) => {
+    const at = warm.indexOf(id);
+    if (at >= 0) warm.splice(at, 1);
+  };
+  /** The bytes the warm chats hold: the oldest are let go while they pass `heldLimit`, as they are while they pass `warmLimit`. */
+  const heldBytes = () => warm.reduce((total, id) => total + (chats.get(id)?.sizes.reduce((sum, size) => sum + size, 0) ?? 0), 0);
+  const warmUp = (id: string) => {
+    cool(id);
+    if (!managed.has(id)) return;
+    warm.push(id);
+    while (warm.length > warmLimit || (warm.length > 0 && heldBytes() > heldLimit)) void evict(warm.shift() ?? id);
+  };
   const { sandbox } = system;
   const list = signal<SessionInfo[]>([]);
   const chats = new Map<string, Entry>();
@@ -190,11 +237,12 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
 
   function load(id: string, entry: Entry) {
     if (entry.hydrated || !storage) return Promise.resolve();
-    return entry.loading ??= storage.page(id).then(({ start, messages, before }) => {
+    return entry.loading ??= storage.page(id).then(({ start, messages, sizes, before }) => {
       const error = restored.get(id);
       const shown = messages.map((message) => settleInterrupted(message));
       entry.start = start;
       entry.saved = shown;
+      entry.sizes = sizes;
       // The page and where the store's earlier messages start reach the views as one change.
       batch(() => {
         entry.chat.restore(shown, error ? new Error(error) : undefined);
@@ -213,6 +261,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
 
   async function evict(id: string) {
     const entry = chats.get(id);
+    if (warm.includes(id)) return;
     if (!storage || !managed.has(id) || readers.has(id) || !entry || entry.evicting || busy(entry.chat.status) || entry.transport.running() || entry.transport.background() || removing.has(id)) return;
     entry.evicting = true;
     try {
@@ -232,6 +281,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   }
 
   function pin(id: string) {
+    cool(id);
     readers.set(id, (readers.get(id) ?? 0) + 1);
     let released = false;
     return () => {
@@ -241,7 +291,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (remaining > 0) readers.set(id, remaining);
       else {
         readers.delete(id);
-        void evict(id);
+        warmUp(id);
       }
     };
   }
@@ -274,14 +324,29 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       let first = 0;
       while (first < Math.min(messages.length, entry.saved.length) && messages[first] === entry.saved[first]) first++;
       const truncateFrom = messages.length < entry.saved.length ? entry.start + messages.length : undefined;
-      await storage.save(session, resume, options, error, messages.slice(first), entry.start + first, truncateFrom);
+      const { digest, sizes } = await storage.save(session, resume, options, error, messages.slice(first), entry.start + first, truncateFrom);
+      entry.sizes = [...entry.sizes.slice(0, first), ...sizes];
       entry.saved = messages;
       entry.descriptor = session;
       entry.savedResume = resume;
       entry.savedOverrides = options;
       entry.savedError = error;
+      learn(id, session, entry, digest);
     });
     return entry.writes;
+  }
+
+  /**
+   * Puts the digest a save answered in the session's row, so lists read the transcript's length and last lines from it. The
+   * row is not saved for it (the store wrote it), and a change made while the save ran stays a change to save.
+   */
+  function learn(id: string, saved: SessionInfo, entry: Entry, digest: SessionDigest) {
+    const now = info(id);
+    if (!now || removing.has(id) || JSON.stringify(now.digest) === JSON.stringify(digest)) return;
+    const next = { ...now, digest };
+    list.update((all) => all.map((session) => (session.id === id ? next : session)));
+    if (now === saved) entry.descriptor = next;
+    events.tell({ type: "lists" });
   }
 
   function checkpoint(id: string) {
@@ -421,7 +486,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (patches.get(id)?.length) void drain(id);
       checkpoint(id);
     });
-    const entry: Entry = { chat, transport, start: 0, before: signal<number>(), saved: [], writes: Promise.resolve(), hydrated: !restored.has(id) };
+    const entry: Entry = { chat, transport, start: 0, before: signal<number>(), saved: [], sizes: [], writes: Promise.resolve(), hydrated: !restored.has(id) };
     chats.set(id, entry);
     return entry;
   }
@@ -492,6 +557,21 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       return pin(id);
     },
     flush,
+    /**
+     * Loads the newest page of session `id` ahead of its view (a hover, a focused row, the next session of a key press),
+     * and keeps it among the warm chats: nothing else is read, and a session that is gone or archived is ignored.
+     */
+    async prefetch(id: string) {
+      if (!storage) return;
+      await ready;
+      const session = info(id);
+      if (!session || session.archived !== undefined || session.hasMessages === false || removing.has(id)) return;
+      managed.add(id);
+      await load(id, open(id)).catch(() => {});
+      if (!readers.has(id) && chats.has(id)) warmUp(id);
+    },
+    /** The chats kept loaded with no view, least recent first. */
+    warmChats: () => [...warm],
     /** Calls `listener` when a turn ends (finished, failed or stopped) with its status. */
     onEnd(listener: (id: string, status: ChatStatus) => void) {
       ends.add(listener);
@@ -660,6 +740,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         entry.start = older.start;
         const messages = older.messages.map((message) => settleInterrupted(message));
         entry.saved = [...messages, ...entry.saved];
+        entry.sizes = [...older.sizes, ...entry.sizes];
         batch(() => {
           chat.messages = [...messages, ...chat.messages];
           entry.before.set(older.before);
@@ -730,7 +811,16 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     async resume(id: string) {
       await prepare(id);
       const { chat, transport, saved, start, before } = open(id);
-      const offset = storage ? Math.min(Math.max(0, chat.messages.length - recentMessages), saved.length) : 0;
+      const counted = storage ? Math.min(Math.max(0, chat.messages.length - recentMessages), saved.length) : 0;
+      // The tail a device paints first is bounded in bytes too, not only in messages: a phone's link carries a reply's
+      // worth, and the pages before it follow by `history` as they are read. The last two messages always go.
+      let offset = counted;
+      if (storage) {
+        let bytes = 0;
+        offset = chat.messages.length;
+        while (offset > counted && (chat.messages.length - offset < 2 || bytes < tailBytes)) bytes += JSON.stringify(chat.messages[--offset]).length;
+        offset = Math.min(offset, saved.length);
+      }
       return { messages: chat.messages.slice(offset), before: offset ? start + offset : before(), stream: transport.replay(), error: chat.error?.message };
     },
   };

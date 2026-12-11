@@ -23,6 +23,7 @@ import { matchAny, matchOne, type Named, nameOf } from "./resolve";
 import { codeOf, DelegationError, type TaskProfile } from "./protocol";
 import { type CapabilitiesResult, runningTaskNext } from "./contract";
 import { driverKindOf, isDriverKind, runtimeModeOf, runtimeModesOf } from "./t3";
+import { queuedOf } from "../sessions";
 
 /** What the delegating host gives the service: its sessions, as far as delegation needs them. */
 export type Bridge = {
@@ -684,10 +685,11 @@ export function createDelegation(options: DelegationOptions) {
       if (mode !== "queue" && live.get(last.id)?.blocked) {
         throw new DelegationError("thread_not_sendable", "A question or approval blocks the child; the user answers it on the child's session", "send with `mode:'queue'` to have it read on the child's next turn, or end your turn: completion wakes this session");
       }
-      const queuedBefore = host.sessions().find((info) => info.id === child)?.queue.length ?? 0;
+      const queuedNow = () => { const info = host.sessions().find((each) => each.id === child); return info ? queuedOf(info) : 0; };
+      const queuedBefore = queuedNow();
       await deliver(() => (mode === "queue" ? host.queue(child, input.message) : host.send(child, input.message, [], originOf(session))));
       // `send` queues what a harness cannot read mid-turn; a mirror's list may not show it yet, so this is the host's word when it has one.
-      const queued = mode === "queue" || (host.sessions().find((info) => info.id === child)?.queue.length ?? 0) > queuedBefore;
+      const queued = mode === "queue" || queuedNow() > queuedBefore;
       const delivery = queued ? "queued" : "steered";
       const joined = ledger.find(last.id) ?? last;
       ledger.update(last.id, { sends: [...(joined.sends ?? []), { clientRequestId: requestId, messageId, delivery }] });
