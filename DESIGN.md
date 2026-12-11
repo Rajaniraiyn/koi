@@ -133,6 +133,33 @@ its placement (classes on one tree: the composer's grid, `places`), never which 
 did the opposite until 2026-12-10: attach and Send were rendered in the pill's row and again in the card's, so growing
 removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictures/koi-references/koi/composer-layout-2026-12-10/`).
 
+## Progressive blur
+
+Every blur that varies across a view is one `ProgressiveBlur` (`src/ui/progressive-blur.tsx`): full at an `edge`,
+falling off to clear, with the ground it lies on (`tint`, the page's `background` wherever one lies today) eased in to
+opaque at that edge. Still, it falls off over the whole view (the composer's band); given an animated `progress`, a
+band of full blur trailed by its falloff sweeps in from the edge and covers the view evenly at 1 (the drawer's page,
+the conversation under the panels page); without an edge, `progress` fades it in evenly (the drawer's content). What
+each platform draws and pays:
+
+- Apple's, Android 12's and the web's backdrop blurs take a mask: three backdrop blurs, each twice the last and scaled
+  so the three stacked at the edge are the radius asked for (four stacked made the band's edge blurrier than the bar
+  it meets), masked in one after another, and the tint's gradient. Swept, they lie in one view the falloff longer than
+  the box, clipped to it, whose translation is bound to the value. Four views; three blurs of the box as its backdrop
+  changes.
+- Windows (whose backdrop blur takes no mask), Linux and Android before 12: one shader with the profile in its
+  uniforms, the value among them, and the tint's view. It samples nothing where the strength is nothing (the band's
+  clear part, a sweep not yet come); where it blurs, 121 taps a pixel. An even blur on Windows is its backdrop blur.
+- A terminal's cells, no GPU, and an overlay where overlays read no backdrop (Windows' popup windows, nsh#5557): the
+  tint alone, the same gradient.
+
+The band behind the composer reaches the list end's gap above it, clear there, so a line goes soft before it passes
+under the composer; it ended at the composer's top, so lines met it sharp and only its gutters showed the blur. Before
+the shared primitive, the shader's band drew no tint where a GPU drew it (the fade sat under the shader's opaque
+output), and its edge was fixed at the bottom. Over the window's own material (Mica, macOS's sidebar) no fill matches
+the ground: a blur there takes `tint={false}`. Sticky headings stand on their ground evenly (`headingGround`), no
+falloff: they stay as they are.
+
 ## Inventory
 
 | Change | Motion | Cost | Reduced motion |
@@ -155,11 +182,13 @@ removed them and faded new ones in at the bottom, a beat late (frames: `~/Pictur
 | Popups (menus, popovers, Reveal) | `popupMotion`: from the trigger's corner, 96 % and clear | UI thread | At once |
 | Segmented control's thumb | Shared element on `structuralMove`; none from the keyboard | UI thread | At once |
 | Sessions drawer, the phone's panels page | Animated value; a release springs on `structural` with the finger's velocity, interrupted from where it is | UI thread | At once |
+| Their blurs: the page under the drawer, the conversation under the panels page | `ProgressiveBlur` swept in by the same value: full at the edge the page comes from (the drawer's leading edge, the panels page's trailing one; mirrored right to left), falling off over 0.6 of the width toward the other, the whole profile moving across as the gesture goes and lying whole and even at its end. The drawer's tint of the page sweeps with it (to 72 %, 95 % with no blur); the panels page keeps its even scrim. A translation of the masked layers, or the shader's uniform, bound to the value; resting up, the panels page hides its blur. The drawer's content comes into focus under an even blur, 0 → 70 % → 0 in the first two fifths | UI thread, no JS per frame | The blur fades in place, even, with the value: nothing sweeps |
 | Streaming reply | Rows grow at once; the list follows the end with nsh's animated autoscroll | UI thread | No animation |
 | Live labels: "Working for 12s", a running tool's or a thought's title, "Working…" | `Shimmer` (`src/ui/shimmer.tsx`): a band of the foreground's ink sweeps across the text (a `ShaderEffect` over the drawn text, on nsh's clock), never fainter than the text's own color; at most three at once. Plain text where shaders do not draw (a terminal, no GPU) and on Linux, whose GTK host draws a shader effect's text softer than its own | GPU, no JS per frame, no new typesetting | Plain text |
 | Spinners | `spin` motion | UI thread | Still |
 | Surfaces where a shader blurs (Linux, Android < 12) | No motion. An opaque kind (an in-flow card, a draft's composer) draws its tint alone: the blur under it sampled 121 points of a captured backdrop per pixel, every frame, for a fill that hid them | GPU | — |
-| Fades: the band behind the docked composer, its blur layers' masks, the conversation's backdrop | Eased stops (`src/ui/gradient.ts`, smoothstep in eight steps): no line where a fade starts or ends | — | — |
+| The band behind the docked composer | `ProgressiveBlur`, still: from a gap above the composer (the list end's, so the last line at rest stays sharp) down to the page's bottom edge, blur from clear to the bar's, and the page's `background` tinting in from two fifths of the way to opaque at the edge, so what scrolls under goes soft and then fades into the ground | GPU as the backdrop changes | — |
+| Fades: the progressive blur's tint and its layers' masks, the conversation's backdrop | Eased stops (`src/ui/gradient.ts`, smoothstep in eight steps): no line where a fade starts or ends | — | — |
 
 # Sidebar
 

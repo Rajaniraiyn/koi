@@ -28,7 +28,7 @@ mount(() => (
       </Each>
     </View>
     <View class="absolute inset-x-0 bottom-0 px-4 pb-4" style={{ pointerEvents: "box-none" }}>
-      <ProgressiveBlur class="absolute inset-0" />
+      <ProgressiveBlur edge="bottom" class="absolute inset-0" />
       <Surface kind="bar" accessibilityLabel="bar material" class="h-28 rounded-(--radius-pane) px-4 pt-3.5">
         <Text class="text-base text-muted-foreground">Ask anything</Text>
       </Surface>

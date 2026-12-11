@@ -33,17 +33,14 @@ export const floats = !cells;
  * find a GPU, when the solid fill under each one shows. */
 export const shaderBlurs = floats && !blurs && shadersAvailable();
 
-/**
- * A Gaussian blur of what is behind the view, `tint` over it at the tint's alpha. `ramp` 0 blurs it evenly and draws
- * it whole; 1 grows both from none at the top to full at the bottom (a progressive blur).
- */
+/** A Gaussian blur of what is behind the view, evenly, `tint` over it at the tint's alpha. A blur that varies across
+ * the view is `ProgressiveBlur`'s shader (`progressive-blur.tsx`). */
 export const blurShader = `
-struct Uniforms { tint: vec4f, radius: f32, ramp: f32 }
+struct Uniforms { tint: vec4f, radius: f32 }
 
 fn shade(uv: vec2f) -> vec4f {
-  let strength = mix(1.0, smoothstep(0.0, 1.0, uv.y), uniforms.ramp);
   // Taps under three points apart, so text strokes blur rather than alias into a grid.
-  let step = strength * uniforms.radius / 5.0 / nsh.size;
+  let step = uniforms.radius / 5.0 / nsh.size;
   var sum = vec4f(0.0);
   var weight = 0.0;
   for (var x = -5; x <= 5; x++) {
@@ -55,14 +52,14 @@ fn shade(uv: vec2f) -> vec4f {
     }
   }
   let blurred = sum / weight;
-  return vec4f(mix(blurred.rgb, uniforms.tint.rgb, uniforms.tint.a), strength);
+  return vec4f(mix(blurred.rgb, uniforms.tint.rgb, uniforms.tint.a), 1.0);
 }`;
 
 /** The solid kinds' shader (an in-flow card's, a composer that is one): the tint alone. It reads no backdrop, so nsh
  * takes no picture of what is behind it and samples nothing, where the blur under an opaque tint would do both every
  * frame for a fill that hides them. The same uniforms as `blurShader`, so a surface that changes kind keeps its view. */
 const solidShader = `
-struct Uniforms { tint: vec4f, radius: f32, ramp: f32 }
+struct Uniforms { tint: vec4f, radius: f32 }
 
 fn shade(uv: vec2f) -> vec4f {
   return uniforms.tint;
@@ -199,7 +196,7 @@ export function Surface(props: {
     return `${token(fill.color).slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
   };
   return (
-    <Shader {...box} source={translucent(props.kind) ? blurShader : solidShader} uniforms={{ tint: tint(), radius: radii[props.kind] * token("blur-bar"), ramp: 0 }}>
+    <Shader {...box} source={translucent(props.kind) ? blurShader : solidShader} uniforms={{ tint: tint(), radius: radii[props.kind] * token("blur-bar") }}>
       {props.children}
     </Shader>
   );

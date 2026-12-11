@@ -60,7 +60,10 @@ export function createEdgePage(options: EdgePageOptions) {
 
   // Whether it is out of its rest: open, moving or dragged.
   const out = signal(false);
+  // Whether it rests open, no move, drag or back gesture under way: what lies under an opaque page needs nothing drawn.
+  const resting = signal(false);
   const show = () => {
+    resting.set(false);
     if (untracked(out)) return;
     out.set(true);
     onOut?.();
@@ -72,9 +75,11 @@ export function createEdgePage(options: EdgePageOptions) {
   const moveTo = (toOpen: boolean, velocity?: number, atOnce = false) => {
     const to = toOpen ? openAt() : shutAt();
     target = to;
+    resting.set(false);
     if (toOpen) show();
     const settled = () => {
       if (target === shutAt()) out.set(false);
+      else if (target === openAt()) resting.set(true);
     };
     if (atOnce || reduceMotion()) {
       x.set(way() * to);
@@ -108,6 +113,7 @@ export function createEdgePage(options: EdgePageOptions) {
     cleanup(BackHandler.on("press", () => (back.press(), true)));
     cleanup(
       BackHandler.on("progress", ({ phase, progress }) => {
+        if (phase === "start") resting.set(false);
         if (phase === "start" || phase === "move") x.set(way() * (openAt() + (shutAt() - openAt()) * progress * (back.peek ?? 1)));
         else if (phase === "cancel") void moveTo(true);
       }),
@@ -136,7 +142,7 @@ export function createEdgePage(options: EdgePageOptions) {
         return { ...edgeSwipe, direction: rightward !== rightToLeft() ? "right" : "left" };
       },
       get onPanStart() {
-        return opening && active() ? show : undefined;
+        return active() ? (opening ? show : () => resting.set(false)) : undefined;
       },
       get onPanEnd() {
         return active() ? release : undefined;
@@ -149,6 +155,8 @@ export function createEdgePage(options: EdgePageOptions) {
     position,
     /** Whether the page is out of its rest. */
     out: () => out(),
+    /** Whether the page rests open: no move, drag or back gesture under way. */
+    restsOpen: () => resting(),
     moveTo,
     swipe,
   };

@@ -16,3 +16,11 @@ export function eased(color: string, from: number, to: number, start = 0, end = 
     return `${hex}${Math.round(alpha * 255).toString(16).padStart(2, "0")} ${start + (end - start) * t}%`;
   }).join(", ");
 }
+
+/** A side of a box, as a gradient runs toward it (`linear-gradient(to bottom, …)`). */
+export type Side = "top" | "bottom" | "left" | "right";
+
+/** A linear gradient toward `side` of `eased` stops: `color` from `from` to `to` alpha between `start` and `end` percent
+ * of the way there, and holding each end beyond them. */
+export const toward = (side: Side, color: string, from: number, to: number, start = 0, end = 100) =>
+  `linear-gradient(to ${side}, ${eased(color, from, to, start, end)})`;

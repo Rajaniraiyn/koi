@@ -348,8 +348,10 @@ export function Conversation(props: { host: Host; id: string }) {
         class={`${keyboard() ? "" : "pb-[env(safe-area-inset-bottom)]"} ${dockPlace()}`}
       >
         <If when={floating()}>
-          {/* Behind the composer: from the page's bottom edge up to the dock's top. */}
-          <ProgressiveBlur class="absolute inset-0" />
+          {/* Behind the composer: from the page's bottom edge to a gap above the dock's top, the gap the list's end keeps
+              (`under`), so a line goes soft before it passes under the composer rather than only beside it; it is
+              clear there, so the last line at rest stays sharp. */}
+          <ProgressiveBlur edge="bottom" class="absolute inset-x-0 bottom-0" style={{ top: -token("pane-inset") }} />
         </If>
         <If when={started() && position.away()}>
           <View class="absolute inset-x-0 bottom-full items-center pb-2" style={{ pointerEvents: "box-none" }}>

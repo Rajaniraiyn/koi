@@ -14,6 +14,7 @@ import { atHome } from "../app/nav";
 import { conventions } from "../lib/traits";
 import { IconButton } from "../ui/button";
 import { createEdgePage } from "../ui/edge-page";
+import { ProgressiveBlur } from "../ui/progressive-blur";
 import { bar } from "../ui/scale";
 import { Menu, type MenuAction, MenuTrigger } from "../ui/menu";
 import * as icon from "../ui/icon";
@@ -75,6 +76,9 @@ export function PhonePanels(props: {
   });
   const offset = () => edge.position().interpolate({ inputRange: [0, width()], outputRange: [0, edge.way() * width()], extrapolate: "clamp" });
   const dim = () => edge.position().interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
+  // The conversation's blur sweeps in from the trailing edge the page comes from, as the drawer's does from its leading
+  // one, so both edge pages answer a finger alike; even and whole once the page is up.
+  const sweep = () => edge.position().interpolate({ inputRange: [0, width()], outputRange: [1, 0], extrapolate: "clamp" });
   // The swipes are a hand's on the glass: the conversation opens the page, the page puts itself away.
   const opener = edge.swipe(true, () => atHome() && page.panels().length > 0);
   const closer = edge.swipe(false);
@@ -98,6 +102,9 @@ export function PhonePanels(props: {
         {props.children}
       </View>
       <Overlay style={{ top: 0, right: 0, bottom: 0, left: 0, display: edge.out() && atHome() ? "flex" : "none" }}>
+        {/* Resting up, the opaque page hides the conversation: nothing blurs behind it. Hidden, not unmounted, so a page
+            going away does not build the blur's layers on its first frame. */}
+        <ProgressiveBlur edge="trailing" progress={sweep()} tint={false} overlay class="absolute inset-0" style={{ visibility: edge.restsOpen() ? "hidden" : "visible" }} />
         <View accessibilityElementsHidden class="absolute inset-0 bg-scrim" style={{ opacity: dim() }} />
         <View
           accessibilityLabel="Panels"
