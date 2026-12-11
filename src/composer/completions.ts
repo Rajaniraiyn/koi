@@ -1,4 +1,4 @@
-// What `/` and `@` list in the composer. Rows arrive as their sources answer; an answer for an older query is dropped.
+// What `/` and `@` list in the composer, each where a word starts. Rows arrive as their sources answer; an answer for an older query is dropped.
 // A hardware keyboard walks the list (Up/Down, Return or Tab picks); a finger taps a row, and a soft keyboard's Return
 // stays its own, as in every messenger.
 import { effect, signal, untracked } from "nsh";
@@ -178,6 +178,8 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
 
   const seenKeys = { slash: 0, mention: 0 };
   return {
+    /** The agent's commands, asked once as the list asks them. */
+    commands: commandList,
     items,
     note,
     /** The row Return would pick; none without a hardware keyboard. */
@@ -194,8 +196,7 @@ export function completions(editor: RichEditorSession, suggestions: () => Compos
         const state = editor.suggestion(kind);
         const pressed = (state?.keyCount ?? 0) - seenKeys[kind];
         seenKeys[kind] = state?.keyCount ?? 0;
-        // Commands start the prompt; a `/` starting a later line is text.
-        if (!state?.active || !suggestions() || (kind === "slash" && state.range.from !== 1)) continue;
+        if (!state?.active || !suggestions()) continue;
         now = { kind, range: state.range, query: state.query ?? "" };
         if (pressed > 0 && listed()) press(state.lastKey);
         // A new query opens the list to keys; without a hardware keyboard it takes none.

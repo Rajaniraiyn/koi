@@ -1,4 +1,4 @@
-// The composer's text area: nsh's RichEditor (chips, code, `/` and `@` lists), or a plain field in a terminal.
+// The composer's text area: nsh's RichEditor (chips, commands, code, `/` and `@` lists), or a plain field in a terminal.
 // Either way the draft stays plain text (`@path`).
 import { effect, type InputRef, keymap, signal, Text, View } from "nsh";
 import {
@@ -21,10 +21,11 @@ import {
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "../ui/glyph";
 import { takeFocusOnShow } from "../lib/focus";
-import { attachmentLimits } from "../host";
+import { attachmentLimits, type SlashCommand } from "../host";
 import { sendKey } from "../theme/preferences";
 import { iconSize } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
+import { commandDecorations, commandsIn, mayHoldCommand } from "./commands";
 import { type ComposerSuggestions, completions, listKeys } from "./completions";
 import { contentSize, docOf, textOf } from "./mentions";
 import { SuggestionList } from "./suggestions";
@@ -35,6 +36,9 @@ import * as icon from "../ui/icon";
 const lines = { min: 48, max: 208 };
 
 type Caret = "start" | "end";
+
+/** About a frame, in milliseconds. */
+const frame = 16;
 
 type FieldInput = {
   draft: string;
@@ -119,6 +123,7 @@ function richField(input: FieldInput): Field {
   const otherKey = new RichEditorPlugin("send-other").captureKeys(["Alt-Enter"], () => input.sendOther());
   const historyKeys = { up: new RichEditorPlugin("history-up"), down: new RichEditorPlugin("history-down") };
   const provisional = new RichEditorPlugin("provisional");
+  const commandMarks = new RichEditorPlugin("commands");
   const historyRuns: { up?: () => void; down?: () => void } = {};
   historyKeys.up.captureKeys(["ArrowUp"], () => historyRuns.up?.());
   historyKeys.down.captureKeys(["ArrowDown"], () => historyRuns.down?.());
@@ -127,13 +132,14 @@ function richField(input: FieldInput): Field {
     name: "composerKeys",
     priority: 1000,
     addProseMirrorPlugins: () => [
-      suggestion({ key: "slash", char: "/", startOfLine: true, captureKeys: listKeys, decorationClass: "text-primary" }),
+      suggestion({ key: "slash", char: "/", captureKeys: listKeys, decorationClass: "text-primary" }),
       suggestion({ key: "mention", char: "@", captureKeys: listKeys, decorationClass: "text-primary" }),
       enterKey,
       otherKey,
       historyKeys.up,
       historyKeys.down,
       provisional,
+      commandMarks,
       editorKeys({ "Shift-Enter": command("splitBlock") }),
     ],
   });
@@ -178,6 +184,55 @@ function richField(input: FieldInput): Field {
     decorated = length > 0;
     editor.setDecorations(provisional.key, decorated ? [{ from: Math.max(1, end - length), to: end, kind: "inline", attrs: { class: "text-muted-foreground" } }] : []);
   });
+  // Content: the agent's commands in the text, and the arguments one takes while none follow it (`commands.ts`). Asked
+  // of the agent once the text may hold one; the editor is called only when what it draws changes.
+  let known: { agent: string; byName: Map<string, SlashCommand> } | undefined;
+  let asking: string | undefined;
+  let marked = "[]";
+  let hinted: { at: number; text: string } | undefined;
+  const hint = signal<{ x: number; y: number; height: number; text: string }>();
+  let placing: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Places the hint at the caret's box at the end of the command's line, again when the text reflows. The view lays a
+   * change out a frame after the transaction (`coordsAtPos` answers the text before it, or nothing, until then), so a
+   * new hint waits a frame, and another while the position is not laid out yet.
+   */
+  const placeHint = (tries = 10) => {
+    clearTimeout(placing);
+    const box = hinted && editor.coordsAtPos(hinted.at);
+    hint.set(hinted && isBox(box) ? { x: box.x, y: box.y, height: box.height, text: hinted.text } : undefined);
+    if (hinted && !isBox(box) && tries > 0) placing = setTimeout(() => placeHint(tries - 1), frame);
+  };
+  const markCommands = (doc = editor.getJSON(), text = textOf(doc)) => {
+    const source = input.suggestions;
+    if (source && known?.agent !== source.agent && asking !== source.agent && mayHoldCommand(text)) {
+      const agent = (asking = source.agent);
+      lists.commands(source).then(
+        (all) => {
+          if (asking !== agent) return;
+          asking = undefined;
+          known = { agent, byName: new Map(all.filter((each) => each.kind !== "agent").map((each) => [each.name, each])) };
+          markCommands();
+        },
+        // Not asked again per keystroke: the `/` list asks, and says why it failed.
+        () => {},
+      );
+    }
+    const { anchor, head } = editor.selection;
+    const byName = known && known.agent === source?.agent ? known.byName : new Map<string, SlashCommand>();
+    const found = commandsIn(doc, byName, anchor === head ? head : undefined);
+    if (found.hint?.at !== hinted?.at || found.hint?.text !== hinted?.text) {
+      hinted = found.hint;
+      hint.set(undefined);
+      clearTimeout(placing);
+      if (hinted) placing = setTimeout(() => placeHint(), frame);
+    }
+    const decorations = commandDecorations(found.spans);
+    const drawn = JSON.stringify(decorations);
+    if (drawn === marked) return;
+    marked = drawn;
+    editor.setDecorations(commandMarks.key, decorations);
+  };
   editor.on("transaction", () => {
     const doc = editor.getJSON();
     size.set(contentSize(doc));
@@ -186,9 +241,11 @@ function richField(input: FieldInput): Field {
       shown = text;
       input.onDraft(text);
     }
+    markCommands(doc, text);
     lists.follow();
   });
 
+  const focused = signal(false);
   const autoFocus = takeFocusOnShow();
   return {
     TextArea: (view) => (
@@ -201,9 +258,19 @@ function richField(input: FieldInput): Field {
         // keyboard types it as written (paths, code, straight quotes).
         autoCorrect={!hardwareKeyboard()}
         autoCapitalize={hardwareKeyboard() ? "none" : "sentences"}
-        onFocus={view.onFocus}
-        onBlur={view.onBlur}
+        onFocus={() => (focused.set(true), view.onFocus())}
+        onBlur={() => (focused.set(false), view.onBlur())}
         onSelectionChange={({ selection }) => caret.set({ from: selection.from, to: selection.to })}
+        onContentSizeChange={() => placeHint()}
+        contentLayer={
+          <If when={focused() ? hint() : undefined}>
+            {(at) => (
+              <Text class="pointer-events-none absolute line-clamp-1 text-base text-muted-foreground" style={{ left: at().x, top: at().y, height: at().height }}>
+                {at().text}
+              </Text>
+            )}
+          </If>
+        }
         pasteMaxSize={attachmentLimits.bytes}
         onPasteFiles={({ paste }) =>
           input.paste?.(

@@ -89,6 +89,12 @@ const isFinal = (status?: string | null) => status === "completed" || status ===
 const textIn = (blocks: readonly { type: string; text?: unknown }[] | undefined) =>
   blocks?.flatMap((part) => part.type === "text" && typeof part.text === "string" ? [part.text] : []).join("") ?? "";
 
+/** What a command's free-text input expects (`input.hint`), shown after it in the composer until one is typed. */
+function inputHint(command: object) {
+  const input = "input" in command ? command.input : undefined;
+  return typeof input === "object" && input && "hint" in input && typeof input.hint === "string" ? input.hint || undefined : undefined;
+}
+
 /** One ACP client for installed coding agents, with the HarnessV1 lifecycle and stream. */
 export function createAcpHarness(profile: Profile) {
   type Probe = { models: HarnessModel[]; options: NativeOption[]; commands: SlashCommand[] };
@@ -144,7 +150,7 @@ export function createAcpHarness(profile: Profile) {
       return {
         models: models.map((entry) => ({ ...entry, inputModalities, inputModalityScope: "session" })),
         options: visibleControls(options, profile, legacyModeOf(snapshot)).filter((item) => modelSettingsKnown || !isModelNativeOption(item)),
-        commands: "availableCommands" in snapshot ? (snapshot.availableCommands ?? []).flatMap((cmd) => "name" in cmd && typeof cmd.name === "string" ? [{ name: cmd.name, description: cmd.description ?? undefined, kind: "command" as const }] : []) : [],
+        commands: "availableCommands" in snapshot ? (snapshot.availableCommands ?? []).flatMap((cmd) => "name" in cmd && typeof cmd.name === "string" ? [{ name: cmd.name, description: cmd.description ?? undefined, argumentHint: inputHint(cmd), kind: "command" as const }] : []) : [],
       };
     } finally {
       if (sessionId) await connection.deleteProbe?.(sessionId).catch(() => {});

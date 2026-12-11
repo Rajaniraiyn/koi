@@ -30,6 +30,24 @@ test("/ lists the agent's commands, skills and built-ins, filtered as one types,
   expect(app.shows("label:Commands")).toBe(false);
 });
 
+test("/ after a word lists the commands too; one taken is marked inline, its arguments hinted until one is typed", async () => {
+  const app = await openComposer();
+  await app.type("label:Mentions >> label:Prompt", "please /rev");
+  await app.waitFor("label:Commands >> label:Command /review");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:Draft: please /review ");
+  await app.waitFor("label:Commands", { state: "gone" });
+  // The hint is drawn after the text, on its line, not part of it: at the caret, past "please /review ".
+  await app.waitFor("label:Mentions >> text:[focus]");
+  const line = app.layout("label:Mentions >> text:please /review ");
+  const hint = app.layout("label:Mentions >> text:[focus]");
+  expect(hint?.x).toBeGreaterThan((line?.x ?? 0) + 80);
+  expect(hint?.y).toBe(line?.y);
+  await app.type("label:Mentions >> label:Prompt", "auth");
+  await app.waitFor("text:Draft: please /review auth");
+  await app.waitFor("label:Mentions >> text:[focus]", { state: "gone" });
+});
+
 test("@ lists subagents and files with their folders; a file taken is a chip, sent as each agent reads it", async () => {
   const app = await openComposer();
   await app.type("label:Mentions >> label:Prompt", "look at @comp");
