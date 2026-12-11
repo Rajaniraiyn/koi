@@ -128,15 +128,16 @@ export function showPresence(hosts: Accessor<Host[]>) {
   const count = computed(() => waitingCount(hosts()));
   // iOS refuses a badge before the notifications' permission, which `notify.ts` asks for.
   effect(() => void Notifications.setBadge(count()).catch(() => {}));
+  // A turn under way keeps the device from sleeping on its own, on every platform that has a hold (the foreground only, on
+  // the phones); an approval waiting does not.
+  const working = computed(() => hosts().some((host) => host.sessions().some((session) => busy(session.status))));
+  effect(() => KeepAwake.set(working()));
   // Platform class: a tray and window progress belong to the desktops' own windows.
   if (!systemWindows) return;
   const progress = computed(() => progressFor(hosts().flatMap((host) => host.sessions().flatMap((session) => activityOf(host, session) ?? []))), {
     equals: (a, b) => a?.state === b?.state && a?.value === b?.value,
   });
   effect(() => Window.get("main")?.set({ progress: progress() }));
-  // A turn under way keeps the computer from sleeping on its own (the display may still turn off); an approval waiting does not.
-  const working = computed(() => hosts().some((host) => host.sessions().some((session) => busy(session.status))));
-  effect(() => KeepAwake.set(working()));
   Application.on("reopen", showMain);
   const icon = conventions.trayIcon === "template" ? templateIcon : colorIcon; // macOS draws an SVG as a template in the menu bar's color
   const menu: MenuItem[] = [{ label: "Show Koi", onSelect: showMain }, { type: "separator" }, { role: "quit", label: "Quit Koi" }];

@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 nsh-core = "0.9.0"
 
-# The desktops' power APIs (IOKit, logind over D-Bus, `SetThreadExecutionState`); the library alone, without its CLI.
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
-caffeinate = { git = "https://github.com/Rajaniraiyn/caffeinate", tag = "v0.3.1", default-features = false }
+# The system's own power APIs (IOKit, logind over D-Bus, `SetThreadExecutionState`, Android's wake lock and window flag,
+# iOS's idle timer); the library alone, without its CLI. The browser has none.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+caffeinate = { git = "https://github.com/Rajaniraiyn/caffeinate", tag = "v0.4.0", default-features = false }
