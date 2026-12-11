@@ -736,11 +736,63 @@ chat's own `with` copy of the list are still a pointer pass over the held turns 
 Pending asks in the stored sessions of the test settle as failed (`settleInterrupted`); live asks are covered by
 the index tests.
 
-**Stage 4. One shell, data swap** (in-flight; keep to this contract). One Conversation with a signal id, settle gate, view state
-(anchor row + offset, disclosure keys; LRU 256), draft already keyed. Files: `workspace.tsx`, `conversation.tsx`, `src/lib/` new
-`view-state.ts`. Gain: ~4,000 ops / ~3,000 mount items of chrome per switch avoided (measured fixed part; to be re-measured on
-the finished pass). Window the held messages to the first page + K so the first commit mounts ~7-10 turns (4,554 vs 8,332
-ops at 300 turns). Test: `switch.test.tsx` mount counts independent of turn count; upstream item for `List` first commit.
+**Stage 4. One shell, data swap. Done (2026-12-12).** One Conversation with a signal id, settle gate, view state
+(anchor row + offset, disclosure keys; LRU 256), draft already keyed. Files: `workspace.tsx`, `conversation.tsx`, `settle.ts`,
+`position.ts`, `disclosure.ts`, `transcript.ts`, `src/lib/view-state.ts`. Test: `switch.test.tsx` (the first commit of a switch
+does not depend on the turn count); upstream item for `List` first commit not needed.
+
+*Stage 4 result (`conversation/switch.test.tsx`, `settle.test.ts`, `lib/view-state.test.ts`).*
+- `workspace.tsx` mounts one `<Conversation host id>` under `<If when={session()}>` whose accessor follows the session, so a switch
+  builds no chrome (composer, pending dock, queue, top edge, tracker, the header's neighbours). Inside, the transcript is the only
+  part made per session: `<Each of={[key]}>` makes the `List`, its scope and its place, and lets them go with the session before.
+  Everything else is a computed of `props.host` / `props.id`, so a session's data and the shell's never mix:
+  - `transcript.ts` keys its held pages by session (another session's pages are never read, even in the update that changes it);
+    the prompt index's read pages, the pending dock's known items and spoken text, the sender's send in flight and failure, the
+    turn clock and the flash mark are all per key; a jump or a landing under way checks the key after each wait.
+  - Leases follow the id: `useChatLease` is an effect of `props.id`, rows' `useRunLease` / `useOutputLease` take the per-session scope
+    (made again with the session, never mutated), so the row of a session before holds none of the next one's (test: leases `a:0 b:1`).
+  - Search reveal (`reveal.ts`) asks by (host, id) as before; the effect now runs as the session comes to show and lands only once the
+    list made for that session exists (`made`: key plus node). `flash.ts` gained `stop`.
+- Settle gate (`settle.ts`, `firstTurns` = 10): the first commit after a switch draws the 10 turns from just above where the reader left
+  (or the last 10); after 60 ms with turns in (`railDelay`) the rest comes, and so does filling the viewport from the store. The
+  tracker is mounted by the shell and is fed through `freezeWhileHidden(…, settled)`: its ticks are data of the session, swapped
+  once, never torn down and rebuilt per switch (this was the part of the first commit that grew with the turn count: up to
+  height / 6 ticks). Until then it holds the last session's and ignores the pointer and jumps.
+- View state (`lib/view-state.ts`, LRU 256, in memory): `anchor` ({row, offset} | "end") and `opened` (disclosure by row id) per
+  (machine, session). `position.ts` keeps keys, not indexes (the rows held change as the gate opens), measures the anchor after a
+  scroll rests and at once as the list goes, and goes to an anchor whose row was not held when the list was made once it is
+  (test: scroll up in a 300-turn session, switch, come back: the same prompt is on screen). `disclosure.ts` keeps its signals per
+  view as reads of that data.
+
+Measured, headless macOS 1100x900, the clock paused for the first commit (ops / mount items; the first commit is up to the reader's
+text showing, settled is 500 ms later):
+
+| | before 30 | after 30 | before 300 | after 300 |
+|---|---|---|---|---|
+| cold switch (first session shown), first commit | 1,818 / 1,433 | 1,825 / 1,441 | 1,818 / 1,433 | 1,825 / 1,441 |
+| warm switch (another session, shell built), first commit | 3,747 / 1,557 | **691 / 611** | 8,328 / 3,207 | **691 / 611** |
+| switching back, first commit | 2,302 / 1,030 | **615 / 601** | 6,976 / 2,842 | **615 / 601** |
+| cold, settled | 2,809 / 1,852 | 2,811 / 1,854 | 6,400 / 3,061 | 6,402 / 3,063 |
+| warm, settled | 4,356 / 2,218 | 2,268 / 1,350 | 8,937 / 3,868 | 5,268 / 1,350 |
+| back, settled | 2,302 / 1,030 | 2,036 / 1,345 | 6,976 / 2,842 | 5,036 / 1,345 |
+
+The first commit of a warm switch or a switch back is the same at 30 and at 300 turns (asserted, within 15% + 50), and about 2,950 /
+950 less than before at 30 turns and 7,600 / 2,600 less at 300. The cold switch is the first conversation of the run and still builds the
+chrome once (the same as before, as it was always built). The settled mount items are the same at both sizes (1,350); settled ops
+at 300 are still higher (5,268 vs 2,268) because the tracker's ticks (up to height / 6, text and state each) are updated once the
+gate opens: bounded by the screen, after the first frame.
+
+Hybrid (principle 8): not built, on the numbers. A frozen previous list could save only the settled remainder of a switch back (about
+1,350 items) while holding that many mounted items hidden, and every row lease (`useRunLease`, `useOutputLease`) would need a
+`shown` on `ToolScope` first, as panels have. A switch back is already as cheap on first commit as any warm one (615 ops / 601 items),
+the chat stays warm within `budgetsFor(host).warmChats`, and the place and the open rows are data. Prewarm on intent is the data
+half and already exists (`prefetchNeighbours`, the sidebar's hover prefetch).
+
+Left: freezing the previous list if the settled cost matters (needs `shown` in `ToolScope`); an anchor older than the first page
+of a session whose chat was let go opens at the end (reading the pages back to it is `transcript.reach`); the composer's editor
+state (undo, caret) is one editor across sessions, only its text is per session; the tracker's ticks cost at settle is
+unchanged. The phone session page and the desktop dock use this one shell (`workspace.tsx`); docked subagent panels keep their own
+scope and `shown` leases (stage 5/6).
 
 **Stage 5. Panels: front-only, data for the rest, global browser LRU.** `dock.tsx` `renderPanel` renders a body only for the group's
 front key or the keep-alive set; `panelView` Storage record; terminal `scrollback` set and replay; chat lease tied to mounted
