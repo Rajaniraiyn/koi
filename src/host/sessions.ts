@@ -193,6 +193,22 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   /** The replies patched and not yet told to mirrors, by session. */
   const patched = new Map<string, { replies: Map<string, AgentMessage>; timer: ReturnType<typeof setTimeout> }>();
   const info = (id: string) => list().find((session) => session.id === id);
+  /** Who waits for a session's turn to settle or the session to go (`settled`), by session. */
+  const settlers = new Map<string, Set<() => void>>();
+  /** Wakes everyone waiting on session `id`'s turn (or on every session's, with none): it has ended, or the session or the host is gone. */
+  function settle(id?: string) {
+    for (const key of id === undefined ? [...settlers.keys()] : [id]) {
+      const waiting = settlers.get(key);
+      settlers.delete(key);
+      waiting?.forEach((wake) => wake());
+    }
+  }
+  /** Resolves once session `id` is not in a turn, or is removed, archived or the host closes its agents: whichever comes first, and never later. */
+  const settled = (id: string) => new Promise<void>((wake) => {
+    const waiting = settlers.get(id) ?? new Set();
+    waiting.add(wake);
+    settlers.set(id, waiting);
+  });
   const sessionOptions = async (session: SessionInfo) => {
     if (session.nativeOptions) return session.nativeOptions;
     const fields = await catalog.options(session.agent, session.workspace, session.model);
@@ -476,6 +492,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       const finished = chat.status !== session.status && busy(session.status) && !busy(chat.status);
       if (chat.status !== session.status) Object.assign(change, { status: chat.status, updated: Date.now() }, finished && finishedContext(harnesses[session.agent].harness, chat.messages.at(-1)));
       const waiting = waitingIn(chat.messages);
+      // Whoever waits on the turn is let go however the row stands (not hydrated, being removed): only the chat leaving busy matters.
+      if (!busy(chat.status)) settle(id);
       if (waiting !== session.waiting) change.waiting = waiting;
       if (Object.keys(change).length) set(id, change);
       if (finished) {
@@ -589,7 +607,10 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     /** Closes the agent process of session `id` if nothing needs it (a delegated child whose outcome its parent has): the next prompt starts it again. */
     release: (id: string) => runtimes.get(id)?.releaseNow(),
     /** Closes every agent process (the app is quitting): each session resumes from its agent's own continuation when it next runs. */
-    closeAll: () => runtimes.forEach((transport) => transport.close()),
+    closeAll() {
+      runtimes.forEach((transport) => transport.close());
+      settle();
+    },
     async remove(id: string) {
       await ready;
       if (removing.has(id)) return;
@@ -634,6 +655,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       // Read from the database again once unarchived.
       if (storage) restored.set(id, undefined);
       void nativeArchive(session, true);
+        settle(id);
       clearTimeout(entry?.timer);
       runtimes.get(id)?.close();
       runtimes.delete(id);
@@ -659,6 +681,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     /** Writes a delegated run's record into the reply that holds it (or the turn's, while it runs). */
     reportRun: (id: string, run: string, record: Subagent) => withSession(id, async () => open(id).transport.reportRun({ type: "koi-subagent", toolCallId: run, ...record })),
     /** A delegated task ended: wakes the session's agent to it. */
+      settle(id);
     delegatedEnded: (id: string, run: EndedRun) => withSession(id, async () => open(id).transport.delegatedEnded(run)),
     /** The agent has a delegated task's outcome. */
     acknowledge: (id: string, run: string) => void runtimes.get(id)?.acknowledge(run),
@@ -811,18 +834,14 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     /** The messages, the running turn's chunks from its start, and why the last turn failed, for a mirror to resume from. */
     async resume(id: string) {
       await prepare(id);
-      const { chat, transport, saved, start, before } = open(id);
+      let { chat, transport, saved, start, before } = open(id);
       // A turn's log closes before the chat has read its last chunks: with no stream left to replay, what the chat holds now would
       // be a reply short of its end that nothing completes, so the answer waits for the chat to take the whole turn in.
       if (!transport.running() && busy(chat.status)) {
-        await new Promise<void>((resolve) => {
-          const done = (ended: string) => {
-            if (ended !== id) return;
-            ends.delete(done);
-            resolve();
-          };
-          ends.add(done);
-        });
+        await settled(id);
+        // The session may be gone or unloaded meanwhile: read it again (which throws for a removed one).
+        await prepare(id);
+        ({ chat, transport, saved, start, before } = open(id));
       }
       const counted = storage ? Math.min(Math.max(0, chat.messages.length - recentMessages), saved.length) : 0;
       // The tail a device paints first is bounded in bytes too, not only in messages: a phone's link carries a reply's
