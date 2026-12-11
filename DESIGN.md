@@ -255,16 +255,33 @@ a reply's agents. The same thing looks and behaves the same whatever surrounds i
   (warn); Failed (destructive, the icon too); Denied, Canceled, Stopped (muted). A group that is open lets its running
   row spin, not itself. The turn's own line ("Working for 12s") is the one place that says the turn works.
 - **One place for time and counts.** In the status, after the title, in tabular figures: a thought's seconds, an
-  agent's time and machine ("on studio · 2m 10s"), a group of agents' tally ("1 failed, 2 done · 1m 30s").
+  agent's time and machine ("on studio · 2m 10s", on the reply's own row), a group of agents' tally ("1 failed, 2 done ·
+  1m 30s").
 - **Content is the affordance.** A file's path in its row opens the file in the panels (a link: underline on hover, a
-  focus ring, "Open src/a.ts in panel"); the plan row opens the plan panel; an agent's line (its progress or result)
-  opens its panel; the footer's "3 files changed" opens the changes. No Open / View diff buttons beside content: the
+  focus ring, "Open src/a.ts in panel"); the plan row opens the plan panel; an agent's row opens its panel; the footer's "3 files changed" opens the changes. No Open / View diff buttons beside content: the
   row's menu (right click, long press, the keyboard's menu key) has Open in panel, View diff, Copy path. Not in a
   terminal (`opensPanels`), whose cells keep the thread whole and whose rows open in place.
+- **Links in a reply.** A file's link opens the file in the panels. A web page's (a dev server's too) opens where
+  Settings' "Open web links in" says: Koi's browser panel by default, or the system's browser. Cmd+Shift-click
+  (Ctrl+Shift-click off Apple platforms) opens it in the other; the panel's own Open in browser hands its page over. A
+  mirror opens its host's `localhost` at the host's address either way. Mail and every other scheme open in their app;
+  a terminal, which has no browser panel, sends every page to the system. A link's right-click menu stays the text
+  view's (Open, Copy link): an item of the app's would show over all the text, not only its links.
 - **Nothing only on hover.** No hover cards: what a title cuts short (a long command) is the first thing its row opens
   to, four lines of it; a command's output and a diff scroll inside their own bounded frames (`max-h-60`, 320).
-- **Agents.** One agent is its own row, opening inline to its steps, its line and the agents it started; several sit
-  under one row that counts them. A delegated agent's ask shows under the row, never behind it.
+- **Agents.** An agent is drawn as who runs it: a circle with its harness's mark (`HarnessIcon`), in the icon slot.
+  Several are a stack of those circles (`agent-stack.tsx`), each over the one before by about a third with a ring in
+  the background colour, and a "+N" circle past three. The mark is never the status: that stays in words beside it,
+  and only a failure (destructive) or a wait on the user (warn) tints a mark. A running agent keeps its circle; its title
+  shimmers and its time counts. One agent is its own row; several sit under one row that counts them, opening to a row
+  for each agent the main agent started ("8 under it" for what those started). An agent's row opens its own panel on a
+  press (its task, steps, report and the agents it started, as the same rows); the history never shows an agent's steps
+  inline, and there is no Open in panel beside the row. Time is the reply's row's alone: the rows inside a group say
+  their status and place, not a time. A terminal, which has no panels, opens an agent's row in place instead. A
+  delegated agent's ask shows under the row, never behind it.
+- **Agent panels.** Two header lines: the circle, the title and Open parent on one, how it stands on the next (status,
+  kind, model, steps, time, tokens; a delegated task's machine). The task it was asked follows as plain words, three
+  lines and a press for the rest, and not at all when it only repeats the title.
 - **Failure.** A failed call says Failed and its error under it; it opens to nothing (what it tried changed nothing).
 
 | Change | Motion | Reduced motion |

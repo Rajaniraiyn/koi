@@ -2,7 +2,7 @@
 // conversation draws them (prompt, reply, pending steers), without the composer, so a screenshot shows the thread alone.
 //   Rows    one call; several (a group) closed and open; a thought; a failed call; long and mono titles; an edit's diff
 //           open; the files-changed and usage line; a short turn
-//   Agents  one subagent closed and open; several; a delegated mix
+//   Agents  one subagent (its row opens its panel); several, opened; a delegated mix
 //   Live    a streaming turn: narration, a thinking step, a running call in a group, a running subagent, a steer taken
 //           mid-turn and one still waiting, "Working for …"
 //   Long    a long turn: narration between groups, a steer, a failed command, edits, the footer
@@ -90,7 +90,7 @@ const sheets: Record<string, { status: "ready" | "streaming"; messages: AgentMes
   },
   Agents: {
     status: "ready",
-    open: ["agent:a2", "agents:m1"],
+    open: ["agents:m1"],
     messages: [
       ask("one", "Find the login bug (one subagent)."),
       { id: "one-r", role: "assistant", metadata, parts: [...agent("a1", "Find the login bug", { status: "done", endedAt: at(48), result: "The token is not sent with the request.", usage: { totalTokens: 9_800 } }, [read("a1-r", "/work/src/login.ts", "a1"), bash("a1-b", "curl localhost:3000/api/login", "401", 0, "a1")]), say("The login API answers 401: the token is not sent.")] },

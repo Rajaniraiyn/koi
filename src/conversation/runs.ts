@@ -48,14 +48,24 @@ export function agentContext(scope: { host: Host; session: string }, workspace?:
       const hostId = run.info?.origin === "delegated" ? run.info.remote?.hostId : undefined;
       return !hostId || machineOf(scope.host, hostId).reach !== "offline";
     },
+    // Who runs it, for its mark: a delegated run is a session of its own on its machine, whose harness that machine's
+    // host says; a call only one harness makes names it (a spawnAgent is Codex's, an Agent call Claude Code's);
+    // else the harness that wrote the reply, else the session's.
     harness(run: SubagentRun) {
-      const harness = run.message.metadata?.harness ?? scope.host.sessions().find((session) => session.id === scope.session)?.agent;
+      const remote = run.info?.origin === "delegated" ? run.info.remote : undefined;
+      const harness = remote
+        ? remote.sessionId && machineOf(scope.host, remote.hostId).host?.sessions().find((session) => session.id === remote.sessionId)?.agent
+        : (callHarness(run.call) ?? run.message.metadata?.harness ?? scope.host.sessions().find((session) => session.id === scope.session)?.agent);
       return harness && isAgent(harness) ? harness : undefined;
     },
   };
 }
 
-const sameNodes = (a: readonly AgentNode[], b: readonly AgentNode[]) => a.length === b.length && a.every((node, index) => node === b[index]);
+/** The harness a subagent call belongs to, where only one makes it. */
+const callHarness = (call?: SubagentRun["call"]) =>
+  !call ? undefined : call.type === "tool-spawnAgent" ? "codex" : call.type === "tool-Agent" ? "claude-code" : undefined;
+
+const sameNodes =(a: readonly AgentNode[], b: readonly AgentNode[]) => a.length === b.length && a.every((node, index) => node === b[index]);
 
 /**
  * The runs of the scope's session, as one index for every reader of its messages (`runIndex`): a run is found by its id

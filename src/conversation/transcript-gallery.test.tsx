@@ -41,17 +41,17 @@ test("a long command's row opens to the command first, a few lines of it", async
   await app.waitFor("label:Command output");
 });
 
-test("one subagent is a row like any other; it opens inline to its steps and its result, which opens its panel", async () => {
+test("one subagent is a row like any other, with its time; it opens its panel, never its steps inline", async () => {
   const app = await start("Agents");
   const row = "role:button[Agent Find the login bug]";
   await app.waitFor(row);
-  expect(app.accessibility(row)?.expanded).toBe(false);
+  expect(app.accessibility(row)?.expanded).toBeUndefined();
+  expect(app.shows(`${row} >> text:/\\d+s$/`)).toBe(true);
   // No group around one agent.
   expect(app.shows("text:1 done")).toBe(false);
   await app.press(row);
-  await app.waitFor("role:button[Read src/login.ts]");
-  await app.press("role:link[Open Find the login bug in panel]");
   await app.waitFor("text:/^subagent:a1/");
+  expect(app.shows("role:button[Read src/login.ts]")).toBe(false);
 });
 
 test("several agents sit under one row that counts them; each is the same row inside", async () => {
@@ -59,7 +59,8 @@ test("several agents sit under one row that counts them; each is the same row in
   await app.waitFor("role:button[3 agents, 1 failed, 2 done]");
   expect(app.accessibility("role:button[3 agents, 1 failed, 2 done]")?.expanded).toBe(true);
   await app.waitFor("role:button[Agent Review the server]");
-  expect(app.shows("role:button[Agent Review the server] >> text:/^Failed · /")).toBe(true);
+  // Inside the group a row says its status, not a time: the group's line has it.
+  expect(app.shows("role:button[Agent Review the server] >> text:Failed")).toBe(true);
 });
 
 test("live, the turn says once that it works: a running step spins, nothing else says Working", async () => {

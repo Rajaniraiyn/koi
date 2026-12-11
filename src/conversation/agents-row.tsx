@@ -1,9 +1,10 @@
-// A reply's agents: its own subagents, what they started in turn, and the tasks it delegated to other machines. Each
-// agent is a row like any other step (`row.tsx`): its mark, its title, where it runs and how long it took, and a
-// disclosure that opens inline onto its own steps, the one line it says now (its progress while it runs, else its result
-// or error) and the agents it started, a level in. One agent is that row alone; several sit under one row that counts them
-// ("3 agents · 1 failed, 2 done · 4m 10s"), closed by default. The panels show an agent whole: its line opens it there
-// (a subagent's panel, or the delegated session read-only, `panels/delegated.tsx`), as its row's menu does.
+// A reply's agents: its own subagents and the tasks it delegated to other machines. The history keeps them to one line:
+// an agent's row is its harness's circle (`agent-stack.tsx`), its title, where it runs and, on the reply's row alone, how
+// long they took. One agent is that row alone; several sit under one row led by a stack of their circles that counts them
+// ("3 agents · 1 failed, 2 done · 4m 10s"), closed by default, opening to a row each. A press on an agent's row opens its
+// own view in the panels (a subagent's panel, or the delegated session read-only, `panels/delegated.tsx`), where its
+// steps, its report and the agents it started are: never inline, so a reply of many agents does not bury its own words.
+// A terminal has no panels: there the row opens in place onto those, a level in.
 // One component draws an agent at any depth (`AgentRow`); the rows, the subagent panel and the launcher read one tree
 // (`agentTree`, `agents.ts`).
 //
@@ -14,7 +15,7 @@
 // level indents on the steps' hairline, three levels at most, deeper ones keep the last indent and say their level to a
 // screen reader. Only what is open is built, and a row reads the clock only while its agent runs.
 import { computed, Text, View } from "nsh";
-import { Button as Pressable } from "nsh/base";
+import type { JSX } from "nsh/jsx-runtime";
 import { isToolUIPart } from "ai";
 import type { Host } from "../host";
 import type { QuestionState } from "../harness/question";
@@ -24,14 +25,14 @@ import { opensPanels } from "./file-actions";
 import { Icon } from "../ui/glyph";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
-import { focusRing, hover } from "../ui/states";
 import { type } from "../ui/type";
-import { active, type AgentNode, type AgentStatus, flatten, groupSpoken, groupTitle, machineMark, span, statusesOf, statusTable, tally, type Tone } from "./agents";
+import { active, type AgentNode, type AgentStatus, flatten, groupSpoken, groupTitle, span, statusesOf, statusTable, tally, type Tone } from "./agents";
+import { AgentAvatar, AgentStack, type Avatar } from "./agent-stack";
 import { disclosure } from "./disclosure";
 import { QuestionCard } from "./question";
 import { machineOf } from "./remotes";
 import { Row, type Tone as RowTone } from "./row";
-import { agentsOf, said, tookOf } from "./runs";
+import { agentsOf, said } from "./runs";
 import { runningSince } from "../ui/time";
 import { ToolScope, useChatLease } from "./scope";
 import { isTool, type Segment, sameSegments, segments } from "./segments";
@@ -78,16 +79,13 @@ const rowTone = (status: AgentStatus): RowTone => {
   return text === "danger" || text === "warn" ? text : "muted";
 };
 
-/** The row's mark: a machine's for a delegated agent, else the agent's; a status that is not running or done shows its own. */
-function markOf(node: AgentNode) {
-  if (node.status !== "running" && node.status !== "done") return statusTable[node.status].icon ?? icon.agent;
-  return node.machine ? machineMark(node.machine.os).icon : icon.agent;
-}
+/** An agent's circle: who runs it, tinted when it failed or waits on the user. */
+const avatarOf = (node: AgentNode): Avatar => ({ harness: node.harness, status: node.status });
 
-/** What a row says beside its title: a word only when the agent is neither running (its spinner says so) nor done,
- * where it runs, and how long it took. */
-const statusLine = (node: AgentNode, took?: string) =>
-  [node.status === "running" || node.status === "done" ? "" : statusTable[node.status].label, node.machine ? `on ${node.machine.name}` : "", took ?? ""].filter(Boolean).join(" · ");
+/** What a row says beside its title: a word only when the agent is neither running (its title shimmers) nor done,
+ * where it runs, how many it started (their rows are in its panel), and, on the reply's own row alone, how long it took. */
+const statusLine = (node: AgentNode, took?: string, under?: number) =>
+  [node.status === "running" || node.status === "done" ? "" : statusTable[node.status].label, node.machine ? `on ${node.machine.name}` : "", under ? `${under} under it` : "", took ?? ""].filter(Boolean).join(" · ");
 
 /** A run's steps as its row shows them: a call that waits for approval is the main agent's to show (`atoms`), once. */
 const workOf = (segment: Segment) => {
@@ -96,61 +94,63 @@ const workOf = (segment: Segment) => {
   return steps.length ? { key: segment.key, steps } : undefined;
 };
 
-/** What an agent's row opens to: its own steps, the line it says now (which opens it in the panels where there are any),
- * what it used, and the agents it started. */
-function AgentDetail(props: { node: AgentNode; onOpen?: (node: AgentNode) => void }) {
+/** What an agent's row opens to where no panel can show it (a terminal): its own steps, the line it says now, what it
+ * used, and the agents it started. */
+function AgentDetail(props: { node: AgentNode }) {
   const scope = ToolScope();
   const steps = computed<Segment[]>((before) => segments(props.node.run.message.parts, props.node.id, before), { equals: sameSegments });
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => (scope ? scope.host.approve(scope.session, approvalId, decision) : Promise.resolve());
-  const tone = () => (props.node.status === "failed" ? "text-destructive" : "text-muted-foreground");
   return (
     <>
       <Each of={steps()} key={(segment) => segment.key}>
         {(segment) => <If when={workOf(segment())}>{(work) => <Work id={work().key} steps={work().steps} onApprove={approve} />}</If>}
       </Each>
       <If when={props.node.detail}>
-        {(said) => (
-          <If when={props.onOpen} else={<Text class={`line-clamp-2 text-sm ${tone()}`}>{said()}</Text>}>
-            {(open) => (
-              <Pressable role="link" accessibilityLabel={`Open ${props.node.title} in panel`} accessibilityHint={said()} onPress={() => open()(props.node)} class={`self-start rounded-sm ${focusRing}`}>
-                <Text class={`line-clamp-2 text-sm ${tone()} ${hover("hover:text-foreground hover:underline")}`}>{said()}</Text>
-              </Pressable>
-            )}
-          </If>
-        )}
+        {(said) => <Text class={`line-clamp-2 text-sm ${props.node.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{said()}</Text>}
       </If>
       <If when={usageOf(props.node)}>{(usage) => <Text class={`${type.meta} tabular-nums text-muted-foreground`}>{usage()}</Text>}</If>
       <Each of={props.node.children} key={(child) => child.id}>
-        {(child) => <AgentRow node={child()} onOpen={props.onOpen} />}
+        {(child) => <AgentRow node={child()} />}
       </Each>
     </>
   );
 }
 
-/** An agent at any depth: a row whose disclosure opens inline (`AgentDetail`); its menu opens it in the panels. */
-function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; announce?: boolean }) {
+/**
+ * An agent's row. Where the panels are, a press opens the agent's own view there (its steps, its report, the agents it
+ * started): the history keeps one line per agent, never its steps. In a terminal, which has no panels, it opens in place.
+ * `took` is the reply's own row's alone: a row inside a group says no time, its group's line does.
+ */
+function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; announce?: boolean; took?: string; mark?: JSX.Element }) {
   const choices = disclosure(ToolScope());
   const node = () => props.node;
   const key = () => `agent:${node().id}`;
   const open = () => choices.opened(key()) ?? false;
   const level = () => node().depth + 1;
   const spoken = () =>
-    [statusTable[node().status].spoken, node().machine ? `on ${node().machine?.name}` : "", node().below.length ? `${node().below.length} under it` : "", node().depth >= indentLevels ? `level ${level()}` : ""].filter(Boolean).join(", ");
+    [
+      statusTable[node().status].spoken,
+      node().machine ? `on ${node().machine?.name}` : "",
+      node().below.length ? `${node().below.length} under it` : "",
+      node().depth >= indentLevels ? `level ${level()}` : "",
+      props.onOpen ? "opens in a panel" : "",
+    ].filter(Boolean).join(", ");
   return (
     <Row
-      icon={markOf(node())}
+      icon={icon.agent}
+      mark={props.mark ?? <AgentAvatar {...avatarOf(node())} />}
       title={node().title}
       label={`Agent ${node().title}`}
       description={spoken()}
       announce={props.announce}
-      status={statusLine(node(), tookOf(node()))}
+      status={statusLine(node(), props.took, props.onOpen && !props.mark ? node().below.length : 0)}
       tone={rowTone(node().status)}
       running={node().status === "running"}
-      indent={node().depth < indentLevels ? "nest" : "flat"}
-      detail={() => <AgentDetail node={node()} onOpen={props.onOpen} />}
+      indent={node().depth < indentLevels ? "avatar" : "flat"}
+      onPress={props.onOpen && (() => props.onOpen?.(node()))}
+      detail={() => <AgentDetail node={node()} />}
       open={open()}
       onToggle={() => choices.choose(key(), !open())}
-      menu={props.onOpen ? { items: [{ id: "open", label: "Open in panel", icon: icon.agent }], onSelect: () => props.onOpen?.(node()) } : undefined}
     />
   );
 }
@@ -225,6 +225,8 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
   const blocked = () => everyone().filter((agent) => agent.status === "blocked" && agent.origin === "delegated");
   const openAgent = () => (scope && opensPanels(scope) ? (agent: AgentNode) => openPanel(scope.host, scope.session, panelOf(agent, scope.rowMessages)) : undefined);
   const single = () => (forest().length === 1 ? forest()[0] : undefined);
+  // Every agent of the reply, those under the first ones too: several are a stack of their harnesses' circles.
+  const stack = () => <AgentStack agents={everyone().map(avatarOf)} />;
   // What waits on the user warns in the count; a failure marks the row, and its own row says it in red.
   const tone = (): RowTone => (statuses().some((status) => rowTone(status) === "warn") ? "warn" : "muted");
   return (
@@ -235,14 +237,14 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
           else={
             <Row
               icon={icon.agent}
+              mark={stack()}
               title={groupTitle(titles())}
               label={groupSpoken(titles(), statuses())}
               announce
               status={[tally(statuses()), took() ?? ""].filter(Boolean).join(" · ")}
               tone={tone()}
-              markTone={statuses().includes("failed") ? "danger" : undefined}
               running={statuses().includes("running") && !open()}
-              indent="nest"
+              indent="avatar"
               detail={() => (
                 <Each of={forest()} key={(agent) => agent.id}>
                   {(agent) => <AgentRow node={agent()} onOpen={openAgent()} />}
@@ -253,7 +255,7 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
             />
           }
         >
-          {(agent) => <AgentRow node={agent()} onOpen={openAgent()} announce />}
+          {(agent) => <AgentRow node={agent()} onOpen={openAgent()} announce took={took()} mark={everyone().length > 1 ? stack() : undefined} />}
         </If>
         <Each of={blocked()} key={(agent) => agent.id}>
           {(agent) => <Blocked agent={agent()} />}

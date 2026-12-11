@@ -6,8 +6,8 @@
 // last said instead of waiting forever.
 import { computed, List, Text, View } from "nsh";
 import { z } from "zod";
-import { followLink } from "../app/links";
-import { AgentMark } from "../conversation/agents-row";
+import { followLink, type OnLink } from "../app/links";
+import { AgentAvatar, avatarSize } from "../conversation/agent-stack";
 import { ancestors, machineMark, statusTable } from "../conversation/agents";
 import { turnClock } from "../conversation/clock";
 import { Prompt, Words } from "../conversation/message";
@@ -44,7 +44,7 @@ function Transcript(props: { host: Host; session: string; workspace: string }) {
   const waiting = computed(() => !!props.host.sessions().find((session) => session.id === props.session)?.waiting);
   const scope = { host: props.host, session: props.session };
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
-  const followIn = (url: string) => void followLink(props.host, props.workspace, url);
+  const followIn: OnLink = (url, modifiers) => void followLink(props.host, props.workspace, url, { modifiers });
   return (
     <If when={turns().length} else={<Empty icon={icon.delegation} title="No activity yet" detail="Its work shows here as it goes." />}>
       <ToolScope.Provider value={scope}>
@@ -124,16 +124,18 @@ export function DelegatedPanel(props: Where & { panel: DelegatedData }) {
   const place = () => [`on ${machine()}`, mark().name, took()].filter(Boolean).join(" · ");
   return (
     <View class="flex-1">
-      <View accessibilityLiveRegion="polite" class="gap-1 border-b-(length:--hairline) border-border px-4 py-3">
+      {/* One line for who it is and the way back, one for where it runs and how long it took. */}
+      <View accessibilityLiveRegion="polite" class="gap-0.5 border-b-(length:--hairline) border-border px-4 py-2">
         <View class="flex-row items-center gap-2">
-          <If when={status()}>{(now) => <AgentMark status={now()} />}</If>
-          <Text role="header" class="line-clamp-2 min-w-0 shrink text-sm font-medium text-foreground">{title()}</Text>
+          <AgentAvatar harness={node()?.harness} status={status()} />
+          <Text role="header" class="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground">{title()}</Text>
           <If when={status()}>{(now) => <Text class="shrink-0 text-xs text-muted-foreground">{statusTable[now()].label}</Text>}</If>
+          <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(props, { id: props.panel.toolCallId }, parent(), messages())} />
         </View>
-        <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 pl-6">
+        {/* Under the title: past the circle and the line's gap (`gap-2`). */}
+        <View style={{ paddingStart: avatarSize() + 8 }} class="flex-row items-center gap-2">
           <Icon icon={mark().icon} size={iconSize.mark} class="text-muted-foreground" />
           <Text class="min-w-0 shrink text-xs tabular-nums text-muted-foreground">{place()}</Text>
-          <Button label="Open parent" variant="ghost" size="small" class="ml-auto" onPress={() => openParent(props, { id: props.panel.toolCallId }, parent(), messages())} />
         </View>
       </View>
       <If

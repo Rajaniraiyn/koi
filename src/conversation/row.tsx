@@ -18,6 +18,7 @@ import { iconSize, row } from "../ui/scale";
 import { Shimmer } from "../ui/shimmer";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
+import { avatarSize } from "./agent-stack";
 import { reveals } from "./disclosure";
 import * as icon from "../ui/icon";
 
@@ -41,10 +42,18 @@ const under = {
     return { class: "border-s-(length:--hairline) border-border", style: { marginStart: half, paddingStart: half + gap } };
   },
   flat: () => ({ class: "", style: {} }),
+  /** `nest` for a row led by an agent's circle (`mark`), the hairline down the middle of that circle. */
+  avatar: () => {
+    const half = (avatarSize() - token("hairline")) / 2;
+    return { class: "border-s-(length:--hairline) border-border", style: { marginStart: half, paddingStart: half + gap } };
+  },
 };
 
 export function Row(props: {
   icon: string;
+  /** Drawn in the icon slot instead of `icon`, and kept while the row runs (an agent's harness, `agent-stack.tsx`): the
+   * slot takes its width, and the title's shimmer and the status's count say it runs. */
+  mark?: JSX.Element;
   title: string;
   /** A command: set in the code face. */
   mono?: boolean;
@@ -87,11 +96,18 @@ export function Row(props: {
       accessibilityState={expandable() ? { expanded: open() } : undefined}
       class={`group ${row} -mx-1.5 flex-row items-center gap-2 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
     >
-      <View style={{ width: iconSize.inline, height: iconSize.inline }} class="shrink-0 items-center justify-center">
-        <If when={!props.running} else={<Spinner size={iconSize.inline} />}>
-          <Icon icon={props.icon} size={iconSize.inline} class={(props.markTone ?? props.tone) === "danger" ? "text-destructive" : "text-muted-foreground"} />
-        </If>
-      </View>
+      <If
+        when={props.mark}
+        else={
+          <View style={{ width: iconSize.inline, height: iconSize.inline }} class="shrink-0 items-center justify-center">
+            <If when={!props.running} else={<Spinner size={iconSize.inline} />}>
+              <Icon icon={props.icon} size={iconSize.inline} class={(props.markTone ?? props.tone) === "danger" ? "text-destructive" : "text-muted-foreground"} />
+            </If>
+          </View>
+        }
+      >
+        {(mark) => mark()}
+      </If>
       {/* The title is one line of text; a file's path at its end is a link span in it, not a button inside this one (the
           innermost pressable wins, and a span is exposed as a link where a button's content is not). It is cut at its end
           first, so the verb stays whole. */}

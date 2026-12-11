@@ -5,17 +5,20 @@
 // Space decides the shape: one run is one line that truncates its name; several runs are one line too (a count and
 // what became of them, truncating) that discloses a list with a row per run, so ten agents on a 320 pt pane cost one
 // line closed and ten tidy rows open, never a wrapped sentence. Input sets the rows' height (`row` is 44 pt under a finger).
+// A run is drawn as who ran it (its harness's circle, `agent-stack.tsx`), several as a stack of them; its status is said
+// in words beside it.
 import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { openPanel } from "../panels";
 import { type AgentMessage, type Wake, wakeOf, runIndex } from "../host/messages";
 import type { Host } from "../host";
 import { clockTime } from "../ui/time";
-import { Glyph, Icon } from "../ui/glyph";
-import { iconSize, row, smallHeight } from "../ui/scale";
+import { Glyph } from "../ui/glyph";
+import { row, smallHeight } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
 import { agentStatus, nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun } from "./agents";
-import { AgentMark, panelOf, toneClass } from "./agents-row";
+import { panelOf, toneClass } from "./agents-row";
+import { AgentAvatar, AgentStack } from "./agent-stack";
 import { disclosure } from "./disclosure";
 import { agentsOf, said, tookOf } from "./runs";
 import { ToolScope } from "./scope";
@@ -88,7 +91,9 @@ export function WakeDivider(props: { wake: Wake }) {
     if (!scope) return;
     openPanel(scope.host, scope.session, found.node ? panelOf(found.node, scope.rowMessages) : { kind: "subagent", toolCallId: found.id, turn: scope.rowMessages?.() });
   };
-  const failed = () => ended().some((run) => run.status === "failed" || run.status === "unreachable");
+  // A run not among the loaded replies has no node to say its harness: the session's own ran it.
+  const sessionHarness = () => scope?.host.sessions().find((session) => session.id === scope.session)?.agent;
+  const avatar = (found: WakeRun) => ({ harness: found.node?.harness ?? sessionHarness(), status: found.status });
   const tone = (status: AgentStatus) => toneClass[statusTable[status].text];
   const pressable = `min-w-0 shrink flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`;
   const when = () => clockTime(props.wake.at);
@@ -109,7 +114,7 @@ export function WakeDivider(props: { wake: Wake }) {
       onPress={() => open(each.run())}
       class={`${row} -mx-1.5 gap-2 ${pressable} w-full`}
     >
-      <AgentMark status={each.run().status} />
+      <AgentAvatar {...avatar(each.run())} />
       <Text class={`line-clamp-1 min-w-0 flex-1 text-sm ${tone(each.run().status)}`}>{each.run().title}</Text>
       <Text class={`shrink-0 text-xs ${tone(each.run().status)}`}>{statusTable[each.run().status].label}</Text>
       <If when={snapshot(each)}>{(took) => <Text class="shrink-0 text-xs tabular-nums text-faint">{took()}</Text>}</If>
@@ -125,7 +130,7 @@ export function WakeDivider(props: { wake: Wake }) {
             <If when={single} else={<Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>}>
               {(only) => (
                 <Pressable accessibilityLabel={`Open ${only().run().title}`} onPress={() => open(only().run())} class={`${smallHeight} -mx-1.5 ${pressable}`}>
-                  <AgentMark status={only().run().status} />
+                  <AgentAvatar {...avatar(only().run())} />
                   <Text class={`line-clamp-1 shrink text-sm ${tone(only().run().status)}`}>{title()}</Text>
                 </Pressable>
               )}
@@ -153,7 +158,7 @@ export function WakeDivider(props: { wake: Wake }) {
             onPress={() => choices.choose(id, !expanded())}
             class={`${row} -mx-1.5 ${pressable}`}
           >
-            <Icon icon={icon.agent} size={iconSize.inline} class={failed() ? "text-destructive" : "text-muted-foreground"} />
+            <AgentStack agents={runs.map(({ run }) => avatar(run()))} />
             <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>
             <Glyph icon={expanded() ? icon.chevronDown : icon.chevronRight} role="mark" class="shrink-0 text-muted-foreground" />
           </Pressable>

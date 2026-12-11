@@ -1,6 +1,7 @@
-// The agents of a reply as a tree, drawn as one row at every depth (`row.tsx`): closed by default, what is under a row
-// said to a screen reader, a level in per open row on the steps' hairline (three at most, deeper rows say their level),
-// every row a finger's target, a panel that lists what its agent started, and sixty agents that cost what is open.
+// The agents of a reply as a tree. The conversation keeps them to a line each: one closed row for the reply's agents,
+// opening to the agents the main agent started, each a finger's target whose press opens its own panel; what an agent
+// started is listed there, as the same rows, so a tree is walked panel by panel and never unfolds in the history.
+// Deep rows say their level to a screen reader, and sixty agents cost what is open.
 import { expect, open, test } from "nsh/test";
 import { groupSpoken } from "./agents";
 
@@ -11,64 +12,62 @@ const titles = [
 ];
 const group = `role:button[${groupSpoken(titles, ["running", "done", "running", "running", "running", "running", "failed", "failed", "blocked", "done"])}]`;
 const inner = (title: string) => `role:button[Agent ${title}]`;
+const panel = "label:Agent panel";
+/** In the panel, the row of the one agent it started, or the group of several, opened. */
+const within = (title: string) => `${panel} >> ${inner(title)}`;
 
-test("the root row is closed; a row says how many are under it, and opens them a level in", async () => {
+test("the root row is closed; it opens to the main agent's own, each saying how many are under it", async () => {
   const app = await open("./agent-tree.preview.tsx", { platform: "macos", width: 1000, height: 1100 });
   await app.waitFor("text:The plan is running.");
   expect(app.count(group)).toBe(1);
   expect(app.accessibility(group)?.expanded).toBe(false);
   await app.press(group);
   await app.waitFor(inner("Plan the migration"));
-  // Two roots at the top; what is under a row waits closed, and the row tells a screen reader how many.
+  expect(app.shows(inner("Lint the docs"))).toBe(true);
+  // What is under a row is in its panel, never under it here.
   expect(app.shows(inner("Audit the schema"))).toBe(false);
   expect(app.accessibility(inner("Plan the migration"))?.description).toContain("8 under it");
+  expect(app.shows(`${inner("Plan the migration")} >> text:8 under it`)).toBe(true);
   await app.press(inner("Plan the migration"));
-  await app.waitFor(inner("Audit the schema"));
-  expect(app.accessibility(inner("Plan the migration"))?.expanded).toBe(true);
-  expect(app.shows(inner("Build and test on Linux"))).toBe(true);
-  expect(app.shows(inner("Check the indexes"))).toBe(false);
+  await app.waitFor(`${panel} >> text:Plan the migration`);
+  expect(app.shows(inner("Audit the schema"))).toBe(false);
 });
 
-test("each level is one indent in, at most three; deeper rows keep it and say their level", async () => {
-  const app = await open("./agent-tree.preview.tsx", { platform: "macos", width: 1000, height: 1100 });
+test("a tree is walked panel by panel, and deep agents say their level", async () => {
+  const app = await open("./agent-tree.preview.tsx", { platform: "macos", width: 1400, height: 1100 });
   await app.waitFor("text:The plan is running.");
   await app.press(group);
-  for (const parent of ["Plan the migration", "Port the queries", "Port the read paths", "Check the indexes", "Explain the slow queries"]) await app.press(inner(parent));
-  await app.waitFor(inner("Warm the plan cache"));
-  const x = (title: string) => app.layout(`${inner(title)} >> text:${title}`)?.x ?? -1;
-  const xs = ["Plan the migration", "Port the queries", "Port the read paths", "Check the indexes", "Explain the slow queries", "Warm the plan cache"].map(x);
-  expect(xs[1]).toBeGreaterThan(xs[0]);
-  expect(xs[2]).toBeGreaterThan(xs[1]);
-  expect(xs[3]).toBeGreaterThan(xs[2]);
-  // The fourth level and the fifth sit where the third does.
-  expect(xs[4]).toBe(xs[3]);
-  expect(xs[5]).toBe(xs[3]);
-  expect(app.accessibility(inner("Port the queries"))?.description).not.toContain("level");
-  expect(app.accessibility(inner("Explain the slow queries"))?.description).toContain("level 5");
-  expect(app.accessibility(inner("Warm the plan cache"))?.description).toContain("level 6");
+  await app.press(inner("Plan the migration"));
+  await app.press(`${panel} >> role:button[/^\\d+ agents, /]`);
+  await app.press(within("Port the queries"));
+  for (const title of ["Port the read paths", "Check the indexes", "Explain the slow queries"]) {
+    await app.waitFor(within(title));
+    await app.press(within(title));
+    await app.waitFor(`${panel} >> role:header[${title}]`);
+  }
+  await app.waitFor(within("Warm the plan cache"));
+  expect(app.accessibility(within("Warm the plan cache"))?.description).toContain("level 6");
 });
 
 for (const width of [320, 360, 480, 900]) {
-  test(`at ${width} pt every row fits, a finger's size, and the deepest title is not pushed off`, async () => {
+  test(`at ${width} pt every row fits, a finger's size`, async () => {
     const app = await open("./agent-tree.preview.tsx", { platform: "android", width, height: 1800 });
     await app.waitFor("text:The plan is running.");
     await app.press(group);
-    for (const parent of ["Plan the migration", "Port the queries", "Port the read paths", "Check the indexes", "Explain the slow queries"]) await app.press(inner(parent));
-    await app.waitFor(inner("Warm the plan cache"));
-    for (const title of titles) {
-      const box = app.layout(inner(title));
+    await app.waitFor(inner("Plan the migration"));
+    for (const selector of [group, inner("Plan the migration"), inner("Lint the docs")]) {
+      const box = app.layout(selector);
       expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
-    // The deepest title keeps room to read: one line, some of it, the row's right edge inside the pane.
-    const deepest = app.layout(`${inner("Warm the plan cache")} >> text:Warm the plan cache`);
-    expect(deepest?.width ?? 0).toBeGreaterThan(40);
+    // The title keeps room to read beside its circle, its count and the chevron.
+    expect(app.layout(`${inner("Plan the migration")} >> text:Plan the migration`)?.width ?? 0).toBeGreaterThan(40);
   });
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`${colorScheme}: every agent is a button that says whether it is open, and what it is doing`, async () => {
+  test(`${colorScheme}: the group says whether it is open, and each agent what it is doing and where it opens`, async () => {
     const app = await open("./agent-tree.preview.tsx", { platform: "linux", width: 900, height: 1000, colorScheme, reducedMotion: true });
     await app.waitFor("text:The plan is running.");
     // Buttons are what Tab reaches and Enter and Space press; each says its state (a screen reader hears it, and so does a test).
@@ -76,33 +75,31 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.press(group);
     await app.waitFor(inner("Plan the migration"));
     expect(app.accessibility(group)?.expanded).toBe(true);
-    expect(app.accessibility(inner("Plan the migration"))).toMatchObject({ role: "button", expanded: false });
+    expect(app.accessibility(inner("Plan the migration"))?.role).toBe("button");
     expect(app.accessibility(inner("Plan the migration"))?.description).toContain("running");
-    await app.press(inner("Plan the migration"));
-    await app.waitFor(inner("Audit the schema"));
-    await app.press(inner("Plan the migration"));
-    await app.waitFor(inner("Audit the schema"), { state: "gone" });
-    expect(app.accessibility(inner("Plan the migration"))?.expanded).toBe(false);
+    expect(app.accessibility(inner("Plan the migration"))?.description).toContain("opens in a panel");
+    await app.press(group);
+    await app.waitFor(inner("Plan the migration"), { state: "gone" });
   });
 }
 
-test("an agent's panel opens from a nested row's line, names its parent, and lists what it started as the same rows", async () => {
+test("an agent's panel names it once, lists what it started as the same rows, and goes back to its parent", async () => {
   const app = await open("./agent-tree.preview.tsx", { platform: "macos", width: 1400, height: 1100 });
   await app.waitFor("text:The plan is running.");
   await app.press(group);
   await app.press(inner("Plan the migration"));
-  await app.press(inner("Port the queries"));
-  await app.press("role:link[Open Port the queries in panel]");
-  const panel = "label:Agent panel";
-  await app.waitFor(`${panel} >> text:Port the queries`);
-  // What it started shows in its own panel, as the same row.
-  await app.waitFor(`${panel} >> role:button[Agent Port the read paths]`);
+  await app.press(`${panel} >> role:button[/^\\d+ agents, /]`);
+  await app.press(within("Port the queries"));
+  await app.waitFor(`${panel} >> role:header[Port the queries]`);
+  // A one-line prompt is its title: said once.
+  expect(app.count(`${panel} >> text:Port the queries`)).toBe(1);
+  await app.waitFor(within("Port the read paths"));
   await app.press(`${panel} >> role:button[Open parent]`);
-  await app.waitFor(`${panel} >> text:Plan the migration`);
+  await app.waitFor(`${panel} >> role:header[Plan the migration]`);
 });
 
 test("sixty agents are one closed row; only what is opened is drawn", async () => {
-  const app = await open("./agent-tree.preview.tsx", { platform: "macos", width: 1000, height: 1100 });
+  const app = await open("./agent-tree.preview.tsx", { platform: "macos", width: 1400, height: 1100 });
   await app.press("role:button[Many agents]");
   await app.waitFor("text:Sixty agents are out.");
   const row = "role:button[/^60 agents, /]";
@@ -110,9 +107,10 @@ test("sixty agents are one closed row; only what is opened is drawn", async () =
   await app.press(row);
   await app.waitFor(inner("Audit package 1"));
   expect(app.count("role:button[/^Agent Audit package/]")).toBe(6);
-  expect(app.shows(inner("Check file 1.1"))).toBe(false);
-  await app.press(inner("Audit package 1"));
-  await app.waitFor(inner("Check file 1.1"));
-  expect(app.count("role:button[/^Agent Check file/]")).toBe(9);
+  expect(app.shows("role:button[/^Agent Check file/]")).toBe(false);
   expect(app.accessibility(inner("Audit package 2"))?.description).toContain("9 under it");
+  await app.press(inner("Audit package 1"));
+  await app.press(`${panel} >> role:button[/^9 agents, /]`);
+  await app.waitFor(within("Check file 1.1"));
+  expect(app.count(`${panel} >> role:button[/^Agent Check file/]`)).toBe(9);
 });

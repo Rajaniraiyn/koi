@@ -6,13 +6,14 @@ import { useChatLease } from "../conversation/scope";
 import type { Host } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { ancestors, statusTable } from "../conversation/agents";
-import { AgentMark, AgentsRow } from "../conversation/agents-row";
+import { AgentsRow } from "../conversation/agents-row";
+import { AgentAvatar, avatarSize } from "../conversation/agent-stack";
+import { harnessIcon } from "../ui/harness-icon";
 import { Button } from "../ui/button";
 import { openParent } from "./parent";
 import { Work } from "../conversation/work";
 import { Words } from "../conversation/message";
-import { followLink } from "../app/links";
-import { Glyph } from "../ui/glyph";
+import { followLink, type OnLink } from "../app/links";
 import { z } from "zod";
 import { definePanel, type Where } from "./kind";
 import { agentOf, sessionAgents, stepsSaid, tookOf } from "../conversation/runs";
@@ -30,30 +31,28 @@ type SubagentData = {
   turn?: AgentMessage[];
 };
 
+/** What the agent was asked, under its header in the panel's own words rather than as its parent's call: a few lines,
+ * the rest a press away. */
 function Task(props: { prompt: string }) {
   const open = signal(false);
-  const long = () => props.prompt.split("\n").length > 4 || props.prompt.length > 320;
+  const long = () => props.prompt.split("\n").length > 3 || props.prompt.length > 240;
+  const text = () => <Text class={`text-sm text-muted-foreground ${long() && !open() ? "line-clamp-3" : ""}`}>{props.prompt}</Text>;
   return (
-    <View class="gap-1 rounded-(--radius) border-(length:--hairline) border-border bg-card px-3 py-2">
+    <If when={long()} else={<View selectable>{text()}</View>}>
       <Pressable
         onPress={() => open.set(!open())}
-        disabled={!long()}
         accessibilityLabel="Task"
-        class={`-mx-1 flex-row items-center gap-1 self-start rounded-(--radius-control) px-1 ${hover("hover:bg-hover")} ${focusRing}`}
+        accessibilityDescription={props.prompt}
+        accessibilityState={{ expanded: open() }}
+        class={`-mx-1 rounded-(--radius-control) px-1 ${hover("hover:bg-hover")} ${focusRing}`}
       >
-        <Text class="text-xs font-medium text-muted-foreground">Task</Text>
-        <If when={long()}>
-          <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="mark" class="text-muted-foreground" />
-        </If>
+        {text()}
       </Pressable>
-      <View selectable>
-        <Text class={`text-sm text-foreground/80 ${long() && !open() ? "line-clamp-4" : ""}`}>{props.prompt}</Text>
-      </View>
-    </View>
+    </If>
   );
 }
 
-function Report(props: { result?: string; error?: string; onLink: (url: string) => void }) {
+function Report(props: { result?: string; error?: string; onLink: OnLink }) {
   return (
     <View class="gap-1 border-t-(length:--hairline) border-border pt-3">
       <Text class="text-xs font-medium text-muted-foreground">{props.error && !props.result ? "Error" : "Report"}</Text>
@@ -90,19 +89,26 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
     untracked(() => void locateRun(props.host, props.session, props.panel.toolCallId).then((turn) => !gone && turn && located.set(turn)).catch(() => {}));
   });
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => void props.host.approve(props.session, approvalId, decision);
-  const followIn = (url: string) => void followLink(props.host, props.workspace, url);
+  const followIn: OnLink = (url, modifiers) => void followLink(props.host, props.workspace, url, { modifiers });
   return (
     <If when={node()} else={<Empty icon={icon.agent} title="Not in the conversation" detail="This subagent's work is not in the conversation." />}>
       {(agent) => {
         const info = () => agent().run.info;
         const meta = () =>
           [
+            statusTable[agent().status].label,
             agent().type,
             agent().model,
             agent().steps ? stepsSaid(agent().steps) : "",
             tookOf(agent()) ?? "",
             agent().tokens ? `${compact(agent().tokens ?? 0)} tokens` : "",
           ].filter(Boolean);
+        // What the parent's call asked, when it says more than the title does: a prompt that is its title, give or take
+        // its full stop, is said once.
+        const asked = () => {
+          const prompt = info()?.prompt?.trim();
+          return prompt && plain(prompt) !== plain(agent().title) ? prompt : undefined;
+        };
         const steps = computed<Segment[]>((before) => segments(agent().run.message.parts, agent().id, before), { equals: sameSegments });
         const report = () => {
           const result = info()?.result;
@@ -119,21 +125,19 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
         return (
           <ToolScope.Provider value={scope()}>
             <View class="flex-1">
-              <View accessibilityLiveRegion="polite" class="gap-1 border-b-(length:--hairline) border-border px-4 py-3">
+              {/* One line for who it is and the way back, one for how it stands: its status, kind, model, steps, time, tokens. */}
+              <View accessibilityLiveRegion="polite" class="gap-0.5 border-b-(length:--hairline) border-border px-4 py-2">
                 <View class="flex-row items-center gap-2">
-                  <AgentMark status={agent().status} />
-                  <Text role="header" class="line-clamp-2 min-w-0 shrink text-sm font-medium text-foreground">{agent().title}</Text>
-                  <Text class="shrink-0 text-xs text-muted-foreground">{statusTable[agent().status].label}</Text>
+                  <AgentAvatar harness={agent().harness} status={agent().status} />
+                  <Text role="header" class="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground">{agent().title}</Text>
+                  <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(where, agent(), ancestors(forest(), agent())[0], chat().messages)} />
                 </View>
-                <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 ps-6">
-                  <If when={meta().length}>
-                    <Text class="min-w-0 shrink text-xs tabular-nums text-muted-foreground">{meta().join(" · ")}</Text>
-                  </If>
-                  <Button label="Open parent" variant="ghost" size="small" class="ms-auto" onPress={() => openParent(where, agent(), ancestors(forest(), agent())[0], chat().messages)} />
-                </View>
+                {/* Under the title: past the circle and the line's gap (`gap-2`). */}
+                <Text style={{ paddingStart: avatarSize() + 8 }} class="line-clamp-1 text-xs tabular-nums text-muted-foreground">{meta().join(" · ")}</Text>
               </View>
               <Scroll class="flex-1" contentClass="gap-3 px-4 py-3">
-                <If when={info()?.prompt}>{(prompt) => <Task prompt={prompt()} />}</If>
+                {/* The prompt, unless the title already says it all (a one-line prompt is its own title). */}
+                <If when={asked()}>{(prompt) => <Task prompt={prompt()} />}</If>
                 <Each of={steps()} key={(step) => step.key}>
                   {(segment) => (
                     <If
@@ -159,6 +163,9 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
   );
 }
 
+/** A line as said, its case and closing punctuation aside. */
+const plain = (text: string) => text.trim().replace(/[.!?…\s]+$/, "").toLowerCase();
+
 const stepsOf = (segment: Segment) => (segment.kind === "work" ? segment.steps : null);
 const wordsOf = (segment: Segment) => (segment.kind === "text" ? segment : null);
 const agentsOf = (segment: Segment) => (segment.kind === "agents" ? segment : null);
@@ -182,7 +189,7 @@ export const subagentPanel = definePanel<SubagentData>({
       // A delegated task is the delegated panel's to list.
       rows: nodes.filter((node) => node.origin === "native").reverse().map((node) => {
         const under = node.parentId ? titles.get(node.parentId) : undefined;
-        return { id: node.id, icon: icon.agent, title: node.title, detail: under ? `${statusTable[node.status].label} · under ${under}` : statusTable[node.status].label, panel: { kind: "subagent" as const, toolCallId: node.id } };
+        return { id: node.id, icon: harnessIcon(node.harness ?? ""), title: node.title, detail: under ? `${statusTable[node.status].label} · under ${under}` : statusTable[node.status].label, panel: { kind: "subagent" as const, toolCallId: node.id } };
       }),
     };
   },

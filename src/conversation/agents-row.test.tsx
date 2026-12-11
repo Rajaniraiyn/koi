@@ -9,9 +9,8 @@ const titles = [
 const release = `role:button[${groupSpoken(titles, ["running", "done", "queued", "running", "blocked", "blocked", "done", "failed", "unreachable"])}]`;
 const earlier = `role:button[${groupSpoken(["Check the changelog", "Build the docs"], ["done", "done"])}]`;
 const row = (title: string) => `role:button[Agent ${title}]`;
-const link = (title: string) => `role:link[Open ${title} in panel]`;
 
-test("each reply's agents, native and delegated, are one closed row that opens to a row each, each opening inline", async () => {
+test("each reply's agents, native and delegated, are one closed row that opens to a row each, each opening its panel", async () => {
   const app = await open("./agents.preview.tsx", { platform: "macos", width: 1100, height: 1400 });
   await app.waitFor("text:Seven tasks are out; two need you.");
   expect(app.count(release)).toBe(1);
@@ -23,24 +22,27 @@ test("each reply's agents, native and delegated, are one closed row that opens t
   expect(app.accessibility(release)?.expanded).toBe(true);
   // The other reply's stays closed.
   expect(app.shows(row("Build the docs"))).toBe(false);
-  // Beside each title: a word only when it is neither running nor done, where it runs, its time.
+  // Beside each title: a word only when it is neither running nor done, and where it runs. The time is the group's alone.
   const says = (title: string, text: string) => app.shows(`${row(title)} >> text:${text}`);
-  expect(says("Package the Linux build", "/^Queued · on studio/")).toBe(true);
-  expect(says("Run the integration suite", "/^on studio · /")).toBe(true);
-  expect(says("Check the signing setup", "/^Blocked · on studio/")).toBe(true);
-  expect(says("Benchmark the parser", "/^on studio · /")).toBe(true);
+  expect(app.shows(`${release} >> text:/ · \\d+m/`)).toBe(true);
+  expect(says("Package the Linux build", "/^Queued · on studio$/")).toBe(true);
+  expect(says("Run the integration suite", "/^on studio$/")).toBe(true);
+  expect(says("Check the signing setup", "/^Blocked · on studio$/")).toBe(true);
+  expect(says("Benchmark the parser", "/^on studio$/")).toBe(true);
   expect(says("Build for arm64", "/^Failed · on studio/")).toBe(true);
   expect(says("Notarize the macOS app", "/^Unreachable · on atelier/")).toBe(true);
   // A subagent of the agent's own names no machine.
   expect(says("Lint the docs", "/on studio/")).toBe(false);
-  // Open, a row says what its agent says now, and what it used.
+  // A row opens its agent's own view beside the conversation; nothing of it opens inline.
+  const panel = "label:Agent panel";
+  await app.press(row("Lint the docs"));
+  await app.waitFor(`${panel} >> text:Two typos fixed.`);
+  expect(app.shows(`${panel} >> text:/3.1k tokens/`)).toBe(true);
+  expect(app.accessibility(row("Lint the docs"))?.expanded).toBeUndefined();
   await app.press(row("Run the integration suite"));
-  await app.waitFor("text:Running the integration suite (42/120)");
-  await app.waitFor("text:12.4k tokens · $0.31 on studio");
-  await app.press(row("Benchmark the parser"));
-  await app.waitFor("text:The parser is 12% faster.");
+  await app.waitFor(`${panel} >> text:Running the suite now.`);
   await app.press(row("Package the Linux build"));
-  await app.waitFor("text:Waiting for studio to take it");
+  await app.waitFor(`${panel} >> text:Waiting for studio`);
   // The delegating calls are their rows, save the one that failed; the machine tools stay rows.
   expect(app.count("text:delegate_task")).toBe(1);
   expect(app.shows("text:machines")).toBe(true);
@@ -66,7 +68,6 @@ test("a delegated card opens its session read-only, and Open parent goes back to
   await app.waitFor("text:Seven tasks are out; two need you.");
   await app.press(release);
   await app.press(row("Run the integration suite"));
-  await app.press(link("Run the integration suite"));
   const panel = "label:Agent panel";
   await app.waitFor(`${panel} >> text:Running the suite now.`);
   await app.waitFor(`${panel} >> text:cargo test --test integration`);
@@ -89,15 +90,14 @@ test("a machine out of reach shows what the run last reported, never a wait", as
   await app.press(release);
   const panel = "label:Agent panel";
   // A machine this device does not list.
-  for (const title of ["Notarize the macOS app", "Package the Linux build", "Run the integration suite"]) await app.press(row(title));
-  await app.press(link("Notarize the macOS app"));
+  await app.press(row("Notarize the macOS app"));
   await app.waitFor(`${panel} >> text:atelier can't be reached`);
   await app.waitFor(`${panel} >> text:Uploaded the app; waiting for Apple (3/5)`);
   // A task the machine has not taken.
-  await app.press(link("Package the Linux build"));
+  await app.press(row("Package the Linux build"));
   await app.waitFor(`${panel} >> text:Waiting for studio`);
   // A machine whose link was given up on, while its session shows.
-  await app.press(link("Run the integration suite"));
+  await app.press(row("Run the integration suite"));
   await app.waitFor(`${panel} >> text:Running the suite now.`);
   await app.press("role:button[Studio offline]");
   await app.waitFor(`${panel} >> text:studio can't be reached`);
