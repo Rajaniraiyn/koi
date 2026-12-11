@@ -30,3 +30,10 @@ test("holds 256 sessions as the panels' views do", () => {
   expect(views.peek("s744")).toBeDefined();
   expect(views.peek("s743")).toBeUndefined();
 });
+
+test("keeps where a session's caret was, for the draft it was in", () => {
+  const views = createSessionViews(3);
+  views.of("m\na").editor = { text: "alpha beta", anchor: 7, head: 7 };
+  expect(views.peek("m\na")?.editor).toEqual({ text: "alpha beta", anchor: 7, head: 7 });
+  expect(views.peek("m\nb")?.editor).toBeUndefined();
+});

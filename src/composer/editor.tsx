@@ -1,6 +1,6 @@
 // The composer's text area: nsh's RichEditor (chips, commands, code, `/` and `@` lists), or a plain field in a terminal.
 // Either way the draft stays plain text (`@path`).
-import { effect, type InputRef, keymap, signal, Text, View } from "nsh";
+import { cleanup, effect, type InputRef, keymap, signal, Text, untracked, View } from "nsh";
 import {
   Code,
   command,
@@ -22,6 +22,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "../ui/glyph";
 import { takeFocusOnShow } from "../lib/focus";
 import { attachmentLimits, type SlashCommand } from "../host";
+import { sessionViews } from "../lib/view-state";
 import { sendKey } from "../theme/preferences";
 import { iconSize } from "../ui/scale";
 import { hardwareKeyboard } from "../lib/input";
@@ -41,6 +42,9 @@ type Caret = "start" | "end";
 const frame = 16;
 
 type FieldInput = {
+  /** The place the draft belongs to, as `lib/view-state` keys it; a change is a switch to another place's draft, whose editor
+   * is made anew with its own undo history and caret. None: one place (a draft page, a card). */
+  session?: string;
   draft: string;
   onDraft: (text: string) => void;
   suggestions?: ComposerSuggestions;
@@ -73,19 +77,32 @@ type Field = {
   bindKey: (key: "up" | "down", run: () => void) => () => void;
 };
 
-function plainField(input: FieldInput): Field {
+/** The caret kept for `at` if it was kept for the draft as it is now. */
+const keptFor = (at: string | undefined, draft: string) => {
+  const kept = at ? sessionViews.peek(at)?.editor : undefined;
+  return kept?.text === draft ? kept : undefined;
+};
+
+function plainField(input: FieldInput, at: string | undefined): Field {
   let node: InputRef | undefined;
   const height = signal(lines.min);
-  const caret = signal({ start: input.draft.length, end: input.draft.length });
+  const kept = untracked(() => keptFor(at, input.draft));
+  const caret = signal(kept ? { start: kept.anchor, end: kept.head } : { start: input.draft.length, end: input.draft.length });
   const inDraft = () => ({ start: Math.min(caret().start, input.draft.length), end: Math.min(caret().end, input.draft.length) });
   const autoFocus = takeFocusOnShow();
   return {
     TextArea: (view) => (
       <Input
-        ref={(ref) => (node = ref)}
+        ref={(ref) => {
+          node = ref;
+          if (kept) ref.setSelection(kept.anchor, kept.head);
+        }}
         value={input.draft}
         onChange={({ value }) => input.onDraft(value)}
-        onSelectionChange={caret.set}
+        onSelectionChange={(selection) => {
+          caret.set(selection);
+          if (at) sessionViews.of(at).editor = { text: input.draft, anchor: selection.start, head: selection.end };
+        }}
         onSubmit={() => input.send()}
         onFocus={view.onFocus}
         onBlur={view.onBlur}
@@ -117,7 +134,10 @@ function plainField(input: FieldInput): Field {
   };
 }
 
-function richField(input: FieldInput): Field {
+/** `switched`: another session's editor stood here before, so a draft without a kept caret is opened at its end. */
+function richField(input: FieldInput, at: string | undefined, switched: boolean): Field {
+  let alive = true;
+  cleanup(() => { alive = false; });
   // Keys run in the editor, so they wait for no JS and an input method's Return stays its own. Each captures only while `capturing`.
   const enterKey = new RichEditorPlugin("send").captureKeys(["Enter"], () => input.send());
   const otherKey = new RichEditorPlugin("send-other").captureKeys(["Alt-Enter"], () => input.sendOther());
@@ -151,9 +171,19 @@ function richField(input: FieldInput): Field {
   });
   const lists = completions(editor, () => input.suggestions);
 
-  let shown = input.draft;
+  let shown = untracked(() => input.draft);
   const size = signal(contentSize(editor.getJSON()));
   const caret = signal({ from: 1, to: 1 });
+  // This session's own place, if it was kept for this draft; else the start, or after the text of a session switched to.
+  const inDoc = (pos: number) => Math.max(1, Math.min(pos, contentSize(editor.getJSON()) - 1));
+  const kept = untracked(() => keptFor(at, input.draft));
+  if (kept) {
+    editor.run(setTextSelection(inDoc(kept.anchor), inDoc(kept.head)));
+    caret.set({ from: Math.min(inDoc(kept.anchor), inDoc(kept.head)), to: Math.max(inDoc(kept.anchor), inDoc(kept.head)) });
+  } else if (switched && shown) {
+    editor.run(setTextSelection(inDoc(Number.POSITIVE_INFINITY)));
+    caret.set({ from: inDoc(Number.POSITIVE_INFINITY), to: inDoc(Number.POSITIVE_INFINITY) });
+  }
   const setText = (text: string) => {
     shown = text;
     editor.setContent(docOf(text));
@@ -167,7 +197,7 @@ function richField(input: FieldInput): Field {
   // A draft set from outside: show it, the caret after it.
   effect(() => {
     const draft = input.draft;
-    if (draft === shown) return;
+    if (!alive || input.session !== at || draft === shown) return;
     setText(draft);
     placeCaret("end");
   });
@@ -178,7 +208,7 @@ function richField(input: FieldInput): Field {
   let decorated = false;
   effect(() => {
     const length = input.provisional();
-    if (!length && !decorated) return;
+    if (!alive || (!length && !decorated)) return;
     if (input.draft !== shown) return;
     const end = size() - 1;
     decorated = length > 0;
@@ -234,6 +264,8 @@ function richField(input: FieldInput): Field {
     editor.setDecorations(commandMarks.key, decorations);
   };
   editor.on("transaction", () => {
+    // An editor let go with its session says nothing of another's draft.
+    if (!alive) return;
     const doc = editor.getJSON();
     size.set(contentSize(doc));
     const text = textOf(doc);
@@ -241,6 +273,9 @@ function richField(input: FieldInput): Field {
       shown = text;
       input.onDraft(text);
     }
+    // The caret goes with the session as data: the history cannot, and starts again when the session comes back.
+    const { anchor, head } = editor.selection;
+    if (at && anchor !== undefined && head !== undefined) sessionViews.of(at).editor = { text, anchor, head };
     markCommands(doc, text);
     lists.follow();
   });
@@ -311,7 +346,82 @@ function richField(input: FieldInput): Field {
   };
 }
 
-export const createField = (input: FieldInput, plain: boolean): Field => (plain ? plainField(input) : richField(input));
+/**
+ * (upstream: nsh-upstream.md, "RichEditor: no way to put a state back".)
+ * The field of whichever session `input.session` names. nsh's editor takes its state when its view is made (a history
+ * cannot be exported or put back), so each session gets an editor of its own, made as the session comes to show and
+ * let go with it (an `Each` of the one key, as the transcript is): an undo reaches only text typed in its own session, and
+ * the caret comes back from the session's view. The field the composer holds is this one's front: it asks whichever is
+ * live, and the keys it was asked to bind move to the new one.
+ */
+export function createField(input: FieldInput, plain: boolean): Field {
+  const make = (at: string | undefined, switched: boolean) => (plain ? plainField(input, at) : richField(input, at, switched));
+  const live = signal<Field>();
+  const wanted: { up?: () => void; down?: () => void } = {};
+  const bound: { up?: () => void; down?: () => void } = {};
+  /** The field holding the focus, to let the composer know when it goes with its session. */
+  let focusedIn: Field | undefined;
+  let made = 0;
+  const rebind = (field: Field) => {
+    for (const key of ["up", "down"] as const) {
+      bound[key]?.();
+      bound[key] = wanted[key] ? field.bindKey(key, wanted[key]) : undefined;
+    }
+  };
+  return {
+    TextArea: (view) => (
+      <Each of={[input.session ?? ""]}>
+        {(key) => {
+          const field = untracked(() => make(key() || undefined, made++ > 0));
+          live.set(field);
+          untracked(() => rebind(field));
+          cleanup(() => {
+            if (live() === field) live.set(undefined);
+            if (focusedIn === field) {
+              focusedIn = undefined;
+              view.onBlur();
+            }
+          });
+          return (
+            <field.TextArea
+              placeholder={view.placeholder}
+              class={view.class}
+              onFocus={() => ((focusedIn = field), view.onFocus())}
+              onBlur={() => {
+                if (focusedIn === field) focusedIn = undefined;
+                view.onBlur();
+              }}
+            />
+          );
+        }}
+      </Each>
+    ),
+    list: (floating) => live()?.list(floating),
+    listAnchor: () => live()?.listAnchor(),
+    showsList: () => live()?.showsList() ?? false,
+    listing: () => live()?.listing() ?? false,
+    focus: () => untracked(live)?.focus(),
+    blur: () => untracked(live)?.blur(),
+    setText: (text) => untracked(live)?.setText(text),
+    placeCaret: (place) => untracked(live)?.placeCaret(place),
+    atStart: () => live()?.atStart() ?? false,
+    atEnd: () => live()?.atEnd() ?? false,
+    bindKey: (key, run) => {
+      wanted[key] = run;
+      const field = untracked(live);
+      if (field) {
+        bound[key]?.();
+        bound[key] = field.bindKey(key, run);
+      }
+      return () => {
+        if (wanted[key] !== run) return;
+        wanted[key] = undefined;
+        bound[key]?.();
+        bound[key] = undefined;
+      };
+    },
+  };
+}
 
 function isBox(value: unknown): value is { x: number; y: number; width: number; height: number } {
   return typeof value === "object" && value !== null && "x" in value && "y" in value && "width" in value && "height" in value;
