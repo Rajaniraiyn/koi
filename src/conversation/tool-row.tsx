@@ -1,6 +1,7 @@
 import { computed, Text, View } from "nsh";
 import type { ToolPart } from "../host/messages";
 import { approvalOf } from "../harness/approval";
+import { AnswerBelow } from "./answer-below";
 import { Approve, ApprovalBar } from "./approval";
 import { material } from "../ui/material";
 import { disclosure } from "./disclosure";
@@ -84,7 +85,9 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
       <If when={approval()}>{(request) => (
         <>
           <If when={request().requestReason}>{(reason) => <Text style={titleInset()} class="text-xs text-muted-foreground">{reason()}</Text>}</If>
-          <ApprovalBar id={request().id} onApprove={props.onApprove} approval={approvalOf(request().descriptor)} />
+          <If when={scope?.answersBelow} else={<ApprovalBar id={request().id} onApprove={props.onApprove} approval={approvalOf(request().descriptor)} />}>
+            <AnswerBelow what="Approval" />
+          </If>
         </>
       )}</If>
     </View>

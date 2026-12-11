@@ -31,6 +31,9 @@ export function composerFocused(now: boolean) {
   focused = now;
 }
 
+/** Whether the composer shown has the focus now: what a card that wants it must not take. */
+export const composerHasFocus = () => focused;
+
 /** Back to the composer after a picker, menu or dialog closed (not on touch screens, where it would raise the keyboard). */
 export function focusComposer() {
   if (hardwareKeyboard()) composer?.focus();

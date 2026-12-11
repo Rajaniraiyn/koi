@@ -20,7 +20,8 @@ const answers: { decision: ApprovalDecision; label: string; variant: "secondary"
   { decision: "allow", label: "Allow", variant: "primary", shortcut: approvalKeys.allow },
 ] as const);
 
-export function ApprovalBar(props: { id: string; onApprove: Approve; approval: Approval }) {
+/** `afterAnswer`: where the focus goes once answered; by default back to the prompt, as the inline bar did. */
+export function ApprovalBar(props: { id: string; onApprove: Approve; approval: Approval; afterAnswer?: () => void }) {
   effect(() => {
     const id = props.id;
     const deny = () => props.onApprove(id, "deny");
@@ -40,7 +41,7 @@ export function ApprovalBar(props: { id: string; onApprove: Approve; approval: A
   const choose = (decision: ApprovalDecision) => {
     props.onApprove(props.id, decision);
     feedback.approvalAnswered(decision !== "deny");
-    focusComposer();
+    (props.afterAnswer ?? focusComposer)();
   };
   return (
     <Toolbar accessibilityLabel="Approval" class="flex-row flex-wrap justify-end gap-2">

@@ -37,7 +37,7 @@
 import { type Accessor, cleanup, computed, context, createMotion, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Button } from "../ui/button";
-import { type MaterialKind, Surface } from "../ui/material";
+import { type MaterialKind, material, Surface } from "../ui/material";
 import { deck as stacking, glides, structural, structuralMove } from "../ui/motion";
 import { iconSize } from "../ui/scale";
 import { room } from "../ui/space";
@@ -68,8 +68,9 @@ type Tray = {
   /** Whether the stack's last change glides (`glides`, read as it began): the cards' own moves follow it. */
   readonly gliding: boolean;
   /** A card arrived: what it says and whether it waits or failed. It learns how deep in the deck it stands (0: in the
-   * flow) and leaves with `leave`. */
-  join(card: { label: () => string; urgent: () => boolean }): { depth: Accessor<number>; leave: () => void };
+   * flow) and leaves with `leave`. `above`: how many edges of cards behind it it draws over its own top, which the tray
+   * keeps room for. */
+  join(card: { label: () => string; urgent: () => boolean; above?: () => number }): { depth: Accessor<number>; leave: () => void };
   /** The keyboard's focus came into a card. */
   focused(): void;
 };
@@ -97,7 +98,7 @@ type Opener = "hover" | "press" | "focus";
 export function ComposerTray(props: { kind: MaterialKind; radius: number; compact: boolean; children?: JSX.Element }) {
   const space = room();
   const shape = (): Shape => (props.compact ? "wrap" : "tab");
-  type Entry = { order: number; label: () => string; urgent: () => boolean };
+  type Entry = { order: number; label: () => string; urgent: () => boolean; above?: () => number };
   const cards = signal<readonly Entry[]>([]);
   let arrivals = 0;
   // The cards there as the tray is made are its content, not news; each one after it is said.
@@ -113,7 +114,9 @@ export function ComposerTray(props: { kind: MaterialKind; radius: number; compac
   const stacked = () => deck() && opener() === undefined;
   // A card that waits or failed stands in front, then the newest.
   const front = computed(() => [...cards()].sort((one, other) => Number(other.urgent()) - Number(one.urgent()) || other.order - one.order));
-  const peeks = () => (stacked() ? Math.min(cards().length - 1, stacking.shown) * stacking.peek : 0);
+  // Room over the first card for the edges of what waits behind it (`TrayCard`'s `behind`), beside the deck's own.
+  const edges = computed(() => cards().reduce((most, card) => Math.max(most, card.above?.() ?? 0), 0));
+  const peeks = () => (stacked() ? Math.min(cards().length - 1, stacking.shown) * stacking.peek : edges() * stacking.peek);
   const toggleWidth = signal(0);
 
   let tray: ViewRef | undefined;
@@ -272,11 +275,16 @@ const tops = {
   wrap: { first: "first:rounded-t-(--radius-pill)", all: "rounded-t-(--radius-pill)" },
 } as const;
 
+/** How far each edge behind a card stands in from its sides, in points. */
+const edgeInset = 10;
+
 /** One card of the tray. `live`: a screen reader hears what changes in it. `urgent`: it waits or failed, so it stands
- * in front of a deck. */
-export function TrayCard(props: { label: string; live?: boolean; urgent?: boolean; class?: string; children: JSX.Element }) {
+ * in front of a deck. `behind`: how many more cards wait behind this one (a stack of requests, one in front): up to
+ * `deck.shown` of them peek out over its top as edges, narrower each, none in a deck, which stacks its cards itself. */
+export function TrayCard(props: { label: string; live?: boolean; urgent?: boolean; behind?: number; class?: string; children: JSX.Element }) {
   const tray = TrayContext();
-  const card = tray.join({ label: () => props.label, urgent: () => !!props.urgent });
+  const edges = () => (tray.reserve ? 0 : Math.min(props.behind ?? 0, stacking.shown));
+  const card = tray.join({ label: () => props.label, urgent: () => !!props.urgent, above: edges });
   cleanup(card.leave);
   const behind = () => card.depth() > 0;
   // Where it stands: in the flow, or lifted and smaller behind the front card.
@@ -325,6 +333,15 @@ export function TrayCard(props: { label: string; live?: boolean; urgent?: boolea
       }}
     >
       {props.children}
+      <Each of={Array.from({ length: edges() }, (_, at) => at + 1)} key={(depth) => depth}>
+        {(depth) => (
+          <View
+            accessibilityElementsHidden
+            class={`absolute rounded-t-(--radius-control) rounded-b-none border-b-0 ${material(tray.kind).class}`}
+            style={{ ...material(tray.kind).style, pointerEvents: "none", top: -depth() * stacking.peek, height: stacking.peek, left: depth() * edgeInset, right: depth() * edgeInset }}
+          />
+        )}
+      </Each>
     </Surface>
   );
 }

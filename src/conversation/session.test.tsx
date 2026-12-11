@@ -19,7 +19,9 @@ test("a reply streams in, its tool asks for approval, and its result replaces th
   await app.waitFor("role:button[ls]");
   await app.press("role:button[ls]");
   await app.waitFor("label:Command output");
-  // An idle session can browse other harnesses after its first turn.
+  // An idle session can browse other harnesses after its first turn (a press on the transcript took the focus off the
+  // prompt, whose card folds to its pill: pressing it brings the chips back).
+  await app.press("label:Prompt");
   await app.press("role:button[Model]");
   await app.waitFor("text:Opus 5.5");
   expect(app.enabled("label:Codex")).toBe(true);

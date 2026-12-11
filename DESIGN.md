@@ -84,6 +84,32 @@ The cards over the composer (`composer/tray.tsx`): the shape keys to the room, t
 | Keyboard | The focus reaching a card's action; Return on the toggle | Escape (the focus goes to the toggle), the focus leaving, the toggle |
 | Screen reader | Not needed: every card stays in the tree in its order, behind or not; a live region says each new card | |
 
+# Pending interactions
+
+What the user must answer (a tool's approval, an agent's question) from the main agent or any subagent of the session,
+background ones too, is one queue per session, oldest first (`conversation/pending.ts`), answered in a dock over the
+composer (`composer/pending.tsx`), never only inline where it can scroll away. The setting is Settings, General,
+Approvals and questions (`composer/pending-mode.ts`, kept like `keepInTray`).
+
+| Mode | What shows |
+|---|---|
+| Pinned (default) | The front request is a card in the composer's tray (a `TrayCard`, so made as the tray's cards are, first in the stack), the requests behind it peeking out over its top as up to `deck.shown` edges, each narrower, with "N more" in its header. The composer under it stays usable |
+| Replace composer | The front request takes the composer's place, in its material and width. The composer is one instance kept mounted and hidden (`display: none`), so its text, attachments and mode wait untouched and return when nothing is pending |
+
+In both, the transcript keeps each request as a read-only record that says "Answer below" (`answersBelow` in `ToolScope`),
+and turns into its answer when answered. One live form, not two: a second would be a second draft and a second owner of
+Mod+Return and Escape. Where no dock stands (a subagent's panel, an agent on another machine), the part answers in place;
+the host's chat is the one source of truth either way.
+
+| Axis | Difference |
+|---|---|
+| Space: narrow | The card is the composer's width; its actions wrap (`Toolbar`, `ActionRow`) |
+| Space: short height (`room().height` compact) | The card's content scrolls inside a cap (40 % of the window, 45 % otherwise) with its actions in reach; no edges (the count says it); the tray stacks it with its other cards as a deck |
+| Input: finger, pen, mouse | The controls' own targets (a finger's `row`, a pointer's compact one) |
+| Input: keyboard | Mod+Return allows and Escape denies the front approval (the keys the inline bar had); the focus lands on the front card's header when the prompt does not hold it (a person typing is not interrupted), moves to the next card as one is answered, and returns to the prompt when nothing waits |
+| Screen reader | A live region that is always mounted says each new request and who raised it; every card is a named group saying its source |
+| State | Each card says where it came from: Main agent, or Subagent and its name |
+
 # Add a machine
 
 - A finger or pen in a compact width opens Koi's shared bottom sheet, following the model and permission pickers (`overlayForm("form")`). The sheet slides in, follows a dismissal drag and settles or closes. Other openings use the shared dialog's fade. Both honor reduced motion.
@@ -188,6 +214,7 @@ an even blur, no falloff, only while lines pass under them.
 | Send ↔ Stop, mic ↔ Send | Glyph swap: grows in from 60 % and clear over `quick` | UI thread | At once |
 | Attachment added / removed | The thumb comes in from 90 % and clear over `state`; the composer's growth glides (at once from the keyboard) | UI thread | At once |
 | Tray card arrives / leaves | Rises from behind the composer (a transform over `morph`, to its place in a deck); the stack settles on `structuralMove` where a glide would run (not while streaming, not from the keyboard); a card leaves at once (nsh has no exit motion outside a layout animation), and the deck closes over the gap on the same spring | UI thread | At once |
+| Pending request advances | The next card moves forward from where it stood behind (lifted `deck.peek`, `deck.shrink` smaller, clear) onto `structural`; the one answered leaves at once, the edges and the stack settle with the tray; a first request arrives with its tray card's rise; at once under reduced motion, from the keyboard (`glides`, streaming allowed: a turn waits while it asks) | UI thread | At once |
 | Tray deck fans / stacks | Frames on `structuralMove` (the tray's `animateLayout`), each card's lift and scale on `structural` from where it is (its motion), so a fan reverses mid-way; at once from the keyboard and while streaming | UI thread | At once |
 | Toast | Slides in from its edge over `morph`, leaves over `state` shrinking to 95 %; the stack's springs are nsh's. Nothing counts down on screen; one timeout waits for the manager's next phase (its entry, timeout or exit ending), kept beside it since `ToastManager` reports no deadline | One timeout per phase change while a toast shows | At once |
 | Popups (menus, popovers, Reveal) | `popupMotion`: from the trigger's corner, 96 % and clear | UI thread | At once |

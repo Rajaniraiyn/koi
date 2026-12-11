@@ -65,17 +65,21 @@ test("on a phone the card's rows are full touch targets and it fits the width", 
 test("the preview's pending, answered and skipped questions each read as what they are", async () => {
   const app = await open("./question.preview.tsx", { platform: "macos" });
   await app.waitFor("text:Which approach should I take?");
-  expect(app.count("role:button[Send]")).toBe(3);
+  // The conversation answers its pending questions in one dock over the composer (the oldest first, the rest counted); each
+  // one's row in the transcript points there.
+  expect(app.count("role:button[Send]")).toBe(1);
+  expect(app.count("text:Answer below")).toBe(3);
+  await app.waitFor("text:2 more");
   await app.waitFor("text:Answered");
   await app.waitFor("text:Skipped");
   await app.waitFor("text:Audit the migrations asks");
   // An answered secret says only that it was hidden; a failed send keeps the card and says why.
   await app.waitFor("text:Hidden");
-  await app.press("role:radio[Refactor first] >> nth=0");
-  await app.press("role:radio[Add the feature] >> nth=0");
+  await app.press("role:radio[Refactor first]");
+  await app.press("role:radio[Add the feature]");
   await app.waitFor("text:/export function feature/");
-  await app.type("label:Branch >> nth=0", "feat/x");
-  await app.press("role:button[Send] >> nth=0");
+  await app.type("label:Branch", "feat/x");
+  await app.press("role:button[Send]");
   await app.waitFor("text:The preview answers nothing.");
-  expect(app.enabled("role:button[Send] >> nth=0")).toBe(true);
+  expect(app.enabled("role:button[Send]")).toBe(true);
 });

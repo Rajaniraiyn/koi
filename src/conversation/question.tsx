@@ -3,7 +3,7 @@
 // "other" answer where the agent allows one; the card sends all of its answers at once, or skips them all.
 // Input axis: the rows take the list row's height (a finger's target after a touch); a choice is a native radio or
 // checkbox (arrows and Space on a keyboard, named for a screen reader), the card wraps in a narrow room.
-import { signal, Text, View, type Signal } from "nsh";
+import { Scroll, signal, Text, View, type Signal } from "nsh";
 import { Checkbox, Radio, RadioGroup, Toolbar } from "nsh/base";
 import { answerText, checkAnswers, isFreeText, type Answers, type Question, type QuestionReply, type QuestionState } from "../harness/question";
 import { Button, inDialogOrder } from "../ui/button";
@@ -15,6 +15,7 @@ import { iconSize } from "../ui/scale";
 import { messageOf } from "../lib/errors";
 import { focusRing, hover, press } from "../ui/states";
 import { type } from "../ui/type";
+import { AnswerBelow } from "./answer-below";
 import { disclosure } from "./disclosure";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
@@ -168,8 +169,12 @@ function Choices(props: { question: Question; field: Field; onSubmit: () => void
   );
 }
 
-/** The request that waits for the user: its questions, then Skip and Send. Answers go through the session's host (`ToolScope`). */
-function Pending(props: { id: string; state: QuestionState; agent?: string }) {
+/**
+ * The request that waits for the user: its questions, then Skip and Send. Answers go through the session's host
+ * (`ToolScope`). `docked`: in the dock over the composer (`composer/pending.tsx`), which draws the card and says who asks;
+ * its questions scroll inside `cap` points so Skip and Send stay in reach in a short room.
+ */
+export function QuestionForm(props: { id: string; state: QuestionState; agent?: string; docked?: boolean; cap?: number }) {
   const scope = ToolScope();
   const questions = () => props.state.questions;
   const fields = fieldsOf(props.id, props.state.questions);
@@ -192,9 +197,8 @@ function Pending(props: { id: string; state: QuestionState; agent?: string }) {
     if ("answers" in now) reply({ answers: now.answers });
   };
   const order = inDialogOrder(["skip", "send"] as const);
-  return (
-    <View accessibilityLabel="Question" role="group" class={`-mx-2 gap-3 rounded-(--radius) p-2 ${material("card").class}`}>
-      <If when={props.agent}>{(name) => <Text class={`${type.meta} text-muted-foreground`}>{`${name()} asks`}</Text>}</If>
+  const asked = () => (
+    <View class="gap-3">
       <Each of={questions()} key={(question) => question.id}>
         {(question) => {
           const field = fields.get(question().id);
@@ -220,6 +224,14 @@ function Pending(props: { id: string; state: QuestionState; agent?: string }) {
           );
         }}
       </Each>
+    </View>
+  );
+  return (
+    <View accessibilityLabel="Question" role="group" class={props.docked ? "gap-3" : `-mx-2 gap-3 rounded-(--radius) p-2 ${material("card").class}`}>
+      <If when={props.agent && !props.docked}>{(name) => <Text class={`${type.meta} text-muted-foreground`}>{`${name()} asks`}</Text>}</If>
+      <If when={props.docked} else={asked()}>
+        <Scroll class="shrink" style={{ maxHeight: props.cap }}>{asked()}</Scroll>
+      </If>
       <If when={failure()}>{(why) => <Text accessibilityLiveRegion="polite" class={`${type.meta} px-2 text-destructive`}>{why()}</Text>}</If>
       <Toolbar accessibilityLabel="Answer" class="flex-row flex-wrap justify-end gap-2">
         <Each of={order} key={(kind) => kind}>
@@ -270,11 +282,18 @@ function Answered(props: { id: string; state: QuestionState; agent?: string }) {
   );
 }
 
-/** An agent's question, wherever it stands: the card while it waits, the record after. */
+/** An agent's question, wherever it stands: the card while it waits (where nothing else answers it), the record after.
+ * A conversation's dock answers its pending ones (`answersBelow`); its row points there. */
 export function QuestionCard(props: { id: string; state: QuestionState }) {
+  const scope = ToolScope();
   return (
     <If when={props.state.status === "pending"} else={<Answered id={props.id} state={props.state} agent={props.state.agent} />}>
-      <Pending id={props.id} state={props.state} agent={props.state.agent} />
+      <If when={scope?.answersBelow} else={<QuestionForm id={props.id} state={props.state} agent={props.state.agent} />}>
+        <View class="gap-1">
+          <Text class={`${type.meta} text-muted-foreground`}>{props.state.agent ? `${props.state.agent} asks` : "The agent asks"}</Text>
+          <AnswerBelow what="Question" />
+        </View>
+      </If>
     </If>
   );
 }

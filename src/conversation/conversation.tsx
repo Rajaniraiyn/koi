@@ -10,6 +10,7 @@ import { Icon } from "../ui/glyph";
 import { streaming } from "../ui/motion";
 import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand } from "../composer/composer";
+import { PendingAnnouncer, PendingCards, PendingPanel, pendingDock } from "../composer/pending";
 import { suggestionsFor } from "../composer/completions";
 import { type Notice, TrayNotice } from "../composer/tray";
 import { promptSender } from "../composer/sender";
@@ -234,6 +235,7 @@ export function Conversation(props: { host: Host; id: string }) {
     const issue = !started() && info() ? catalog.issues()[agent()] : undefined;
     return issue ? { text: issue, tone: "error", actions: [{ label: "Check again", onPress: () => catalog.check() }] } : undefined;
   };
+  const pending = pendingDock({ host: props.host, session: props.id });
   const sender = promptSender({ host: () => props.host, key: () => props.id, issue: agentNotice });
   const send = (intent: SendIntent = "send") => {
     const steer = busy();
@@ -251,7 +253,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const modelName = computed(() => modelNameIn(catalog()));
 
   // Rows find their session's open states and file actions through this.
-  const scope = { host: props.host, session: props.id };
+  const scope = { host: props.host, session: props.id, answersBelow: true as const };
   /** The expandable groups in turn `index`. */
   const groupsOf = (index: number) => {
     const turn = turns()[index];
@@ -378,9 +380,14 @@ export function Conversation(props: { host: Host; id: string }) {
               <If when={nameOf(info()?.workspace ?? "")}>{(name) => <Text class="text-center text-sm text-muted-foreground">in {name()}</Text>}</If>
             </View>
           </If>
+          <PendingAnnouncer dock={pending} />
+          <PendingPanel dock={pending} host={props.host} session={props.id} kind={started() ? "bar" : "card"} />
+          {/* The composer stays mounted while a request takes its place: its text, files and mode wait in it. */}
+          <View class={pending.replaces() ? "hidden" : ""}>
           <Composer
             tray={
               <>
+                <PendingCards dock={pending} host={props.host} session={props.id} />
                 <If when={!cramped()}>
                   <TodoCard host={props.host} session={props.id} />
                   <QueueBar host={props.host} session={props.id} busy={busy()} interruptible={interruptible()} onError={sender.fail} />
@@ -410,6 +417,7 @@ export function Conversation(props: { host: Host; id: string }) {
             suggestions={suggestionsFor(props.host, agent(), workspace())}
             scrollEdge={list()}
           />
+          </View>
         </View>
       </View>
     </AttachmentDrop>

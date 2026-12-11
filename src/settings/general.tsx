@@ -19,6 +19,7 @@ import { SegmentedRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } fr
 import { followUp, interfaceFeedback, notifyOn, sendKey, setFollowUp, setInterfaceFeedback, setNotifyOn, setSendKey, setSounds, setWebLinks, sounds, webLinks } from "../theme/preferences";
 import { invertingPress } from "../app/links";
 import { catalogOf, defaultModelOf } from "../composer/models";
+import { pendingMode } from "../composer/pending-mode";
 import * as icon from "../ui/icon";
 
 const needsDesktop = "Agents run on a desktop; connect to one under Devices.";
@@ -52,6 +53,16 @@ export function General() {
           ]}
           value={followUp()}
           onChange={setFollowUp}
+        />
+        <SegmentedRow
+          label="Approvals and questions"
+          detail={`${pendingMode() === "pinned" ? "Stay pinned over the composer, which stays under them" : "Take the composer's place until answered; what you typed waits in it"}. From the agent or its subagents.`}
+          options={[
+            { id: "pinned", label: "Pinned" },
+            { id: "replace", label: "Replace composer" },
+          ]}
+          value={pendingMode()}
+          onChange={pendingMode.set}
         />
       </Section>
       {/* Where Koi has a browser panel: a terminal's cells send every link to the system. */}
