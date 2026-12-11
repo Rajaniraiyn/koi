@@ -57,6 +57,8 @@ export const delegationCodes = [
   "unsupported_option",
   "isolation_unavailable",
   "task_not_found",
+  /** T3's: the thread takes no message now (a question or approval blocks it, or it is being stopped). */
+  "thread_not_sendable",
   "invalid_request",
 ] as const;
 export type DelegationCode = (typeof delegationCodes)[number];

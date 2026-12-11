@@ -25,6 +25,7 @@ import { createLedger } from "./delegate/ledger";
 import { createPolicy } from "./delegate/policy";
 import type { TaskProfile, TaskRequest, TaskStart } from "./delegate/protocol";
 import { workspaceIdentity } from "./delegate/identity";
+import { resultFiles } from "./delegate/results";
 import { createDelegation } from "./delegate/service";
 import { createTarget } from "./delegate/target";
 import { delegationInstructions, delegationTools } from "./delegate/tools";
@@ -250,7 +251,7 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     },
   });
   const delegation = createDelegation({
-    self: { id, name }, hosts: () => links?.hosts() ?? [], local: () => host, ledger, policy, isDelegated: target.isDelegated, poll: links?.poll, quiet: links?.quiet, backoff: links?.backoff, startWait: links?.startWait,
+    self: { id, name }, hosts: () => links?.hosts() ?? [], local: () => host, ledger, policy, results: resultFiles(system, id), isDelegated: target.isDelegated, poll: links?.poll, quiet: links?.quiet, backoff: links?.backoff, startWait: links?.startWait,
     onTaskFinished: async (task) => {
       // Its outcome is the parent's: a child on this machine has nothing more to run, so its agent process closes now (a prompt to it starts it again).
       if (task.machine.id === id && task.remote) sessions.release(task.remote.session);

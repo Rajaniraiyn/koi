@@ -66,16 +66,18 @@ export const requestOf = (task: Task): TaskRequest => ({
 });
 
 /** The child's last reply: from the live chat while it runs, from the kept history once it is over (a machine without a store has only the chat). */
-async function lastReply(host: Host, session: string, running: boolean): Promise<AgentMessage | undefined> {
+export async function lastReply(host: Host, session: string, running: boolean): Promise<AgentMessage | undefined> {
   if (running) return host.chat(session).messages.at(-1);
   const page = host.history ? (await host.history(session)).messages : [];
   return (page.length ? page : host.chat(session).messages).at(-1);
 }
 
-async function usageOf(host: Host, session: string, startedAt: number): Promise<Task["usage"]> {
-  const report = await host.usage?.(session).catch(() => undefined);
+/** The child session's usage since `remote.startedAt`: its totals, less what a follow-up's session had used before it was sent. */
+async function usageOf(host: Host, remote: NonNullable<Task["remote"]>): Promise<Task["usage"]> {
+  const report = await host.usage?.(remote.session).catch(() => undefined);
   const total = report?.total;
-  return { totalTokens: total?.totalTokens, costUsd: total?.costUsd, durationMs: Date.now() - startedAt };
+  const since = (now?: number, before?: number) => (now === undefined ? undefined : Math.max(0, now - (before ?? 0)));
+  return { totalTokens: since(total?.totalTokens, remote.usageBefore?.totalTokens), costUsd: since(total?.costUsd, remote.usageBefore?.costUsd), durationMs: Date.now() - remote.startedAt };
 }
 
 export async function follow(context: FollowContext): Promise<void> {
@@ -122,16 +124,21 @@ export async function follow(context: FollowContext): Promise<void> {
         quietSince = undefined;
       } else if (info.hasMessages) {
         const last = await lastReply(host, remote.session, false);
-        if (last?.role === "assistant") {
-          const finished = last.metadata?.completedAt !== undefined || info.status === "error";
+        // A follow-up's child still shows the task before's reply until its own turn starts (a mirror's list can lag the send).
+        if (last?.role === "assistant" && last.id !== remote.after) {
+          // A prompt queued for the child (a follow-up with `mode: "queue"`) starts as soon as the turn before it ends, so the
+          // task goes on; one that stays queued (held after a stop or an error) ends it once the child has been quiet.
+          const queued = info.queue.length > 0 && info.status !== "error";
+          const finished = (last.metadata?.completedAt !== undefined && !queued) || info.status === "error";
           // A list can say "ready" a moment before the reply it announces ends; a reply that never completes while the
           // child stays quiet was stopped there.
           if (settledAt !== info.updated) quietSince = Date.now();
           settledAt = info.updated;
           quietSince ??= Date.now();
           if (finished || task.cancel?.done || Date.now() - quietSince >= context.quiet) {
-            const usage = await usageOf(host, remote.session, remote.startedAt);
+            const usage = await usageOf(host, remote);
             const result = textOf(last);
+            if (queued && !task.cancel) return context.finish({ status: "done", result, usage });
             if (!finished || task.cancel) return context.finish({ status: "stopped", result, usage });
             return context.finish(info.status === "error" ? { status: "failed", result, error: result || "The agent stopped with an error", usage } : { status: "done", result, usage });
           }

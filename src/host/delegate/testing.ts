@@ -11,7 +11,7 @@ import { type Admit, connect, serve } from "../../sync";
 import { loopback } from "../../sync/loopback";
 import { signal, Storage } from "nsh";
 import { hostStorage } from "../storage";
-import { capabilitiesResult, delegateTaskResult, taskCancelResult } from "./contract";
+import { capabilitiesResult, delegateTaskResult, taskCancelResult, threadSendResult } from "./contract";
 import { toolSpecs } from "../tools";
 import { delegationTools } from "./tools";
 import { createLedger } from "./ledger";
@@ -196,12 +196,12 @@ export const runsOf = (messages: AgentMessage[]) => messages.flatMap((message) =
 export { expect, until };
 
 /**
- * What the four tools expose, as one JSON value: each tool's description, annotations, input JSON Schema and result JSON
+ * What the delegation tools expose, as one JSON value: each tool's description, annotations, input JSON Schema and result JSON
  * Schema. `t3-contract.snapshot.json` holds the reviewed copy; a change to the contract shows as a diff of that file.
  */
 export async function contractSnapshot() {
   const specs = await toolSpecs(delegationTools(stubDelegation(), "s"));
-  const results = { orchestrator_capabilities: capabilitiesResult, delegate_task: delegateTaskResult, task_status: delegateTaskResult, task_cancel: taskCancelResult };
+  const results = { orchestrator_capabilities: capabilitiesResult, delegate_task: delegateTaskResult, task_status: delegateTaskResult, task_cancel: taskCancelResult, thread_send: threadSendResult };
   return Object.fromEntries(specs.map(({ name, description, annotations, inputSchema }) => [name, {
     description, annotations, inputSchema, outputSchema: z.toJSONSchema(results[name as keyof typeof results], { io: "output" }),
   }]));

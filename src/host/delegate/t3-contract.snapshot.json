@@ -529,6 +529,21 @@
             "null"
           ]
         },
+        "textTruncated": {
+          "type": "boolean"
+        },
+        "nextTextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "resultContextTransferId": {
           "anyOf": [
             {
@@ -613,7 +628,7 @@
     }
   },
   "task_status": {
-    "description": "Read one delegated task you started. Do not call it on a running task before its completion wakes you. `workState`: working, result_available. `summary`: final result. Reading it marks it delivered.",
+    "description": "Read one delegated task you started. Do not call it on a running task before its completion wakes you. `workState`: working, result_available. `summary`: final result. Reading it marks it delivered. A long result is clipped (`textTruncated`): read on with `textOffset=nextTextOffset`, or the file `next` names.",
     "annotations": {
       "title": "Get delegated task status",
       "readOnlyHint": false,
@@ -627,6 +642,12 @@
         "taskId": {
           "type": "string",
           "minLength": 1
+        },
+        "textOffset": {
+          "description": "A finished task's result from this character on: its `nextTextOffset`.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -775,6 +796,21 @@
             "null"
           ]
         },
+        "textTruncated": {
+          "type": "boolean"
+        },
+        "nextTextOffset": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "resultContextTransferId": {
           "anyOf": [
             {
@@ -910,6 +946,107 @@
       "required": [
         "taskId",
         "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "thread_send": {
+    "description": "Message a child thread you delegated (`childThreadId`, or `remoteChild.threadId` with its `environmentId`); its modes stay within yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "annotations": {
+      "title": "Send to a thread",
+      "destructiveHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "description": "Linked environment to act in. Omit for this one. Ids are then that environment's.",
+          "type": "string",
+          "minLength": 1
+        },
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120000
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "queue",
+            "steer"
+          ]
+        },
+        "clientRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Reuse it to retry the same call. A new call gets a new key."
+        }
+      },
+      "required": [
+        "threadId",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "link": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "starting",
+            "running",
+            "waiting",
+            "completed",
+            "interrupted",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "delivery": {
+          "type": "string",
+          "enum": [
+            "started",
+            "queued",
+            "steered"
+          ]
+        }
+      },
+      "required": [
+        "threadId",
+        "messageId",
+        "runId",
+        "status",
+        "delivery"
       ],
       "additionalProperties": false
     }

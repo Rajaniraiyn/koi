@@ -1,7 +1,9 @@
 // The delegating side: which machines an agent may delegate to (this one always; paired ones the user enabled), starting
 // a task on one, following it to its end, and telling the agent. A task is a record in the ledger plus its run record (`data-subagent`, origin `delegated`) in the
 // delegating reply; the child's transcript stays on its machine. Followers are restart-safe: `resume` follows every
-// task the ledger still has running and tells the agent of outcomes it has not had.
+// task the ledger still has running and tells the agent of outcomes it has not had. An outcome longer than a tool result
+// carries is written to a file on the agent's machine (`results.ts`). A follow-up (`send`) to a finished child is a new
+// task on the same child session, followed and woken for like any; one to a running child steers or queues into its task.
 import { generateId } from "ai";
 import { type Access, accessLevels, narrower } from "../../harness/access";
 import { runMs, type Subagent } from "../../harness/subagent";
@@ -10,10 +12,12 @@ import { messageOf } from "../../lib/errors";
 import { sleep } from "../../lib/sleep";
 import type { Connection, Host } from "..";
 import type { EndedRun } from "../chunks";
-import { follow, type Observed, type Outcome } from "./follower";
+import { reportLimit } from "../wake";
+import { follow, lastReply, type Observed, type Outcome } from "./follower";
 import { matchWorkspace } from "./identity";
 import type { Ledger, Task } from "./ledger";
 import type { Policy } from "./policy";
+import type { ResultFiles } from "./results";
 import { matchAny, matchOne, type Named, nameOf } from "./resolve";
 import { codeOf, DelegationError, type TaskProfile } from "./protocol";
 import { type CapabilitiesResult, runningTaskNext } from "./contract";
@@ -53,6 +57,8 @@ export type DelegationOptions = {
   backoff?(attempt: number): number;
   /** Ms `delegate` waits for the machine to take the task before it answers `queued`. */
   startWait?: number;
+  /** Where an outcome longer than `summary` carries is written for the agent to read; none keeps only the clipped one. */
+  results?: ResultFiles;
   /** Called when a delegated task finished and its outcome was delivered to the agent (or no wake needed). */
   onTaskFinished?(task: Task): void | Promise<void>;
 };
@@ -71,8 +77,10 @@ export type TaskView = {
   childSession?: string;
   /** The child's isolated checkout, when it has one: how it was made (`cow-clone` shares blocks, `git-worktree` is plain), its branch and folder on its machine. */
   isolation?: { strategy: "cow-clone" | "git-worktree"; branch: string; path: string; note?: string };
-  /** Progress while it runs, the child's reply once it is over, the error if it failed. */
+  /** Progress while it runs, the child's reply once it is over (a page of it, when long), the error if it failed. */
   summary?: string;
+  /** A finished task's outcome longer than one `summary`: whether this page leaves some out, and where the next starts (none on the last). */
+  page?: { truncated: boolean; next?: number };
   blocked?: { kind: "question" | "approval"; on?: string; /** The approval's id and the child's reply it waits in. */ request?: { id: string; run: string } };
   /** The child's workspace on its machine: what its `koi://session` link names. */
   workspace?: string;
@@ -81,6 +89,19 @@ export type TaskView = {
   /** Set on a `wait` call that ran out of time. */
   waitTimedOut?: boolean;
   next?: string;
+};
+
+/** A follow-up (`thread_send`) as the service took it: the task it belongs to (a new one, for a finished child) and how the child got it. */
+export type SendView = { view: TaskView; delivery: "started" | "queued" | "steered"; runId: string; messageId: string };
+
+export type SendInput = {
+  /** The child's session: `childThreadId`, or `remoteChild.threadId`. */
+  thread: string;
+  /** Its machine's id, name or label; none matches the child on any machine. */
+  machine?: string;
+  message: string;
+  mode?: "auto" | "queue" | "steer";
+  clientRequestId?: string;
 };
 
 export const runningNext = runningTaskNext;
@@ -110,9 +131,34 @@ export type DelegateInput = {
   clientRequestId?: string;
 };
 
-const clip = (text: string) => (text.length > summaryLimit ? `${text.slice(0, summaryLimit)}…` : text);
 /** What a finished task has to say: the child's last reply, else why it failed (a child that failed before saying anything has an empty reply, not none). */
 const outcomeOf = (task: Task) => task.result || task.error;
+/** Where the rest of a long outcome is, for the agent: its file, else (it could not be written) the child itself. */
+const restOf = (task: Task) => (task.resultFile ? `All ${task.resultFile.chars} characters are in ${task.resultFile.path}` : "The rest is in the child's session (its `link`)");
+/**
+ * A finished task's `summary` from character `offset` on: its outcome, or `summaryLimit` characters of it, where the rest
+ * is and the `textOffset` that reads on (T3's `t3_thread_read` pages cut-off text the same way).
+ */
+function summaryOf(task: Task, offset = 0): Pick<TaskView, "summary" | "page"> {
+  const text = outcomeOf(task) ?? "";
+  if (text.length <= summaryLimit) return { summary: text || undefined };
+  const end = Math.min(offset + summaryLimit, text.length);
+  const truncated = end < text.length;
+  const clip = truncated ? `…\n\n[Clipped at ${end} of ${text.length} characters. ${restOf(task)}; or read on with \`textOffset: ${end}\`.]` : "";
+  return { summary: `${text.slice(offset, end)}${clip}`, page: { truncated, next: truncated ? end : undefined } };
+}
+/**
+ * The report the wake prompt carries, which keeps only its first `reportLimit` characters: a longer one leads with where
+ * the whole is, so the clip never drops it.
+ */
+function reportOf(task: Task) {
+  const text = outcomeOf(task);
+  if (!text || text.length <= reportLimit) return text;
+  const where = text.length <= summaryLimit ? `\`task_status\` with taskId "${task.id}" returns all ${text.length} characters.`
+    : task.resultFile ? `${restOf(task)}; read it with your file tools.`
+    : `\`task_status\` with taskId "${task.id}" returns all ${text.length} characters, ${summaryLimit} at a time with \`textOffset\`.`;
+  return `[${where}]\n${text}`;
+}
 const rank = (access: Access) => accessLevels.indexOf(access);
 /** What a name for this machine may be. */
 const thisMachine = new Set(["this", "this machine", "here", "local", "localhost", "self"]);
@@ -126,6 +172,8 @@ export function createDelegation(options: DelegationOptions) {
   /** Tasks whose end the agent was queued to hear of, and who waits on a change of each. */
   const over = new Set<string>();
   const listeners = new Map<string, Set<() => void>>();
+  /** Follow-ups being sent, by session and `clientRequestId`: a retry that arrives meanwhile gets the same answer. */
+  const sending = new Map<string, Promise<SendView>>();
   let closed = false;
 
   const peers = () => options.hosts().filter((host) => host.id !== self.id);
@@ -166,7 +214,7 @@ export function createDelegation(options: DelegationOptions) {
   }
   const report = (task: Task) => bridge.report(task.session, task.run, recordOf(task)).catch((error) => console.error("Could not write a delegated run:", error));
   const endedRun = (task: Task): EndedRun => ({
-    toolCallId: task.run, name: task.title, status: task.status === "running" ? "stopped" : task.status, durationMs: runMs(task), report: outcomeOf(task), machine: task.machine.id === self.id ? "this machine" : task.machine.name,
+    toolCallId: task.run, name: task.title, status: task.status === "running" ? "stopped" : task.status, durationMs: runMs(task), report: reportOf(task), machine: task.machine.id === self.id ? "this machine" : task.machine.name,
   });
 
   function acknowledge(task: Task) {
@@ -174,7 +222,7 @@ export function createDelegation(options: DelegationOptions) {
     bridge.acknowledge(task.session, task.run);
   }
 
-  function viewOf(task: Task): TaskView {
+  function viewOf(task: Task, offset?: number): TaskView {
     const seen = live.get(task.id);
     const base = {
       taskId: task.id, machine: { id: task.machine.id, name: task.machine.name, local: task.machine.id === self.id },
@@ -182,8 +230,11 @@ export function createDelegation(options: DelegationOptions) {
       isolation: task.remote?.checkout && { strategy: task.remote.checkout.strategy, branch: task.remote.checkout.branch, path: task.remote.checkout.path, note: task.remote.checkout.note }, cancelRequested: task.cancel ? true : undefined,
     };
     if (task.status !== "running") {
-      const summary = clip(outcomeOf(task) ?? "") || undefined;
-      return { ...base, status: task.status, summary, next: task.status === "done" ? undefined : task.status === "failed" ? failedNext : undefined };
+      const page = summaryOf(task, offset);
+      const file = task.resultFile && `The result is longer than \`summary\`: read all of it from ${task.resultFile.path} with your file tools, or page it with \`task_status\` and \`textOffset\`.`;
+      const more = page.page?.next !== undefined && !file ? `The result is longer than \`summary\`: call \`task_status\` with \`textOffset: ${page.page.next}\` for more.` : file;
+      const next = task.status === "failed" ? (more ? `${more} ${failedNext}` : failedNext) : more;
+      return { ...base, status: task.status, ...page, next };
     }
     if (task.cancel) return { ...base, status: "cancelling", next: "The child is being stopped. Do not poll; no wake follows a cancel." };
     if (!task.remote) return { ...base, status: "queued", next: runningNext };
@@ -191,6 +242,22 @@ export function createDelegation(options: DelegationOptions) {
     if (seen?.link === "offline") return { ...base, status: "unreachable", summary: seen.summary, next: unreachableNext };
     if (seen?.blocked) return { ...base, status: "blocked", blocked: { kind: seen.blocked, on: seen.blockedOn, request: seen.approval }, next: blockedNext };
     return { ...base, status: "running", summary: seen?.summary, next: runningNext };
+  }
+
+  /**
+   * Writes a long outcome to its file, once, while the session that would read it is there: the follower brought the
+   * whole of it to this machine (a paired machine's child too, read from its history), so the file is whole.
+   */
+  async function spill(task: Task): Promise<Task> {
+    const text = outcomeOf(task) ?? "";
+    if (!options.results || task.resultFile || text.length <= summaryLimit || !bridge.workspaceOf(task.session)) return task;
+    try {
+      const path = await options.results.write(task.id, text);
+      return ledger.update(task.id, { resultFile: { path, chars: text.length } }) ?? task;
+    } catch (error) {
+      console.error("Could not write a delegated task's result:", error);
+      return task;
+    }
   }
 
   function finish(task: Task, outcome: Outcome) {
@@ -202,8 +269,11 @@ export function createDelegation(options: DelegationOptions) {
     const tracked = waiters.get(task.id);
     tracked?.started.resolve();
     // Whoever waits for the end hears of it after the agent was queued to be woken, so reading it there still cancels the wake.
-    void report(next)
-      .then(() => (ledger.find(task.id)?.delivered ? undefined : bridge.ended(next.session, endedRun(next))))
+    void spill(next)
+      .then(async (spilled) => {
+        await report(spilled);
+        if (!ledger.find(task.id)?.delivered) await bridge.ended(spilled.session, endedRun(spilled));
+      })
       .catch((error) => console.error("Could not tell the agent a task ended:", error))
       .finally(async () => {
         over.add(task.id);
@@ -482,12 +552,16 @@ export function createDelegation(options: DelegationOptions) {
       return viewOf(now);
     },
 
-    /** The task's state; reading an outcome is the agent having it, so it is not woken for it. */
-    status(session: string, taskId: string): TaskView {
+    /** The task's state, a finished one's outcome from `textOffset` on; reading an outcome is the agent having it, so it is not woken for it. */
+    status(session: string, taskId: string, textOffset?: number): TaskView {
       const task = ledger.find(taskId);
       if (!task || task.session !== session) throw missing(session, taskId);
+      const length = (outcomeOf(task) ?? "").length;
+      if (textOffset && task.status !== "running" && textOffset >= length) {
+        throw new DelegationError("invalid_request", `\`textOffset\` ${textOffset} is past the end of the result (${length} characters)`, "omit `textOffset` to read from the start, or pass a `nextTextOffset` that `task_status` returned");
+      }
       if (task.status !== "running") acknowledge(task);
-      return viewOf(ledger.find(taskId) ?? task);
+      return viewOf(ledger.find(taskId) ?? task, textOffset);
     },
 
     /** Asks the child's machine to stop its turn; retried while it is out of reach, and the outcome is `stopped`. */
@@ -502,6 +576,32 @@ export function createDelegation(options: DelegationOptions) {
       return viewOf(next);
     },
 
+    /**
+     * A message from the delegating agent to its own child (`thread_send`). A running child is steered (or the message
+     * queued for its next turn, `mode: "queue"`, or by a harness that reads nothing mid-turn) and the message joins its task;
+     * a finished one starts its next turn with the message, as a new task with this call's run record, followed and woken
+     * for as `delegate` does. Only the session that delegated the child reaches it, within its permission mode now. A call
+     * whose `clientRequestId` was sent before (a retry, or one still in flight) answers what that one did and sends nothing.
+     */
+    async send(session: string, run: string, input: SendInput): Promise<SendView> {
+      if (isDelegated(session)) throw new DelegationError("delegation_depth_exceeded", "This session runs a delegated task; it has no children to message", "do the work yourself and put the result in your final reply");
+      const requestId = input.clientRequestId ?? run;
+      const key = `${session}\n${requestId}`;
+      const pending = sending.get(key);
+      if (pending) return pending;
+      const sent = ledger.bySend(session, requestId);
+      if (sent) return { view: viewOf(ledger.find(sent.task.id) ?? sent.task), delivery: sent.sent.delivery, runId: sent.task.run, messageId: sent.sent.messageId };
+      const known = ledger.byRequest(session, requestId);
+      if (known) return { view: viewOf(known), delivery: "started", runId: known.run, messageId: requestId };
+      const call = sendOnce(session, run, requestId, input);
+      sending.set(key, call);
+      try {
+        return await call;
+      } finally {
+        sending.delete(key);
+      }
+    },
+
     /** A wake prompt carried these runs' outcomes to the agent. */
     delivered(session: string, runs: readonly string[]) {
       for (const task of ledger.all()) {
@@ -512,11 +612,12 @@ export function createDelegation(options: DelegationOptions) {
       }
     },
 
-    /** The session is gone: its running tasks are cancelled and its finished ones forgotten. */
+    /** The session is gone: its running tasks are cancelled and its finished ones forgotten, with the files of their results. */
     forget(session: string) {
       for (const task of ledger.all()) {
         if (task.session !== session) continue;
         if (task.status === "running") ledger.update(task.id, { cancel: { done: false }, delivered: true });
+        else if (task.resultFile) void options.results?.remove(task.resultFile.path);
       }
       ledger.forget((task) => task.session !== session || task.status === "running");
     },
@@ -529,9 +630,11 @@ export function createDelegation(options: DelegationOptions) {
           void report(task);
           track(task);
         } else if (task.status !== "running" && !task.delivered) {
-          void bridge.ended(task.session, endedRun(task));
+          // The last launch may have ended before it wrote the result's file.
+          void spill(task).then((spilled) => bridge.ended(spilled.session, endedRun(spilled)));
         }
       }
+      void options.results?.sweep((taskId) => ledger.find(taskId) !== undefined).catch(() => {});
     },
 
     close() {
@@ -543,6 +646,77 @@ export function createDelegation(options: DelegationOptions) {
       return task ? viewOf(task) : undefined;
     },
   };
+
+  /** `send` once its request is known to be new. */
+  async function sendOnce(session: string, run: string, requestId: string, input: SendInput): Promise<SendView> {
+    const named = input.machine ? machineNamed(input.machine) : undefined;
+    const mine = ledger.all().filter((task) => task.session === session && task.remote?.session === input.thread && (!named || task.machine.id === named.id));
+    const last = mine.sort((a, b) => a.startedAt - b.startedAt).at(-1);
+    if (!last?.remote) {
+      const any = ledger.all().some((task) => task.session === session && task.remote);
+      throw new DelegationError("task_not_found", `No child thread ${input.thread} of this session${named ? ` on ${named.name}` : ""}`,
+        any ? "pass a `childThreadId` (or `remoteChild.threadId` with its `environmentId`) that `delegate_task` returned in this session" : "call `delegate_task` first; this session has no children");
+    }
+    const host = everyMachine().find((machine) => machine.id === last.machine.id);
+    if (!host) throw new DelegationError("machine_unreachable", `${last.machine.name} is no longer paired`, "start a new `delegate_task` on a machine `orchestrator_capabilities` lists, or do the work yourself");
+    const refusal = unavailable(host);
+    if (refusal) throw refusal;
+    // The child keeps the mode it was given; a session whose own mode narrowed since then cannot set it going again.
+    const limit = narrower(capOf(host) ?? "read-only", bridge.access(session));
+    if (rank(last.access) > rank(limit)) {
+      throw new DelegationError("runtime_mode_escalation_denied", `The child runs at "${last.access}", wider than the "${limit}" this session may delegate now`, "start a new `delegate_task`, which runs within your mode now, or do the work yourself");
+    }
+    const child = last.remote.session;
+    const mode = input.mode ?? "auto";
+    const messageId = `message-${generateId()}`;
+    const deliver = async (call: () => Promise<void>) => {
+      try {
+        await call();
+      } catch (error) {
+        throw new DelegationError("thread_not_sendable", `${host.name} did not take the message: ${messageOf(error)}`, "start a new `delegate_task` with the context the child needs, or do the work yourself");
+      }
+    };
+    if (last.status === "running") {
+      if (last.cancel) throw new DelegationError("thread_not_sendable", "The child is being stopped", "start a new `delegate_task` once it ended, or do the work yourself");
+      if (mode !== "queue" && live.get(last.id)?.blocked) {
+        throw new DelegationError("thread_not_sendable", "A question or approval blocks the child; the user answers it on the child's session", "send with `mode:'queue'` to have it read on the child's next turn, or end your turn: completion wakes this session");
+      }
+      const queuedBefore = host.sessions().find((info) => info.id === child)?.queue.length ?? 0;
+      await deliver(() => (mode === "queue" ? host.queue(child, input.message) : host.send(child, input.message)));
+      // `send` queues what a harness cannot read mid-turn; a mirror's list may not show it yet, so this is the host's word when it has one.
+      const queued = mode === "queue" || (host.sessions().find((info) => info.id === child)?.queue.length ?? 0) > queuedBefore;
+      const delivery = queued ? "queued" : "steered";
+      const joined = ledger.find(last.id) ?? last;
+      ledger.update(last.id, { sends: [...(joined.sends ?? []), { clientRequestId: requestId, messageId, delivery }] });
+      return { view: viewOf(ledger.find(last.id) ?? last), delivery, runId: last.run, messageId };
+    }
+    if (mode === "steer") throw new DelegationError("thread_not_sendable", "The child is idle: there is no turn to steer", "send with `mode:'auto'` to start its next turn");
+    // A finished isolated child's clean checkout is removed once its parent has the result: its session has no folder to run in.
+    // TODO(t3-parity): T3 keeps a child's worktree until the thread is deleted; Koi could make the checkout again on the child's branch, which needs a `startTask`-like call on the child's machine.
+    const checkout = last.remote.checkout?.path;
+    if (checkout && !(await host.folders(checkout, true).then(() => true, (error) => !/doesn't exist/.test(messageOf(error))))) {
+      throw new DelegationError("thread_not_sendable", `The child's isolated checkout ${checkout} on ${host.name} was removed: its task ended with no changes in it`,
+        "start a new `delegate_task` with `isolation: \"worktree\"` and the context the child needs, or do the work yourself");
+    }
+    // The child's reply now is the task before's: the new task's is the one after it, and so is its usage.
+    const [before, used] = await Promise.all([
+      lastReply(host, child, false).catch(() => undefined),
+      host.usage ? host.usage(child).then((report) => report?.total, () => undefined) : undefined,
+    ]);
+    const startedAt = Date.now();
+    // An idle child's queue would start at once, unless a stop or error held it: a plain send starts the turn either way.
+    await deliver(() => host.send(child, input.message));
+    const task: Task = {
+      id: `task-${generateId()}`, session, run, clientRequestId: requestId, machine: last.machine, workspace: last.workspace,
+      title: last.title, prompt: input.message, agent: last.agent, model: last.model, access: last.access, isolation: last.isolation, from: last.from,
+      remote: { session: child, startedAt, checkout: last.remote.checkout, after: before?.id, usageBefore: used && { totalTokens: used.totalTokens, costUsd: used.costUsd } },
+      sends: [{ clientRequestId: requestId, messageId, delivery: "started" }], status: "running", startedAt, delivered: false,
+    };
+    ledger.add(task);
+    track(task);
+    await report(task);
+    return { view: viewOf(ledger.find(task.id) ?? task), delivery: "started", runId: run, messageId };
+  }
 
   function missing(session: string, taskId: string) {
     const any = ledger.all().some((task) => task.session === session);

@@ -7,7 +7,7 @@ import { codeOf } from "./protocol";
 import { matchOne } from "./resolve";
 import committed from "./t3-contract.snapshot.json";
 import { contractSnapshot, stubDelegation } from "./testing";
-import { delegateTaskInput, runningTaskNext, taskCancelInput, taskStatusInput } from "./contract";
+import { delegateTaskInput, runningTaskNext, taskCancelInput, taskStatusInput, threadSendInput } from "./contract";
 import { delegationInstructions, delegationTools, present } from "./tools";
 
 test("a delegated session's call is refused by the handler itself, whatever tools it was given", async () => {
@@ -28,11 +28,16 @@ test("the tools are exactly T3 Code's contract: the committed snapshot (t3-contr
   const snapshot = await contractSnapshot();
   // On a difference, `JSON.stringify(snapshot, null, 2)` is the new file: review the diff against T3's orchestratorMcp.ts and commit it.
   expect(snapshot).toEqual(committed);
-  expect(Object.keys(snapshot)).toEqual(["orchestrator_capabilities", "delegate_task", "task_status", "task_cancel"]);
+  expect(Object.keys(snapshot)).toEqual(["orchestrator_capabilities", "delegate_task", "task_status", "task_cancel", "thread_send"]);
   const specs = await toolSpecs(delegationTools(stubDelegation(), "s"));
   // Codex registers them as dynamic tools with the same schema; Claude serves them from its in-process MCP server.
   expect(specs.map((spec) => codexToolSpec(spec))).toEqual(specs.map((spec) => ({ type: "function", name: spec.name, description: spec.description, inputSchema: spec.inputSchema })));
   expect(Object.keys(claudeHostTools(() => undefined).server(specs))).toEqual(["koi"]);
+});
+
+test("nothing an agent or the user reads names T3: tool names, titles, descriptions, field text and the instructions", async () => {
+  expect(JSON.stringify(await contractSnapshot())).not.toMatch(/t3/i);
+  for (const agent of ["claude-code", "codex", "opencode", undefined]) expect(delegationInstructions(agent)).not.toMatch(/t3/i);
 });
 
 test("every tool carries T3's annotations to the adapters, and only the hints T3 sets", async () => {
@@ -42,6 +47,7 @@ test("every tool carries T3's annotations to the adapters, and only the hints T3
     delegate_task: { title: "Delegate a child task", destructiveHint: true, openWorldHint: true },
     task_status: { title: "Get delegated task status", readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     task_cancel: { title: "Cancel delegated task", destructiveHint: true },
+    thread_send: { title: "Send to a thread", destructiveHint: true, openWorldHint: true },
   });
   const served = claudeHostTools(() => undefined).server(specs).koi;
   expect(served.instance).toBeDefined();
@@ -64,6 +70,11 @@ test("the input schemas are strict: an unknown key, a value Koi does not honour,
   expect(taskStatusInput.safeParse({ taskId: "t" }).success).toBe(true);
   expect(taskStatusInput.safeParse({ taskId: "" }).success).toBe(false);
   expect(taskCancelInput.safeParse({ taskId: "t", reason: "r".repeat(2001) }).success).toBe(false);
+  expect(taskStatusInput.safeParse({ taskId: "t", textOffset: 4000 }).success).toBe(true);
+  for (const textOffset of [-1, 1.5]) expect(taskStatusInput.safeParse({ taskId: "t", textOffset }).success).toBe(false);
+  // The follow-up's fields Koi does not honour yet are commented out, so they are refused.
+  expect(threadSendInput.safeParse({ threadId: "c", message: "m", mode: "steer", clientRequestId: "r" }).success).toBe(true);
+  for (const extra of [{ mode: "restart" }, { freshContext: true }, { outputSchema: {} }]) expect(threadSendInput.safeParse({ threadId: "c", message: "m", ...extra }).success).toBe(false);
 });
 
 test("the instructions carry T3 Code's rules and Koi's native-or-delegate guidance, per harness, under Codex's 4,000 bytes", () => {

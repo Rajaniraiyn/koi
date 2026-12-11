@@ -314,8 +314,8 @@ export function span(runs: readonly { startedAt?: number; endedAt?: number; acti
   return Math.max(0, Math.max(...ends) - Math.min(...starts));
 }
 
-/** The delegating call: a host tool, drawn as the run's card once the reply has one. */
-export const delegates = (part: AgentPart) => part.type === "dynamic-tool" && part.toolName === "delegate_task";
+/** The delegating call: a host tool, drawn as the run's card once the reply has one (a follow-up that started a task has one; a steer has none, so it stays a row). */
+export const delegates = (part: AgentPart) => part.type === "dynamic-tool" && (part.toolName === "delegate_task" || part.toolName === "thread_send");
 
 /** A call that failed or was refused stays a row of its own: what went wrong is the call's, not a run's. */
 const failedCall = (part: AgentPart) => isToolUIPart(part) && (part.state === "output-error" || part.state === "output-denied");

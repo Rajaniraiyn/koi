@@ -118,7 +118,7 @@ test("a delegated child has no delegation tools, never gets approval to give, an
   expect(claudePermissionModes.find((mode) => mode.id === readOnly?.permissionMode)?.access).toBe("approval-required");
   // The child was given no tools at all, and the parent's tools hold nothing that approves or answers.
   expect(agent.offered.flat()).not.toContain("task_approve");
-  expect(new Set(agent.offered.flat())).toEqual(new Set(["orchestrator_capabilities", "delegate_task", "task_status", "task_cancel", "koi_workspace_info"]));
+  expect(new Set(agent.offered.flat())).toEqual(new Set(["orchestrator_capabilities", "delegate_task", "task_status", "task_cancel", "thread_send", "koi_workspace_info"]));
   expect(host.delegation.isDelegated(readOnly?.id ?? "")).toBe(true);
 });
 

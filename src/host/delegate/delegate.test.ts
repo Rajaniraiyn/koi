@@ -98,7 +98,7 @@ test("a delegated task is an ordinary session there, a run record here, and its 
   expect(textOf(wake)).toBe("caller: Background agent finished while you were idle:\n- Build on Studio (done): echo: build it\nContinue with their results.");
   await sleep(150);
   expect(source.chat(id).messages).toHaveLength(3);
-  expect(agent.offered[0]).toEqual(["orchestrator_capabilities", "delegate_task", "task_status", "task_cancel", "koi_workspace_info"]);
+  expect(agent.offered[0]).toEqual(["orchestrator_capabilities", "delegate_task", "task_status", "task_cancel", "thread_send", "koi_workspace_info"]);
 });
 
 test("reading a finished task's result means the agent is not woken for it", async () => {

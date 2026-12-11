@@ -479,6 +479,28 @@ test("isolation 'worktree' prepares a separate checkout from the parent's commit
   expect(plain.host.sessions().filter((session) => plain.host.delegation.isDelegated(session.id))).toEqual([]);
 });
 
+test("a follow-up to a finished isolated child whose checkout is gone is refused with what to do, and nothing reaches the child; with its checkout, it goes on there", async () => {
+  const fake = repository();
+  const { host, agent } = await machine({ system: fake.system, workspaces: ["/repo"] });
+  const parent = await parentOf(host, { workspace: "/repo" });
+  const task = taskOf(await use(host, agent, parent, "delegate_task", { task: "isolated work", title: "Isolated", target: { providerInstanceId: "codex" }, isolation: "worktree" }));
+  const checkout = childOf(host, task)?.workspace ?? "";
+  await until(() => stateOf(host, task) === "done");
+  await settled(host, parent);
+  const child = task.childThreadId ?? "";
+  const messages = host.chat(child).messages.length;
+
+  // The fake's `git worktree add` makes no folder: the checkout is gone, as after a clean task's checkout was removed.
+  const refused = await use(host, agent, parent, "thread_send", { threadId: child, message: "more" });
+  expect(refused.text).toContain(`thread_not_sendable: The child's isolated checkout ${checkout} on Laptop was removed`);
+  expect(refused.text).toContain("Next: start a new `delegate_task` with `isolation: \"worktree\"`");
+  expect(host.chat(child).messages).toHaveLength(messages);
+  await fake.system.makeFolder(checkout);
+  const sent = await use(host, agent, parent, "thread_send", { threadId: child, message: "more" });
+  expect(sent.output).toMatchObject({ threadId: child, delivery: "started" });
+  await until(() => host.chat(child).messages.length === messages + 2);
+});
+
 /** A source machine's `delegate_task` to Studio, in T3's shape. */
 const toStudio = (input: Record<string, unknown>) => ({ ...input, target: { environmentId: "Studio" } });
 

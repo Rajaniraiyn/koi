@@ -22,7 +22,7 @@ export const wakeWith = (wake: Wake, ended: EndedRun): Wake =>
     : { ...wake, cause: "subagent", runs: [...wake.runs, markOf(ended)] };
 
 /** How much of a run's report the wake prompt carries; the rest is in the run's own panel. */
-const reportLimit = 1500;
+export const reportLimit = 1500;
 
 /** The prompt that wakes the agent to the runs that `ended`: who finished, how, and what each reported. */
 export function wakePrompt(ended: readonly EndedRun[]): string {
