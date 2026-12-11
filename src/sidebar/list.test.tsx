@@ -51,11 +51,12 @@ for (const size of [...phones, ...desktops]) {
     await ready(app);
     // No line has a fill at rest: the sidebar's material (or the drawer's blur) shows through.
     for (const row of rows(app)) expect(app.viewStyle(row)?.backgroundColor ?? null).toBeNull();
-    // A session's line: one row token high, dense with a pointer, the OS's touch target with a finger.
+    // A session's line: a navigation item, 36 with a pointer (roomier than the headings' dense row), the OS's touch
+    // target with a finger.
     const one = frame(app, rowOf(app, first));
     const two = frame(app, rowOf(app, second));
-    expect(one.height).toBeGreaterThanOrEqual(touch ? 44 : 28);
-    if (!touch) expect(one.height).toBeLessThan(36);
+    expect(one.height).toBeGreaterThanOrEqual(touch ? 44 : 36);
+    if (!touch) expect(frame(app, "label:Collapse nsh").height).toBeLessThan(one.height);
     // Rows of one group: 2 to 4 points apart, so each hover and selection keeps its shape.
     const gap = between(one, two);
     expect(gap).toBeGreaterThanOrEqual(2);
@@ -64,9 +65,12 @@ for (const size of [...phones, ...desktops]) {
     const groups = between(frame(app, rowOf(app, "Show 2 more")), frame(app, "label:Collapse nsh"));
     expect(groups).toBeGreaterThanOrEqual(12);
     expect(groups).toBeLessThanOrEqual(16);
-    // The heading is quieter than its sessions: a smaller size, and its name starts on their edge.
+    // The heading is quieter than its sessions: a smaller size, and its name starts on their marks' edge, the titles
+    // after the marks.
     expect(app.spanStyle("text:nsh").fontSize).toBeLessThan(app.spanStyle(`text:${first}`).fontSize);
-    expect(frame(app, "text:nsh").x).toBe(frame(app, `text:${first}`).x);
+    const mark = frame(app, `${rowOf(app, first)} >> id:sidebar-mark`);
+    expect(frame(app, "text:nsh").x).toBe(mark.x);
+    expect(frame(app, `text:${first}`).x).toBeGreaterThan(mark.x + mark.width);
     // The open session takes the one selected fill.
     await app.press(`text:${second}`);
     await app.waitUntil(() => !!app.viewStyle(rowOf(app, second))?.backgroundColor);

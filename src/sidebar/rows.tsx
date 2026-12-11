@@ -1,25 +1,32 @@
 // The sidebar's list: machine → workspace → session, one virtualized `List` (`lines.ts` flattens it), so a machine
 // with hundreds of sessions keeps only the lines near the viewport mounted, and only theirs read the clock.
 //
+// Three levels, each told apart by its weight and its height, as Rex's sidebar is:
 // - A machine is named only once there are several (or it cannot be reached): one machine is implied. Each named
-//   machine is a heading with the strongest weight, folding away like a workspace, so many machines stay a short list
-//   of names, each folded one carrying its most urgent state.
-// - A workspace is a quiet heading (meta size, muted, a chevron after its name) over its sessions, newest first, the
-//   first few shown and "Show N more" for the rest. Folded, it carries its sessions' most urgent state and their count.
+//   machine is a heading an item's height, led by its device (a laptop here, a globe elsewhere) and named in the
+//   strongest weight, folding away like a workspace, so many machines stay a short list of names, each folded one
+//   carrying its most urgent state. A section's space comes before it.
+// - A workspace is a small label (meta size, bold, muted, its full path in the tooltip) on the dense `row`, over its
+//   sessions, newest first, the first few shown and "Show N more" for the rest. Folded, it carries its sessions' most
+//   urgent state and their count. Its name starts where the marks of its items do.
 //   It sticks to the top while its sessions scroll under it, and the next workspace's heading pushes it off, as
 //   iOS's sectioned lists and Android's sticky headers do. Nothing snaps (`DESIGN.md`, "Sidebar").
 // - A new conversation's draft is a line of its own above the sessions, newest typed first: the unfinished work is
 //   what you return to, so it leads. A session's own draft is not a second line: its line wears the pen (and, untitled,
 //   the prompt as its title).
-// - A session is one line: its title from the heading's edge, its state and age trailing, quietly. No line has a fill
-//   at rest; the open session has the one subtle selected fill.
+// - A session is one navigation item (`nav-row`, roomier than the headings): its harness's mark (`harnessIcon`) on
+//   the heading's edge, its title, its state and age trailing, so a turn's spinner and an approval's mark stay seen
+//   whatever the mark. No line has a fill at rest; the open session has the one subtle selected fill, the row's own
+//   rounded shape, as hover's is. Its Archive (Rex's close) shows on the hovered line and stays on the open one.
+// - A heading never fills under the pointer: its chevron (at its end, shown at rest only while folded) and its action
+//   appear instead, as Rex's do (`Row`).
 // - Acting on a line is `Actions`: a right click's menu with a pointer, a long press's sheet with a finger. No swipes:
 //   a sideways swipe in the phone's drawer is the drawer's own (it closes it), and Android's lists of conversations
 //   take a held finger, not a swipe, for their actions. Delete asks first.
 //
 // Cells are reused for other lines (`List`): every part reads its line where it uses it, and what a line remembers
 // (folded, showing all) is data keyed by its place (`nav.ts`, `lines.ts`), never a signal of the cell.
-import { cleanup, computed, effect, List, reduceMotion, signal, token, untracked, Text, View, type ListRef } from "nsh";
+import { cleanup, computed, context, effect, List, reduceMotion, signal, token, untracked, Text, View, type ListRef } from "nsh";
 import { Icon } from "../ui/glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { draftOf } from "../composer/drafts";
@@ -31,11 +38,12 @@ import { Actions } from "../ui/actions";
 import { groupsOf } from "../ui/menu";
 import { glide } from "../ui/motion";
 import { headingGround, list, Row } from "../ui/row";
+import { HarnessIcon } from "../ui/harness-icon";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { reveal } from "../ui/states";
 import { type } from "../ui/type";
-import { keyed } from "../lib/input";
+import { hovering, keyed } from "../lib/input";
 import { conventions } from "../lib/traits";
 import { askForget, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
 import { addWorkspaceOn, type SessionState, severalMachines, startIn } from "./model";
@@ -109,7 +117,8 @@ function MachineHeading(props: { line: () => Extract<Line, { kind: "machine" }> 
       <Row
         kind="section"
         label={machine().name}
-        mark={<Icon icon={kinds[machine().kind].icon} size={iconSize.inline} class="text-muted-foreground" />}
+        nav
+        mark={<Icon icon={kinds[machine().kind].device} size={iconSize.inline} class="text-muted-foreground" />}
         expanded={props.line().open}
         onPress={() => fold(props.line().key)}
         accessibilityLabel={props.line().open ? `Collapse ${machine().name}` : `Expand ${machine().name}`}
@@ -151,6 +160,7 @@ function WorkspaceHeading(props: { line: () => Extract<Line, { kind: "workspace"
       <Row
         kind="group"
         label={line().name}
+        tip={line().scratch ? undefined : line().path}
         expanded={line().open}
         onPress={() => fold(placeKey(line().host, line().path))}
         accessibilityLabel={line().open ? `Collapse ${line().name}` : `Expand ${line().name}`}
@@ -162,8 +172,9 @@ function WorkspaceHeading(props: { line: () => Extract<Line, { kind: "workspace"
   );
 }
 
-/** A session's quiet trailing meta: a draft's pen, its state's mark, its age. */
-function SessionMeta(props: { state: SessionState; draft: boolean; updated: number }) {
+/** A session's quiet trailing meta: a draft's pen, its state's mark, its age. `covered`: the line's Archive floats
+ * over the age (a pointer hovers the line, or it is the open one), so the age gives way; the state's mark stays. */
+function SessionMeta(props: { state: SessionState; draft: boolean; updated: number; covered: string }) {
   return (
     <View class="flex-row items-center gap-1.5">
       <If when={props.draft && props.state === "idle"}>
@@ -174,7 +185,7 @@ function SessionMeta(props: { state: SessionState; draft: boolean; updated: numb
       </If>
       <If when={ago(props.updated)}>
         {(age) => (
-          <View tooltip={<Tip label={fullTime(props.updated)} />}>
+          <View tooltip={<Tip label={fullTime(props.updated)} />} class={props.covered}>
             <Text class={`${type.meta} text-faint tabular-nums`}>{age()}</Text>
           </View>
         )}
@@ -188,21 +199,34 @@ function SessionLine(props: { line: () => Extract<Line, { kind: "session" }> }) 
   const session = () => line().session;
   const draft = () => draftOf(line().host, session().id).split("\n", 1)[0]?.trim() ?? "";
   const untitled = () => session().title === "New session";
+  const open = () => isOpen(line().host, session().id);
   return (
     <Actions title={session().title} groups={sessionGroups} onSelect={(id, anchor) => void runSessionAction(line().host, session(), id, anchor)}>
       <Row
         label={untitled() && draft() ? draft() : session().title}
         tone={untitled() ? "faint" : line().state === "unread" ? "strong" : undefined}
-        selected={isOpen(line().host, session().id)}
+        nav
+        mark={<HarnessIcon harness={session().agent} />}
+        selected={open()}
         onPress={() => openSession(line().host, session().id)}
-        trailing={<SessionMeta state={line().state} draft={!!draft()} updated={session().updated} />}
+        trailing={<SessionMeta state={line().state} draft={!!draft()} updated={session().updated} covered={!hovering() ? "" : open() ? "opacity-0" : "group-hover:opacity-0"} />}
+        // Over the age; with times off there is none to give way, so it takes its own column beside the state's mark.
+        overlay={!!ago(session().updated)}
+        action={
+          // Rex's close: archiving takes the line out of the list and keeps everything. A pointer's only, on the hovered
+          // or the open line; a finger has the long press's sheet, where Archive is too.
+          <If when={hovering()}>
+            <IconButton kind="chip" icon={icon.archive} label="Archive session" onPress={() => void runSessionAction(line().host, session(), "archive")} class={open() ? "" : reveal()} />
+          </If>
+        }
       />
     </Actions>
   );
 }
 
 function MoreLine(props: { line: () => Extract<Line, { kind: "more" }> }) {
-  return <Row label={props.line().all ? "Show less" : `Show ${props.line().hidden} more`} tone="faint" onPress={() => glide(() => toggleShowAll(props.line().place))} />;
+  // An empty column a mark's tile wide, so the words start under the titles they add to, not under the workspace's name.
+  return <Row label={props.line().all ? "Show less" : `Show ${props.line().hidden} more`} tone="faint" mark={<View class="w-(--control-xs)" />} onPress={() => glide(() => toggleShowAll(props.line().place))} />;
 }
 
 function EmptyLine(props: { line: () => Extract<Line, { kind: "empty" }> }) {
@@ -218,12 +242,17 @@ function EmptyLine(props: { line: () => Extract<Line, { kind: "empty" }> }) {
   );
 }
 
+/** The key of the heading stuck over lines that pass under it now, if one is. */
+const Covering = context<() => string | undefined>(() => undefined);
+
 /** One cell: its line's view, made again only when the line's kind changes, and the space after it. A workspace's
  * heading stands on the sidebar's ground, which hides the lines under it while it sticks. */
 function Cell(props: { line: () => Line }) {
   const line = props.line;
   const kind = computed(() => line().kind);
   const heading = () => kind() === "workspace";
+  const covering = Covering();
+  const ground = () => headingGround(covering() === line().key);
   const view = () => {
     kind();
     const now = untracked(line);
@@ -240,7 +269,7 @@ function Cell(props: { line: () => Line }) {
     return <Text class={`px-2 pt-3 ${type.meta} text-faint`}>{now.kind === "note" ? now.text : ""}</Text>;
   };
   return (
-    <View class={`${list.inset} ${spaceAfter[line().after]} ${heading() ? (headingGround().class ?? "") : ""}`} macos={heading() ? headingGround().macos : undefined}>
+    <View class={`${list.inset} ${spaceAfter[line().after]} ${heading() ? (ground().class ?? "") : ""}`} macos={heading() ? ground().macos : undefined} style={heading() ? ground().style : undefined}>
       {view()}
     </View>
   );
@@ -265,6 +294,13 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
   effect(() => listed.set(props.machines));
   cleanup(() => listed.set([]));
   const viewable = signal<ReadonlySet<string>>(new Set());
+  // The first line in view: past a sticky heading's own place, that heading sticks over the lines passing under it.
+  const first = signal(0);
+  const covering = computed(() => {
+    const { lines: all, sticky } = lines();
+    const stuck = sticky.filter((at) => at <= first()).at(-1);
+    return stuck !== undefined && stuck < first() ? all[stuck]?.key : undefined;
+  });
   const ref = signal<ListRef>();
   effect(() => {
     const key = shownKey();
@@ -284,8 +320,11 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
       each={lines().lines}
       keyExtractor={(line) => line.key}
       stickyHeaderIndices={lines().sticky}
-      estimatedItemSize={token("row") + token("row-gap")}
-      onViewableItemsChange={({ viewableItems }) => viewable.set(new Set(viewableItems.map((token) => token.key)))}
+      estimatedItemSize={token("nav-row") + token("row-gap")}
+      onViewableItemsChange={({ viewableItems }) => {
+        viewable.set(new Set(viewableItems.map((token) => token.key)));
+        first.set(viewableItems.length ? Math.min(...viewableItems.map((token) => token.index)) : 0);
+      }}
       refreshing={props.refreshing}
       onRefresh={props.onRefresh}
       empty={props.empty}
@@ -293,7 +332,11 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
       contentClass="pt-1"
       class="flex-1 bg-transparent"
     >
-      {(line) => <Cell line={line} />}
+      {(line) => (
+        <Covering.Provider value={covering}>
+          <Cell line={line} />
+        </Covering.Provider>
+      )}
     </List>
   );
 }

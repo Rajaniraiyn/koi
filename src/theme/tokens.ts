@@ -63,6 +63,10 @@ interface TargetTokens {
   /** A list row; `row-lg` a row with a detail line (settings, machines). */
   row: number;
   "row-lg": number;
+  /** A navigation list's item, the sidebar's sessions and drafts (and a machine's heading, the level above them): a
+   * pointer's 36, WinUI's NavigationViewItem, roomier than a dense `row` since each leads with a mark and is what the
+   * eye scans for; a finger's target. A workspace's label over them keeps `row`, so the items carry the rhythm. */
+  "nav-row": number;
   /** Between the rows of one list group, so each selection and hover keeps its own shape: a finger's taller rows get a
    * little more air. */
   "row-gap": number;
@@ -246,6 +250,7 @@ const pointerTargets: TargetTokens = {
   target: 24,
   row: 28,
   "row-lg": 44,
+  "nav-row": 36,
   "row-gap": 2,
   "tree-row": 28,
   search: 48,
@@ -295,6 +300,7 @@ const touchTargets = (family: Family): TargetTokens => {
     target,
     row: target,
     "row-lg": 56,
+    "nav-row": target,
     "row-gap": 4,
     "tree-row": 40,
     search: 52,
@@ -335,7 +341,7 @@ export const roomTokens = (room: Space, pointer: Pointer, scale: TargetTokens): 
 });
 
 /** Appearance's compact density, with a pointer only: a finger keeps its targets. */
-export const compactTargets: Partial<TargetTokens> = { control: 28, button: 28, "control-sm": 24, "control-xs": 20, row: 24, "row-lg": 40, bar: 36, "bar-short": 28 };
+export const compactTargets: Partial<TargetTokens> = { control: 28, button: 28, "control-sm": 24, "control-xs": 20, row: 24, "row-lg": 40, "nav-row": 30, bar: 36, "bar-short": 28 };
 
 /** Tokens as theme variables (lengths in `px`, which nsh reads as points). */
 export const asVars = (tokens: Partial<Record<string, number>>): Record<string, string> => {

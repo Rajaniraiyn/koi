@@ -3,10 +3,13 @@ import type { MachineEntry, MachineState } from "../sync/machine";
 import { machineList, pairMachineAgain, reconnectMachine, signIn } from "../app/machines";
 import * as icon from "../ui/icon";
 
-export const kinds: Record<MachineEntry["kind"], { icon: string; label: string }> = {
-  this: { icon: icon.laptop, label: "This machine" },
-  koi: { icon: icon.koi, label: "Koi" },
-  ssh: { icon: icon.terminal, label: "SSH" },
+/** Each kind's mark for how it is reached (Settings, the session's details), and its `device`: what the sidebar's
+ * machine heading leads with, which says only here or elsewhere, as Rex's does (a laptop, a globe). How a machine is
+ * reached is Settings' concern; in the list the eye wants which machine. */
+export const kinds: Record<MachineEntry["kind"], { icon: string; device: string; label: string }> = {
+  this: { icon: icon.laptop, device: icon.laptop, label: "This machine" },
+  koi: { icon: icon.koi, device: icon.web, label: "Koi" },
+  ssh: { icon: icon.terminal, device: icon.web, label: "SSH" },
 };
 
 /** A theme token's name. */

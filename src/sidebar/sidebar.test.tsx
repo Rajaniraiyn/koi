@@ -68,7 +68,7 @@ test("the draft adds no line and no fill to the sidebar; with its last workspace
   expect(app.shows("role:button[Add workspace on preview]")).toBe(false);
 });
 
-test("the sidebar's lines share one grid: one row height, the titles on their heading's edge, the meta trailing", async () => {
+test("the sidebar's lines share one grid: the headings' row height, the marks on their heading's edge, the meta trailing", async () => {
   const app = await open("../app/command-palette.preview.tsx", desktop.macos);
   await app.press("role:button[New session in work]");
   await app.type("label:Prompt", "Hello");
@@ -83,9 +83,10 @@ test("the sidebar's lines share one grid: one row height, the titles on their he
   const heading = at("label:Collapse work");
   expect(at("label:Settings").height).toBe(heading.height);
   expect(at("label:Settings").x).toBe(heading.x);
-  // The workspace's name and its session's title start on one line, no lane before them.
+  // The workspace's name and its session's harness mark start on one line, the title after the mark.
   const column = at("text:work >> nth=0").x;
-  expect(at("text:Hello >> nth=0").x).toBe(column);
+  expect(at("id:sidebar-mark >> nth=0").x).toBe(column);
+  expect(at("text:Hello >> nth=0").x).toBeGreaterThan(column);
   // The session's state mark trails its title, inside the row.
   const mark = at("label:Needs approval >> nth=0");
   expect(mark.x).toBeGreaterThan(column);

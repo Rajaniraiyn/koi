@@ -13,6 +13,8 @@ export const tiny = "h-(--control-xs) min-w-(--control-xs)";
 /** A list row; `rowLarge` one with a detail line. */
 export const row = "min-h-(--row)";
 export const rowLarge = "min-h-(--row-lg)";
+/** A navigation list's item (`--nav-row`): the sidebar's sessions, drafts and machines. */
+export const navRow = "min-h-(--nav-row)";
 /** A file tree's row. */
 export const treeRow = "h-(--tree-row)";
 /** A search field's least height, as the command palette's. */

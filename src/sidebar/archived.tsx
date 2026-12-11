@@ -10,6 +10,7 @@ import type { MenuAction } from "../ui/menu";
 import { groupsOf } from "../ui/menu";
 import { headingGround, list, Row } from "../ui/row";
 import { Tip } from "../ui/button";
+import { HarnessIcon } from "../ui/harness-icon";
 import { type } from "../ui/type";
 import { nameOf } from "../lib/path";
 import { deleteSession, unarchiveSession } from "./actions";
@@ -48,6 +49,8 @@ function ArchivedRow(props: { line: () => ArchivedSession }) {
     >
       <Row
         label={session().title}
+        nav
+        mark={<HarnessIcon harness={session().agent} />}
         lead={nameOf(session().workspace)}
         onPress={() => void unarchiveSession(host(), session())}
         accessibilityLabel={`Unarchive ${session().title}`}
@@ -78,7 +81,7 @@ export function Archived() {
       each={lines()}
       keyExtractor={(line) => line.key}
       stickyHeaderIndices={sticky()}
-      estimatedItemSize={token("row") + token("row-gap")}
+      estimatedItemSize={token("nav-row") + token("row-gap")}
       keyboardDismissMode={conventions.keyboardDismiss}
       empty={<View class={list.inset}><Text class={`px-2 pt-4 ${type.meta} text-faint`}>No archived sessions</Text></View>}
       contentClass="pt-1 pb-3"
@@ -100,7 +103,7 @@ export function Archived() {
           };
           return <ArchivedRow line={session} />;
         };
-        return <View class={`${list.inset} pb-(--row-gap) ${heading() ? (headingGround().class ?? "") : ""}`} macos={heading() ? headingGround().macos : undefined}>{view()}</View>;
+        return <View class={`${list.inset} pb-(--row-gap) ${heading() ? (headingGround().class ?? "") : ""}`} macos={heading() ? headingGround().macos : undefined} style={heading() ? headingGround().style : undefined}>{view()}</View>;
       }}
     </List>
   );

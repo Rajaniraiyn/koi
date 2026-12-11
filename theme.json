@@ -13,6 +13,7 @@
       "target": "24px",
       "row": "28px",
       "row-lg": "44px",
+      "nav-row": "36px",
       "row-gap": "2px",
       "tree-row": "28px",
       "search": "48px",

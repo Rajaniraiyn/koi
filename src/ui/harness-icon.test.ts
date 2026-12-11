@@ -47,6 +47,6 @@ test("no surface keeps a mapping of its own: each asks harnessIcon and none read
   const where = (pattern: RegExp) => [...texts].filter(([, text]) => pattern.test(text)).map(([file]) => file);
   const users = where(/\bharnessIcon\(/);
   for (const surface of ["app/palette.ts", "composer/model-picker.tsx", "composer/model-list.tsx", "settings/general.tsx", "settings/settings.tsx", "conversation/agents-row.tsx"]) expect(users).toContain(surface);
-  expect(where(/import[^;]*\b(Claude|OpenAI|OpenCode)\b[^;]*from "[^"]*\/icons"/).sort()).toEqual(["ui/glyph.tsx", "ui/harness-icon.ts"]);
+  expect(where(/import[^;]*\b(Claude|OpenAI|OpenCode)\b[^;]*from "[^"]*\/icons"/).sort()).toEqual(["ui/glyph.tsx", "ui/harness-icon.tsx"]);
   for (const id of agentIds) expect("icon" in agents[id]).toBe(false);
 });

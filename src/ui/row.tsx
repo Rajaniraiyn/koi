@@ -1,14 +1,21 @@
 // The sidebar's lines: sessions, the workspace and machine headings over them, and free rows (Settings, a status).
 // No line has a fill at rest: the sidebar shows the window's material on the desktops and the page's blur in the phone's
-// drawer, and rows sit on either. Hover (a pointer's only), press and selection fill the row's own rounded shape.
-import { Text, View, type ViewProps, type ViewRef } from "nsh";
+// drawer, and rows sit on either. Only items fill: hover (a pointer's only) a light wash, the selection a firmer one with
+// a hairline round it, both the row's own rounded shape, as Rex's sidebar and Settings do. A heading never fills under
+// the pointer: it shows what it can do instead (its chevron, its actions), and the press still answers.
+//
+// Two heights: the headings and free lines keep the dense `row`; a navigation item (a session, a draft) is the roomier
+// `nav-row` and leads with a mark, so the items, the lines the eye scans for, carry the list's rhythm.
+import { Text, token, View, type ViewProps, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph } from "./glyph";
-import { corners, row } from "./scale";
-import { focusRing, hover, press } from "./states";
+import { corners, navRow, row } from "./scale";
+import { focusRing, hover, press, reveal } from "./states";
+import { Tip } from "./button";
 import { type } from "./type";
-import { cells, groundClass, os } from "../lib/traits";
+import { cells, groundClass, os, windowBackdrop } from "../lib/traits";
+import { blurFilter } from "./material";
 import { drawer } from "./sidebar-layout";
 import { windowActive } from "./title-bar";
 import * as icon from "./icon";
@@ -22,13 +29,21 @@ export const list = {
   inset: "px-2",
   /** Every line's least height: the `row` token, dense with a pointer, 44 or 48 for a finger; it grows with large text. */
   height: row,
+  /** A navigation item's (`nav-row`): a pointer's 36 (WinUI's NavigationViewItem), a finger's target. */
+  item: navRow,
   radius: `rounded-(--radius-control) ${corners}`,
   /** Inside a row, before its first part and after its last. */
   padding: cells ? "pr-2" : "px-2",
   /** Between a row's columns: its mark, its label, what trails it. */
   columns: "gap-2",
-  /** The mark column: an inline icon's width (`iconSize.inline`). */
-  mark: "w-(--icon-sm) items-center justify-center",
+  /** The mark column: at least an inline icon's width (`iconSize.inline`). */
+  mark: "min-w-(--icon-sm) items-center justify-center",
+  /** A navigation item's mark stands on a small rounded tile (`control-xs`), a quiet version of Rex's icon tiles: the
+   * marks read as one column, and a mark drawn in thin strokes (an initial) as much as a brand's. */
+  tile: `size-(--control-xs) items-center justify-center rounded-(--radius-control) ${corners} bg-hover`,
+  /** The selection's edge: a thin ring of the sidebar's border, so the chosen row keeps its shape on a light material
+   * where its fill alone is faint. A ring, not a border, so the selected row's content does not move off the column. */
+  edge: "ring-1 ring-sidebar-border",
   /** Between the rows of one group, so each selection and hover keeps its own shape. */
   rows: "gap-(--row-gap)",
   /** Between a list's groups (workspaces): the rhythm's gap. */
@@ -40,12 +55,17 @@ export const list = {
 /**
  * What a heading that sticks over a list's lines stands on: the sidebar's own ground, so it hides the lines scrolling
  * under it and is unseen at rest. Docked, that is the window's: macOS's sidebar material, drawn again under the heading
- * by an NSVisualEffectView of the same role; the theme's sidebar color elsewhere (Windows' Mica Alt, which no view can
- * draw, among them). In the stacked drawer, the page's tint.
+ * by an NSVisualEffectView of the same role; on Windows, Mica, which no view can draw, so the heading is clear and blurs
+ * what scrolls under it (an opaque sidebar color there stood out from the Mica round it as a band); the theme's sidebar
+ * color where the window has no material. In the stacked drawer, the page's tint. `covering`: lines pass under it now
+ * (it sticks over them). Read it in a binding: the blur reads a token.
  */
-export function headingGround(): Pick<ViewProps, "class" | "macos"> {
+export function headingGround(covering = true): Pick<ViewProps, "class" | "macos" | "style"> {
   if (drawer()) return { class: "bg-background" };
   if (os === "macos") return { class: groundClass, macos: { backdrop: { material: "sidebar", blending: "behindWindow" } } };
+  // The blur reaches a little past the heading, so at rest it would haze the line under it (a selected one's tint):
+  // it blurs only while lines pass under it (`covering`).
+  if (os === "windows" && windowBackdrop !== "none") return { class: groundClass, style: covering ? { backdropFilter: blurFilter(token("blur-bar")) } : undefined };
   return { class: "bg-sidebar" };
 }
 
@@ -65,16 +85,24 @@ type RowProps = {
   kind?: RowKind;
   /** A leading icon in a column of an icon's width; without one the label starts at the row's edge. */
   mark?: JSX.Element;
+  /** A navigation item (a session, a draft): `list.item` tall, not `list.height`. */
+  nav?: boolean;
   tone?: "strong" | "faint";
   selected?: boolean;
-  /** A heading that folds what it heads: a chevron follows its label. */
+  /** A heading that folds what it heads: a chevron at its end, shown while folded, and under the pointer (or the focus)
+   * while open. */
   expanded?: boolean;
+  /** The hover's tooltip: a heading's full name, which its line may cut. */
+  tip?: string;
   /** A faint word before the label that says what kind of line it is (a draft's "Draft"). */
   lead?: string;
   /** At the row's end, inside its press: the quiet meta (an age, a state, a count). */
   trailing?: JSX.Element;
   /** A control at the row's end, outside its press; `states.reveal()` hides it at rest under a pointer. */
   action?: JSX.Element;
+  /** The action floats over the row's end instead of taking a column of its own, so a control that shows only on
+   * hover leaves the title its room at rest; the trailing meta under it hides while it shows. */
+  overlay?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
   ref?: (ref: ViewRef) => void;
@@ -82,7 +110,8 @@ type RowProps = {
 
 const labelClass = (props: RowProps) => {
   if (props.kind === "section") return `${type.label} font-semibold text-sidebar-foreground`;
-  if (props.kind === "group") return `${type.meta} font-medium text-muted-foreground ${hover("group-hover:text-sidebar-foreground")}`;
+  // A workspace's: small and bold, muted, a label over its items rather than a line among them.
+  if (props.kind === "group") return `${type.meta} font-semibold text-muted-foreground ${hover("group-hover:text-sidebar-foreground")}`;
   if (props.tone === "faint") return `${type.body} text-faint`;
   if (props.tone === "strong") return `${type.body} font-medium text-sidebar-foreground`;
   // The chosen item's label is full strength: the state lives on the row's Button (`group/item`).
@@ -91,27 +120,38 @@ const labelClass = (props: RowProps) => {
 
 export function Row(props: RowProps) {
   const fill = selectionFill();
+  // A row's kind is fixed for its life: a list's cell makes its view again when its line's kind changes.
+  const item = !props.kind || props.kind === "item";
   const content = (
     <>
       <If when={cells}>
         <Text class="font-bold text-primary">{props.selected ? "▌" : " "}</Text>
       </If>
       <If when={props.mark}>
-        <View class={list.mark}>{props.mark}</View>
+        <View testID="sidebar-mark" class={props.nav && item ? list.tile : list.mark}>{props.mark}</View>
       </If>
       <View class="min-w-0 flex-1 flex-row items-center gap-1">
         <If when={props.lead}>{(lead) => <Text class={`shrink-0 select-none ${type.meta} text-faint`}>{lead()}</Text>}</If>
         <Text class={`line-clamp-1 shrink select-none ${labelClass(props)}`}>{props.label}</Text>
-        <If when={props.expanded !== undefined}>
-          <Glyph icon={props.expanded ? icon.chevronDown : icon.chevronRight} role="mark" class="text-faint" />
-        </If>
       </View>
       {props.trailing}
+      <If when={props.expanded !== undefined}>
+        <Glyph icon={props.expanded ? icon.chevronDown : icon.chevronRight} role="mark" class={`text-faint ${props.expanded ? reveal() : ""}`} />
+      </If>
     </>
   );
   const inner = `min-w-0 flex-1 self-stretch flex-row items-center ${list.columns} ${list.padding} ${list.radius}`;
+  const ground = () => {
+    if (!item) return "";
+    return props.selected ? `${fill()} ${list.edge}` : hover("hover:bg-hover");
+  };
   return (
-    <View ref={props.ref} testID="sidebar-row" class={`group ${list.height} min-w-0 flex-row items-center ${list.radius} ${props.selected ? fill() : hover("hover:bg-hover")}`}>
+    <View
+      ref={props.ref}
+      testID="sidebar-row"
+      tooltip={props.tip ? <Tip label={props.tip} /> : undefined}
+      class={`group ${props.nav ? list.item : list.height} min-w-0 flex-row items-center ${list.radius} ${ground()}`}
+    >
       {props.onPress ? (
         <Button
           onPress={props.onPress}
@@ -129,7 +169,7 @@ export function Row(props: RowProps) {
         </View>
       )}
       <If when={props.action}>
-        <View class="pr-1">{props.action}</View>
+        <View class={props.overlay ? "absolute right-2 top-0 bottom-0 justify-center" : "pr-1"}>{props.action}</View>
       </If>
     </View>
   );

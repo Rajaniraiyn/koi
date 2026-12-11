@@ -35,6 +35,7 @@ export function DraftRow(props: { draft: () => NewDraft }) {
       <Actions title="Draft" groups={groups} onSelect={(id) => void runDraftAction(draft(), id)}>
         <Row
           lead="Draft"
+          nav
           label={preview()}
           selected={isDraftOpen(draft().host, draft().id)}
           onPress={() => openDraft(draft())}
@@ -51,7 +52,7 @@ export function DraftRow(props: { draft: () => NewDraft }) {
           }
           action={
             <If when={hovering()}>
-              <IconButton kind="chip" icon={icon.close} label="Discard draft" onPress={() => void discardAsked(draft())} class={reveal()} />
+              <IconButton kind="chip" icon={icon.close} label="Discard draft" onPress={() => void discardAsked(draft())} class={isDraftOpen(draft().host, draft().id) ? "" : reveal()} />
             </If>
           }
         />
