@@ -14,7 +14,7 @@ import { corners, navRow, row } from "./scale";
 import { focusRing, hover, press, reveal } from "./states";
 import { Tip } from "./button";
 import { type } from "./type";
-import { cells, groundClass, visualEffects, windowBackdrop } from "../lib/traits";
+import { blurs, cells, groundClass, visualEffects, windowBackdrop } from "../lib/traits";
 import { blurFilter } from "./material";
 import { drawer } from "./sidebar-layout";
 import { windowActive } from "./title-bar";
@@ -53,24 +53,28 @@ export const list = {
 };
 
 /**
- * What a heading that sticks over a list's lines stands on: the sidebar's own ground, so it hides the lines scrolling
- * under it and is unseen at rest. Docked, that is the window's material (`traits.windowBackdrop`), by what the OS can
- * draw (materials axis, not the OS's name): drawn again under the heading where a view can wear it (macOS's sidebar
- * material, `visualEffects`); where only the window can (Mica), the heading is clear and blurs what scrolls under it (an
- * opaque sidebar color there stood out from the Mica round it as a band); the theme's sidebar color where the window has
- * no material. In the stacked drawer, the page's tint. `covering`: lines pass under it now
- * (it sticks over them). Read it in a binding: the blur reads a token.
+ * What a heading that sticks over a list's lines stands on: the surface the sidebar is on, so it hides the lines
+ * scrolling under it and is unseen at rest. The fill is never a color that merely resembles the ground: a solid
+ * `background` over a translucent drawer showed as a sharp band of another tone.
+ * - Docked, the ground is the window's (`traits.windowBackdrop`), by what the OS can draw (materials axis, not the OS's
+ *   name): the theme's sidebar color where the window has no material (the same token the window paints, so it is
+ *   exact); drawn again under the heading where a view can wear the material (macOS's sidebar `NSVisualEffectView`,
+ *   `visualEffects`); where only the window can (Mica), clear.
+ * - In the stacked drawer, the ground is the page's tint over a blur, not a flat color: where a backdrop blur draws
+ *   (`blurs`) the heading is clear and blurs what passes under it, as Mica's does; else the page's solid tint.
+ * `covering`: lines pass under it now (it sticks over them). The blur reads a token and only runs while covering, since
+ * it reaches a little past the heading and at rest would haze the line under it (a selected one's tint). Read it in a
+ * binding.
  */
 export function headingGround(covering = true): Pick<ViewProps, "class" | "macos" | "style"> {
-  if (drawer()) return { class: "bg-background" };
+  const blur = () => ({ style: covering ? { backdropFilter: blurFilter(token("blur-bar")) } : undefined });
+  if (drawer()) return blurs ? { class: "bg-transparent", ...blur() } : { class: "bg-background" };
   if (windowBackdrop === "none") return { class: "bg-sidebar" };
   // A view can wear the window's material again where the OS draws it per view (macOS's NSVisualEffectView, whose
   // window wears the sidebar role).
   if (visualEffects) return { class: groundClass, macos: { backdrop: { material: "sidebar", blending: "behindWindow" } } };
-  // A material only the window wears (Windows' Mica): the heading is clear and blurs what passes under it. The blur
-  // reaches a little past the heading, so at rest it would haze the line under it (a selected one's tint): it blurs
-  // only while lines pass under it (`covering`).
-  return { class: groundClass, style: covering ? { backdropFilter: blurFilter(token("blur-bar")) } : undefined };
+  // A material only the window wears (Windows' Mica): the heading is clear and blurs what passes under it.
+  return { class: groundClass, ...blur() };
 }
 
 /** The selection's fill: the OS's (`--selected`, tinted with the accent on macOS and Windows) while the window has the
