@@ -108,7 +108,13 @@ type AgentData = InferUIDataParts<typeof dataSchemas>;
 export type AgentMessage = UIMessage<AgentMetadata, AgentData, AgentTools>;
 export type AgentChunk = UIMessageChunk<AgentMetadata, AgentData>;
 export type AgentPart = AgentMessage["parts"][number];
-export type ToolPart = ToolUIPart<AgentTools> | DynamicToolUIPart;
+/**
+ * A call whose `output` the store keeps whole beside the message (`koi-store`, over 32 KiB as JSON): the part holds a
+ * preview of the same shape with its long strings cut, and this says where the rest is. `bytes`: the output's size;
+ * `message` and `part`: the call's place, which `Host.body` reads the whole output by.
+ */
+export type ToolBody = { bytes: number; message: string; part: number };
+export type ToolPart = (ToolUIPart<AgentTools> | DynamicToolUIPart) & { body?: ToolBody };
 export type { Subagent };
 /** A run the host no longer drives while its record says it runs is `stopped`, or `lost` (a background run whose channel is gone). */
 export type SubagentStatus = Subagent["status"] | "lost";
@@ -132,7 +138,7 @@ export const startsSubagent = (part: AgentPart) => part.type === "tool-Agent" ||
 /** A run as one reply holds it: its call, its record, and its own steps (the parts that name it as theirs, and no other run's). */
 export type SubagentRun = { toolCallId: string; call?: ToolPart; info?: Subagent; steps: AgentPart[]; message: AgentMessage };
 
-const isToolPart = (part: AgentPart): part is ToolPart => part.type === "dynamic-tool" || part.type.startsWith("tool-");
+export const isToolPart = (part: AgentPart): part is ToolPart => part.type === "dynamic-tool" || part.type.startsWith("tool-");
 
 /** The runs of `message`, in the order they first appear (an Agent call, or a record), each with its steps. One pass. */
 const runsOfMessage = new WeakMap<AgentMessage, SubagentRun[]>();
@@ -164,53 +170,98 @@ function runsOf(message: AgentMessage): SubagentRun[] {
   return found;
 }
 
+/** What a source of runs answers: the one place that says which record is a run's, and where it stands in the tree. */
+export interface RunSource {
+  /** The run `id`. */
+  get(id: string): SubagentRun | undefined;
+  /** The runs `id`'s agent started, in order. */
+  kids(id: string): readonly string[];
+  /** The runs of no known parent: the main agent's, and those whose parent the replies do not hold. */
+  roots(): readonly string[];
+  /** The run at the top of `id`'s ancestry (itself, when the main agent started it): where its tree starts. */
+  root(id: string): string;
+  /** The delegated run whose session on its machine is `session`. */
+  delegated(session: string): string | undefined;
+  /** Whether the replies the source reads hold `message` itself. */
+  holds(message: AgentMessage): boolean;
+}
+
+/** A run's entry among the replies that hold its id: the run as that reply has it, and the reply's place. */
+type Held = { run: SubagentRun; at: number };
+
+/** Whether two readings of one run say the same: the same record, call and steps. */
+const sameRun = (a: SubagentRun, b: SubagentRun) => a.info === b.info && a.call === b.call && a.steps.length === b.steps.length && a.steps.every((step, index) => step === b.steps[index]);
+
+/** The place of `rank` among `ids` (sorted by their rank in `ranks`): where it is, or where it goes. */
+function placeOf(ids: readonly string[], ranks: ReadonlyMap<string, number>, rank: number) {
+  let low = 0;
+  let high = ids.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((ranks.get(ids[middle]) ?? 0) < rank) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /**
  * Every run of a session's replies by id: the one place that says which record is a run's, whichever surface asks. Of the
  * replies that hold one id (a resumed or regenerated turn, a reused agent id) the newest that has the run's record is its
  * run, else the newest that has its call. Built once per list of replies (`runIndex` is kept per list, so every reader of a
  * session's messages shares it) from each reply's own cached runs, so only a reply that changed is read again and a run that
  * did not change is the very object it was.
+ *
+ * A live session's index goes on from list to list instead (`advance`): a streamed chunk replaces one reply, and only that
+ * reply is read again, whatever the session holds. It says which runs it changed (`drain`).
  */
-export class RunIndex {
+export class RunIndex implements RunSource {
   /** Every run, in the order they first appear. */
-  readonly ids: string[];
+  readonly ids: string[] = [];
   /** The runs of no known parent: the main agent's, and those whose parent these replies do not hold. */
   readonly top: string[] = [];
+  /** What this index has read: the replies whose runs it took in (a budget test holds it to what changed). */
+  readonly work = { messages: 0 };
   private readonly runs = new Map<string, SubagentRun>();
+  /** Per id, the replies that hold it, oldest first. */
+  private readonly held = new Map<string, Held[]>();
   private readonly children = new Map<string, string[]>();
+  /** Where each id is in `ids`' order, by first appearance. */
+  private readonly rank = new Map<string, number>();
+  /** The list each placed run stands in: its parent's id, none at the top. */
+  private readonly placed = new Map<string, string | undefined>();
+  /** The parent each run's record names, whether or not the replies hold that run. */
+  private readonly declared = new Map<string, string>();
+  /** Who names a run as its parent. */
+  private readonly named = new Map<string, Set<string>>();
+  private readonly remotes = new Map<string, string>();
+  private readonly changes = new Set<string>();
+  private topChanged = false;
+  private sequence = 0;
+  /** The reply, in the list, where the newest id first appeared. */
+  private lastFirst = -1;
+  private members?: Set<AgentMessage>;
+  /** The reply each run that none holds now was last held by, until it is held again or let go. */
+  private readonly vacated = new Map<string, number>();
 
-  constructor(readonly messages: readonly AgentMessage[]) {
-    const held = new Map<string, SubagentRun[]>();
-    for (const message of messages) {
-      for (const run of runsOf(message)) {
-        const same = held.get(run.toolCallId);
-        if (same) same.push(run);
-        else held.set(run.toolCallId, [run]);
-      }
-    }
-    for (const [id, same] of held) {
-      const run = same.findLast((each) => each.info) ?? same.at(-1);
-      if (run) this.runs.set(id, run);
-    }
-    this.ids = [...this.runs.keys()];
-    for (const [id, run] of this.runs) {
-      const parent = run.info?.parentRunId;
-      const siblings = parent && parent !== id && this.runs.has(parent) ? (this.children.get(parent) ?? this.children.set(parent, []).get(parent)) : this.top;
-      siblings?.push(id);
-    }
+  constructor(private list: readonly AgentMessage[]) {
+    list.forEach((message, at) => this.take(message, at));
+    for (const id of this.held.keys()) this.settle(id);
+    this.changes.clear();
+    this.topChanged = false;
   }
 
-  /** The run `id`. */
   get(id: string) {
     return this.runs.get(id);
   }
 
-  /** The runs `id`'s agent started, in order. */
   kids(id: string): readonly string[] {
     return this.children.get(id) ?? [];
   }
 
-  /** The run at the top of `id`'s ancestry (itself, when the main agent started it): where its tree starts. */
+  roots(): readonly string[] {
+    return this.top;
+  }
+
   root(id: string) {
     const above = new Set([id]);
     for (let at = id; ; ) {
@@ -219,6 +270,195 @@ export class RunIndex {
       above.add(parent);
       at = parent;
     }
+  }
+
+  delegated(session: string) {
+    return this.remotes.get(session);
+  }
+
+  holds(message: AgentMessage) {
+    this.members ??= new Set(this.list);
+    return this.members.has(message);
+  }
+
+  /** The runs that changed since the last call, and whether the top's list did; what moved is read again by the readers of those. */
+  drain() {
+    const ids = [...this.changes];
+    const top = this.topChanged;
+    this.changes.clear();
+    this.topChanged = false;
+    return { ids, top };
+  }
+
+  /**
+   * Goes on from the list it has read to `next`, which replaced the replies at `changed` (and appended those past the old end).
+   * False when it cannot (replies went, or what changed moved the order the runs first appear in): the index is then not to be
+   * used, and a new one is built.
+   */
+  advance(next: readonly AgentMessage[], changed: Iterable<number>) {
+    const before = this.list;
+    if (next.length < before.length) return false;
+    const touched = new Set<string>();
+    const appended = new Set<number>();
+    for (const at of changed) {
+      const was = before[at];
+      const now = next[at];
+      if (was === now) continue;
+      if (was) {
+        for (const id of this.untake(was, at)) touched.add(id);
+        if (this.firstMoved) return false;
+      } else appended.add(at);
+      if (now) for (const id of this.take(now, at, touched)) touched.add(id);
+      if (this.firstMoved || this.reordered) return false;
+    }
+    for (let at = before.length; at < next.length; at++) if (!appended.has(at)) return false;
+    this.list = next;
+    if (this.members) {
+      for (const at of changed) {
+        const was = before[at];
+        if (was) this.members.delete(was);
+        const now = next[at];
+        if (now) this.members.add(now);
+      }
+    }
+    for (const id of touched) this.settle(id);
+    return true;
+  }
+
+  private firstMoved = false;
+  private reordered = false;
+
+  /** Takes in the runs of `message`, the reply at `at`; the ids it holds. */
+  private take(message: AgentMessage, at: number, touched?: Set<string>): string[] {
+    this.work.messages++;
+    this.firstMoved = false;
+    this.reordered = false;
+    const ids: string[] = [];
+    let newest = -1;
+    for (const run of runsOf(message)) {
+      const id = run.toolCallId;
+      const list = this.held.get(id);
+      if (list && !list.length) {
+        // A run that its reply held and this one holds again (the reply was replaced) keeps its place.
+        if (this.vacated.get(id) !== at) this.firstMoved = true;
+        this.vacated.delete(id);
+        list.push({ run, at });
+      } else if (!list) {
+        if (at < this.lastFirst) this.reordered = true;
+        this.lastFirst = Math.max(this.lastFirst, at);
+        this.held.set(id, [{ run, at }]);
+        newest = this.sequence;
+        this.rank.set(id, this.sequence++);
+        this.ids.push(id);
+      } else {
+        const first = list[0].at;
+        let place = list.length;
+        while (place > 0 && list[place - 1].at > at) place--;
+        list.splice(place, 0, { run, at });
+        if (list[0].at !== first) this.firstMoved = true;
+        // An id this reply introduced, listed after a newer one of its own: the order is rebuilt.
+        if (list[0].at === at && (this.rank.get(id) ?? 0) < newest) this.reordered = true;
+      }
+      ids.push(id);
+      touched?.add(id);
+    }
+    return ids;
+  }
+
+  /** Lets go of the runs `message`, the reply at `at`, held; the ids it held. */
+  private untake(message: AgentMessage, at: number): string[] {
+    this.firstMoved = false;
+    const ids: string[] = [];
+    for (const run of runsOf(message)) {
+      const id = run.toolCallId;
+      const list = this.held.get(id);
+      if (!list) continue;
+      const place = list.findIndex((entry) => entry.at === at && entry.run.message === message);
+      if (place < 0) continue;
+      list.splice(place, 1);
+      if (!list.length) this.vacated.set(id, at);
+      else if (place === 0) this.firstMoved = true;
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  /** Works out `id`'s run from the replies that hold it, and where it stands. */
+  private settle(id: string) {
+    const list = this.held.get(id);
+    const before = this.runs.get(id);
+    if (!list?.length) {
+      this.held.delete(id);
+      this.vacated.delete(id);
+      if (!before) return;
+      const remote = before.info?.origin === "delegated" ? before.info.remote?.sessionId : undefined;
+      if (remote && this.remotes.get(remote) === id) this.remotes.delete(remote);
+      this.runs.delete(id);
+      this.declare(id, undefined);
+      this.place(id, undefined, false);
+      this.rank.delete(id);
+      this.ids.splice(this.ids.indexOf(id), 1);
+      this.changes.add(id);
+      this.relink(id);
+      return;
+    }
+    const run = list.findLast((entry) => entry.run.info)?.run ?? list[list.length - 1].run;
+    this.runs.set(id, run);
+    if (!before || !sameRun(before, run)) this.changes.add(id);
+    const remote = run.info?.origin === "delegated" ? run.info.remote?.sessionId : undefined;
+    const was = before?.info?.origin === "delegated" ? before.info.remote?.sessionId : undefined;
+    if (was && was !== remote && this.remotes.get(was) === id) this.remotes.delete(was);
+    if (remote) {
+      const other = this.remotes.get(remote);
+      if (!other || (this.rank.get(id) ?? 0) < (this.rank.get(other) ?? 0)) this.remotes.set(remote, id);
+    }
+    this.declare(id, run.info?.parentRunId);
+    this.link(id);
+    if (!before) this.relink(id);
+  }
+
+  private declare(id: string, parent: string | undefined) {
+    const was = this.declared.get(id);
+    if (was === parent) return;
+    if (was) this.named.get(was)?.delete(id);
+    if (parent) {
+      this.declared.set(id, parent);
+      (this.named.get(parent) ?? this.named.set(parent, new Set()).get(parent))?.add(id);
+    } else this.declared.delete(id);
+  }
+
+  /** Puts `id` under the run its record names, when the replies hold that one, else at the top. */
+  private link(id: string) {
+    const parent = this.declared.get(id);
+    this.place(id, parent && parent !== id && this.runs.has(parent) ? parent : undefined, true);
+  }
+
+  /** The runs that name `id` as their parent stand under it only while the replies hold it. */
+  private relink(id: string) {
+    for (const child of this.named.get(id) ?? []) if (this.runs.has(child)) this.link(child);
+  }
+
+  private place(id: string, parent: string | undefined, present: boolean) {
+    const known = this.placed.has(id);
+    if (known && this.placed.get(id) === parent && present) return;
+    const rank = this.rank.get(id) ?? 0;
+    if (known) {
+      const was = this.placed.get(id);
+      const list = was === undefined ? this.top : this.children.get(was);
+      if (list) list.splice(placeOf(list, this.rank, rank), 1);
+      this.reached(was);
+      this.placed.delete(id);
+    }
+    if (!present) return;
+    const list = parent === undefined ? this.top : (this.children.get(parent) ?? this.children.set(parent, []).get(parent));
+    list?.splice(placeOf(list ?? [], this.rank, rank), 0, id);
+    this.placed.set(id, parent);
+    this.reached(parent);
+  }
+
+  private reached(parent: string | undefined) {
+    if (parent === undefined) this.topChanged = true;
+    else this.changes.add(parent);
   }
 }
 

@@ -8,6 +8,7 @@
 import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport, readUIMessageStream } from "ai";
 import { batch, signal } from "nsh";
 import { provideStructuredClone } from "../upstream/structured-clone";
+import { ChatIndex } from "./chat-index";
 import { type AgentChunk, type AgentMessage, dataSchemas, holderOf, metadataSchema } from "./messages";
 
 /** Ms a streaming reply's changes wait at most before its views see them (the AI SDK React binding's `experimental_throttle`). */
@@ -53,15 +54,24 @@ function publisher(publish: () => void, throttle: number) {
   };
 }
 
-/** `changed` runs after every change the views see. */
-function signalState(changed: () => void, throttle: number): ChatState<AgentMessage> {
+/** `changed` runs after every change the views see; `index` goes on with each list they see, told which replies it replaced. */
+function signalState(changed: () => void, throttle: number, index: ChatIndex): ChatState<AgentMessage> {
   /** The messages as the SDK has them, always current. */
   let current: AgentMessage[] = [];
   const shown = signal<AgentMessage[]>([]);
   const status = signal<ChatStatus>("ready");
   const error = signal<Error>();
   const commit = (run: () => void) => (isolated(run), isolated(changed));
-  const messages = publisher(() => commit(() => shown.set(current)), throttle);
+  /** The places of the replies replaced since the list last published; none: any (the list was set whole, or a reply went). */
+  let replaced: Set<number> | undefined = new Set();
+  const messages = publisher(() => commit(() => {
+    const places = replaced;
+    replaced = new Set();
+    batch(() => {
+      index.advance(current, places);
+      shown.set(current);
+    });
+  }), throttle);
   // Not batched: views that tell a turn's end by seeing it busy and then not (a Changes panel reading again) must see each
   // status, and a quick turn's statuses come within one task.
   const settle = (run: () => void) => (messages.flush(), commit(run));
@@ -73,6 +83,7 @@ function signalState(changed: () => void, throttle: number): ChatState<AgentMess
     },
     set messages(list) {
       current = list;
+      replaced = undefined;
       messages.now();
     },
     get status() {
@@ -89,14 +100,17 @@ function signalState(changed: () => void, throttle: number): ChatState<AgentMess
     },
     pushMessage(message) {
       current = [...current, keep(message)];
+      replaced?.add(current.length - 1);
       messages.now();
     },
     popMessage() {
       current = current.slice(0, -1);
+      replaced = undefined;
       messages.now();
     },
-    replaceMessage(index, message) {
-      current = current.with(index, keep(message, current[index]));
+    replaceMessage(at, message) {
+      current = current.with(at, keep(message, current[at]));
+      replaced?.add(at);
       messages.soon();
     },
     // Messages are JSON: a JSON round trip copies them faster than the `structuredClone` polyfill's generic walk.
@@ -107,9 +121,13 @@ function signalState(changed: () => void, throttle: number): ChatState<AgentMess
 export class Chat extends AbstractChat<AgentMessage> {
   /** Patches apply one at a time, in the order they came. */
   private patching: Promise<unknown> = Promise.resolve();
+  /** What views read about the replies, kept as they change (runs, pending items, prompts). */
+  readonly index: ChatIndex;
 
   constructor(id: string, transport: ChatTransport<AgentMessage>, changed: () => void = () => {}, throttle = streamThrottle) {
-    super({ id, transport, state: signalState(changed, throttle), messageMetadataSchema: metadataSchema, dataPartSchemas: dataSchemas });
+    const index = new ChatIndex();
+    super({ id, transport, state: signalState(changed, throttle, index), messageMetadataSchema: metadataSchema, dataPartSchemas: dataSchemas });
+    this.index = index;
   }
 
   restore(messages: AgentMessage[], error?: Error) {
@@ -148,4 +166,5 @@ export class Chat extends AbstractChat<AgentMessage> {
   }
 }
 
-export type ChatView = Pick<Chat, "messages" | "status" | "error">;
+/** What views read of a chat. A chat that keeps no index (a stand-in) is read through its list (`runsOf`). */
+export type ChatView = Pick<Chat, "messages" | "status" | "error"> & { index?: ChatIndex };
