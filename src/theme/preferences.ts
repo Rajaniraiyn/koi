@@ -148,6 +148,8 @@ export const conversationBackground = () => background() === "gradient" && !cell
 
 /** A class, not a token: a multiple of the size grows with the system's text size, a length in points would not. */
 export const proseLeading = () => (leading() === "compact" ? "leading-normal" : "leading-relaxed");
+/** A line of prose in points: the size Appearance sets times the leading's multiple (Tailwind's `leading-normal` 1.5, `leading-relaxed` 1.625). */
+export const proseLine = () => token("text-prose") * (leading() === "compact" ? 1.5 : 1.625);
 export const proseText = () => `text-(length:--text-prose) ${proseLeading()}`;
 
 export const setLook = (change: Partial<Look>) => look.update((was) => ({ ...was, ...change }));

@@ -335,6 +335,12 @@ a reply's agents. The same thing looks and behaves the same whatever surrounds i
   mirror opens its host's `localhost` at the host's address either way. Mail and every other scheme open in their app;
   a terminal, which has no browser panel, sends every page to the system. A link's right-click menu stays the text
   view's (Open, Copy link): an item of the app's would show over all the text, not only its links.
+- **Long prompts fold.** A user message taller (measured) than ten lines of prose plus a line and a half folds to ten
+  under a fade into its own fill (`secondary`, eased stops), so a long paste does not take over the thread. A pointer
+  gets "Show more" as the fade itself (a button, focusable, words above it stay selectable) and "Show less" once open;
+  a finger or pen presses anywhere on the folded bubble. It opens with `glide()` (at once under reduced motion or from
+  the keyboard); open or folded is the session's choice by message id (`disclosure`), kept in memory. The text is whole
+  under the fold, so copying gets all of it.
 - **Nothing only on hover.** No hover cards: what a title cuts short (a long command) is the first thing its row opens
   to, four lines of it; a command's output and a diff scroll inside their own bounded frames (`max-h-60`, 320).
 - **Agents.** An agent is drawn as who runs it: a circle with its harness's mark (`HarnessIcon`), in the icon slot.

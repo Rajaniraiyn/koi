@@ -1,15 +1,24 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import type { FileUIPart } from "ai";
 import { ImageViewer, MessageAttachments, type Opened } from "../composer/attachments";
 import type { AgentMessage } from "../host/messages";
 import { type } from "../ui/type";
-import { small, slopFor } from "../ui/scale";
+import { iconSize, small, slopFor } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
 import { messageOf } from "../lib/errors";
 import { interruptLabel } from "./interrupt";
-import { proseText } from "../theme/preferences";
+import { proseLine, proseText } from "../theme/preferences";
+import { Button } from "../ui/button";
+import { glide } from "../ui/motion";
+import { toward } from "../ui/gradient";
+import { chevronDown, chevronUp } from "../ui/icon";
+import { Icon } from "../ui/glyph";
+import { direct } from "../lib/input";
+import { disclosure } from "./disclosure";
+import { ToolScope } from "./scope";
+import { clipInside } from "../upstream/clip-leak";
 import { untaken, type Words as SegmentWords } from "./segments";
 import { textOf } from "./turns";
 import { replyImage } from "./reply-image";
@@ -17,32 +26,104 @@ import { cardName, chipName, sessionExtensions, withCards } from "../lib/session
 import { SessionCard, SessionChip } from "./session-link";
 import type { OnLink } from "../app/links";
 
+/** A bubble taller than this many lines of prose shows folded to this many (`foldedHeight`). */
+const foldLines = 10;
+/** Lines past `foldLines` a bubble may run before it folds: folding a message to save a line or two hides more than it saves. */
+const foldSlack = 1.5;
+/** Lines of the fade over a folded bubble's last. */
+const fadeLines = 3;
+/** The bubble's padding above and below its words, in points. */
+const padY = 10;
+
+/** The height of a folded bubble, and the tallest one that stays whole, in points of the prose size Appearance sets. */
+const foldedHeight = () => foldLines * proseLine();
+const wholeHeight = () => (foldLines + foldSlack) * proseLine();
+
+/**
+ * What covers a folded bubble: its fill fading in over the last lines, with "Show more" at the bottom. A pointer gets
+ * the fade as the button, so the words above it stay selectable; a finger or pen gets the whole bubble.
+ */
+function Unfold(props: { onOpen: () => void }) {
+  const fade = () => fadeLines * proseLine() + padY;
+  return (
+    <Pressable
+      onPress={props.onOpen}
+      accessibilityLabel="Show more of this message"
+      accessibilityState={{ expanded: false }}
+      class={`group absolute inset-x-0 bottom-0 justify-end ${direct() ? "top-0" : ""} ${focusRing}`}
+      style={direct() ? undefined : { height: fade() }}
+    >
+      <View class="items-center justify-end pb-1.5" style={{ height: fade(), backgroundImage: toward("bottom", String(token("secondary")), 0, 1, 0, 80) }}>
+        <View class="flex-row items-center gap-1">
+          <Text class={`text-xs font-medium text-muted-foreground ${hover("group-hover:text-foreground")}`}>Show more</Text>
+          <Icon icon={chevronDown} size={iconSize.inline} class="text-muted-foreground" />
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
 /**
  * The user's words in a bubble, under their `files`; `note` shows under it while the agent has not taken it in, with its
- * `action` after it. Files alone make no empty bubble.
+ * `action` after it. Files alone make no empty bubble. With `onOpenChange` a bubble taller than `foldLines` (measured, so
+ * wrapping and the window's width count) is folded to that height under a fade into its fill, until `open`: a pointer
+ * has the fade's "Show more" and, once open, "Show less"; a finger or pen presses anywhere on the folded bubble. The
+ * text stays whole under the fold, so selecting and copying get all of it.
  */
-export const Bubble = (props: { text: string; files?: readonly FileUIPart[]; note?: string; action?: JSX.Element }) => (
-  <View class="items-end gap-1">
-    <If when={props.files?.length}>
-      <View class={`self-stretch pb-1 ${props.note ? "opacity-60" : ""}`}>
-        <MessageAttachments files={props.files ?? []} />
-      </View>
-    </If>
-    <If when={props.text}>
-      <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
-        <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>
-      </View>
-    </If>
-    <If when={props.note}>
-      {(note) => (
-        <View class="flex-row flex-wrap items-center justify-end gap-x-2">
-          <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>
-          {props.action}
+export const Bubble = (props: {
+  text: string;
+  files?: readonly FileUIPart[];
+  note?: string;
+  action?: JSX.Element;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) => {
+  // The words' own height, whatever the bubble shows of it. Until measured the bubble holds to the tallest whole one,
+  // so a short message never shows a frame of folding and a long one only gives up its last lines.
+  const natural = signal(0);
+  const folds = () => props.onOpenChange !== undefined && natural() > wholeHeight();
+  const folded = () => folds() && !props.open;
+  const clip = () => {
+    if (props.onOpenChange === undefined || props.open) return undefined;
+    if (natural() === 0) return wholeHeight() + 2 * padY;
+    return folds() ? foldedHeight() + 2 * padY : undefined;
+  };
+  const change = (open: boolean) => glide(() => props.onOpenChange?.(open));
+  return (
+    <View class="items-end gap-1">
+      <If when={props.files?.length}>
+        <View class={`self-stretch pb-1 ${props.note ? "opacity-60" : ""}`}>
+          <MessageAttachments files={props.files ?? []} />
         </View>
-      )}
-    </If>
-  </View>
-);
+      </If>
+      <If when={props.text}>
+        <View selectable class={`relative max-w-[80%] overflow-hidden rounded-(--radius-pane) bg-secondary ${props.note ? "opacity-60" : ""}`} style={{ maxHeight: clip() }}>
+          <View class="shrink-0 overflow-hidden px-4" style={{ paddingVertical: padY, maxHeight: clipInside(clip(), padY) }}>
+            <View onLayout={({ bounds }) => natural.set(bounds.size.height)}>
+              <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>
+            </View>
+          </View>
+          <If when={folds() && props.open}>
+            <View class="items-end px-2 pb-1">
+              <Button label="Show less" accessibilityLabel="Show less of this message" variant="ghost" size="chip" icon={chevronUp} onPress={() => change(false)} />
+            </View>
+          </If>
+          <If when={folded()}>
+            <Unfold onOpen={() => change(true)} />
+          </If>
+        </View>
+      </If>
+      <If when={props.note}>
+        {(note) => (
+          <View class="flex-row flex-wrap items-center justify-end gap-x-2">
+            <Text class="px-1 text-xs text-muted-foreground">{note()}</Text>
+            {props.action}
+          </View>
+        )}
+      </If>
+    </View>
+  );
+};
 
 /**
  * Steers the agent has not taken in; when not `live` they were never delivered. While live, and where the harness can be
@@ -82,11 +163,14 @@ export function PendingSteers(props: { messages: AgentMessage[]; live: boolean; 
 
 /** A prompt: its images and words. A reply is drawn by its turn (`turn.tsx`). */
 export function Prompt(props: { message: AgentMessage }) {
+  // Kept by message id in the session's choices, so a long prompt stays open when the list reuses its cell.
+  const choices = disclosure(ToolScope());
+  const id = () => `prompt:${props.message.id}`;
   const files = () => props.message.parts.filter((part) => part.type === "file");
   return (
     <View class="gap-2">
       <MessageAttachments files={files()} />
-      <If when={textOf(props.message)}>{(text) => <Bubble text={text()} />}</If>
+      <If when={textOf(props.message)}>{(text) => <Bubble text={text()} open={choices.opened(id()) ?? false} onOpenChange={(open) => choices.choose(id(), open)} />}</If>
     </View>
   );
 }
