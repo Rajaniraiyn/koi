@@ -4,7 +4,7 @@
 import { messageOf } from "../lib/errors";
 import { sameItems } from "../lib/same";
 import { selectRun } from "../composer/selection";
-import { cleanup, computed, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { streaming } from "../ui/motion";
@@ -40,6 +40,7 @@ import { type RailTurn, TurnRail } from "./turn-rail";
 import { FailedTurn, TurnReply } from "./turn";
 import { pageSize, transcript } from "./transcript";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
+import { TopEdge } from "./top-edge";
 import { turnLabel, WakeDivider } from "./wake";
 import { type SendIntent } from "../composer/send-controls";
 import type { RecallPrompt } from "../composer/recall";
@@ -215,6 +216,8 @@ export function Conversation(props: { host: Host; id: string }) {
   const floating = () => started() && floats;
   const dock = signal(0);
   const list = signal<ListRef>();
+  // The list feeds its scroll offset here; the top edge binds to it (`top-edge.tsx`).
+  const scrolled = createAnimatedValue(0);
   // The list scrolls under the floating composer: its content ends the dock's height (and a gap) above the bottom.
   const under = () => (floating() ? dock() + token("pane-inset") : bottom);
   const keyboard = () => keyboardFrame().height;
@@ -298,6 +301,7 @@ export function Conversation(props: { host: Host; id: string }) {
             onLoadMoreAtStart={() => void window.up()}
             loadMoreAtStartThreshold={2}
             header={() => <Earlier window={window} />}
+            scrollValue={scrolled}
             scrollEventThrottle={50}
             keyboardDismissMode={conventions.keyboardDismiss}
             contentStyle={{ paddingTop: top, paddingBottom: under(), gap: between }}
@@ -336,6 +340,7 @@ export function Conversation(props: { host: Host; id: string }) {
           </List>
         </ToolScope.Provider>
       </If>
+      <If when={started()}><TopEdge offset={scrolled} /></If>
       <If when={railed() && started()}>
         <View class="absolute top-0 left-0 justify-center" style={{ bottom: under(), pointerEvents: "box-none" }}>
           <TurnRail turns={railTurns()} current={position.reading()} onJump={position.jump} />

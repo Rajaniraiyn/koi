@@ -141,6 +141,9 @@ export function ProgressiveBlur(props: {
   /** How far it has come in, bound (0 none, 1 whole): swept in from `edge`, or faded in evenly without one. Unset: a
    * still band, from clear at its far end to full at its edge. */
   progress?: AnimatedNode;
+  /** How strong a still band is, bound (0 none, 1 whole): its blur and tint scale together on the UI thread, as a
+   * scroll edge's does with the scroll offset. Unset: whole. */
+  strength?: AnimatedNode;
   /** A swept blur's falloff, of the box's length (`sweepFalloff`). */
   falloff?: number;
   /** The ground it tints toward (the page's `background`, whole at the edge from two fifths of the way, by default);
@@ -160,7 +163,7 @@ export function ProgressiveBlur(props: {
   const path = () => blurPath(!even(), props.overlay);
   const side = () => sideOf(props.edge ?? "bottom", rightToLeft());
   const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, tint: tint() }));
-  const level = () => (even() ? props.progress : undefined);
+  const level = () => (even() ? props.progress : props.strength);
 
   // The box's length along the edge's axis, for the swept band's translation (a binding of points, not a percent).
   const size = signal(0);
@@ -209,10 +212,10 @@ export function ProgressiveBlur(props: {
         <View {...still} style={band()}>
           <If when={path() === "masked"}>
             <Each of={plan().layers}>
-              {(layer) => <View {...still} class="absolute inset-0" style={{ backdropFilter: blurFilter(layer().radius), maskImage: layer().mask }} />}
+              {(layer) => <View {...still} class="absolute inset-0" style={{ backdropFilter: blurFilter(layer().radius), maskImage: layer().mask, opacity: level() }} />}
             </Each>
           </If>
-          <If when={plan().tint}>{(gradient) => <View {...still} class="absolute inset-0" style={{ backgroundImage: gradient() }} />}</If>
+          <If when={plan().tint}>{(gradient) => <View {...still} class="absolute inset-0" style={{ backgroundImage: gradient(), opacity: level() }} />}</If>
         </View>
       }>
         <If when={path() === "masked"}>
