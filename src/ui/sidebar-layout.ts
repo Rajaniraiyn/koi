@@ -23,10 +23,6 @@ export const sidebarWidth = computed(() => current().width ?? token("sidebar-wid
 
 /** Whether the sidebar is beside the session now (side by side, and not hidden). */
 export const sidebarDocked = computed(() => sidebarShown() && !stacked());
-/** The sessions are the stack's root page (stacked), not beside the session (`nav.ts`). */
-export const drawer = () => stacked();
-/** A session was chosen or begun: stacked, the list gives way to it (a push, once; shown already, nothing). */
-export const closeDrawer = () => showSession();
 
 /** The sidebar is going: its content stays laid out, clipped by its closing frame, until the slide settles. */
 const leaving = signal(false);
@@ -51,9 +47,9 @@ function slideSidebar(change: () => void) {
 const setSidebarShown = (shown: boolean) => layout.update((was) => ({ ...was, shown }));
 /** Shows or hides the sidebar: docked, it slides in or out beside the pane (`slideSidebar`), from its button, Mod+B, the
  * palette or the menu bar alike; stacked, a key brings the list or the session at once. */
-export const toggleSidebar = () => (drawer() ? toggleSessions(true) : slideSidebar(() => setSidebarShown(!sidebarShown())));
+export const toggleSidebar = () => (stacked() ? toggleSessions(true) : slideSidebar(() => setSidebarShown(!sidebarShown())));
 /** Shows or hides the sidebar from its button: docked, as `toggleSidebar`; stacked, the platform's push or pop. */
-export const pressSidebar = () => (drawer() ? toggleSessions() : toggleSidebar());
+export const pressSidebar = () => (stacked() ? toggleSessions() : toggleSidebar());
 
 /** A drag of the sidebar's edge: follows within the theme's range, snaps shut below half its smallest width and open
  * again past it. Kept when it ends. The edge follows the pointer 1:1; only the snap slides, since there the sidebar's

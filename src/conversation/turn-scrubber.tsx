@@ -5,10 +5,10 @@
 // points tall, which no finger can pick; the scrubber is the finger's whole height instead.
 //
 // Where it stands, and why: the trailing edge, the side the platforms' own scrubbers use (a right-handed thumb, an
-// indicator drag people already know). The sessions drawer's swipe (rightward) and the panels page's (leftward) are
-// horizontal pans anywhere on the page that fail once a drag goes vertical first (`edgeSwipe.failOffsetY`), and the
-// thumb's pan is the mirror: it fails once a drag goes sideways first (`failOffsetX`), so a swipe that starts on the
-// thumb still opens the panels and a vertical drag on it never moves a page. The thumb is only touchable while it shows
+// indicator drag people already know). The panels page's swipe (leftward over the conversation, `panels/phone.tsx`) is a
+// horizontal pan anywhere on the page that fails once a drag goes vertical first (`failOffsetY`), and the thumb's pan
+// is the mirror: it fails once a drag goes sideways first (`failOffsetX`), so a swipe that starts on the thumb still
+// opens the panels and a vertical drag on it never moves a page. The thumb is only touchable while it shows
 // (it fades a moment after the scroll rests), sits clear of the screen's own edge (Android's back gesture) and is the
 // only part of the strip that takes touches: the conversation scrolls under the rest of it.
 //
