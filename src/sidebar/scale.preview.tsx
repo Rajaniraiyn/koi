@@ -60,6 +60,7 @@ mount(() => (
       {/* The first session's title changes, as an agent naming its session does. */}
       <Button label="Rename" onPress={() => list.update((all) => all.map((session, index) => (index === 0 ? { ...session, title: "Renamed session" } : session)))} />
       <Button label="Fail" onPress={() => list.update((all) => all.map((session, index) => (index === 1 ? { ...session, status: "error" as const } : session)))} />
+      <Button label="Work" onPress={() => list.update((all) => all.map((session, index) => (index === 2 ? { ...session, status: "streaming" as const } : session)))} />
       <Button label="Show all" onPress={() => paths.forEach((path) => showsAll(placeKey(host, path)) || toggleShowAll(placeKey(host, path)))} />
     </View>
   </View>

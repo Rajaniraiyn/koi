@@ -27,6 +27,8 @@ const budget = {
   perCell: 36,
   /** Mount items at open, 59 cells and the window around them (was 5,644). */
   atOpen: 2_400,
+  /** Mount items of the working mark, drawn only on a working row (was 21 with a view and a motion's channels). */
+  spinner: 8,
   /** Ops of a title or a state that changes (was 34). */
   perChange: 4,
 };
@@ -74,6 +76,17 @@ test("a title that changes costs a few ops, the same at 200 and at 5,000 session
     ops.push(change.ops);
   }
   expect(ops[1]).toBe(ops[0]);
+});
+
+test("a working session's spinner is one icon, not a view with a motion around it", async () => {
+  const app = await sidebar(200);
+  const change = await cost(app, async () => {
+    await app.press("Work");
+    await app.waitFor("label:Working");
+  });
+  console.log(`AFTER working ops=${change.ops} mountItems=${change.items}`);
+  // The icon is 5 items and its turn is one more; the view and the ten animated channels a motion binds were 21 in all.
+  expect(change.items).toBeLessThanOrEqual(budget.spinner);
 });
 
 test("a session whose turn fails shows its mark for a few ops, and every row reads the clock once", async () => {

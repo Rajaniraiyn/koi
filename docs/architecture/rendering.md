@@ -942,6 +942,7 @@ from the target constant); constant in 5,000 sessions (the list is virtualized a
 | | before | after | target |
 |---|---|---|---|
 | Mount items of one session cell (marginal, one workspace shown whole) | 95 | **35** | 30 |
+| Mount items of a working row's mark (marginal) | 21 | **8** | |
 | Mount items at open, 59 cells (20 workspaces; the shell's ~800 included) | 5,633 | **2,329** | ~1,800 |
 | ...at 5,000 sessions | 5,633 | **2,329** (equal) | constant |
 | Ops, one title changes | 34 | **2** | 4 |
@@ -982,7 +983,14 @@ from the target constant); constant in 5,000 sessions (the list is virtualized a
   tested (`hint.test.ts`).
 - **Look.** Screenshots before and after (`/var/tmp/koi-shot/sidebar-rows-{before,after}-{list-rest,list-hover,list-heading,scale-rest,scale-hover}.png`)
   match: three pixels differ at a state mark's edge (the age sits 6 from the mark through `-ms-0.5` where a wrapper had a `gap-1.5`).
-- **Still open.** A working row draws a `Spinner` (21 mount items, the motion's); only working rows pay. 35 against the 30 target.
+- **The spinner.** A working row's `Spinner` was a `View` bound to `createMotion({ enter: "spin" })` (a motion's opacity and
+  transform channels, ten animated bindings) around the icon: 21 mount items, 10 ops. It is one `Icon` with the `animate-spin`
+  class now (the same turn a second, linear, run natively; `motion-reduce:animate-none` stands it still as a motion's landing did):
+  **8 mount items** (`row-budget.test.tsx`, the "Work" button of `scale.preview.tsx`), for every spinner in the app. nsh has no
+  ActivityIndicator in 0.9.0 (its only spinner is the pull-to-refresh state), and one animated rotation on the icon is what the class is.
+- **Still open.** The idle cell is 35 against 30. Its floor was argued as 31 (outer view, press button, mark tile and icon, title, age)
+  plus four handlers and states; no part left costs less without the tile (the look) or the `Button` (the keyboard semantics), and
+  nothing was cut by guessing without a count.
 
 **Stage 8. Navigation as data. Done (2026-12-11).** Phone: the sessions list is the stack's root page (`home`) and the session
 is one constant `{name: "session"}` route pushed on it (`nav.ts`); choosing a session is `shown.set(id)` plus one push

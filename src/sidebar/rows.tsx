@@ -29,7 +29,7 @@
 // (folded, showing all) is data keyed by its place (`nav.ts`, `lines.ts`), never a signal of the cell.
 //
 // What a cell costs (`row-budget.test.tsx` holds it at 200 and at 5,000 sessions): a session's cell is its harness's
-// mark, its title and its age, and nothing else at rest, 35 mount items (a bare row with those is 31), where it was 95.
+// mark, its title and its age, and nothing else at rest, 35 mount items (a bare row with those is 31; a working row's spinner adds 8), where it was 95.
 // A session's line is its place (machine and id); its parts read the session by id (`sessionOf`, one computed per cell,
 // which wakes them only when that session's object changed), the age in one binding so one reader of the clock. Nodes a
 // cell makes: its line's `narrow`, the cell's `kind`, a session's `session` and `state`. Everything that only a pointer
