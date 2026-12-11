@@ -704,7 +704,7 @@ What changed:
   reads `get(id)` / `kids(id)` and wakes only when that run changed. `agentTree` takes a `RunSource`; `sessionRuns` layers
   replies the session does not hold (`Older`). `sessionAgents` in session-link is replaced by the delegated-session index
   (`delegatedAgent`); the panels' one-shot `suggest` still uses it. `users` reads `ChatIndex.users()`; the live run test
-  reads `lastOf(chat)` (a signal of the last reply's id) instead of the list.
+  reads the index's `last()` (a signal of the last reply's id) instead of the list.
 - (c) `host/needs.ts` `LiveNeeds`: replies holding something pending, updated as replies change; `pendingQueue` reads it.
   Placed in the chat (not `sessions.ts`) so the summary shape stays the sync work's; `SessionInfo.waiting` is unchanged.
 - (d) `disclosure.ts`: a signal per row id, so a toggle wakes its row alone.
@@ -1085,8 +1085,12 @@ transition progress on a NavStack"). Stage 8 left three items open; they are clo
   on a plain resize, so no change was needed; the budgets assert it.
 - **Dead code.** `edge-page.ts`, the panels page's overlay, dim, blur and `visible` logic, `phone.tsx`'s `ready` bookkeeping
   and `oneSideAtATime`'s effect that took the panels away as the list came are gone; `sidebar-layout.ts` had no
-  `drawerPanel` / `panelKept` left (only the `drawer` and `closeDrawer` aliases of `stacked()` / `showSession()`, still read by
-  `sidebar/*`, which another change owns), and `feedback.drawerThreshold` has no caller.
+  `drawerPanel` / `panelKept` left, and its `drawer` / `closeDrawer` aliases of `stacked()` / `showSession()` are gone
+  (`sidebar/*` reads those two). `feedback.drawerThreshold` is removed: the panels swipe decides on its release and the
+  stack animates the push (a push cannot follow the finger), so no threshold is crossed under the finger to mark. The
+  sweep also removed the exports nothing read (`barRow`, `draftsLoaded`, `healthsSchema`, `kindNameOf`, `MachineSection`,
+  `sameSessions`, `statusesOf`, `turnLabel` and the wake label chain under it, `wakeRailLabel`, `lastOf`, `icon.drawer`,
+  `icon.panelBottom`).
 - **Tests.** `nav.test.tsx`: plain resizes (ops and frames per room), the crossing (cost per cycle, the draft and one prompt
   kept). `dock.test.tsx`: the panels page's open and close costs, the crossing in the dock, and the phone tests rewritten for
   the route (the system's back closes it; the leading swipe opens it; a mouse's drag still does nothing).
