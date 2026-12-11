@@ -1,9 +1,10 @@
 // Links in an agent's reply. Files resolve against the session's workspace on the agent's machine
-// and open in a file panel; dev-server pages open in the browser panel; web and mail links open in
-// their app. `openExternally` opens a file in the system's default app and `revealExternally` shows it in the file
+// and open in a file panel; web pages (a dev server's too) open in Koi's browser panel or the system's browser, as
+// Settings' "Open web links in" says, and Mod+Shift-click (`inverts`) opens one in the other; mail and every other
+// scheme open in their app. `openExternally` opens a file in the system's default app and `revealExternally` shows it in the file
 // manager, through nsh's file requests (`koi-files`); runnable files are shown in their folder instead, and a mirror's
 // file is not here, so its path is copied.
-import { Clipboard, openUrl } from "nsh";
+import { Clipboard, keymap, type Modifiers, openUrl } from "nsh";
 import type { Host } from "../host";
 import { newPanelId, openInShown, shownPanels } from "../panels";
 import { notify } from "../ui/toast";
@@ -11,6 +12,12 @@ import { isAbsolute, nameOf, normalize } from "../lib/path";
 import { LocalFiles } from "../native/files";
 import { targetFrom, targetOfLink } from "../lib/session-link";
 import { openRequested } from "./intent";
+import { cells } from "../lib/traits";
+import { type WebLinks, webLinks } from "../theme/preferences";
+
+/** A press on a link, with the modifier keys held as it began (none from the keyboard): what the views that show links
+ * report (`followLink`). */
+export type OnLink = (url: string, modifiers?: Modifiers) => void;
 
 type LinkTarget = { kind: "url"; url: string } | { kind: "file"; path: string; line?: number } | { kind: "anchor" };
 
@@ -85,6 +92,29 @@ export function pageUrl(host: Pick<Host, "address">, url: string) {
 /** Whether `url` is the session's machine's own page, which this device, a mirror without the host's address, cannot reach. */
 export const unreachable = (host: Pick<Host, "connection" | "address">, url: string) => !!host.connection && !host.address && isLoopback(url);
 
+/** Whether nsh's `mod` is Command here (Apple platforms, a browser on one) rather than Control, read from its own label. */
+const commandIsMod = () => keymap.label("mod+a").includes("⌘");
+
+/** Whether a press with `modifiers` held opens a web link where the setting does not: Cmd+Shift-click on Apple
+ * platforms, Ctrl+Shift-click elsewhere. Not Mod-click alone, which a browser and VS Code's terminal already give a
+ * meaning (a background tab, follow the link) a reader may press out of habit; with Shift it is a deliberate "the
+ * other place". A keyboard's or an assistive technology's press holds none, so it follows the setting. */
+export const inverts = (modifiers?: Modifiers, command = commandIsMod()) => !!modifiers?.shift && (command ? modifiers.platform : modifiers.control);
+
+/** The inverting press as a hint writes it: "⇧⌘-click" on Apple platforms, "Ctrl+Shift+click" elsewhere. */
+export function invertingPress() {
+  const keys = keymap.label("mod+shift+a").slice(0, -1);
+  return keys.endsWith("+") ? `${keys}click` : `${keys}-click`;
+}
+
+/** Whether `url` opens in Koi's browser panel rather than the system's app, under the `setting`, the other way for
+ * an inverting press (`inverts`). Only a web page can: mail and other schemes always go to their app, and a terminal's
+ * cells have no panel to show a page in. */
+export function opensInKoi(url: string, setting: WebLinks, invert = false) {
+  if (cells || !/^https?:/i.test(url)) return false;
+  return (setting === "koi") !== invert;
+}
+
 /** Files the system would run rather than show: opened, they would act. Shown in their folder instead. */
 const runs = /\.(app|command|tool|sh|bash|zsh|fish|desktop|appimage|run|bin|exe|msi|bat|cmd|com|ps1|vbs|js|jse|wsf|lnk|scpt|jar|py|pl|rb)$/i;
 
@@ -128,17 +158,19 @@ function openKoiLink(host: Host, url: string) {
   openRequested(targetFrom(target, host));
 }
 
-/** Follows `url`, pressed in a reply in `workspace` on `host` (so in the conversation shown: it opens in its panels); relative links start from `folder` when given (a link in a file). */
-export async function followLink(host: Host, workspace: string, url: string, folder?: string) {
+/** Follows `url`, pressed in a reply in `workspace` on `host` (so in the conversation shown: it opens in its panels)
+ * with `modifiers` held; relative links start from `folder` when given (a link in a file). */
+export async function followLink(host: Host, workspace: string, url: string, options: { folder?: string; modifiers?: Modifiers } = {}) {
   if (url.toLowerCase().startsWith("koi:")) return openKoiLink(host, url);
-  const target = linkTarget(url, folder ?? workspace, host.home);
+  const target = linkTarget(url, options.folder ?? workspace, host.home);
   if (target.kind === "anchor") return;
   if (target.kind === "file") return openInShown({ kind: "file", path: target.path, line: target.line });
-  if (isLocalPage(url)) {
-    const page = pageUrl(host, url);
+  // A mirror reaches its host's own pages at the host's address, in either browser.
+  const page = pageUrl(host, url);
+  if (opensInKoi(url, webLinks(), inverts(options.modifiers))) {
     // Reuse the page's panel if it has one.
     const open = Object.values(shownPanels()).find((panel) => panel.kind === "browser" && panel.url === page);
     return openInShown(open ?? { kind: "browser", url: page, id: newPanelId() });
   }
-  await openInBrowser(url);
+  await openInBrowser(page);
 }

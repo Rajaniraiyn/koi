@@ -19,6 +19,7 @@ import { disclosure } from "./disclosure";
 import { Counts } from "./file-changes";
 import { type Block, type Files, type Fold, foldTurn, type Item, type Section } from "./fold";
 import { Bubble, Words } from "./message";
+import type { OnLink } from "../app/links";
 import { QuestionCard } from "./question";
 import { Row } from "./row";
 import { ToolScope } from "./scope";
@@ -29,7 +30,7 @@ import { StepRow, Work } from "./work";
 import { duration } from "../ui/time";
 import * as icon from "../ui/icon";
 
-type Handlers = { onApprove: Approve; onLink?: (url: string) => void };
+type Handlers = { onApprove: Approve; onLink?: OnLink };
 
 /** The turn's latest plan, where it first wrote one. Pressed, it opens in the plan panel where the panels are (not a
  * terminal), else in place; closed by default either way: the live plan is over the composer. */

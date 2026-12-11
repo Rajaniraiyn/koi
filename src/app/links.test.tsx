@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { normalize } from "../lib/path";
-import { isLocalPage, linkTarget, pageUrl } from "./links";
+import { inverts, isLocalPage, linkTarget, opensInKoi, pageUrl } from "./links";
 
 test("a reply's links point at pages, at the workspace's files (lines too) or at places in the reply", () => {
   const at = (url: string) => linkTarget(url, "/work/koi", "/home/me");
@@ -26,13 +26,40 @@ test("pages a dev server serves (this machine, its network) are told from the we
   expect(web.filter(isLocalPage)).toEqual([]);
 });
 
+test("web pages open where the setting says, Mod+Shift-click in the other; mail and other schemes always in their app", () => {
+  const pages = ["https://example.com/", "http://localhost:5173/"];
+  expect(pages.map((url) => opensInKoi(url, "koi"))).toEqual([true, true]);
+  expect(pages.map((url) => opensInKoi(url, "koi", true))).toEqual([false, false]);
+  expect(pages.map((url) => opensInKoi(url, "system"))).toEqual([false, false]);
+  expect(pages.map((url) => opensInKoi(url, "system", true))).toEqual([true, true]);
+  for (const url of ["mailto:me@example.com", "vscode://file/a.ts", "ftp://example.com/"]) {
+    expect([opensInKoi(url, "koi"), opensInKoi(url, "koi", true), opensInKoi(url, "system", true)]).toEqual([false, false, false]);
+  }
+});
+
+test("the inverting press is Mod+Shift: Command and Shift on Apple platforms, Control and Shift elsewhere, never one alone", () => {
+  const held = (keys: Partial<Record<"control" | "shift" | "platform" | "alt", boolean>>) => ({ control: false, alt: false, shift: false, platform: false, altGraph: false, ...keys });
+  for (const command of [false, true]) {
+    const mod = command ? "platform" : "control";
+    const other = command ? "control" : "platform";
+    expect(inverts(held({ [mod]: true, shift: true }), command)).toBe(true);
+    expect(inverts(held({ [mod]: true }), command)).toBe(false);
+    expect(inverts(held({ shift: true }), command)).toBe(false);
+    expect(inverts(held({ [other]: true, shift: true }), command)).toBe(false);
+    // The keyboard's press, or a view that reports none.
+    expect(inverts(held({}), command)).toBe(false);
+    expect(inverts(undefined, command)).toBe(false);
+  }
+});
+
 const desktop = { platform: "linux", width: 1600, height: 900 } as const;
 
 /** Opens the session shown by its host and its mirror, with a reply of links; the system's opener recorded instead of run. */
-async function withLinks(links: string) {
+async function withLinks(links: string, webLinks?: "koi" | "system") {
   const opened: { command: string; args: string[] }[] = [];
   const app = await open("./links.preview.tsx", {
     ...desktop,
+    ...(webLinks && { storage: { preferences: JSON.stringify({ webLinks }) } }),
     modules: {
       process: { run: (command: string, args: string[]) => (opened.push({ command, args }), { code: 0, stdout: "", stderr: "" }) },
       // The system's app opens through NSH's file requests (`koi-files`), not a command.
@@ -56,10 +83,19 @@ test("a mirror reaches its host's own pages at the host's address; other pages, 
   expect(pageUrl({}, "http://localhost:3000/")).toBe("http://localhost:3000/");
 });
 
-test("a web link in a reply opens in the browser", async () => {
+test("a web link in a reply opens in Koi's browser panel by default", async () => {
   const { app } = await withLinks("See [nsh](https://example.com/nsh)");
   await app.press("id:desk >> text:nsh");
-  expect(app.openedUrls()).toEqual(["https://example.com/nsh"]);
+  await app.waitFor("id:desk >> text:example.com");
+  expect(app.openedUrls()).toEqual([]);
+});
+
+test("set to the system's browser, a web link opens there, a dev server's too", async () => {
+  const { app } = await withLinks("See [nsh](https://example.com/nsh) at [the preview](http://localhost:5173/) or [mail](mailto:me@example.com)", "system");
+  await app.press("id:desk >> text:nsh");
+  await app.press("id:desk >> text:the preview");
+  await app.press("id:desk >> text:mail");
+  expect(app.openedUrls()).toEqual(["https://example.com/nsh", "http://localhost:5173/", "mailto:me@example.com"]);
 });
 
 test("a dev server's link opens in the browser panel, not the system's browser", async () => {

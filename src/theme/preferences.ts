@@ -39,6 +39,10 @@ const preferencesSchema = displaySchema.extend({
    * its haptics by default (none where there are none), or nothing. */
   interfaceFeedback: z.enum(["haptics", "off"]).catch("haptics"),
   staleCache: staleSchema.catch(staleSchema.parse({})),
+  /** Where a web link pressed in Koi opens (`app/links.ts`): Koi's browser panel, beside the conversation it was in, or
+   * the system's browser. Koi's by default, as a dev server's page always opened there: following a link keeps the
+   * conversation in view, and the panel's Open in browser is one press away. */
+  webLinks: z.enum(["koi", "system"]).catch("koi"),
 });
 
 type Preferences = z.infer<typeof preferencesSchema>;
@@ -57,6 +61,7 @@ export const notifyOn = computed(() => preferences().notifyOn);
 export const sounds = computed(() => preferences().sounds);
 export const interfaceFeedback = computed(() => preferences().interfaceFeedback);
 export const staleCache = computed(() => preferences().staleCache);
+export const webLinks = computed(() => preferences().webLinks);
 /** A new value only when a display field changed, so readers do not rerun for other preferences. */
 export const display = computed(() => displaySchema.parse(preferences()), { equals: (was, now) => displaySchema.keyof().options.every((name) => was[name] === now[name]) });
 
@@ -65,6 +70,8 @@ export const setSendKey = (sendKey: SendKey) => setPreferences({ sendKey });
 export const setFollowUp = (followUp: FollowUp) => setPreferences({ followUp });
 export const setSounds = (sounds: boolean) => setPreferences({ sounds });
 export const setInterfaceFeedback = (interfaceFeedback: InterfaceFeedback) => setPreferences({ interfaceFeedback });
+export type WebLinks = Preferences["webLinks"];
+export const setWebLinks = (webLinks: WebLinks) => setPreferences({ webLinks });
 export const setStaleCache = (change: Partial<z.infer<typeof staleSchema>>) => setPreferences({ staleCache: { ...staleCache(), ...change } });
 /** The token thresholds Settings offers (T3 Code's default is 200k). */
 export const staleTokenChoices = [100_000, 200_000, 400_000, 1_000_000];

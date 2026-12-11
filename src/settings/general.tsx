@@ -11,12 +11,13 @@ import { hardwareKeyboard } from "../lib/input";
 import { hosts, local } from "../app/machines";
 import { askToNotify } from "../app/notify";
 import { keepInTray, launchAtLogin, offersTray } from "../app/presence";
-import { systemWindows } from "../lib/traits";
+import { cells, systemWindows } from "../lib/traits";
 import { feedbackChoices, offersSounds, playClip } from "../ui/feedback";
 import { Button } from "../ui/button";
 import { tiny } from "../ui/scale";
 import { SegmentedRow, Loaded, MenuRow, PerMachine, Row, Section, SwitchRow } from "./parts";
-import { followUp, interfaceFeedback, notifyOn, sendKey, setFollowUp, setInterfaceFeedback, setNotifyOn, setSendKey, setSounds, sounds } from "../theme/preferences";
+import { followUp, interfaceFeedback, notifyOn, sendKey, setFollowUp, setInterfaceFeedback, setNotifyOn, setSendKey, setSounds, setWebLinks, sounds, webLinks } from "../theme/preferences";
+import { invertingPress } from "../app/links";
 import { catalogOf, defaultModelOf } from "../composer/models";
 import * as icon from "../ui/icon";
 
@@ -53,6 +54,21 @@ export function General() {
           onChange={setFollowUp}
         />
       </Section>
+      {/* Where Koi has a browser panel: a terminal's cells send every link to the system. */}
+      <If when={!cells}>
+        <Section title="Links">
+          <SegmentedRow
+            label="Open web links in"
+            detail={`${webLinks() === "koi" ? "A web page opens in a panel beside the conversation" : "A web page opens in your browser"}. Mail links open in your mail app.${hardwareKeyboard() ? ` ${invertingPress()} opens one in the other.` : ""}`}
+            options={[
+              { id: "koi", label: "Koi" },
+              { id: "system", label: "Browser" },
+            ]}
+            value={webLinks()}
+            onChange={setWebLinks}
+          />
+        </Section>
+      </If>
       <Section title="Notifications" detail="Only for sessions you are not looking at.">
         <SwitchRow label="Notify when a session finishes" detail="A session finished, or stopped with an error." checked={notifyOn().finished} onChange={(finished) => (setNotifyOn({ finished }), finished && void askToNotify())} />
         <SwitchRow label="Notify when a session needs approval" detail="A session waits for you to allow a tool." checked={notifyOn().approval} onChange={(approval) => (setNotifyOn({ approval }), approval && void askToNotify())} />

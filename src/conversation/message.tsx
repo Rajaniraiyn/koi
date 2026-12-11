@@ -125,7 +125,7 @@ const prose = () => ({
  * stays a link, opened the same way (`onLink`). While they stream, a caret marks where the next words land; an image in
  * them opens full screen.
  */
-export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: (url: string) => void }) {
+export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; onLink?: OnLink }) {
   const opened = signal<Opened>();
   // Read as a boolean: the caret is made as streaming starts and stays the same view while words arrive.
   const streaming = computed(() => props.words.streaming);
@@ -136,7 +136,7 @@ export function Words(props: { words: Pick<SegmentWords, "text" | "streaming">; 
     <>
       <TextView
         selectable
-        onLinkPress={({ url }) => props.onLink?.(url)}
+        onLinkPress={({ url, modifiers }) => props.onLink?.(url, modifiers)}
         onImagePress={({ image }) => opened.set({ url: image.src, name: image.alt || "Image" })}
         document={document()}
         streamingCaret={streaming() ? <View class="ml-0.5 h-4 w-1.5 rounded-xs bg-muted-foreground" /> : undefined}

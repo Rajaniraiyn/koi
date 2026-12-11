@@ -120,7 +120,7 @@ function Content(props: { content: FileContent; host: Host; workspace: string; p
         {(text) => (
           <If when={!props.source && markdown.test(props.path)} else={<Code text={text().text} path={props.path} line={props.line} />}>
             <Scroll class="flex-1" contentClass="px-5 py-4">
-              <TextView selectable markdown={text().text} classes={prose()} onLinkPress={({ url }) => void followLink(props.host, props.workspace, url, folderOf(props.path))} />
+              <TextView selectable markdown={text().text} classes={prose()} onLinkPress={({ url, modifiers }) => void followLink(props.host, props.workspace, url, { folder: folderOf(props.path), modifiers })} />
             </Scroll>
           </If>
         )}

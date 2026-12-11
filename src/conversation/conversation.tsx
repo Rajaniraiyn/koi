@@ -20,7 +20,7 @@ import type { NativeOption } from "../harness/settings";
 import { interruptsOf, isAgent } from "../host/agents";
 import { type AgentMessage, wakeOf } from "../host/messages";
 import { queries } from "../host/queries";
-import { followLink } from "../app/links";
+import { followLink, type OnLink } from "../app/links";
 import { display, followUp } from "../theme/preferences";
 import { floats, material } from "../ui/material";
 import { ProgressiveBlur } from "../ui/progressive-blur";
@@ -244,7 +244,7 @@ export function Conversation(props: { host: Host; id: string }) {
   };
   const retry = () => void sender.run(() => props.host.regenerate(props.id)).then((sent) => sent && position.toEnd());
   const approve: Approve = (approvalId, decision) => props.host.approve(props.id, approvalId, decision);
-  const followIn = (url: string) => void followLink(props.host, workspace(), url);
+  const followIn: OnLink = (url, modifiers) => void followLink(props.host, workspace(), url, { modifiers });
   const modelName = computed(() => modelNameIn(catalog()));
 
   // Rows find their session's open states and file actions through this.
