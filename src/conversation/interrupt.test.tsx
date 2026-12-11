@@ -12,6 +12,11 @@ for (const [name, options] of [["desktop", { platform: "macos" as const, width: 
     await app.waitFor(rowButton);
     expect(app.enabled(steerButton)).toBe(true);
     expect(app.shows("label:Send now: run the tests")).toBe(true);
+    // Its screenshot waits with it, over its words.
+    const shot = app.layout("role:button[Open shot.png]");
+    const said = app.layout("text:stop that and do this");
+    if (!shot || !said) throw new Error("no layout for the pending steer");
+    expect(shot.y + shot.height).toBeLessThanOrEqual(said.y);
     // Each sits whole on the screen; under a finger the drawn frame is the control's, and its slop (`slopFor`) makes up the target.
     for (const target of [steerButton, rowButton]) {
       const layout = app.layout(target);

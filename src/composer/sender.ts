@@ -67,13 +67,13 @@ export function promptSender(options: {
     },
     /**
      * Sends the draft with `go`; once the host took it the draft clears (unless the user typed on) and the files that
-     * went leave. `files: false` leaves them for the next prompt (a steer). False with nothing to send.
+     * went leave. False with nothing to send.
      */
-    async submit(go: (prompt: Prompt) => Promise<void>, { files: take = true } = {}) {
+    async submit(go: (prompt: Prompt) => Promise<void>) {
       const host = options.host();
       const key = options.key();
       const text = draftOf(host, key).trim();
-      const files = take ? attachmentsOf(host, key) : [];
+      const files = attachmentsOf(host, key);
       if (!text && !files.length) return false;
       if (!(await run(() => go({ text, files: files.length ? files : undefined })))) return false;
       // The files leave first: a draft with files is still a draft.

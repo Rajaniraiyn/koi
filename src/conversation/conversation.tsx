@@ -235,8 +235,8 @@ export function Conversation(props: { host: Host; id: string }) {
   const send = (intent: SendIntent = "send") => {
     const steer = busy();
     const queue = steer && (intent === "send" ? followUp() : intent) === "queue";
-    // A steer leaves files for the next turn.
-    const sent = sender.submit(({ text, files }) => (queue ? props.host.queue : props.host.send)(props.id, text, files), { files: queue || !steer });
+    // A steer takes the files with it, as a prompt does.
+    const sent = sender.submit(({ text, files }) => (queue ? props.host.queue : props.host.send)(props.id, text, files));
     // Queued prompts wait over the composer; steers at the end of the running turn; a prompt starts a turn of its own.
     if (queue) return sent;
     if (steer) return (position.toEnd(), sent);

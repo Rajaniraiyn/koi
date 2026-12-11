@@ -12,7 +12,7 @@
 //   data-file-change, file, source, step-start -> not drawn here
 // Keys come from the part (call id, else position), so views stay stable while the reply grows. A turn's fold
 // (`fold.ts`) reads the atoms; the subagent panel reads the segments.
-import { isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
+import { type FileUIPart, isReasoningUIPart, isTextUIPart, isToolUIPart, type ReasoningUIPart } from "ai";
 import type { QuestionState } from "../harness/question";
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import { parentOf } from "../host/messages";
@@ -20,7 +20,7 @@ import { agentIds, groupedIn } from "./agents";
 
 export type Step = ToolPart | ReasoningUIPart;
 export type Words = { key: string; kind: "text"; text: string; streaming: boolean; part: AgentPart };
-export type Steer = { key: string; kind: "steer"; text: string; part: AgentPart };
+export type Steer = { key: string; kind: "steer"; text: string; files: FileUIPart[]; part: AgentPart };
 /** An agent's question, by its request id. */
 export type Asking = { key: string; kind: "question"; id: string; state: QuestionState; part: AgentPart };
 /** The agents a reply started, by their calls' ids (a run's record's id), keyed by the first. */
@@ -55,7 +55,10 @@ export function atoms(parts: readonly AgentPart[], parent?: string): Atom[] {
     if (groupedIn(part, grouped)) return group();
     if (parentOf(part) !== parent) return !parent && isToolUIPart(part) && part.state === "approval-requested" ? [{ key: part.toolCallId, kind: "step", step: part, alone: true }] : [];
     if (isTextUIPart(part)) return part.text.trim() ? [{ key: `text:${index}`, kind: "text", text: part.text, streaming: part.state === "streaming", part }] : [];
-    if (part.type === "steering-message") return [{ key: `steer:${part.id}`, kind: "steer", text: part.parts.flatMap((each) => (each.type === "text" ? [each.text] : [])).join("\n"), part }];
+    if (part.type === "steering-message") {
+      const text = part.parts.flatMap((each) => (each.type === "text" ? [each.text] : [])).join("\n");
+      return [{ key: `steer:${part.id}`, kind: "steer", text, files: part.parts.filter((each) => each.type === "file"), part }];
+    }
     if (part.type === "data-question" && part.id) return [{ key: `question:${part.id}`, kind: "question", id: part.id, state: part.data, part }];
     if (asked && part.type === "tool-AskUserQuestion") return [];
     if (isToolUIPart(part)) return [{ key: part.toolCallId, kind: "step", step: part, alone: standsAlone(part) }];
@@ -105,5 +108,5 @@ export const sameSegments = (a: readonly Segment[], b: readonly Segment[]) => a.
 /** `data-steer` parts no `steering-message` answers yet. */
 export function untaken(message: AgentMessage) {
   const taken = new Set(message.parts.flatMap((part) => (part.type === "steering-message" ? [part.id] : [])));
-  return message.parts.flatMap((part) => (part.type === "data-steer" && !part.data.sent && !taken.has(part.id ?? "") ? [{ key: part.id ?? "", text: part.data.text }] : []));
+  return message.parts.flatMap((part) => (part.type === "data-steer" && !part.data.sent && !taken.has(part.id ?? "") ? [{ key: part.id ?? "", text: part.data.text, files: part.data.files ?? [] }] : []));
 }

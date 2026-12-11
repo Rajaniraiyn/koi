@@ -59,7 +59,12 @@ export class HarnessSignInError extends Error {}
  * A turn's control; approvals also take a `session` scope. `submitUserMessage` (steering) resolves once the agent
  * has taken the message into the turn, and never if it does not.
  */
-export type PromptControl = HarnessV1PromptControl & {
+export type PromptControl = Omit<HarnessV1PromptControl, "submitUserMessage"> & {
+  /**
+   * A message for the running turn, as a prompt is: plain text, or text with files (the host sends a string when there
+   * are none). A property, so an adapter that took text alone would not type-check here.
+   */
+  submitUserMessage?: (message: HarnessV1Prompt) => PromiseLike<void>;
   submitToolApproval(input: { approvalId: string; approved: boolean; reason?: string; session?: boolean }): PromiseLike<void>;
   /**
    * The runtime's own way to read the steers it holds unread at once, instead of at its next step, with the turn going on

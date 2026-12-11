@@ -470,13 +470,15 @@ export const createCodex = (settings: Omit<ThreadStartParams, "cwd"> = {}) =>
           },
           // Steering: adds the message to the running turn, which takes it in at its next step (its `userMessage` item).
           // One Codex refuses was not delivered: it goes back to the user. One the turn's end finds unread is refused too
-          // (Codex drops its pending steers with a stopped turn).
-          submitUserMessage: async (text: string) => {
+          // (Codex drops its pending steers with a stopped turn). `turn/steer` takes a prompt's input: images as data URLs,
+          // other files as their paths in the text.
+          submitUserMessage: async (message) => {
+            const input = toInput(promptContent(message));
             const clientUserMessageId = crypto.randomUUID();
             const taken = current.run.steer(clientUserMessageId);
             const sent = current.run.ended
               ? undefined
-              : codex.request("turn/steer", { threadId, expectedTurnId: turnId, clientUserMessageId, input: toInput(text) }).catch((error) => current.run.refuse(clientUserMessageId, error));
+              : codex.request("turn/steer", { threadId, expectedTurnId: turnId, clientUserMessageId, input }).catch((error) => current.run.refuse(clientUserMessageId, error));
             await Promise.all([taken, sent]);
           },
           submitToolResult: (result) => current.tools ? current.tools.submit(codex, result) : noHostTools(),

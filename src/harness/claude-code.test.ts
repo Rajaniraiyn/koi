@@ -721,6 +721,27 @@ test("Claude reads a held steer now by moving the running commands to the backgr
   await session.doDestroy();
 });
 
+test("a steer's images go to Claude in its streamed user message, as a prompt's do", async () => {
+  const { sandbox, runs } = fakeClaude((frame, run) => {
+    if (frame.uuid) return;
+    [init, ...saying("m1", "Working")].forEach(run.send);
+  });
+  const session = await createClaudeCode().doStart(start(sandbox));
+  const parts: HarnessV1StreamPart[] = [];
+  const control = await session.doPromptTurn(turnOf("one", parts));
+  await until(() => parts.some((part) => part.type === "text-delta"));
+  const steer = Promise.resolve(control.submitUserMessage?.({ role: "user", content: [{ type: "text", text: "like this" }, { type: "image", image: "data:image/png;base64,iVBORw0KGgo=", mediaType: "image/png" }] })).then(() => "taken", () => "refused");
+  await until(() => runs[0].frames.some((frame) => frame.type === "user" && frame.uuid));
+  const frame = runs[0].frames.find((each) => each.type === "user" && each.uuid);
+  expect(frame?.message?.content).toEqual([{ type: "text", text: "like this" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }]);
+  // One it cannot read is refused before it is sent, so the turn does not wait for its echo to end.
+  expect(() => control.submitUserMessage?.({ role: "user", content: [{ type: "image", image: "data:image/bmp;base64,Qk0=", mediaType: "image/bmp" }] })).toThrow();
+  [echoed(frame?.uuid ?? ""), ...saying("m2", " done"), result("r1")].forEach(runs[0].send);
+  await control.done;
+  expect(await steer).toBe("taken");
+  await session.doDestroy();
+});
+
 test("Claude with nothing to move interrupts the step and reads the held steer next: the cut step's result is not the turn's end, and the turn's usage is one result's", async () => {
   const { sandbox, runs } = fakeClaude((frame, run) => {
     if (frame.uuid) return;

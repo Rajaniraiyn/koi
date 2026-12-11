@@ -5,7 +5,7 @@ import { Icon } from "../ui/glyph";
 import { acceptFiles, cameraAvailable, canPickFiles, type Attachment, imageUrl, pickFiles, pickImages, takePhoto } from "./files";
 import { attachmentLimits } from "../host";
 import { inlineImage } from "../host/attachments";
-import type { AgentMessage } from "../host/messages";
+import type { FileUIPart } from "ai";
 import { Menu, MenuTrigger, type MenuAction } from "../ui/menu";
 import { hitSlop, iconSize } from "../ui/scale";
 import { notify } from "../ui/toast";
@@ -164,14 +164,13 @@ export function ImageViewer(props: { image?: Opened; onClose: () => void }) {
   );
 }
 
-/** Files in a sent prompt. Inline images can be opened full screen; the thumbnail stays where it is meanwhile. */
-export function MessageAttachments(props: { message: AgentMessage }) {
-  const files = () => props.message.parts.flatMap((part) => (part.type === "file" ? [part] : []));
+/** Files in a sent prompt or steer. Inline images can be opened full screen; the thumbnail stays where it is meanwhile. */
+export function MessageAttachments(props: { files: readonly FileUIPart[] }) {
   const shown = signal<Opened>();
   return (
-    <If when={files().length}>
+    <If when={props.files.length}>
       <View class="flex-row flex-wrap justify-end gap-2">
-        <Each of={files()}>
+        <Each of={props.files}>
           {(file) => (
             <If when={inlineImage(file().mediaType)} else={<FileLabel name={file().filename || "Attachment"} />}>
               <Button

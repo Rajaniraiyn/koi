@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import type { HarnessV1Prompt } from "@ai-sdk/harness";
 import { SessionStore } from "koi-store";
 import { defineHarness, type Emit, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
 import { createNshSandbox } from "../harness/sandbox";
@@ -156,7 +157,7 @@ test("a part about a call or a text the reply never started cannot end the turn 
  */
 function failing(fail: (emit: Emit) => Promise<void> | void) {
   const turns: { prompt: string; stopped: boolean }[] = [];
-  const steers: string[] = [];
+  const steers: HarnessV1Prompt[] = [];
   const harness = defineHarness("failing", () => ({
     async promptTurn(options) {
       const { emit } = options;
@@ -168,7 +169,7 @@ function failing(fail: (emit: Emit) => Promise<void> | void) {
       // Runs on until it is told to stop, as an agent whose turn failed part-way may.
       const done = new Promise<void>((resolve) => options.abortSignal?.addEventListener("abort", () => ((turn.stopped = true), resolve()), { once: true }));
       const failed = Promise.resolve().then(() => fail(emit));
-      return { done: Promise.all([done, failed]).then(() => {}), submitToolApproval: async () => {}, submitUserMessage: async (text: string) => void steers.push(text), submitToolResult: noHostTools };
+      return { done: Promise.all([done, failed]).then(() => {}), submitToolApproval: async () => {}, submitUserMessage: async (message: HarnessV1Prompt) => void steers.push(message), submitToolResult: noHostTools };
     },
     state: () => ({}),
     close() {},

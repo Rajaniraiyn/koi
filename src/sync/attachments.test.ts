@@ -20,8 +20,31 @@ test("a device's images go with its prompt to the host's agent, and come back in
   expect(chat.messages[0].parts).toEqual([{ type: "file", mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=", filename: "cat.png" }]);
   expect(remote.sessions()[0].title).toBe("Image");
   await until(() => chat.messages[1].parts.some((part) => part.type === "text" && part.text === `echo: [{"type":"image","data":"iVBORw0KGgo=","mediaType":"image/png"}]`));
-  // While the turn runs a prompt steers it: images wait for a turn of their own.
-  expect(await remote.send(id, "and this", [image]).catch((error) => error.message)).toBe("Attachments go with a new prompt: queue them, or send them once the agent finishes");
+});
+
+test("a device's steer takes its images into the running turn: shown while they wait, then the steering message's alone", async () => {
+  const host = createHost("desk", "desk", echoHarnesses);
+  const [here, there] = loopback();
+  serve(host, here, admit);
+  const remote = await connect(there, "424242");
+  const id = await remote.createSession("/work");
+  const chat = remote.chat(id);
+  await remote.send(id, "hi");
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "tool-bash" && part.state === "approval-requested") ?? false);
+  await remote.send(id, "and this", [image]);
+  const file = { type: "file", mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=", filename: "cat.png" };
+  const waiting = () => chat.messages.at(-1)?.parts.find((part) => part.type === "data-steer");
+  await until(() => waiting() !== undefined);
+  expect(waiting()).toMatchObject({ data: { text: "and this", files: [file] } });
+  expect(remote.sessions()[0].queue).toEqual([]);
+  // The echo agent takes it in once its tool is answered, and echoes what it was given.
+  await remote.approve(id, "a", "allow");
+  await until(() => chat.status === "ready");
+  const steered = chat.messages.at(-1)?.parts.find((part) => part.type === "steering-message");
+  expect(steered).toMatchObject({ parts: [file, { type: "text", text: "and this" }] });
+  const after = waiting();
+  expect(after?.type === "data-steer" ? after.data : undefined).toEqual({ text: "and this" });
+  expect(chat.messages.at(-1)?.parts.some((part) => part.type === "text" && part.text === `steered: [{"type":"text","text":"and this"},{"type":"image","data":"iVBORw0KGgo=","mediaType":"image/png"}]`)).toBe(true);
 });
 
 test("a host refuses images past the limits", async () => {

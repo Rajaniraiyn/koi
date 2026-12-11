@@ -69,6 +69,10 @@ test("a steer starts a section of its own, with its own summary and reply", () =
   expect(sections.map((section) => section.key)).toEqual(["t", "t:steer:s"]);
   expect(sections.map(shape)).toEqual([[["1"], "r:text:1"], [["2", "3"], "r:text:5"]]);
   expect(sections[1].steer?.text).toBe("also this");
+  // A steer's files are its own, drawn over its words as a prompt's are.
+  const shot = { type: "file" as const, mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=", filename: "shot.png" };
+  const [, shown] = fold([text("First."), { type: "steering-message", id: "f", parts: [shot, { type: "text", text: "like this" }] }]).sections;
+  expect(shown.steer).toMatchObject({ text: "like this", files: [shot] });
 });
 
 test("activity modes keep failures and approvals, and Zen keeps the reply before a steer", () => {

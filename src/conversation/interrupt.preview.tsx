@@ -1,4 +1,4 @@
-// A pending steer and a queued prompt, with the harness's ability to be interrupted toggled: the controls that send them at once.
+// A pending steer (with a screenshot) and a queued prompt, with the harness's ability to be interrupted toggled: the controls that send them at once.
 import { previewHost } from "../preview";
 // The app loads the conversation first: its modules import each other in that order.
 import "./conversation";
@@ -18,7 +18,9 @@ const host: Host = {
   unqueue: async (_session, id) => void calls.update((all) => [...all, `send ${id}`]),
 };
 const calls = signal<string[]>([]);
-const messages: AgentMessage[] = [{ id: "reply", role: "assistant", parts: [{ type: "data-steer", id: "s1", data: { text: "stop that and do this" } }] }];
+// The steer carries a screenshot, drawn over its words as a prompt's files are.
+const shot = { type: "file" as const, mediaType: "image/png", filename: "shot.png", url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" };
+const messages: AgentMessage[] = [{ id: "reply", role: "assistant", parts: [{ type: "data-steer", id: "s1", data: { text: "stop that and do this", files: [shot] } }] }];
 const session = signal<string>();
 void desk.createSession("/work").then(session.set);
 const interruptible = signal(true);

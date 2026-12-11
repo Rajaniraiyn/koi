@@ -83,7 +83,7 @@ test("queuing with no turn running sends at once, images and all", async () => {
   expect(remote.sessions()[0].queue).toEqual([]);
 });
 
-test("a steer to an agent that reads nothing mid-turn is queued, with why", async () => {
+test("a steer to an agent that reads nothing mid-turn is queued, files and all, with why", async () => {
   // A turn that ends when told, and takes no message mid-turn (no `submitUserMessage`).
   let end = () => {};
   const deaf = defineHarness("deaf", () => ({
@@ -99,12 +99,13 @@ test("a steer to an agent that reads nothing mid-turn is queued, with why", asyn
   const id = await host.createSession("/work");
   await host.send(id, "first");
   await until(() => host.chat(id).status === "streaming" || host.chat(id).status === "submitted");
-  await host.send(id, "also");
+  await host.send(id, "also", [{ mediaType: "image/png", data: "iVBORw0KGgo=", name: "dot.png" }]);
   const queued = host.sessions()[0].queue;
-  expect(queued.map((each) => each.text)).toEqual(["also"]);
+  expect(queued.map((each) => [each.text, each.images])).toEqual([["also", 1]]);
   expect(queued[0].note).toBe("Claude Code reads no messages mid-turn: this goes once it finishes");
   end();
   await until(() => prompts(host.chat(id).messages).join("|") === "first|also");
+  expect(host.chat(id).messages.findLast((message) => message.role === "user")?.parts.some((part) => part.type === "file" && part.filename === "dot.png")).toBe(true);
 });
 
 test("a device lists the session's slash commands, from its agent", async () => {

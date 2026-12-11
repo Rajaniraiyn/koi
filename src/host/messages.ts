@@ -84,7 +84,13 @@ export const dataSchemas = {
   /** The agent's question to the user, keyed by its request id: pending until answered or cancelled (`harness/question.ts`). */
   question: questionStateSchema,
   /** A mid-turn message the agent has not taken in yet; a `steering-message` part with its id follows once it has. */
-  steer: z.object({ text: z.string(), /** The user sent it as a prompt of its own instead (interrupt and send): it is no longer waiting. */ sent: z.boolean().optional() }),
+  steer: z.object({
+    text: z.string(),
+    /** Its files while it waits, as a prompt's file parts; once taken in, the `steering-message` holds them instead. */
+    files: z.array(z.object({ type: z.literal("file"), mediaType: z.string(), url: z.string(), filename: z.string().optional() })).optional(),
+    /** The user sent it as a prompt of its own instead (interrupt and send): it is no longer waiting. */
+    sent: z.boolean().optional(),
+  }),
 };
 
 export type AgentMetadata = z.infer<typeof metadataSchema>;

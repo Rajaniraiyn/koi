@@ -90,13 +90,13 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
     const prompt = taken.id;
     if (deliveries.has(prompt)) throw new Error("The harness has not confirmed delivery yet");
     if (!sessions.busy(id)) return startQueued(id, taken);
-    if (taken.images) throw new Error("Attachments go with a new prompt: this one waits for the agent to finish");
+    const files = await filesOf(id, taken);
     // If the host dies between steering and receiving the result, the user can review the uncertain delivery.
     if (storage) {
       await mark(id, prompt, uncertain);
       const delivery = { session: id, delivered: false };
       deliveries.set(prompt, delivery);
-      const submitted = await sessions.steer(id, taken.text, (delivered) => {
+      const submitted = await sessions.steer(id, taken.text, files, (delivered) => {
         if (deliveries.get(prompt) !== delivery) return;
         if (!delivered) {
           deliveries.delete(prompt);
@@ -114,7 +114,7 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
       if (submitted) return;
       deliveries.delete(prompt);
       await mark(id, prompt, taken.note);
-    } else if (await sessions.steer(id, taken.text)) return remove(id, prompt);
+    } else if (await sessions.steer(id, taken.text, files)) return remove(id, prompt);
     if (!sessions.busy(id)) return startQueued(id, taken);
     held.delete(id);
   }
@@ -128,10 +128,10 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
           sessions.begin(id, text, files);
           return;
         }
-        if (files.length) throw new Error("Attachments go with a new prompt: queue them, or send them once the agent finishes");
-        if (await sessions.steer(id, text)) return;
+        if (await sessions.steer(id, text, files)) return;
+        // Files and all: what the agent cannot read now it reads first thing next turn.
         const agent = sessions.info(id)?.agent;
-        await enqueue(id, text, [], sessions.running(id) && agent ? `${agents[agent].label} reads no messages mid-turn: this goes once it finishes` : undefined);
+        await enqueue(id, text, files, sessions.running(id) && agent ? `${agents[agent].label} reads no messages mid-turn: this goes once it finishes` : undefined);
       });
     },
     regenerate(id: string) {
@@ -193,7 +193,7 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
         if (!sessions.busy(id)) return row ? startQueued(id, row) : undefined;
         if (row && deliveries.has(message)) throw new Error("The harness has not confirmed delivery yet");
         if (!row && !sessions.holdsSteer(id, message)) return;
-        if (await sessions.canDeliverNow(id) && !row?.images) {
+        if (await sessions.canDeliverNow(id)) {
           if (row) await sendNow(id, row);
           await sessions.deliverNow(id);
           return;
@@ -206,7 +206,7 @@ export function createPrompts(sessions: Sessions, storage?: SessionStorage["queu
         else if (steer !== undefined) {
           held.delete(id);
           sessions.markSteerSent(id, message);
-          sessions.begin(id, steer, [], message);
+          sessions.begin(id, steer.text, steer.files, message);
         }
       });
     },

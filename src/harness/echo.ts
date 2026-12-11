@@ -87,7 +87,10 @@ export const echo = defineHarness("echo", (start, _resumed, events) => {
       return {
         done,
         submitToolApproval: async (answer: Answer) => decide(answer),
-        submitUserMessage: (text: string) => new Promise<void>((taken) => steers.push({ text, taken })),
+        submitUserMessage: (message) => new Promise<void>((taken) => {
+          const content = promptContent(message);
+          steers.push({ text: typeof content === "string" ? content : JSON.stringify(content), taken });
+        }),
         // As Claude's: the held steers are read at once, mid-step, and the turn goes on.
         async deliverNow() {
           for (const { text, taken } of steers.splice(0)) {

@@ -413,11 +413,14 @@ export const createClaudeCode = (settings: Options = {}) =>
           approvals.get(approvalId)?.({ approved, reason, session });
           approvals.delete(approvalId);
         },
-        // Steering: Claude reads a message sent mid-turn at its next step, and echoes it then.
-        submitUserMessage(text: string) {
+        // Steering: Claude reads a message sent mid-turn at its next step, and echoes it then. Its images and files go as
+        // a prompt's do: the CLI's input stream takes a user message of any content.
+        submitUserMessage(message) {
+          // A file it cannot read is refused before anything waits on the CLI.
+          const content = toContent(message);
           const uuid = crypto.randomUUID();
           const taken = current.steer(uuid);
-          if (!current.ended) send(text, uuid);
+          if (!current.ended) send(content, uuid);
           return taken;
         },
         // The CLI's own ways to read a held steer now (no stop and no new turn, so the turn's result and usage stay one):

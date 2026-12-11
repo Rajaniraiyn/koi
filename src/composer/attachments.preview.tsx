@@ -23,7 +23,7 @@ const pending = signal(images.map((image) => ({ ...image, name: `pending ${image
 mount(() => (
   <View class="flex-1 bg-background">
     <Scroll class="flex-1" contentClass="gap-6 p-4">
-      <Each of={sent}>{(message) => <View testID={message().id}><MessageAttachments message={message()} /></View>}</Each>
+      <Each of={sent}>{(message) => <View testID={message().id}><MessageAttachments files={message().parts.flatMap((part) => (part.type === "file" ? [part] : []))} /></View>}</Each>
     </Scroll>
     <Text class="px-4 text-sm text-muted-foreground">{`Pending: ${pending().length}`}</Text>
     <AttachmentStrip files={pending()} onRemove={(index) => pending.set(pending().filter((_, at) => at !== index))} />

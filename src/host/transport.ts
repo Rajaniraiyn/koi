@@ -11,12 +11,12 @@ import { idleReleaseMs, type NativeOption } from "../harness/settings";
 import { deferred } from "../lib/deferred";
 import { messageOf } from "../lib/errors";
 import { handoffPrompt, promptFile } from "./history";
-import type { sessionAttachments } from "./attachments";
+import { type Attachment, attachmentParts, type sessionAttachments } from "./attachments";
 import { type EndedRun, finishOf, harnessChunks, known, outsideSteps, repairOrder, subagentRuns, type Writer } from "./chunks";
 import type { QuestionReply } from "../harness/question";
 import { type QuestionBook, questionBook } from "./questions";
 import { toolDisplayValue, toolInput, toolSpecs, toolValue } from "./tools";
-import type { AgentChunk, AgentMessage, AgentMetadata, Wake } from "./messages";
+import type { AgentChunk, AgentMessage, AgentMetadata, AgentPart, Wake } from "./messages";
 import { compactionWake, wakeFor, wakePrompt, wakeWith } from "./wake";
 
 type TurnSettings = Pick<AgentMetadata, "model" | "permissionMode"> & Pick<PromptTurnOptions, "effort" | "options"> & { harnessId?: string; optionRevision?: number };
@@ -199,7 +199,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
   }
   /** What every turn takes, whoever starts it. */
   const shared = () => ({
-    harness, runs, steps, questions,
+    harness, runs, steps, questions, attachments: hooks.attachments,
     onFinish(opened: Session | undefined) {
       if (handoff) stopTitle = opened?.observeTitle(hooks.onTitle);
       handoff = false;
@@ -276,7 +276,7 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
           prompt: async (signal) => {
             if (hooks.beforeSend) await hooks.beforeSend();
             signal.throwIfAborted();
-            const next = promptOf(prompt);
+            const next = promptOf(prompt?.parts ?? []);
             const input = previous ? await handoffPrompt(previous, next, hooks.olderHistory?.(signal)) : next;
             signal.throwIfAborted();
             return preparePrompt(input, hooks.attachments);
@@ -329,14 +329,14 @@ export function harnessTransport(harness: Harness, start: Omit<HarnessV1StartOpt
     /** The user's reply to an agent's question: the first that fits wins; none to a request that is over. */
     answerQuestion: async (requestId: string, reply: QuestionReply) => questions.answer(requestId, reply),
     /**
-     * Adds `text` to the running turn; false when none runs or its agent takes no message mid-turn. It waits as a
-     * `data-steer` part until the agent takes it in, then joins the reply as a `steering-message` with the same id.
+     * Adds `text` and `files` to the running turn; false when none runs or its agent takes no message mid-turn. It waits
+     * as a `data-steer` part until the agent takes it in, then joins the reply as a `steering-message` with the same id.
      */
-    steer: async (text: string, settled?: (delivered: boolean) => void) => (await turn?.steer(text, settled)) ?? false,
+    steer: async (text: string, files: Attachment[] = [], settled?: (delivered: boolean) => void) => (await turn?.steer(text, files, settled)) ?? false,
     /** The agent reads the steers it holds at once, with its turn going on (`PromptControl.deliverNow`): false when it cannot. */
     canDeliverNow: async () => (await turn?.canDeliverNow()) ?? false,
     deliverNow: async () => (await turn?.deliverNow()) ?? false,
-    /** The text of the steer `id`, taken back to be sent as a turn of its own (`Turn.claim`). */
+    /** The text and files of the steer `id`, taken back to be sent as a turn of its own (`Turn.claim`). */
     claimSteer: (id: string) => turn?.claim(id),
     holdsSteer: (id: string) => turn?.holds(id) ?? false,
     /**
@@ -373,6 +373,8 @@ type TurnOptions = TurnSettings & {
   harness: Harness;
   tools?: ToolSet;
   instructions?: string;
+  /** Where a steer's files are staged for the agent, as a prompt's are. */
+  attachments?: SessionHooks["attachments"];
   /** Prompted: the host opens the session and sends the prompt. Unprompted: the agent started the turn in this `session`. */
   source: { open(): Promise<Session>; prompt(signal: AbortSignal): Promise<HarnessV1Prompt> } | { session: Session };
   runs: ReturnType<typeof subagentRuns>;
@@ -391,7 +393,7 @@ type TurnOptions = TurnSettings & {
  * or the harness returning without a finish): the harness is told to stop if it still runs, subagent runs are settled,
  * readers' streams close, and later parts are dropped.
  */
-function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instructions, source, runs: allRuns, questions, steps, model, permissionMode, effort, options, onFinish, onAuthenticationFailure, onPrompt, startedAt, wake }: TurnOptions) {
+function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instructions, attachments, source, runs: allRuns, questions, steps, model, permissionMode, effort, options, onFinish, onAuthenticationFailure, onPrompt, startedAt, wake }: TurnOptions) {
   const log = replayLog();
   const stopping = new AbortController();
   const write: Writer = (chunks) => chunks.forEach(log.push);
@@ -405,7 +407,7 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instru
   const denied = new Set<string>();
   const doing = new Set<string>();
   /** Steers the agent has not read yet, by id: `queued` ones came from the queue, whose row decides their fate. */
-  const unread = new Map<string, { text: string; queued: boolean }>();
+  const unread = new Map<string, { text: string; files: Attachment[]; queued: boolean }>();
   /** The harness is through with the turn, so it needs no telling to stop. */
   let done = false;
   let reported: string | undefined;
@@ -584,20 +586,28 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instru
       const started = await controlled;
       if (!log.ended) await started?.submitToolApproval({ approvalId, approved, session: decision === "allow-session" });
     },
-    async steer(text: string, settled?: (delivered: boolean) => void) {
+    async steer(text: string, files: Attachment[], settled?: (delivered: boolean) => void) {
       const started = await controlled;
       if (!started?.submitUserMessage || log.ended) return false;
+      const shown = attachmentParts(files);
+      const parts = [...shown, ...(text || !files.length ? [{ type: "text" as const, text }] : [])];
+      // Files are staged for the agent as a prompt's are; text alone goes as a string.
+      const message = await preparePrompt(promptOf(parts), attachments);
+      if (log.ended) return false;
       const id = generateId();
-      unread.set(id, { text, queued: !!settled });
-      log.push({ type: "data-steer", id, data: { text } });
+      unread.set(id, { text, files, queued: !!settled });
+      log.push({ type: "data-steer", id, data: files.length ? { text, files: shown } : { text } });
       const join = () => {
         // One the user sent on its own meanwhile (`claim`) is not delivered here.
         if (!unread.delete(id)) return;
-        log.push({ type: "steering-message", id, parts: [{ type: "text", text }] });
+        // Taken in, its files are the steering message's: the waiting part lets go of its copy.
+        if (files.length) log.push({ type: "data-steer", id, data: { text } });
+        log.push({ type: "steering-message", id, parts });
         settled?.(true);
       };
-      // A refused steer stays a data part. The queue waits for confirmation without blocking Stop.
-      void Promise.resolve(started.submitUserMessage(text)).then(join, () => (unread.delete(id), settled?.(false)));
+      // A refused steer stays a data part (an adapter that cannot read a file throws). The queue waits for
+      // confirmation without blocking Stop.
+      void new Promise<void>((resolve, reject) => void Promise.resolve(started.submitUserMessage?.(message)).then(resolve, reject)).then(join, () => (unread.delete(id), settled?.(false)));
       return true;
     },
     /** Whether the agent has not read the steer `id` yet. */
@@ -614,15 +624,15 @@ function createTurn({ harness, harnessId = harness.harnessId, tools = {}, instru
       return true;
     },
     /**
-     * Takes the steer `id` back, to be sent as a turn of its own: its text while the agent has not read it (the host marks
-     * the part that showed it waiting `sent`, once the turn is stopped). None for one read, refused or not a steer
-     * of the user's alone: a queued prompt's steer has its row, which decides.
+     * Takes the steer `id` back, to be sent as a turn of its own: its text and files while the agent has not read it (the
+     * host marks the part that showed it waiting `sent`, once the turn is stopped). None for one read, refused or not a
+     * steer of the user's alone: a queued prompt's steer has its row, which decides.
      */
     claim(id: string) {
       const held = unread.get(id);
       if (!held || held.queued || log.ended) return undefined;
       unread.delete(id);
-      return held.text;
+      return { text: held.text, files: held.files };
     },
   };
 }
@@ -703,8 +713,7 @@ function replayLog() {
   };
 }
 
-function promptOf(message?: AgentMessage): HarnessV1Prompt {
-  const parts = message?.parts ?? [];
+function promptOf(parts: readonly AgentPart[]): HarnessV1Prompt {
   const text = parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
   const files = parts.flatMap((part) => part.type === "file" ? [promptFile(part)] : []);
   if (!files.length) return text;

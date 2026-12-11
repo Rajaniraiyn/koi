@@ -1,6 +1,7 @@
 import { computed, signal, Text, View } from "nsh";
 import { Button as Pressable, TextView } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
+import type { FileUIPart } from "ai";
 import { ImageViewer, MessageAttachments, type Opened } from "../composer/attachments";
 import type { AgentMessage } from "../host/messages";
 import { type } from "../ui/type";
@@ -14,13 +15,24 @@ import { textOf } from "./turns";
 import { replyImage } from "./reply-image";
 import { cardName, chipName, sessionExtensions, withCards } from "../lib/session-link";
 import { SessionCard, SessionChip } from "./session-link";
+import type { OnLink } from "../app/links";
 
-/** The user's words in a bubble; `note` shows under it while the agent has not taken it in, with its `action` after it. */
-export const Bubble = (props: { text: string; note?: string; action?: JSX.Element }) => (
+/**
+ * The user's words in a bubble, under their `files`; `note` shows under it while the agent has not taken it in, with its
+ * `action` after it. Files alone make no empty bubble.
+ */
+export const Bubble = (props: { text: string; files?: readonly FileUIPart[]; note?: string; action?: JSX.Element }) => (
   <View class="items-end gap-1">
-    <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
-      <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>
-    </View>
+    <If when={props.files?.length}>
+      <View class={`self-stretch pb-1 ${props.note ? "opacity-60" : ""}`}>
+        <MessageAttachments files={props.files ?? []} />
+      </View>
+    </If>
+    <If when={props.text}>
+      <View selectable class={`max-w-[80%] rounded-(--radius-pane) bg-secondary px-4 py-2.5 ${props.note ? "opacity-60" : ""}`}>
+        <Text class={`${proseText()} text-secondary-foreground`}>{props.text}</Text>
+      </View>
+    </If>
     <If when={props.note}>
       {(note) => (
         <View class="flex-row flex-wrap items-center justify-end gap-x-2">
@@ -49,6 +61,7 @@ export function PendingSteers(props: { messages: AgentMessage[]; live: boolean; 
       {(steer) => (
         <Bubble
           text={steer().text}
+          files={steer().files}
           note={props.live ? "Waiting for the agent's next step" : "Not delivered"}
           action={props.live && props.onInterrupt ? (
             <Pressable
@@ -69,9 +82,10 @@ export function PendingSteers(props: { messages: AgentMessage[]; live: boolean; 
 
 /** A prompt: its images and words. A reply is drawn by its turn (`turn.tsx`). */
 export function Prompt(props: { message: AgentMessage }) {
+  const files = () => props.message.parts.filter((part) => part.type === "file");
   return (
     <View class="gap-2">
-      <MessageAttachments message={props.message} />
+      <MessageAttachments files={files()} />
       <If when={textOf(props.message)}>{(text) => <Bubble text={text()} />}</If>
     </View>
   );

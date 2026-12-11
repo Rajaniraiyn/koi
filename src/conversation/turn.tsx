@@ -97,7 +97,7 @@ function SectionView(props: { section: Section; live: boolean; waiting: boolean;
   const status = () => props.waiting ? "Waiting for you" : `Working for ${duration(props.seconds * 1000)}`;
   return (
     <View class="gap-2">
-      <If when={props.section.steer}>{(steer) => <Bubble text={steer().text} />}</If>
+      <If when={props.section.steer}>{(steer) => <Bubble text={steer().text} files={steer().files} />}</If>
       <Each of={props.section.blocks} key={(block) => block.key}>
         {(block) => <BlockView block={block()} onHide={props.onHide} onApprove={props.onApprove} onLink={props.onLink} />}
       </Each>

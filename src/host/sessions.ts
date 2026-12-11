@@ -668,9 +668,9 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     /** Whether a turn is live: steerable, its approvals answerable. */
     running: (id: string) => open(id).transport.running(),
     busy: (id: string) => removing.has(id) || busy(open(id).chat.status),
-    /** Adds `text` to the running turn; false when it cannot take it. */
-    async steer(id: string, text: string, settled?: (delivered: boolean) => void) {
-      const steered = await open(id).transport.steer(text, settled);
+    /** Adds `text` and `files` to the running turn; false when it cannot take them. */
+    async steer(id: string, text: string, files: Attachment[], settled?: (delivered: boolean) => void) {
+      const steered = await open(id).transport.steer(text, files, settled);
       if (steered) set(id, { updated: Date.now() });
       return steered;
     },
@@ -688,13 +688,16 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     canDeliverNow: (id: string) => open(id).transport.canDeliverNow(),
     /** The running turn's agent reads the steers it holds now; false when it cannot. */
     deliverNow: (id: string) => open(id).transport.deliverNow(),
-    /** Takes a steer the agent has not read back as the user's own prompt: its text, none when it is read, refused or gone. */
+    /** Takes a steer the agent has not read back as the user's own prompt: its text and files, none when it is read, refused or gone. */
     claimSteer: (id: string, steer: string) => open(id).transport.claimSteer(steer),
-    /** The steer `steer` went as a prompt of its own: the reply that showed it waiting no longer does (mirrors are told). */
+    /**
+     * The steer `steer` went as a prompt of its own: the reply that showed it waiting no longer does (mirrors are told),
+     * and lets go of its files, which are that prompt's now.
+     */
     markSteerSent(id: string, steer: string) {
       const { chat } = open(id);
       const holder = chat.messages.findLast((message) => message.parts.some((part) => part.type === "data-steer" && part.id === steer));
-      const reply = holder && chat.replace({ ...holder, parts: holder.parts.map((part) => (part.type === "data-steer" && part.id === steer ? { ...part, data: { ...part.data, sent: true } } : part)) });
+      const reply = holder && chat.replace({ ...holder, parts: holder.parts.map((part) => (part.type === "data-steer" && part.id === steer ? { ...part, data: { text: part.data.text, sent: true } } : part)) });
       if (reply) announce(id, reply);
     },
     /** Whether the running turn's agent has not read the steer `steer` yet. */

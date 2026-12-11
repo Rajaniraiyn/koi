@@ -77,6 +77,9 @@ test("a replayed message wrapper rebuilds its turn and preserves later turns", (
 
 test("a steer the agent has not taken in is untaken, until a steering message answers it", () => {
   const steer = { type: "data-steer", id: "s1", data: { text: "Use bun" } };
-  expect(untaken(message("m", "assistant", steer))).toEqual([{ key: "s1", text: "Use bun" }]);
+  expect(untaken(message("m", "assistant", steer))).toEqual([{ key: "s1", text: "Use bun", files: [] }]);
   expect(untaken(message("m", "assistant", steer, { type: "steering-message", id: "s1", parts: [{ type: "text", text: "Use bun" }] }))).toEqual([]);
+  // Its files wait with it.
+  const shot = { type: "file" as const, mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=", filename: "shot.png" };
+  expect(untaken(message("m", "assistant", { type: "data-steer", id: "s2", data: { text: "", files: [shot] } }))).toEqual([{ key: "s2", text: "", files: [shot] }]);
 });

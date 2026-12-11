@@ -71,8 +71,8 @@ export type Actions = {
   /** Switches the harness before the first prompt, using its workspace defaults. */
   setAgent(session: string, agent: Agent): Promise<void>;
   /**
-   * Starts a turn, with `files` (`attachmentLimits`); while one runs, steers it instead: the agent reads `text` mid-turn
-   * (files wait for a turn of their own). An agent that reads no messages mid-turn gets it queued, with a note.
+   * Starts a turn, with `files` (`attachmentLimits`); while one runs, steers it instead: the agent reads `text` and
+   * `files` mid-turn. An agent that reads no messages mid-turn gets it queued, files and all, with a note.
    */
   send(session: string, text: string, files?: Attachment[]): Promise<void>;
   /**
@@ -90,7 +90,7 @@ export type Actions = {
   unqueue(session: string, id: string, send?: boolean): Promise<void>;
   /**
    * Sends at once what is waiting for the agent, `id` being a steer it has not read (a `data-steer` part) or a queued prompt
-   * (with its files), interrupting its step: Claude Code reads it now with its turn going on, Codex and ACP agents have
+   * (either with its files), interrupting its step: Claude Code reads it now with its turn going on, Codex and ACP agents have
    * their turn stopped and get it as a turn of its own. Only once per `id`; where the harness cannot interrupt
    * (`Harness.interrupts`) a queued prompt is steered as `unqueue(.., true)` does, and a steer is left as it is.
    */

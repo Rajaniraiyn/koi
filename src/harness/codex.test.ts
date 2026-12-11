@@ -11,6 +11,7 @@ import { harnessTransport } from "../host/transport";
 import { contractSnapshot, stubDelegation } from "../host/delegate/testing";
 import { delegationInstructions, delegationTools } from "../host/delegate/tools";
 import { toolSpecs } from "../host/tools";
+import { until } from "../sync/testing";
 
 type Message = { id?: number; method?: string; params?: any; result?: any; error?: { message: string } };
 
@@ -479,6 +480,21 @@ test("a steer Codex refuses, or a stopped turn never read, is refused (back to t
   expect(await settled(third.submitUserMessage?.("more") ?? Promise.resolve())).toBe("taken");
   await third.done;
   expect(parts.at(-1)).toMatchObject({ type: "finish", finishReason: { unified: "stop" } });
+});
+
+test("a steer's images go to Codex in its turn/steer input, as a prompt's do", async () => {
+  const inputs: unknown[] = [];
+  const { sandbox } = fakeAppServer(
+    steerServer((message, send) => {
+      inputs.push(message.params.input);
+      send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
+    }),
+  );
+  const session = await createCodex().doStart(start(sandbox));
+  const control = await session.doPromptTurn({ prompt: "one", tools: [], skills: [], emit: () => {} });
+  void control.submitUserMessage?.({ role: "user", content: [{ type: "text", text: "like this" }, { type: "image", image: "data:image/png;base64,iVBORw0KGgo=", mediaType: "image/png" }] });
+  await until(() => inputs.length === 1);
+  expect(inputs[0]).toEqual([{ type: "text", text: "like this", text_elements: [] }, { type: "image", url: "data:image/png;base64,iVBORw0KGgo=" }]);
 });
 
 /** A server that runs every turn to its end at once, its threads numbered; `saved` says whether `thread/resume` finds one. */

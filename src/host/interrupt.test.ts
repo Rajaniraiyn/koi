@@ -16,6 +16,7 @@ const restarting = {
   },
 };
 const fixed = { ...echo, interrupts: false };
+const dot = { mediaType: "image/png", data: "iVBORw0KGgo=", name: "dot.png" };
 
 const host = (harness: typeof echo) => createHost("desk", "desk", { ...echoHarnesses, "claude-code": { harness } });
 const textOf = (message: AgentMessage) => message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("|");
@@ -89,13 +90,36 @@ test("a queued prompt interrupts and goes first of the queue, once; the others k
   await until(() => chat.status === "ready" && queue().length === 0);
 });
 
-test("a queued prompt with an attachment interrupts and keeps it", async () => {
+test("a queued prompt with an attachment interrupts and keeps it: a turn of its own, or steered in and read now", async () => {
+  const restarted = await running(restarting);
+  await restarted.local.queue(restarted.id, "look", [dot]);
+  await restarted.local.interrupt(restarted.id, restarted.queue()[0].id);
+  await until(() => prompts(restarted.chat.messages).join("|") === "go|look" && asking(restarted.chat.messages));
+  expect(restarted.chat.messages.filter((message) => message.role === "user").at(-1)?.parts.some((part) => part.type === "file")).toBe(true);
+  expect(restarted.queue()).toEqual([]);
+
   const { local, id, chat, queue } = await running(echo);
-  await local.queue(id, "look", [{ mediaType: "image/png", data: "iVBORw0KGgo=", name: "dot.png" }]);
+  await local.queue(id, "look", [dot]);
   await local.interrupt(id, queue()[0].id);
-  await until(() => prompts(chat.messages).join("|") === "go|look" && asking(chat.messages));
-  expect(chat.messages.filter((message) => message.role === "user").at(-1)?.parts.some((part) => part.type === "file")).toBe(true);
+  await until(() => chat.messages.at(-1)?.parts.some((part) => part.type === "text" && part.text.startsWith("steered now: ")) ?? false);
+  const steered = chat.messages.at(-1)?.parts.find((part) => part.type === "steering-message");
+  expect(steered?.type === "steering-message" && steered.parts.map((part) => part.type)).toEqual(["file", "text"]);
+  expect(prompts(chat.messages)).toEqual(["go"]);
   expect(queue()).toEqual([]);
+});
+
+test("a pending steer's files go with it when it is sent as a prompt of its own", async () => {
+  const { local, id, chat } = await running(restarting);
+  await local.send(id, "like this", [dot]);
+  await until(() => steersOf(chat.messages).length === 1);
+  const [steer] = steersOf(chat.messages);
+  expect(steer.data.files?.map((file) => file.filename)).toEqual(["dot.png"]);
+  await local.interrupt(id, steer.id!);
+  await until(() => prompts(chat.messages).length === 2 && asking(chat.messages));
+  const sent = chat.messages.find((message) => message.id === steer.id);
+  expect(sent?.parts.map((part) => part.type)).toEqual(["file", "text"]);
+  // The reply that showed it waiting lets go of its copy.
+  expect(steersOf(chat.messages).map((part) => part.data)).toEqual([{ text: "like this", sent: true }]);
 });
 
 test("a queued prompt the agent can read at once is steered and read now, with the turn going on", async () => {
