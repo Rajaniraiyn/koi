@@ -132,7 +132,7 @@ type Delegation = Pick<Policy, "access" | "setAccess" | "cloneCheckouts" | "setC
 const thisMachineNote = "Agents can always delegate here, never beyond the access of the session that asks.";
 
 /** A Koi paired with this device; never this machine itself, nor one reached over plain SSH, which runs no Koi to hand a task to. */
-const delegable = (machine: MachineEntry) => machine.kind === "koi" && !machine.state.unpaired;
+export const delegable = (machine: MachineEntry) => machine.kind === "koi" && !machine.state.unpaired;
 
 /** Where a task delegation turns on starts: it asks before changes. */
 const firstAccess: Access = "approval-required";
@@ -170,7 +170,7 @@ const tones: Record<Tone, string> = { up: "bg-up", warn: "bg-warn", destructive:
 
 type Shortcut = { label: string; keys: string[] };
 
-const composerKeys = (swap: boolean): Shortcut[] => [
+export const composerKeys = (swap: boolean): Shortcut[] => [
   { label: "Send", keys: [swap ? "mod+enter" : "enter"] },
   { label: "New line", keys: [swap ? "enter" : "shift+enter"] },
   ...(swap ? [] : [{ label: "Send, whichever key Send with names", keys: ["mod+enter"] }]),

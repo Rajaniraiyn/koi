@@ -445,6 +445,8 @@ test("Sounds is off until switched on under Notifications; switching it on plays
 test("a page row of the list takes the keyboard's focus and opens on Enter and Space", async () => {
   const app = await open(preview, { platform: "linux", width: 390, height: 844 });
   await app.waitFor("label:Devices");
+  // The search field is the first stop, as Windows' Settings' search box is; the first page's row the next.
+  await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitFor("text:Send with");

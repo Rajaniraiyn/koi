@@ -14,8 +14,18 @@ export const Input = (props: InputProps) => (
   />
 );
 
-/** `autoFocus` takes the focus once shown: a field opened to be typed in. */
-export function SearchField(props: { value: string; onChange: (value: string) => void; placeholder: string; onLeave?: () => void; autoFocus?: boolean; class?: string }) {
+/** `autoFocus` takes the focus once shown: a field opened to be typed in. `ref` gives its input, for a shortcut that
+ * focuses it; `onSubmit` is Return in it (the first result). */
+export function SearchField(props: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  onLeave?: () => void;
+  onSubmit?: () => void;
+  ref?: (input: InputRef) => void;
+  autoFocus?: boolean;
+  class?: string;
+}) {
   let input: InputRef | undefined;
   const focused = signal(false);
   // Escape clears the field, then (empty) leaves it. A keymap binding, not `onKeyDown`: the key must beat the app's own Escape
@@ -38,11 +48,15 @@ export function SearchField(props: { value: string; onChange: (value: string) =>
         <Icon icon={icon.search} size={iconSize.inline} class="text-faint" />
       </View>
       <Base
-        ref={(ref) => (input = ref)}
+        ref={(ref) => {
+          input = ref;
+          props.ref?.(ref);
+        }}
         value={props.value}
         onChange={({ value }) => props.onChange(value)}
         onFocus={() => focused.set(true)}
         onBlur={() => focused.set(false)}
+        onSubmit={props.onSubmit && (() => props.onSubmit?.())}
         placeholder={props.placeholder}
         accessibilityLabel={props.placeholder}
         autoFocus={props.autoFocus}

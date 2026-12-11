@@ -5,12 +5,16 @@
 // points never squeeze a label beside a segmented control. The page is the `@container/page` (`settings.tsx`): what
 // only looks different in a narrow page reads `@max-medium/page:`, and `compact()` decides only what changes beyond a
 // look (a segmented control giving way to a picker).
-import { type Accessor, Text, View } from "nsh";
+//
+// Settings' search (`search.tsx`) finds a row by its label: picking a result sets `target`, and the row of that label
+// on that page, once it is shown, scrolls itself into view and holds the selection's fill a moment.
+import { type Accessor, cleanup, context, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button, Radio, RadioGroup } from "nsh/base";
 import { ActionRow } from "../ui/action-row";
 import { Icon } from "../ui/glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import type { Host } from "../host";
+import type { SettingsSection } from "../app/nav";
 import { conventions } from "../lib/traits";
 import { hosts } from "../app/machines";
 import { kindOf, kinds } from "../sidebar/machine";
@@ -24,6 +28,7 @@ import { type } from "../ui/type";
 import { compact } from "../ui/space";
 import { type SegmentOption, Segmented } from "../ui/segmented";
 import { focusRing, hover, press } from "../ui/states";
+import { paced } from "../ui/motion";
 import * as icon from "../ui/icon";
 
 /** How the OS's settings group their rows (OS axis): `inset` cards (iOS), a `plain` full-bleed list (Android), Koi's
@@ -67,18 +72,54 @@ export const pageEdge = grouping === "plain" ? "border-t-(length:--hairline) bor
 export const pageContent = grouping === "plain" ? "gap-(--space-section) pt-1 pb-(--space-section)" : "gap-(--space-section) px-(--space-inset) pt-3 pb-(--space-section)";
 /** The inset of text above the sections (a page's description), lining it up with their titles. */
 export const pageLead = look.head;
+/** The inset of what sits above a page's sections across its width (the search field atop the list of pages): a
+ * full-bleed list has no padding of its own to give it. */
+export const pageInset = grouping === "plain" ? "px-(--space-inset)" : "";
+
+/** The page a row is on, which `Panes` provides around each page's body: two pages may share a label ("Model"), and
+ * the page being left is still shown in the turn a result opens the next. */
+export const OnPage = context<SettingsSection | undefined>(undefined);
+/** The row a search result asks for, until that row shows it. */
+export const target = signal<{ page: SettingsSection; label: string }>();
+/** How long a row found by search keeps the selection's fill, as System Settings' highlight stays a moment. */
+const litFor = 1500;
+
+/** A row or a section `target` may name: its ref and whether it is lit now. The row of the label scrolls itself into
+ * view once it is both shown and asked for, whichever comes last (a pushed page shows a turn after the pick). */
+function findable(label: () => string | undefined) {
+  const page = OnPage();
+  const ref = signal<ViewRef>();
+  const lit = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const asked = target();
+    const view = ref();
+    if (!asked || !view || asked.label !== label() || (page !== undefined && asked.page !== page)) return;
+    untracked(() => target.set(undefined));
+    view.reveal({ vertical: "center" });
+    lit.set(true);
+    clearTimeout(timer);
+    timer = setTimeout(() => lit.set(false), litFor);
+  });
+  cleanup(() => clearTimeout(timer));
+  // The selection's own fill, fading out where motion is allowed; no colour of its own.
+  return { ref: ref.set, lit: () => `transition-colors ${paced.morph} motion-reduce:transition-none ${lit() ? "bg-selected" : ""}` };
+}
 
 export function Section(props: { title?: string; detail?: string; action?: JSX.Element; children: JSX.Element }) {
+  const found = findable(() => props.title);
   return (
     <View class={sectionGap}>
       <If when={props.title || props.detail || props.action}>
         {/* A section's action goes under its title and detail in a narrow page, so a detail never wraps into a column. */}
-        <ActionRow class={`min-h-7 justify-center ${look.head}`} actions={props.action}>
-          <View class="gap-0.5">
-            <If when={props.title}>{(title) => <Text role="header" class={look.title}>{title()}</Text>}</If>
-            <If when={props.detail}>{(detail) => <Text class={`${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
-          </View>
-        </ActionRow>
+        <View ref={found.ref} class={`rounded-(--radius-control) ${found.lit()}`}>
+          <ActionRow class={`min-h-7 justify-center ${look.head}`} actions={props.action}>
+            <View class="gap-0.5">
+              <If when={props.title}>{(title) => <Text role="header" class={look.title}>{title()}</Text>}</If>
+              <If when={props.detail}>{(detail) => <Text class={`${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
+            </View>
+          </ActionRow>
+        </View>
       </If>
       <View class={look.group}>{props.children}</View>
     </View>
@@ -101,8 +142,9 @@ const placements = {
  */
 export function Row(props: { label: string; detail?: string; icon?: string; stacked?: boolean | "compact"; dense?: boolean; children?: JSX.Element }) {
   const placed = () => placements[props.stacked === "compact" ? "compact" : props.stacked ? "below" : "beside"];
+  const found = findable(() => props.label);
   return (
-    <View class={`${placed().row} ${look.divider} px-(--space-inset) ${props.dense ? `py-1.5 ${controlHeight}` : `py-2 ${rowLarge}`}`}>
+    <View ref={found.ref} testID={`setting:${props.label}`} class={`${placed().row} ${look.divider} px-(--space-inset) ${props.dense ? `py-1.5 ${controlHeight}` : `py-2 ${rowLarge}`} ${found.lit()}`}>
       <View class={`${placed().label} min-w-0 flex-row items-center gap-3`}>
         <If when={props.icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class="text-muted-foreground" />}</If>
         <View class="min-w-0 flex-1 gap-0.5">
@@ -116,10 +158,11 @@ export function Row(props: { label: string; detail?: string; icon?: string; stac
 }
 
 /** A row that opens a page: its icon, its label and, where the OS draws one, a chevron. */
-export function LinkRow(props: { label: string; icon: string; onPress: () => void }) {
+export function LinkRow(props: { label: string; accessibilityLabel?: string; icon: string; onPress: () => void; ref?: (ref: ViewRef) => void }) {
   return (
     <Button
-      accessibilityLabel={props.label}
+      ref={props.ref}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.onPress}
       class={`flex-row items-center gap-3 ${look.divider} px-(--space-inset) py-2 ${rowLarge} ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`}
     >

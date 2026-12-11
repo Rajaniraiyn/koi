@@ -1,8 +1,10 @@
 // Settings: its pages listed beside the page shown, in a window of its own where the OS opens windows (`Settings`), or
 // pushed over the shell elsewhere (`SettingsPage`, a route of `pages`): beside each other where there is room, the
 // list alone and each page pushed over it where the room is stacked. Which pages show follows the input (Keyboard,
-// while a hardware keyboard types), and how they group their rows follows the OS (`parts.tsx`).
-import { computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+// while a hardware keyboard types), and how they group their rows follows the OS (`parts.tsx`). Its search
+// (`search.tsx`) sits where the OS's own settings put theirs: in the rail's bar on Windows and Linux, under the traffic
+// lights atop the sidebar on macOS, atop the list where the list stands alone.
+import { cleanup, computed, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { NavPage } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import { Icon } from "../ui/glyph";
@@ -13,7 +15,7 @@ import { harnessIcon } from "../ui/harness-icon";
 import { isAgent } from "../host/agents";
 import { SearchField } from "../ui/input";
 import { hovering, keyboardKnown } from "../lib/input";
-import { conventions, groundClass } from "../lib/traits";
+import { conventions, groundClass, os } from "../lib/traits";
 import { Button, Tip } from "../ui/button";
 import { Header, systemHeader } from "../ui/header";
 import { SidebarRow } from "../ui/row";
@@ -23,7 +25,8 @@ import { ownWidths, Region, short, stacked } from "../ui/space";
 import { inactive, TitleBar } from "../ui/title-bar";
 import { Appearance } from "./appearance";
 import { General, HarnessSettings } from "./general";
-import { LinkRow, MenuRow, pageClass, pageEdge, pageContent, pageLead, Section, SwitchRow } from "./parts";
+import { LinkRow, MenuRow, OnPage, pageClass, pageEdge, pageContent, pageInset, pageLead, Section, SwitchRow } from "./parts";
+import { query, settingsSearch } from "./search";
 import { compact as tokens } from "../lib/tokens";
 import { setStaleCache, staleCache, staleTokenChoices } from "../theme/preferences";
 import { About, Devices, Shortcuts } from "./system";
@@ -56,11 +59,15 @@ const groups = computed(() => [
   { title: "", pages: [harnesses] },
   { title: "", pages: system },
 ]);
+/** The pages search goes through, in the list's order: each harness's after the directory of them. */
+const searchPages = () => groups().flatMap((group) => group.pages.flatMap((page) => (page.id === "harnesses" ? [page, ...harnessPages] : [page])));
 const everyPage = new Map([general, appearance, keyboard, harnesses, ...harnessPages, ...system].map((page) => [page.id, page]));
 const pageOf = (id: SettingsSection) => everyPage.get(id) ?? general;
-/** Untracked, so the page is built again only when the page changes. */
-const body = (id: SettingsSection, onOpen: (id: SettingsSection) => void) =>
-  id === "harnesses" ? <HarnessDirectory onOpen={onOpen} /> : untracked(pageOf(id).body);
+/** Untracked, so the page is built again only when the page changes. Its rows know their page (`OnPage`), which a
+ * search result names. */
+const body = (id: SettingsSection, onOpen: (id: SettingsSection) => void) => (
+  <OnPage.Provider value={id}>{id === "harnesses" ? <HarnessDirectory onOpen={onOpen} /> : untracked(pageOf(id).body)}</OnPage.Provider>
+);
 
 function HarnessDirectory(props: { onOpen: (id: SettingsSection) => void }) {
   const query = signal("");
@@ -117,6 +124,8 @@ const PageAbout = (props: { id: SettingsSection; inset?: string }) => (
 
 /** Settings' window: its pages listed beside the page shown. */
 export function Settings() {
+  // A search is for one visit: Settings opens again on its list of pages.
+  cleanup(() => query.set(""));
   return <Panes window section={settingsSection()} onOpen={settingsSection.set} />;
 }
 
@@ -124,6 +133,8 @@ export function Settings() {
 export function SettingsPage(props: { section?: SettingsSection }) {
   const title = () => (props.section ? pageOf(props.section).label : "Settings");
   const listShown = () => pages.routes().length === 2;
+  // The list's page is Settings' first: its going is Settings closing, and the search goes with it.
+  if (!props.section) cleanup(() => query.set(""));
   return (
     <NavPage
       title={title()}
@@ -144,17 +155,31 @@ export function SettingsPage(props: { section?: SettingsSection }) {
   );
 }
 
-/** The list of pages alone (stacked): each opens over it. */
+/** The list of pages alone (stacked): each opens over it. Its search field heads it, as iOS's and Android's Settings
+ * do, and Mod+F reaches it while the list is the page on top. */
 function PageList(props: { onOpen: (id: SettingsSection) => void }) {
+  const onTop = () => {
+    const top = pages.routes().at(-1);
+    return top?.name === "settings" && !top.section;
+  };
+  const search = settingsSearch({ pages: searchPages, onOpen: props.onOpen, active: onTop });
   return (
     <Scroll class={`flex-1 ${pageClass} ${pageEdge}`} contentClass={pageContent}>
-      <Each of={groups()}>
-        {(group) => (
-          <Section title={group().title || undefined}>
-            <Each of={group().pages}>{(page) => <LinkRow label={page().label} icon={page().icon} onPress={() => props.onOpen(page().id)} />}</Each>
-          </Section>
-        )}
-      </Each>
+      <search.Field class={pageInset} />
+      <If
+        when={search.searching()}
+        else={
+          <Each of={groups()}>
+            {(group) => (
+              <Section title={group().title || undefined}>
+                <Each of={group().pages}>{(page) => <LinkRow label={page().label} icon={page().icon} onPress={() => props.onOpen(page().id)} />}</Each>
+              </Section>
+            )}
+          </Each>
+        }
+      >
+        <search.Results form="list" />
+      </If>
     </Scroll>
   );
 }
@@ -166,9 +191,19 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
   // Space: the panes' own width (a tablet's pane, a small window), with its own threshold (`ownWidths`).
   // Names are a pointer's tooltip when the rail is only icons, and a finger has no tooltip: it keeps the names in a
   // narrow pane (Input), where the page measures its own room.
-  const iconsOnly = () => width() < ownWidths.settingsList && hovering();
+  const narrow = () => width() < ownWidths.settingsList && hovering();
   const selectedPage = () => isAgent(props.section) ? "harnesses" : props.section;
   const pageRows = new Map<SettingsSection, ViewRef>();
+  const search = settingsSearch({
+    pages: searchPages,
+    onOpen: props.onOpen,
+    active: () => !compact(),
+    collapsed: narrow,
+    // Escape in the empty field hands the keyboard to the open page's row, as Escape in a page's field does.
+    onLeave: () => pageRows.get(selectedPage())?.focus(),
+  });
+  // A rail of icons widens to its names while a search is open in it: results are words.
+  const iconsOnly = () => narrow() && !search.expanded();
   if (props.window) {
     // Escape in a text field focuses the page's row; a second one closes. Of two bindings of a key the newest that may
     // fire runs, so outside a field it is `closeSettings`.
@@ -184,16 +219,27 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
     keymap.bind("escape", closeSettings, { when: "notEditing" });
   }
   const window = props.window ? currentWindow() : undefined;
+  // Windows' Settings finds a setting from its title bar's row, and GNOME's from the sidebar's header bar: the rail's
+  // bar holds the field there. macOS's System Settings puts it under the traffic lights, atop the sidebar, which is
+  // where it goes there and wherever the rail has no bar (a page beside the list in a window that is not Settings').
+  const fieldInBar = !!window && os !== "macos";
   const dim = inactive("title");
   return (
     <View class={`flex-1 flex-row ${window ? groundClass : "bg-background"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <If when={!compact()}>
         <View class={`shrink-0 ${window ? "" : "border-r-(length:--hairline) border-line"} ${iconsOnly() ? "w-14" : "w-56"}`}>
           <If when={window}>
-            <TitleBar>{null}</TitleBar>
+            {/* The bar still drags the window around the field (`TitleBar`), and clears the window's controls. */}
+            <TitleBar>{fieldInBar ? <search.Field class="min-w-0 flex-1" /> : null}</TitleBar>
+          </If>
+          <If when={!fieldInBar}>
+            <search.Field class={`px-2 ${window ? "" : "pt-2"}`} />
           </If>
           <Scroll class="flex-1 bg-transparent" contentClass="gap-(--space-gap) p-2">
-            <Each of={groups()}>
+            <If when={search.searching()}>
+              <search.Results form="rail" />
+            </If>
+            <Each of={search.searching() ? [] : groups()}>
               {(group) => (
                 <View class="gap-0.5">
                   <If when={group().title && !iconsOnly()}>

@@ -28,15 +28,15 @@ import {
 import * as icon from "../ui/icon";
 
 /** The main pane's inset and the conversation's width matter only side by side: a stacked page is the window. */
-const paneChoices = () => !cells && !stacked();
+export const paneChoices = () => !cells && !stacked();
 
-const schemes: { id: Scheme; label: string; icon: string }[] = [
+export const schemes: { id: Scheme; label: string; icon: string }[] = [
   { id: "system", label: "System", icon: icon.systemMode },
   { id: "light", label: "Light", icon: icon.lightMode },
   { id: "dark", label: "Dark", icon: icon.darkMode },
 ];
 
-const activityModes = [
+export const activityModes = [
   { id: "full", label: "Full activity", detail: "Show tool groups and narration." },
   { id: "failures", label: "Keep failures", detail: "Show running tools and keep failures when they finish." },
   { id: "quiet", label: "Quiet", detail: "Keep narration, failures and requests for input." },
