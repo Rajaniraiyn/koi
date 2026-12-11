@@ -182,3 +182,33 @@ async function untilReopened<T>(read: () => T, previous: T) {
   await until(() => (result = read()) !== previous);
   return result;
 }
+
+test("a host that restarts finds the turn it stopped settled: its running command failed, its text no longer streaming", async () => {
+  const scope = guardedScope();
+  const store = sessionStore(scope, SessionStore.inMemory());
+  const id = "left-running";
+  // As the last checkpoint wrote it while a command ran: the app quit before the command, or the turn, finished.
+  await store.save({ id, agent: "claude-code", workspace: "/work", updated: 1, title: "Run", permissionMode: "default", status: "streaming", waiting: false, queue: [] }, undefined, undefined, undefined, [
+    { id: "u1", role: "user", parts: [{ type: "text", text: "run it" }] },
+    { id: "a1", role: "assistant", parts: [
+      { type: "reasoning", text: "Running", state: "streaming" },
+      { type: "tool-bash", toolCallId: "t1", state: "input-available", input: { command: "sleep 60" } },
+      { type: "text", text: "Wait", state: "streaming" },
+    ] },
+  ]);
+  const host = createHost(scope, "desk", echoHarnesses, undefined, store);
+  const release = host.retainChat(id);
+  try {
+    await host.ready;
+    const chat = host.chat(id);
+    await until(() => chat.messages.length === 2);
+    const parts = chat.messages[1]?.parts ?? [];
+    expect(parts.map((part) => ("state" in part ? part.state : undefined))).toEqual(["done", "output-error", "done"]);
+    expect(host.sessions().find((session) => session.id === id)?.status).toBe("error");
+    // Its history, read again (a mirror's), says the same.
+    const history = await host.history?.(id);
+    expect(history?.messages[1]?.parts.map((part) => ("state" in part ? part.state : undefined))).toEqual(["done", "output-error", "done"]);
+  } finally {
+    release();
+  }
+});

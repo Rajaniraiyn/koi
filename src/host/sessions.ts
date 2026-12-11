@@ -8,7 +8,7 @@ import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
 import { type Attachment, attachmentParts, inlineImage, sessionAttachments } from "./attachments";
-import { type AgentChunk, type AgentMessage, holderOf } from "./messages";
+import { type AgentChunk, type AgentMessage, type AgentPart, holderOf } from "./messages";
 import { type ContextUse, finishedContext, type PromptCache } from "./context";
 import type { EndedRun } from "./chunks";
 import { permissionModesIn } from "../harness/access";
@@ -92,22 +92,28 @@ const streamingCheckpointDelay = 5000;
 const recentMessages = 48;
 
 /**
- * What a process that stopped left running can no longer finish: native tools cannot accept another approval, an agent's
- * question has no agent waiting for it, and subagent runs lost their agent (nothing resumes them yet), so all end as the host's stopping.
+ * What a process that stopped left running can no longer finish: a tool that was running or waiting on an approval has
+ * no agent to return its result to, text and reasoning stream no further, an agent's question has no agent waiting for
+ * it, and subagent runs lost their agent (nothing resumes them yet), so all end as the host's stopping. `ended`: the
+ * session runs no turn now, so a running tool in this message is one the stop cut off (while a turn runs, the store's
+ * checkpoint of its reply is still being written and stands as it is).
  */
-function settleInterrupted(message: AgentMessage): AgentMessage {
-  const approving = (part: AgentMessage["parts"][number]) => "state" in part && (part.state === "approval-requested" || part.state === "approval-responded");
-  const asking = (part: AgentMessage["parts"][number]) => part.type === "data-question" && part.data.status === "pending";
+function settleInterrupted(message: AgentMessage, ended = true): AgentMessage {
+  const approving = (part: AgentPart) => "state" in part && (part.state === "approval-requested" || part.state === "approval-responded");
+  const cutOff = (part: AgentPart) => ended && "state" in part && (part.state === "input-streaming" || part.state === "input-available" || part.state === "streaming");
+  const asking = (part: AgentPart) => part.type === "data-question" && part.data.status === "pending";
   // A delegated run goes on elsewhere, followed by the host: a restart does not end it.
-  const lost = (part: AgentMessage["parts"][number]) => part.type === "data-subagent" && part.data.status === "running" && part.data.origin !== "delegated";
-  const stale = message.parts.some((part) => (part.type === "data-subagent" ? lost(part) : approving(part) || asking(part)));
+  const lost = (part: AgentPart) => part.type === "data-subagent" && part.data.status === "running" && part.data.origin !== "delegated";
+  const stale = message.parts.some((part) => (part.type === "data-subagent" ? lost(part) : approving(part) || cutOff(part) || asking(part)));
   if (!stale) return message;
-  return { ...message, parts: message.parts.map((part) => {
+  return { ...message, parts: message.parts.map((part): AgentPart => {
     if (part.type === "data-question") return part.data.status === "pending" ? { ...part, data: { ...part.data, status: "cancelled" as const } } : part;
     if (part.type === "data-subagent") return lost(part) ? { ...part, data: { ...part.data, status: "stopped" as const, error: "Host restarted" } } : part;
-    if (!("state" in part) || (part.state !== "approval-requested" && part.state !== "approval-responded")) return part;
-    const { approval: _approval, ...tool } = part;
-    return { ...tool, state: "output-error", errorText: "The host stopped before this tool finished." };
+    if (part.type === "text" || part.type === "reasoning") return part.state === "streaming" ? { ...part, state: "done" } : part;
+    if (!approving(part) && !cutOff(part)) return part;
+    if (!("toolCallId" in part)) return part;
+    const { approval: _approval, ...tool } = part as typeof part & { approval?: unknown };
+    return { ...tool, state: "output-error", errorText: "The host stopped before this tool finished." } as AgentPart;
   }) };
 }
 
@@ -186,7 +192,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     if (entry.hydrated || !storage) return Promise.resolve();
     return entry.loading ??= storage.page(id).then(({ start, messages, before }) => {
       const error = restored.get(id);
-      const shown = messages.map(settleInterrupted);
+      const shown = messages.map((message) => settleInterrupted(message));
       entry.start = start;
       entry.saved = shown;
       // The page and where the store's earlier messages start reach the views as one change.
@@ -347,7 +353,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
           signal.throwIfAborted();
           const page = await storage.page(id, before);
           signal.throwIfAborted();
-          yield page.messages.map(settleInterrupted);
+          yield page.messages.map((message) => settleInterrupted(message));
           before = page.before;
         }
       }),
@@ -652,7 +658,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         const older = await storage.page(id, entry.before());
         if (busy(chat.status) || removing.has(id) || !info(id)) throw new Error("The session changed while finding the last prompt");
         entry.start = older.start;
-        const messages = older.messages.map(settleInterrupted);
+        const messages = older.messages.map((message) => settleInterrupted(message));
         entry.saved = [...messages, ...entry.saved];
         batch(() => {
           chat.messages = [...messages, ...chat.messages];
@@ -715,7 +721,10 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       if (!info(id) || removing.has(id)) throw new Error(`No session ${id}`);
       if (!storage) return { messages: [] };
       const page = await storage.page(id, before);
-      return { messages: page.messages.map(settleInterrupted), before: page.before };
+      // A running turn's reply is checkpointed as it streams: its tools still run.
+      const live = chats.get(id);
+      const ended = !(live && (busy(live.chat.status) || live.transport.running()));
+      return { messages: page.messages.map((message) => settleInterrupted(message, ended)), before: page.before };
     },
     /** The messages, the running turn's chunks from its start, and why the last turn failed, for a mirror to resume from. */
     async resume(id: string) {
