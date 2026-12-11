@@ -24,7 +24,7 @@ export type Line =
   | { kind: "status"; key: string; machine: MachineEntry; after: After }
   | { kind: "workspace"; key: string; host: Host; path: string; scratch: boolean; name: string; open: boolean; fold?: Fold; after: After }
   | { kind: "draft"; key: string; draft: NewDraft; after: After }
-  | { kind: "session"; key: string; host: Host; session: SessionInfo; state: SessionState; after: After }
+  | { kind: "session"; key: string; host: Host; id: string; after: After }
   | { kind: "more"; key: string; place: string; hidden: number; all: boolean; after: After }
   | { kind: "empty"; key: string; host: Host; after: After }
   | { kind: "note"; key: string; text: string; after: After };
@@ -121,7 +121,7 @@ function workspacesOf(host: Host, searching: boolean, lines: Line[], sticky: num
     for (const draft of waiting) lines.push({ kind: "draft", key: `draft:${host.id}\n${draft.key}`, draft, after: "row" });
     const all = searching || showsAll(place);
     for (const session of all ? sessions : sessions.slice(0, shownAtFirst)) {
-      lines.push({ kind: "session", key: `session:${placeKey(host, session.id)}`, host, session, state: stateOf(host, session), after: "row" });
+      lines.push({ kind: "session", key: `session:${placeKey(host, session.id)}`, host, id: session.id, after: "row" });
     }
     if (!searching && sessions.length > shownAtFirst) {
       lines.push({ kind: "more", key: `more:${place}`, place, hidden: sessions.length - shownAtFirst, all, after: "row" });
@@ -133,8 +133,7 @@ function workspacesOf(host: Host, searching: boolean, lines: Line[], sticky: num
   }
 }
 
-/** Whether two lines show the same: the same fields, each the same value (a session's info is replaced when it
- * changes, so identity is its equality). */
+/** Whether two lines show the same: the same fields, each the same value. */
 function same(one: Line, other: Line) {
   const theirs = new Map(Object.entries(other));
   const ours = Object.entries(one);

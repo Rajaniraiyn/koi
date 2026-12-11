@@ -283,6 +283,9 @@ export const clockTime = (time: number) => clockAt(time, now((at) => nextClock(t
 /** The time now, for a span from `start` that is still running: it wakes at the span's next change (`nextDuration`). */
 export const runningSince = (start: number) => now((at) => nextDuration(start, at));
 
+/** Whether Settings → Times shows any time at all: what a row asks to give its age room, reading no clock of its own. */
+export const showsTimes = () => display().times !== "off";
+
 /** A moment per Settings → Times: its age, its time of day (or day), or nothing at all, which reads no clock. */
 export function ago(time: number) {
   const times = display().times;

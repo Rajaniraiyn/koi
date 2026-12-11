@@ -14,8 +14,12 @@ import { conventions, systemWindows } from "../lib/traits";
 import { notify } from "../ui/toast";
 
 /** The sessions waiting on you across `hosts`: an approval pending, or a turn that finished out of sight (reactive). */
-export const waitingCount = (hosts: Host[]) =>
-  hosts.reduce((count, host) => count + host.sessions().filter((session) => session.waiting || isUnread(host, session.id)).length, 0);
+export function waitingCount(hosts: Host[]) {
+  let count = 0;
+  // One pass with a set's lookup for each (`isUnread`), no list built.
+  for (const host of hosts) for (const session of host.sessions()) if (session.waiting || isUnread(host, session.id)) count++;
+  return count;
+}
 
 /** What a session does that the taskbar shows: it waits on an approval, it failed out of sight, it works. */
 type Activity = "approval" | "failed" | "working";

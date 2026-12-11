@@ -168,6 +168,8 @@ test("a session's transcript goes to the share sheet", async () => {
   await app.press("role:button[Send]");
   await app.waitFor("label:Needs approval >> nth=0");
   await app.fake("nsh-extra/share", "answer", [{ action: "shared" }]);
+  // A pointer comes to the row before it clicks: the list's one menu is for the row the pointer is on.
+  await app.hover("label:Needs approval >> nth=0");
   await app.rightClick("label:Needs approval >> nth=0");
   await app.chooseMenuItem("Share transcript");
   const shares = async () => (await app.fake("nsh-extra/share", "shares")) as { title: string; text: string }[];

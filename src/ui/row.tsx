@@ -87,23 +87,41 @@ type RowProps = {
   /** A heading that folds what it heads: a chevron at its end, shown while folded, and under the pointer (or the focus)
    * while open. */
   expanded?: boolean;
-  /** The hover's tooltip: a heading's full name, which its line may cut. */
-  tip?: string;
+  /** The hover's tooltip: a heading's full name, which its line may cut, and a line under it. Pass it only while it can
+   * be wanted (the line hovered or focused): a tooltip is a view of its own, not worth one on every row of a long list. */
+  tip?: string | { label: string; detail?: string };
   /** A faint word before the label that says what kind of line it is (a draft's "Draft"). */
   lead?: string;
   /** At the row's end, inside its press: the quiet meta (an age, a state, a count). */
   trailing?: JSX.Element;
   /** A control at the row's end, outside its press; `states.reveal()` hides it at rest under a pointer. */
   action?: JSX.Element;
+  /** Whether the action is drawn now (default: always). A list keeps it off until the row is hovered or focused, so the
+   * control (a view, a tooltip) exists for the few rows that can use it, not for every row of a long list. */
+  actionOn?: boolean;
+  /** While the action is not drawn, its column (a chip and the row's end padding) stays free, so the label does not give
+   * way as it comes. An overlaid action takes none. */
+  reserve?: boolean;
   /** The action floats over the row's end instead of taking a column of its own, so a control that shows only on
    * hover leaves the title its room at rest; the trailing meta under it hides while it shows. */
   overlay?: boolean;
   onPress?: () => void;
   /** Called when a press looks near: the pointer rests over the row (`intentDelay`) or the keyboard focus reaches it. */
   onIntent?: () => void;
+  /** Called as a pointer enters the row, the focus reaches it or a finger lands on it (or a press of either button): the
+   * row is the one the user is on. A list uses it to draw what only that row needs (an action, a tooltip) and to know
+   * which row a menu is about. `onFar`: the pointer left or the focus went out. */
+  onNear?: () => void;
+  onFar?: () => void;
+  /** The row's own space outside it, class by class (its side margins and the gap after it), for a row that stands in a
+   * list's cell with no view of its own around it. */
+  space?: string;
   accessibilityLabel?: string;
   ref?: (ref: ViewRef) => void;
 };
+
+/** What the action beside a row takes: a chip (`control-xs`) and the 4 points of padding after it. */
+const chipColumn = "pe-[calc(var(--control-xs)+4px)]";
 
 /** Ms a pointer rests over a row before it counts as intent: a pass across the list prefetches nothing. */
 export const intentDelay = 80;
@@ -114,8 +132,8 @@ const labelClass = (props: RowProps) => {
   if (props.kind === "group") return `${type.meta} font-semibold text-muted-foreground ${hover("group-hover:text-sidebar-foreground")}`;
   if (props.tone === "faint") return `${type.body} text-faint`;
   if (props.tone === "strong") return `${type.body} font-medium text-sidebar-foreground`;
-  // The chosen item's label is full strength: the state lives on the row's Button (`group/item`).
-  return `${type.body} text-sidebar-foreground/80 group-selected/item:text-sidebar-foreground`;
+  // The chosen item's label is full strength.
+  return `${type.body} ${props.selected ? "text-sidebar-foreground" : "text-sidebar-foreground/80"}`;
 };
 
 export function Row(props: RowProps) {
@@ -130,10 +148,18 @@ export function Row(props: RowProps) {
       <If when={props.mark}>
         <View testID="sidebar-mark" class={props.nav && item ? list.tile : list.mark}>{props.mark}</View>
       </If>
-      <View class="min-w-0 flex-1 flex-row items-center gap-1">
-        <If when={props.lead}>{(lead) => <Text class={`shrink-0 select-none ${type.meta} text-faint`}>{lead()}</Text>}</If>
-        <Text class={`line-clamp-1 shrink select-none ${labelClass(props)}`}>{props.label}</Text>
-      </View>
+      {/* Bare when nothing leads it: a view the more is a mount item the more in every cell. */}
+      <If
+        when={props.lead}
+        else={<Text class={`min-w-0 flex-1 line-clamp-1 select-none ${labelClass(props)}`}>{props.label}</Text>}
+      >
+        {(lead) => (
+          <View class="min-w-0 flex-1 flex-row items-center gap-1">
+            <Text class={`shrink-0 select-none ${type.meta} text-faint`}>{lead()}</Text>
+            <Text class={`line-clamp-1 shrink select-none ${labelClass(props)}`}>{props.label}</Text>
+          </View>
+        )}
+      </If>
       {props.trailing}
       <If when={props.expanded !== undefined}>
         <Glyph icon={props.expanded ? icon.chevronDown : icon.chevronRight} role="mark" class={`text-faint ${props.expanded ? reveal() : ""}`} />
@@ -152,12 +178,20 @@ export function Row(props: RowProps) {
       ref={props.ref}
       testID="sidebar-row"
       onMouseEnter={() => {
+        props.onNear?.();
         if (props.onIntent) resting = setTimeout(props.onIntent, intentDelay);
       }}
-      onMouseLeave={() => clearTimeout(resting)}
-      onFocusIn={props.onIntent}
-      tooltip={props.tip ? <Tip label={props.tip} /> : undefined}
-      class={`group ${props.nav ? list.item : list.height} min-w-0 flex-row items-center ${list.radius} ${ground()}`}
+      onMouseLeave={() => {
+        clearTimeout(resting);
+        props.onFar?.();
+      }}
+      onFocusIn={props.onNear || props.onIntent ? () => {
+        props.onNear?.();
+        props.onIntent?.();
+      } : undefined}
+      onTouchStartCapture={props.onNear}
+      tooltip={props.tip ? typeof props.tip === "string" ? <Tip label={props.tip} /> : <Tip label={props.tip.label} detail={props.tip.detail} /> : undefined}
+      class={`group ${props.nav ? list.item : list.height} min-w-0 flex-row items-center ${list.radius} ${ground()} ${props.reserve && props.actionOn === false && !props.overlay ? chipColumn : ""} ${props.space ?? ""}`}
     >
       {props.onPress ? (
         <Button
@@ -166,7 +200,7 @@ export function Row(props: RowProps) {
           expanded={props.expanded}
           accessibilityLabel={props.accessibilityLabel}
           android={press.ripple()}
-          class={`group/item ${inner} ${press.tap()} ${focusRing}`}
+          class={`${inner} ${press.tap()} ${focusRing}`}
         >
           {content}
         </Button>
@@ -175,7 +209,7 @@ export function Row(props: RowProps) {
           {content}
         </View>
       )}
-      <If when={props.action}>
+      <If when={props.actionOn !== false && props.action}>
         <View class={props.overlay ? "absolute end-2 top-0 bottom-0 justify-center" : "pe-1"}>{props.action}</View>
       </If>
     </View>

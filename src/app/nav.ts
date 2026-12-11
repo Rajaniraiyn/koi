@@ -143,11 +143,17 @@ export const shownSession = computed(
 export const placeKey = (host: Host, id: string) => `${host.id}\n${id}`;
 
 /** Sessions that finished while you looked elsewhere: a dot in the sidebar until opened. */
-const unread = signal<string[]>([]);
-export const isUnread = (host: Host, id: string) => unread().includes(placeKey(host, id));
+const unread = signal<ReadonlySet<string>>(new Set());
+/** Whether `id` finished unseen: a set's lookup, whatever the number of sessions listed. */
+export const isUnread = (host: Host, id: string) => unread().has(placeKey(host, id));
 const markRead = (host: Host, id: string) => {
   const key = placeKey(host, id);
-  unread.update((all) => (all.includes(key) ? all.filter((other) => other !== key) : all));
+  unread.update((all) => {
+    if (!all.has(key)) return all;
+    const next = new Set(all);
+    next.delete(key);
+    return next;
+  });
 };
 
 /** Marks `host`'s sessions unread when a turn ends out of sight, while the calling component lives. */
@@ -161,7 +167,7 @@ export function watchUnread(host: Host) {
         const was = before.get(id);
         const ended = was && busy(was.status) && (session.status === "ready" || session.status === "error");
         const seen = isOpen(host, id) && lifecycle() !== "background";
-        if (ended && !seen && !isUnread(host, id)) unread.update((all) => [...all, placeKey(host, id)]);
+        if (ended && !seen && !isUnread(host, id)) unread.update((all) => new Set(all).add(placeKey(host, id)));
       }
     });
     before = now;

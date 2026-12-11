@@ -27,15 +27,27 @@
 //
 // Cells are reused for other lines (`List`): every part reads its line where it uses it, and what a line remembers
 // (folded, showing all) is data keyed by its place (`nav.ts`, `lines.ts`), never a signal of the cell.
-import { cleanup, computed, context, effect, List, reduceMotion, signal, token, untracked, Text, View, type ListRef } from "nsh";
+//
+// What a cell costs (`row-budget.test.tsx` holds it at 200 and at 5,000 sessions): a session's cell is its harness's
+// mark, its title and its age, and nothing else at rest, 35 mount items (a bare row with those is 31), where it was 95.
+// A session's line is its place (machine and id); its parts read the session by id (`sessionOf`, one computed per cell,
+// which wakes them only when that session's object changed), the age in one binding so one reader of the clock. Nodes a
+// cell makes: its line's `narrow`, the cell's `kind`, a session's `session` and `state`. Everything that only a pointer
+// or a finger uses is drawn when it can be used: the Archive chip and the tooltip while the line is hovered or focused
+// (`hot`: the list's `pointed` cell, never data), and the actions menu once for the whole list (`ListActions`, around
+// the `List`, for the line the pointer, the focus or a finger is on) rather than a context menu and a sheet in each
+// cell. The workspace's and the machine's chips stay drawn (they are few, and a pointer finds them by their label).
+import { cleanup, computed, context, effect, List, reduceMotion, signal, token, untracked, Text, View, type ListRef, type ViewRef } from "nsh";
 import { Icon } from "../ui/glyph";
 import type { JSX } from "nsh/jsx-runtime";
 import { draftOf } from "../composer/drafts";
 import type { MachineEntry } from "../sync/machine";
 import { isOpen, openSession, placeKey, shown, toggleCollapsed } from "../app/nav";
-import { ago, fullTime } from "../ui/time";
-import { Button, IconButton, Tip } from "../ui/button";
-import { Actions } from "../ui/actions";
+import { sessionOf } from "../host/session-table";
+import type { SessionInfo } from "../host";
+import { ago, showsTimes } from "../ui/time";
+import { Button, IconButton } from "../ui/button";
+import { type ActionGroup, Actions } from "../ui/actions";
 import { groupsOf } from "../ui/menu";
 import { glide } from "../ui/motion";
 import { headingGround, headingsStick, list, Row } from "../ui/row";
@@ -46,16 +58,21 @@ import { reveal } from "../ui/states";
 import { type } from "../ui/type";
 import { hovering, keyed } from "../lib/input";
 import { conventions } from "../lib/traits";
-import { askForget, machineActions, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
-import { addWorkspaceOn, type SessionState, severalMachines, startIn } from "./model";
+import { askForget, draftActions, machineActions, runDraftAction, runSessionAction, runWorkspaceAction, sessionActions, workspaceActions } from "./actions";
+import { addWorkspaceOn, severalMachines, type SessionState, startIn, stateOf } from "./model";
+import { hintOf } from "./hint";
 import { act, actionFor, kinds } from "./machine";
 import { StateMark } from "./state-mark";
 import { DraftMark, DraftRow } from "./draft-row";
 import { type After, type Fold, keep, type Line, type LineKind, type Lines, linesOf, toggleShowAll } from "./lines";
 import * as icon from "../ui/icon";
 
-/** A session's actions: a right click's menu, a long press's sheet. */
+/** Each kind of line's actions, as groups. */
 const sessionGroups = groupsOf(sessionActions);
+const machineGroups = groupsOf(machineActions);
+const draftGroups = groupsOf(draftActions);
+const workspaceGroups = groupsOf(workspaceActions(false));
+const scratchGroups = groupsOf(workspaceActions(true));
 
 /** Folds or unfolds a heading's lines; the lines below glide to their new place on the structural spring the window's
  * layout moves on, while the folded lines go, or the unfolded ones show, at once where they stand (`glide`). */
@@ -111,27 +128,31 @@ export function SideEmpty(props: { icon: string; title: string; text: string; ac
   );
 }
 
-function MachineHeading(props: { line: () => Extract<Line, { kind: "machine" }> }) {
+/** What a cell tells its line about the user: whether it is on this cell (`hot`), and the cell's own reports that it is
+ * (`near`, with the view a menu's share anchors to) or is not (`far`). */
+type Hot = { hot: () => boolean; near: (anchor?: ViewRef) => void; far: () => void };
+
+function MachineHeading(props: { line: () => Extract<Line, { kind: "machine" }> } & Hot) {
   const machine = () => props.line().machine;
   return (
-    <Actions title={machine().name} groups={machine().kind === "this" ? [] : groupsOf(machineActions)} onSelect={() => void askForget(machine())}>
-      <Row
-        kind="section"
-        label={machine().name}
-        nav
-        mark={<Icon icon={kinds[machine().kind].device} size={iconSize.inline} class="text-muted-foreground" />}
-        expanded={props.line().open}
-        onPress={() => fold(props.line().key)}
-        accessibilityLabel={props.line().open ? `Collapse ${machine().name}` : `Expand ${machine().name}`}
-        trailing={<If when={props.line().fold}>{(folded) => <Folded fold={folded()} />}</If>}
-        action={
-          <If when={machine().state.host}>
-            {/* Plus on a folder: adds an item (a workspace) to this machine's collection (DESIGN.md, "Icons"). */}
-            {(host) => <IconButton kind="chip" icon={icon.addFolder} label={`Add a workspace on ${host().name}`} onPress={() => addWorkspaceOn(host())} class={reveal()} />}
-          </If>
-        }
-      />
-    </Actions>
+    <Row
+      kind="section"
+      label={machine().name}
+      nav
+      mark={<Icon icon={kinds[machine().kind].device} size={iconSize.inline} class="text-muted-foreground" />}
+      expanded={props.line().open}
+      onPress={() => fold(props.line().key)}
+      accessibilityLabel={props.line().open ? `Collapse ${machine().name}` : `Expand ${machine().name}`}
+      trailing={<If when={props.line().fold}>{(folded) => <Folded fold={folded()} />}</If>}
+      onNear={props.near}
+      onFar={props.far}
+      action={
+        <If when={machine().state.host}>
+          {/* Plus on a folder: adds an item (a workspace) to this machine's collection (DESIGN.md, "Icons"). */}
+          {(host) => <IconButton kind="chip" icon={icon.addFolder} label={`Add a workspace on ${host().name}`} onPress={() => addWorkspaceOn(host())} class={reveal()} />}
+        </If>
+      }
+    />
   );
 }
 
@@ -153,78 +174,90 @@ function StatusLine(props: { line: () => Extract<Line, { kind: "status" }> }) {
   );
 }
 
-function WorkspaceHeading(props: { line: () => Extract<Line, { kind: "workspace" }> }) {
+function WorkspaceHeading(props: { line: () => Extract<Line, { kind: "workspace" }> } & Hot) {
   const line = props.line;
   const start = () => startIn({ host: line().host, path: line().path, scratch: line().scratch });
   return (
-    <Actions title={line().name} groups={groupsOf(workspaceActions(line().scratch))} onSelect={(id) => void runWorkspaceAction(line().host, line().path, id, line().scratch)}>
-      <Row
-        kind="group"
-        label={line().name}
-        tip={line().scratch ? undefined : line().path}
-        expanded={line().open}
-        onPress={() => fold(placeKey(line().host, line().path))}
-        accessibilityLabel={line().open ? `Collapse ${line().name}` : `Expand ${line().name}`}
-        trailing={<If when={line().fold}>{(folded) => <Folded fold={folded()} />}</If>}
-        // Compose: a new session (DESIGN.md, "Icons"), here in this workspace.
-        action={<IconButton kind="chip" icon={icon.newChat} label={line().scratch ? "New session without a workspace" : `New session in ${line().name}`} onPress={start} class={reveal()} />}
-      />
-    </Actions>
+    <Row
+      kind="group"
+      label={line().name}
+      tip={props.hot() && !line().scratch ? line().path : undefined}
+      expanded={line().open}
+      onPress={() => fold(placeKey(line().host, line().path))}
+      accessibilityLabel={line().open ? `Collapse ${line().name}` : `Expand ${line().name}`}
+      trailing={<If when={line().fold}>{(folded) => <Folded fold={folded()} />}</If>}
+      onNear={props.near}
+      onFar={props.far}
+      // Compose: a new session (DESIGN.md, "Icons"), here in this workspace.
+      action={<IconButton kind="chip" icon={icon.newChat} label={line().scratch ? "New session without a workspace" : `New session in ${line().name}`} onPress={start} class={reveal()} />}
+    />
   );
 }
 
-/** A session's quiet trailing meta: a draft's pen, its state's mark, its age. `covered`: the line's Archive floats
- * over the age (a pointer hovers the line, or it is the open one), so the age gives way; the state's mark stays. */
-function SessionMeta(props: { state: SessionState; draft: boolean; updated: number; covered: string }) {
+/** A session's quiet trailing meta, each part a view of its own in the row's columns: a draft's pen, its state's mark,
+ * its age. `covered`: the line's Archive floats over the age (a pointer hovers the line, or it is the open one), so the
+ * age gives way; the state's mark stays. The age sits a mark's gap (6) from it, a little closer than the columns (8). */
+function SessionMeta(props: { state: () => SessionState; draft: () => boolean; updated: () => number; covered: () => string }) {
+  const marked = () => props.state() !== "idle" || props.draft();
   return (
-    <View class="flex-row items-center gap-1.5">
-      <If when={props.draft && props.state === "idle"}>
+    <>
+      <If when={props.draft() && props.state() === "idle"}>
         <DraftMark />
       </If>
-      <If when={props.state !== "idle"}>
-        <StateMark state={props.state} />
+      <If when={props.state() !== "idle"}>
+        <StateMark state={props.state()} hint={false} />
       </If>
-      <If when={ago(props.updated)}>
-        {(age) => (
-          <View tooltip={<Tip label={fullTime(props.updated)} />} class={props.covered}>
-            <Text class={`${type.meta} text-faint tabular-nums`}>{age()}</Text>
-          </View>
-        )}
-      </If>
-    </View>
+      {/* One binding, so one reader of the clock (`ago`): an `If` on the age reads it twice. With times off it is hidden. */}
+      <Text class={`${showsTimes() ? "" : "hidden"} ${marked() ? "-ms-0.5" : ""} ${props.covered()} ${type.meta} text-faint tabular-nums`}>{ago(props.updated())}</Text>
+    </>
   );
 }
 
-function SessionLine(props: { line: () => Extract<Line, { kind: "session" }> }) {
+function SessionLine(props: { line: () => Extract<Line, { kind: "session" }>; space: () => string } & Hot) {
   const line = props.line;
-  const session = () => line().session;
-  const draft = () => draftOf(line().host, session().id).split("\n", 1)[0]?.trim() ?? "";
-  const untitled = () => session().title === "New session";
-  const open = () => isOpen(line().host, session().id);
+  // The session by id, from the machine's table: a computed that wakes the parts below only when its session's object
+  // changed (the one derived node of the cell; the parts read it in their own bindings). A line whose session just went
+  // keeps the last it had until the cell is given another.
+  const session = computed<SessionInfo | undefined>((was) => sessionOf(line().host, line().id) ?? was);
+  const state = computed<SessionState>(() => {
+    const now = session();
+    return now ? stateOf(line().host, now) : "idle";
+  });
+  const title = () => session()?.title ?? "";
+  const draft = () => draftOf(line().host, line().id).split("\n", 1)[0]?.trim() ?? "";
+  const untitled = () => title() === "New session";
+  const open = () => isOpen(line().host, line().id);
+  const covered = () => (!hovering() ? "" : open() ? "opacity-0" : "group-hover:opacity-0");
+  let anchor: ViewRef | undefined;
   return (
-    <Actions title={session().title} groups={sessionGroups} onSelect={(id, anchor) => void runSessionAction(line().host, session(), id, anchor)}>
-      <Row
-        label={untitled() && draft() ? draft() : session().title}
-        tone={untitled() ? "faint" : line().state === "unread" ? "strong" : undefined}
-        nav
-        mark={<HarnessIcon harness={session().agent} />}
-        selected={open()}
-        onPress={() => openSession(line().host, session().id)}
-        onIntent={() => line().host.prefetchChat?.(session().id)}
-        trailing={<SessionMeta state={line().state} draft={!!draft()} updated={session().updated} covered={!hovering() ? "" : open() ? "opacity-0" : "group-hover:opacity-0"} />}
-        // Over the age; with times off there is none to give way, so it takes its own column beside the state's mark.
-        overlay={!!ago(session().updated)}
-        action={
-          // Rex's close: archiving takes the line out of the list and keeps everything. A pointer's only, on the hovered
-          // or the open line; a finger has the long press's sheet, where Archive is too.
-          <If when={hovering()}>
-            <IconButton kind="chip" icon={icon.archive} label="Archive session" onPress={() => void runSessionAction(line().host, session(), "archive")} class={open() ? "" : reveal()} />
-          </If>
-        }
-      />
-    </Actions>
+    <Row
+      label={untitled() && draft() ? draft() : title()}
+      tone={untitled() ? "faint" : state() === "unread" ? "strong" : undefined}
+      nav
+      mark={<HarnessIcon harness={session()?.agent} />}
+      selected={open()}
+      onPress={() => openSession(line().host, line().id)}
+      onIntent={() => line().host.prefetchChat?.(line().id)}
+      ref={(node) => (anchor = node)}
+      onNear={() => props.near(anchor)}
+      onFar={props.far}
+      space={props.space()}
+      tip={hovering() && props.hot() ? hintOf(session(), state()) : undefined}
+      trailing={<SessionMeta state={state} draft={() => !!draft()} updated={() => session()?.updated ?? 0} covered={covered} />}
+      // Over the age; with times off there is none to give way, so it takes its own column beside the state's mark.
+      overlay={showsTimes()}
+      // Rex's close: archiving takes the line out of the list and keeps everything. A pointer's only, on the hovered
+      // or the open line; a finger has the long press's sheet, where Archive is too.
+      actionOn={hovering() && (props.hot() || open())}
+      action={<IconButton kind="chip" icon={icon.archive} label="Archive session" onPress={() => void archive(line())} class={open() ? "" : reveal()} />}
+    />
   );
 }
+
+const archive = (line: Extract<Line, { kind: "session" }>) => {
+  const session = untracked(() => sessionOf(line.host, line.id));
+  if (session) return runSessionAction(line.host, session, "archive");
+};
 
 function MoreLine(props: { line: () => Extract<Line, { kind: "more" }> }) {
   // An empty column a mark's tile wide, so the words start under the titles they add to, not under the workspace's name.
@@ -244,36 +277,113 @@ function EmptyLine(props: { line: () => Extract<Line, { kind: "empty" }> }) {
   );
 }
 
-/** The key of the heading stuck over lines that pass under it now, if one is. */
-const Covering = context<() => string | undefined>(() => undefined);
+/** The line a pointer, a finger or the focus is on: its cell's current line (read when asked, since the cell may be
+ * given another line under a pointer that has not moved) and the view a menu's share anchors to. */
+type Acting = { line: () => Line; anchor: ViewRef | undefined };
 
-/** One cell: its line's view, made again only when the line's kind changes, and the space after it. A workspace's
- * heading, stuck over the lines passing under it, blurs them (`headingGround`). */
+/** What the list tells its cells: the key of the heading stuck over lines that pass under it now, if one is; the cell
+ * the user is on (`pointed`: a cell, not a line, so it stays the one hovered as a scroll gives it other lines); and where
+ * to report the line it shows (`ListActions`). */
+const ListContext = context<{ covering: () => string | undefined; pointed: () => symbol | undefined; point: (cell: symbol | undefined) => void; acting: (on: Acting) => void }>({
+  covering: () => undefined,
+  pointed: () => undefined,
+  point: () => {},
+  acting: () => {},
+});
+
+/** The space around a row that stands in its cell with no view around it: the list's side inset, and the space after. */
+const marginAfter: Record<After, string> = {
+  row: "mb-(--row-gap)",
+  group: "mb-(--space-gap)",
+  section: "mb-(--space-section)",
+  end: "mb-3",
+};
+
+/** One cell: its line's view, made again only when the line's kind changes. A session's or a draft's line is its row
+ * alone, with its space as margins (one view fewer in each of the many cells); the other kinds sit in a view that
+ * carries their space after, which a workspace's heading, stuck over the lines passing under it, blurs them with
+ * (`headingGround`). The cell tells the list when the user is on it: its parts that only that user can use are drawn then
+ * (`hot`), and the list's actions are for its line. */
 function Cell(props: { line: () => Line }) {
   const line = props.line;
+  const { covering, pointed, point, acting } = ListContext();
   const kind = computed(() => line().kind);
   const heading = () => kind() === "workspace";
-  const covering = Covering();
   const ground = () => headingGround(covering() === line().key);
-  const view = () => {
+  const me = Symbol();
+  const hot = () => pointed() === me;
+  const near = (anchor?: ViewRef) => {
+    point(me);
+    acting({ line, anchor });
+  };
+  const far = () => {
+    if (untracked(pointed) === me) point(undefined);
+  };
+  const user = { hot, near, far };
+  const space = () => `mx-2 ${marginAfter[line().after]}`;
+  return () => {
     kind();
     const now = untracked(line);
-    if (isKind(now, "machine")) return <MachineHeading line={narrow(line, "machine", now)} />;
-    if (isKind(now, "status")) return <StatusLine line={narrow(line, "status", now)} />;
-    if (isKind(now, "workspace")) return <WorkspaceHeading line={narrow(line, "workspace", now)} />;
+    if (isKind(now, "session")) return <SessionLine line={narrow(line, "session", now)} space={space} {...user} />;
     if (isKind(now, "draft")) {
       const draft = narrow(line, "draft", now);
-      return <DraftRow draft={() => draft().draft} />;
+      return <DraftRow draft={() => draft().draft} space={space} {...user} />;
     }
-    if (isKind(now, "session")) return <SessionLine line={narrow(line, "session", now)} />;
-    if (isKind(now, "more")) return <MoreLine line={narrow(line, "more", now)} />;
-    if (isKind(now, "empty")) return <EmptyLine line={narrow(line, "empty", now)} />;
-    return <Text class={`px-2 pt-3 ${type.meta} text-faint`}>{now.kind === "note" ? now.text : ""}</Text>;
+    return (
+      <View class={`${list.inset} ${spaceAfter[line().after]}`} style={heading() ? ground().style : undefined}>
+        {others(line, now, user)}
+      </View>
+    );
+  };
+}
+
+/** The view of a line that is neither a session nor a draft. */
+function others(line: () => Line, now: Line, user: Hot) {
+  if (isKind(now, "machine")) return <MachineHeading line={narrow(line, "machine", now)} {...user} />;
+  if (isKind(now, "status")) return <StatusLine line={narrow(line, "status", now)} />;
+  if (isKind(now, "workspace")) return <WorkspaceHeading line={narrow(line, "workspace", now)} {...user} />;
+  if (isKind(now, "more")) return <MoreLine line={narrow(line, "more", now)} />;
+  if (isKind(now, "empty")) return <EmptyLine line={narrow(line, "empty", now)} />;
+  return <Text class={`px-2 pt-3 ${type.meta} text-faint`}>{now.kind === "note" ? now.text : ""}</Text>;
+}
+
+/** The actions of the line the user is on, one menu and one sheet for the whole list: a right click's menu or a long
+ * press's sheet (`Actions`) for a line of any kind that has actions (a session, a draft, a workspace, another machine). */
+function ListActions(props: { on: () => Acting | undefined; children: JSX.Element }) {
+  const line = () => props.on()?.line();
+  const session = () => {
+    const now = line();
+    return now && isKind(now, "session") ? sessionOf(now.host, now.id) : undefined;
+  };
+  const about = (): { title?: string; groups: readonly ActionGroup[] } => {
+    const now = line();
+    if (!now) return { groups: [] };
+    if (isKind(now, "session")) return { title: session()?.title, groups: sessionGroups };
+    if (isKind(now, "workspace")) return { title: now.name, groups: now.scratch ? scratchGroups : workspaceGroups };
+    if (isKind(now, "draft")) return { title: "Draft", groups: draftGroups };
+    if (isKind(now, "machine") && now.machine.kind !== "this") return { title: now.machine.name, groups: machineGroups };
+    return { groups: [] };
+  };
+  const choose = (id: string, anchor?: ViewRef) => {
+    const now = untracked(line);
+    if (!now) return;
+    const own = untracked(props.on)?.anchor ?? anchor;
+    if (isKind(now, "session")) {
+      const known = sessionActions.find((action) => action.id === id);
+      const at = untracked(session);
+      if (known && at) void runSessionAction(now.host, at, known.id, own);
+    } else if (isKind(now, "workspace")) {
+      const known = workspaceActions(now.scratch).find((action) => action.id === id);
+      if (known) void runWorkspaceAction(now.host, now.path, known.id, now.scratch);
+    } else if (isKind(now, "draft")) {
+      const known = draftActions.find((action) => action.id === id);
+      if (known) void runDraftAction(now.draft, known.id);
+    } else if (isKind(now, "machine")) void askForget(now.machine);
   };
   return (
-    <View class={`${list.inset} ${spaceAfter[line().after]}`} style={heading() ? ground().style : undefined}>
-      {view()}
-    </View>
+    <Actions class="min-h-0 flex-1" title={about().title} groups={about().groups} onSelect={choose}>
+      {props.children}
+    </Actions>
   );
 }
 
@@ -295,6 +405,8 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
   const lines = computed<Lines>((was) => keep(was, linesOf(props.machines, props.named)));
   effect(() => listed.set(props.machines));
   cleanup(() => listed.set([]));
+  const acting = signal<Acting>();
+  const pointed = signal<symbol>();
   const viewable = signal<ReadonlySet<string>>(new Set());
   // The first line in view: past a sticky heading's own place, that heading sticks over the lines passing under it.
   const first = signal(0);
@@ -315,31 +427,34 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
       if (index >= 0) node.scrollToIndex({ index, viewPosition: 0.5, animated: !keyed() && !reduceMotion() });
     });
   });
+  const told = { covering, pointed, point: pointed.set, acting: acting.set };
   return (
-    <List
-      ref={ref.set}
-      testID="sessions"
-      each={lines().lines}
-      keyExtractor={(line) => line.key}
-      stickyHeaderIndices={headingsStick ? lines().sticky : undefined}
-      estimatedItemSize={token("nav-row") + token("row-gap")}
-      onViewableItemsChange={({ viewableItems }) => {
-        viewable.set(new Set(viewableItems.map((token) => token.key)));
-        first.set(viewableItems.length ? Math.min(...viewableItems.map((token) => token.index)) : 0);
-      }}
-      refreshing={props.refreshing}
-      onRefresh={props.onRefresh}
-      empty={props.empty}
-      keyboardDismissMode={conventions.keyboardDismiss}
-      contentClass="pt-1"
-      class="flex-1 bg-transparent"
-    >
-      {(line) => (
-        <Covering.Provider value={covering}>
-          <Cell line={line} />
-        </Covering.Provider>
-      )}
-    </List>
+    <ListActions on={acting}>
+      <List
+        ref={ref.set}
+        testID="sessions"
+        each={lines().lines}
+        keyExtractor={(line) => line.key}
+        stickyHeaderIndices={headingsStick ? lines().sticky : undefined}
+        estimatedItemSize={token("nav-row") + token("row-gap")}
+        onViewableItemsChange={({ viewableItems }) => {
+          viewable.set(new Set(viewableItems.map((token) => token.key)));
+          first.set(viewableItems.length ? Math.min(...viewableItems.map((token) => token.index)) : 0);
+        }}
+        refreshing={props.refreshing}
+        onRefresh={props.onRefresh}
+        empty={props.empty}
+        keyboardDismissMode={conventions.keyboardDismiss}
+        contentClass="pt-1"
+        class="flex-1 bg-transparent"
+      >
+        {(line) => (
+          <ListContext.Provider value={told}>
+            <Cell line={line} />
+          </ListContext.Provider>
+        )}
+      </List>
+    </ListActions>
   );
 }
 

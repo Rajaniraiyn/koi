@@ -845,10 +845,58 @@ their full steps (the page is the unit, previews per stage 2); a collapsed agent
 run's record (it reads `usage.toolUses` for the count); eviction on `lifecycle() === "background"` and a needs feed for sessions
 nobody follows are not done.
 
-**Stage 7. Sidebar and list rows.** Row = f(`summary(id)`) only; target <= 30 mount items per cell (now ~95) and a title change
+**Stage 7. Sidebar and list rows. Done (2026-12-11).** Row = f(`summary(id)`) only; target <= 30 mount items per cell (now ~95) and a title change
 at <= 4 ops (now 34); keyed summaries replace `sessions().find` for rows. Files: `sidebar/rows.tsx`, `sidebar/model.ts`,
 `lines.ts`, `sidebar/state-mark.tsx`, `host/sessions.ts`. Gain: 59 cells at open from 5,644 to ~1,800 mount items (extrapolated
 from the target constant); constant in 5,000 sessions (the list is virtualized already). Test: `scale.test.tsx` budgets.
+
+*Stage 7 result (`sidebar/rows.tsx`, `lines.ts`, `state-mark.tsx`, `draft-row.tsx`, `hint.ts`, `ui/row.tsx`, `ui/actions.tsx`; budgets in
+`sidebar/row-budget.test.tsx`, measured headless on `scale.preview.tsx`, Linux 1200x800).*
+
+| | before | after | target |
+|---|---|---|---|
+| Mount items of one session cell (marginal, one workspace shown whole) | 95 | **35** | 30 |
+| Mount items at open, 59 cells (20 workspaces; the shell's ~800 included) | 5,633 | **2,329** | ~1,800 |
+| ...at 5,000 sessions | 5,633 | **2,329** (equal) | constant |
+| Ops, one title changes | 34 | **2** | 4 |
+| Ops, one session fails (its mark appears) | 62 | **10** | |
+| Clock readers (time labels), all 500 sessions shown, 52 session cells mounted | 159 | **53** | one a cell |
+| Ops, scrolling the 500-session list top to bottom | 23,265 | **5,159** | |
+
+- **What cost the 95.** A mount item is a view (3), a text (4), an icon (5), a button (6) or an event handler / test id (1 each); the
+  headless runner counts them, so `app.workCounts()` ranks any change. Per session cell: `Actions` (a context menu and a sheet in
+  every cell) 30; the harness mark's tile and icon 10; the nested meta view and the age's own tooltip view ~12; the label's wrapper
+  view 3; the Archive chip and its tooltip (drawn for every row while a pointer hovers) ~10; the rest is the row. What is left is the
+  floor of the row as designed: outer view, press button, mark tile and icon, title, age (31) and the handlers and states on them (4).
+  Closing the last 5 means giving up the look or the keyboard semantics (a `View` for the `Button`, the mark's tile) and is not worth it.
+- **A line is a place, a row reads by id.** `Line` for a session is `{ host, id }`; `SessionLine` takes one computed, `sessionOf(host, id)`
+  (`host/session-table.ts`), which wakes the parts only when that session's object changed, and a `state` computed from it. A title
+  change leaves `lines()` and the list's keys untouched and rewrites one text. `linesOf` still reads the list to order and group it
+  (JS only, no ops); the order depends on `updated`, so it cannot be keyed away.
+- **One clock reader per row.** `<If when={ago(t)}>` reads its `when` twice (two readers); the age is one text binding now, hidden
+  with times off (`showsTimes`, which reads no clock), so `readers = session cells`. This was the failing `scale.test.tsx` case
+  (159 readers against 116): a row held three (`overlay={!!ago()}`, the `If`'s two reads). The scheduler's single timeout is unchanged.
+- **Drawn when it can be used.** The Archive and Discard chips and the row's tooltip exist only for the hovered or focused row (`hot`:
+  the list's `pointed` cell, one signal; the cell, not the line, so a scroll under a resting pointer keeps it). A finger has no
+  chip (as before) and no tooltip. The workspaces' and machines' chips stay drawn: a pointer finds them by label and several
+  suites press them, and they are one in eight lines.
+- **One menu for the list.** `ListActions` is a single `Actions` around the `List`; each row reports itself as the one the user is
+  on (`onNear`: pointer enters, focus in, a touch or press capture), and the menu is for that cell's current line (session,
+  workspace, draft, a machine but this one). nsh's `ContextMenu` places the popup at the pointer and opens on a held finger or
+  Shift+F10 for any descendant, so nothing is lost. Costs: a right click is preceded by the pointer's move (always true for a
+  device; the headless `rightClick` does not move, so tests `hover` the row first), and the menu is not disabled by its groups
+  (a disabled menu would not take the hold that a first touch starts); it decides when asked.
+- **Unread is a set.** `nav.ts` `unread` is a `ReadonlySet` (`isUnread` a lookup); `presence.ts` `waitingCount` is one pass with no
+  list built (`app/waiting.test.ts`). A change to `unread` wakes the visible cells' `state` (about 60 computeds, no ops when their
+  value is unchanged), not the list.
+- **The digest.** Shown in the row's tooltip (`sidebar/hint.ts`): the title (a line cuts it), the state, the last reply (else prompt),
+  the full time. Not a second line: the sidebar is a one-line list scanned by title and age (a second line doubles the rows'
+  height), and the guides give a finger no tooltips. It costs a view only while the row is hovered. Not verified on screen: the
+  headless Linux target did not draw any tooltip under a synthetic hover (the heading's path tooltip included), so only the text is
+  tested (`hint.test.ts`).
+- **Look.** Screenshots before and after (`/var/tmp/koi-shot/sidebar-rows-{before,after}-{list-rest,list-hover,list-heading,scale-rest,scale-hover}.png`)
+  match: three pixels differ at a state mark's edge (the age sits 6 from the mark through `-ms-0.5` where a wrapper had a `gap-1.5`).
+- **Still open.** A working row draws a `Spinner` (21 mount items, the motion's); only working rows pay. 35 against the 30 target.
 
 **Stage 8. Navigation as data. Done (2026-12-11).** Phone: the sessions list is the stack's root page (`home`) and the session
 is one constant `{name: "session"}` route pushed on it (`nav.ts`); choosing a session is `shown.set(id)` plus one push

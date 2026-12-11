@@ -47,12 +47,14 @@ for (const size of Object.values(desktop)) {
     // Discard from the line's menu: a short draft goes without asking.
     let asked = false;
     app.onDialog(() => ((asked = true), "Discard"));
+    await app.hover("label:Draft: Second idea for later");
     await app.rightClick("label:Draft: Second idea for later");
     await choose(app, "Discard draft");
     await app.waitFor("label:Draft: Second idea for later", { state: "gone" });
     expect(asked).toBe(false);
     expect(app.value("label:Prompt")).toBe("");
     // A draft with files asks first.
+    await app.hover("label:Draft: 1 attachment");
     await app.rightClick("label:Draft: 1 attachment");
     await choose(app, "Discard draft");
     await app.waitFor("label:Draft: 1 attachment", { state: "gone" });
@@ -79,8 +81,13 @@ test("a pointer discards a draft with the chip its hover shows", async () => {
   // The chip on the hovered line's own height.
   const line = app.layout(`label:Draft: ${nsh}`);
   const chips = Array.from({ length: app.count("role:button[Discard draft]") }, (_, index) => `role:button[Discard draft] >> nth=${index}`);
-  expect(chips.length).toBe(3);
-  const chip = chips.find((each) => Math.abs((app.layout(each)?.y ?? -99) - (line?.y ?? 0)) < 6);
+  // Drawn for the hovered line only: no chip waits in the lines of a long list.
+  expect(chips.length).toBe(1);
+  const within = (each: string) => {
+    const frame = app.layout(each);
+    return !!frame && !!line && frame.y >= line.y - 1 && frame.y + frame.height <= line.y + line.height + 1;
+  };
+  const chip = chips.find(within);
   if (!chip) throw new Error("no chip beside the line");
   await app.press(chip);
   await app.waitFor(`label:Draft: ${nsh}`, { state: "gone" });

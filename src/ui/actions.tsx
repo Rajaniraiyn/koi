@@ -268,7 +268,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
  * where `overlayForm` says (a hand on the glass in a compact width), else the drawn menu at the finger, as iPadOS and
  * Android tablets do. Keyboard users reach them with Shift+F10 or the Menu key where the OS has it (the drawn menu).
  */
-export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?: boolean; children: JSX.Element }) {
+export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?: boolean; class?: string; children: JSX.Element }) {
   const menu = signal(false);
   const sheet = signal(false);
   const opening = menuOpening();
@@ -280,8 +280,10 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
   const trigger = (
     <View
       ref={(ref) => (item = ref)}
-      onContextMenu={systemContextMenu && !off() ? (event) => {
-        if (event.pointerType === "touch") return;
+      class={props.class}
+      onContextMenu={systemContextMenu ? (event) => {
+        // The groups may come later (one `Actions` around a list shows its hovered line's): decided at the click.
+        if (off() || event.pointerType === "touch") return;
         menu.set(false);
         sheet.set(false);
         void SystemMenu.popup(systemItems(pointerGroups(props), choose), event.pagePosition);
@@ -294,8 +296,12 @@ export function Actions<Id extends string>(props: ActionsProps<Id> & { disabled?
     <>
       <BaseContextMenu
         open={menu()}
-        disabled={off()}
+        // Never by the groups: a surface whose groups come with the item under the pointer (one `Actions` round a list)
+        // has none until a touch lands, and a disabled menu would not take the hold that touch starts. It decides when
+        // it is asked.
+        disabled={props.disabled}
         onOpenChange={({ open, reason }) => {
+          if (open && off()) return;
           // The system popup already owns secondary clicks and keyboard requests on these desktops.
           if (open && systemContextMenu && reason === "contextMenu") return;
           // A held finger or pen: never the system's popup. The sheet where the surface rule says, else the drawn menu at

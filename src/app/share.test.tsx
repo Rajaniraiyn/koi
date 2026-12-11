@@ -25,6 +25,8 @@ test("sharing uses the menu trigger, sidebar row, or a dock anchor that survives
   await until(() => anchors.length === 1);
 
   // The sidebar row's context menu (the system's): the row.
+  // A pointer comes to the row before it clicks: the list's one menu is for the row the pointer is on.
+  await app.hover("label:Needs approval >> nth=0");
   await app.rightClick("label:Needs approval >> nth=0");
   await app.chooseMenuItem("Share transcript");
   await until(() => anchors.length === 2);

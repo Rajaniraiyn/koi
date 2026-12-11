@@ -14,19 +14,30 @@ const marks: Partial<Record<SessionState, { tone: string; icon?: string }>> = {
   unread: { tone: "primary" },
 };
 
-/** `hint` is the hover's name for the mark; where the mark already opens the session's details (the header), none. */
-export function StateMark(props: { state: SessionState; hint?: boolean }) {
+/** The mark drawn as itself, with no view around it. */
+function Drawn(props: { state: SessionState }) {
   const label = () => stateLabels[props.state];
   return (
-    <If when={props.state !== "working"} else={<Spinner size={iconSize.inline} class="text-muted-foreground" label={label()} />}>
-      <If when={marks[props.state]}>
-        {(mark) => (
-          <View tooltip={props.hint === false ? undefined : <Tip label={label()} />}>
-            <If when={mark().icon} else={<Dot tone={mark().tone} label={label()} />}>
-              {(icon) => <Glyph icon={icon()} label={label()} class={`text-${mark().tone}`} />}
-            </If>
-          </View>
-        )}
+    <If when={marks[props.state]}>
+      {(mark) => (
+        <If when={mark().icon} else={<Dot tone={mark().tone} label={label()} />}>
+          {(icon) => <Glyph icon={icon()} label={label()} class={`text-${mark().tone}`} />}
+        </If>
+      )}
+    </If>
+  );
+}
+
+/**
+ * `hint` is the hover's name for the mark; where the mark already opens the session's details (the header) or the line
+ * says it in its own tooltip (a sidebar row's), none: without one the mark is a bare icon, with no view and no tooltip
+ * around it.
+ */
+export function StateMark(props: { state: SessionState; hint?: boolean }) {
+  return (
+    <If when={props.state !== "working"} else={<Spinner size={iconSize.inline} class="text-muted-foreground" label={stateLabels[props.state]} />}>
+      <If when={props.hint === false} else={<View tooltip={<Tip label={stateLabels[props.state]} />}><Drawn state={props.state} /></View>}>
+        <Drawn state={props.state} />
       </If>
     </If>
   );
