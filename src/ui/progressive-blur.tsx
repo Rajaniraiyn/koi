@@ -1,7 +1,7 @@
 // Koi's one blur that varies across a view: full at one edge, falling off to clear at the other, with the ground under it
 // tinting in toward that edge so what passes under it fades away rather than ending at a line. Every such blur uses it:
-// the band behind the docked composer (still), the page under the stacked layout's sessions drawer and the conversation
-// under the phone's panels page (swept in by their gestures), and the drawer's content coming into focus (uniform).
+// the band behind the docked composer (still), the session page as the sessions list is revealed under it and the conversation
+// under the phone's panels page (swept in with their moves).
 //
 // Still, the band blurs from clear at its far end to full at its edge. Swept (`progress`, an animated value 0 to 1),
 // the same profile comes in from the edge as the value grows: a band of full blur trailed by its falloff, moved across

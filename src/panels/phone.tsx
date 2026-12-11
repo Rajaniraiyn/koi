@@ -1,8 +1,8 @@
 // The stacked layout's panels: one full-height page over the conversation, as phones open a detail. It slides in from the
 // trailing edge over a dimmed conversation and goes back the way phones go back: its back button, Android's back
 // (following the predictive back gesture), or a swipe toward the trailing edge, tracked by the finger and settled
-// with the release's velocity, as the sessions drawer is from the other side. A swipe toward the leading edge over
-// the conversation opens the panels: sessions, conversation and panels lie along the layout's direction, left to right
+// with the release's velocity. A swipe toward the leading edge over the conversation opens the panels: sessions (the
+// stack's root page, under the conversation), conversation and panels lie along the layout's direction, left to right
 // (mirrored from right to left, `rightToLeft()`). The swipes are a hand's on the glass, a finger's or a pen's (the input
 // in use, never the room): in a narrow desktop window a mouse's drag selects and scrolls, and the header's buttons and
 // the Panels toggle are its way.

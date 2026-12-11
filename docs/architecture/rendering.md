@@ -370,7 +370,7 @@ desktop / wide:    shell; settings = a window (systemWindows) or pages when not
   Choosing a session from the sessions page does one **push** (native `UINavigationController` push on iOS, `StackBox`
   slide on Android), the back swipe is UIKit's interactive pop (iOS) and predictive back with UI-thread progress (Android).
   The pop reveals the sessions list in its mounted state (pages under the top stay mounted: keep the list virtualized and cheap).
-- The existing `SessionsDrawer` is Koi's own gesture (side sheets cannot follow the finger; upstream #5518). Decision to be
+- (Superseded by the **Decided** note below and built in Stage 8: no drawer remains.) The old `SessionsDrawer` was Koi's own gesture (side sheets cannot follow the finger; upstream #5518). Decision to be
   made with the design owner: on phones either keep the drawer over a single page, or make the sessions list the root page of the
   stack (iOS-native). Both fit the model; the stack route is the only one that gets the system interactive pop for free.
   Either way, the drawer's content must not mount per open (it is a list of ids: keep it mounted in the hidden state, cull by `display:none`).
@@ -850,11 +850,32 @@ at <= 4 ops (now 34); keyed summaries replace `sessions().find` for rows. Files:
 `lines.ts`, `sidebar/state-mark.tsx`, `host/sessions.ts`. Gain: 59 cells at open from 5,644 to ~1,800 mount items (extrapolated
 from the target constant); constant in 5,000 sessions (the list is virtualized already). Test: `scale.test.tsx` budgets.
 
-**Stage 8. Navigation as data.** Phone: constant `session`, `panels` and `settings` route values (`nav.ts`), session choice =
-`shown.set` + one push from the sessions page; drawer content kept mounted but culled; no `<If>` for the sidebar across the
-breakpoint. Files: `app/nav.ts`, `shell.tsx`, `sessions-drawer.tsx`, `ui/edge-page.ts`, `panels/phone.tsx`, `settings/settings.tsx`.
-Gain: native interactive pop on iOS and predictive back on Android for the session page; no remount on rotation/resize; no
-per-open drawer mount. Needs a design decision on the drawer (5.4). Test: `shell.test.tsx` route constancy, counts across breakpoint.
+**Stage 8. Navigation as data. Done (2026-12-11).** Phone: the sessions list is the stack's root page (`home`) and the session
+is one constant `{name: "session"}` route pushed on it (`nav.ts`); choosing a session is `shown.set(id)` plus one push
+(`showSession`), switching on the session page pushes nothing; `settings` is one route kind with the section as data
+(`{name: "settings", section}`); the stack follows the room (`stacked()`) with one effect that adds or drops the `session`
+page at the line, at once. The sessions drawer (`sessions-drawer.tsx`, its pan and its two blur layers) is gone: the swipe is
+the platform's (UIKit's interactive pop, Android's predictive back) and `sessions-reveal.tsx` is Koi's effect on it. The
+sidebar is one view in the root page whatever the room (`SidebarSide`: a frame as wide as the sidebar beside the session, or
+the page whole stacked; no `<If>`), so turning a phone and resizing never build it again; nothing is mounted per open.
+Files: `app/nav.ts`, `shell.tsx`, `sessions-reveal.tsx`, `ui/sidebar-layout.ts`, `panels/phone.tsx`, `settings/settings.tsx`.
+Tests: `nav.test.tsx` (route constancy, one push, Back to the mounted list, costs across rotation and the line),
+`shell.test.tsx`, `axes.test.tsx`, `dock.test.tsx` rewritten where they described the drawer.
+What is native and what is not:
+
+| | iOS | Android |
+|---|---|---|
+| Push / pop, header, back swipe | UINavigationController, interactive pop, system | StackBox slide, predictive back following the finger, system |
+| Koi's blur and tint on the page | **not bound to the finger**: UIKit reports the pop after it ends (no progress API); plays for the app's own pops (sessions button, Mod+B) | **not bound to the finger**: an app listening to `BackHandler` progress stops the stack's own preview, so Koi keeps the native one and the effect plays on the release's pop, over the 300 ms slide |
+| Keystrokes (Mod+B, Escape) | page `animation: "none"` (instant) | same |
+
+The effect is one `AnimatedValue` (0 session on top, 1 list on top) sprung on the UI thread from the commit of the pop, so it
+costs no JS per frame; it cannot follow the finger until NSH exposes the transition's progress (`nsh-upstream.md`, "No
+transition progress on a NavStack"). Not done, and why: `panels` stays the session page's edge page (`panels/phone.tsx`),
+because the dock that fills it (and its state) lives in the Workspace and a pushed page cannot hold a view of its tree; and
+the Workspace is the one view that is built again at the line (it moves from the shell page, side by side, to the session
+page, stacked: one page holds it in each room, since a native stack cannot show two pages side by side). A phone's rotation
+stays stacked, so it builds nothing; the draft, the transcript's anchor and the panels are data and come back.
 
 **Stage 9. Rust: search and write-time summaries.** `koi-store` `search(query, scope, limit)` as a `Later` (FTS5 or scan),
 summary columns written on `save`. Files: `ext/koi-store/src/database.rs`, `schema.sql`, `src/host/session-store.ts`,

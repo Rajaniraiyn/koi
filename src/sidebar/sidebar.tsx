@@ -5,7 +5,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../app/machines";
 import { keyOf, labelOf } from "../lib/keys";
 import { openSettings, pairingDialog, search, settingsOpen } from "../app/nav";
-import { drawer, drawerPanel, pressSidebar } from "../ui/sidebar-layout";
+import { drawer, pressSidebar } from "../ui/sidebar-layout";
 import { glide } from "../ui/motion";
 import { focusComposer } from "../lib/focus";
 import { Button, IconButton } from "../ui/button";
@@ -89,9 +89,9 @@ export function Sidebar(props: { children?: JSX.Element }) {
             <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => glide(() => searchOpen.set(true))} />
           </If>
           <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keyOf("koi::NewSession")} onPress={newSession} />
-          {/* Docked beside the session it hides. A pointer's drawer is a panel over the header's own button, so it keeps
-              this one (input axis); a finger's closes by its swipe, Back or the page. */}
-          <If when={!drawer() || drawerPanel()}>
+          {/* Docked beside the session it hides. Stacked it is the stack's root page: the session's own button and the
+              system's swipe back are the way to the session, and the list has nothing to hide. */}
+          <If when={!drawer()}>
             <IconButton kind="bar" icon={icon.sidebar} label="Hide sidebar" shortcut={keyOf("koi::ToggleSidebar")} onPress={pressSidebar} />
           </If>
         </Toolbar>

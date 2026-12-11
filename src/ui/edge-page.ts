@@ -1,7 +1,7 @@
-// A page that comes in from an edge of the window under the finger: the stacked layout's sessions drawer and its panels'
-// page. Both are one animated value, `x`, which a drag moves 1:1 on the UI thread (a binding, never JS per frame), a
-// release settles on the app's structural spring carrying the gesture's velocity (`motion.ts`), and Android's back
-// gesture moves as the finger goes. An edge page owns that mechanics; its caller keeps what differs: which end is
+// A page that comes in from an edge of the window under the finger: the stacked layout's panels page (the sessions are
+// the navigation stack's root page, which the system's own swipe back reveals: `nav.ts`). It is one animated value,
+// `x`, which a drag moves 1:1 on the UI thread (a binding, never JS per frame), a release settles on the app's
+// structural spring carrying the gesture's velocity (`motion.ts`), and Android's back gesture moves as the finger goes. An edge page owns that mechanics; its caller keeps what differs: which end is
 // open, how far it travels, the layers it binds to `position()`, and what its open state is.
 //
 // The edge is the leading one, so in a right-to-left layout (`rightToLeft()`) everything mirrors: `x` runs negative (a
