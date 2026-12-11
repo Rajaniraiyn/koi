@@ -2,13 +2,14 @@
 // session or workspace, and show the dock without a session (the draft); the palette is mounted.
 import { previewHost } from "../preview";
 import { mount, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, NavPage, NavStack } from "nsh/base";
 import { CommandPalette } from "../app/command-palette";
 import { Workspace } from "../app/workspace";
 import { localSystem } from "../host/system";
-import { openSession } from "../app/nav";
+import { openSession, pages, type Route } from "../app/nav";
 import type { Pty } from "../native/pty";
 import { PanelDock } from "./dock";
+import { PanelsPage } from "./phone";
 import { newPanelId, openPanel, type Panel } from "./index";
 
 /** The shells' listeners, so a button can feed every terminal at once (a build's output). */
@@ -94,6 +95,29 @@ const Action = (props: { label: string; onPress: () => void }) => (
   </Button>
 );
 
+/** The conversation's page: the workspace, or the draft's dock. */
+const Main = () => (
+  <If when={draft()} else={<Workspace />}>
+    <PanelDock host={host} workspace="/work" title="New session" header={() => <Text>New session</Text>} conversation={() => <Text>The draft</Text>} />
+  </If>
+);
+
+/** The app's stack as the shell lays it (`app/shell.tsx`): the workspace in the session's page, the panels' page over it. */
+const Page = (props: { route: Route }) => {
+  switch (props.route.name) {
+    case "panels":
+      return <PanelsPage />;
+    case "session":
+      return (
+        <NavPage title="Session" headerVisible={false}>
+          <Main />
+        </NavPage>
+      );
+    default:
+      return <NavPage title="Koi" headerVisible={false} />;
+  }
+};
+
 mount(() => (
   <View class="flex-1 bg-background">
     <View class="flex-row flex-wrap">
@@ -113,11 +137,9 @@ mount(() => (
       <Action label="Stream output" onPress={stream} />
     </View>
     <Text accessibilityLabel="Leases">{`Leases ${leases()}`}</Text>
-    <View class="flex-1">
-      <If when={draft()} else={<Workspace />}>
-        <PanelDock host={host} workspace="/work" title="New session" header={() => <Text>New session</Text>} conversation={() => <Text>The draft</Text>} />
-      </If>
-    </View>
+    <NavStack state={pages} class="flex-1">
+      {(route) => <Page route={route} />}
+    </NavStack>
     <CommandPalette />
   </View>
 ));

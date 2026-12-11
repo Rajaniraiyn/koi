@@ -8,6 +8,7 @@ import type { Host } from "../host";
 import { persistedRecord } from "../lib/persisted";
 import { newPanelId, type Where } from "./kind";
 import { closed, type Panel } from "./kinds";
+import type { PhonePanels } from "./phone";
 import { appendBeside, frontIn, groupOf, keysOf, place, rename, replace, splitBeside, type SplitSide, without } from "./layout";
 import { conversationKey, emptySlot, isEmpty, keyIn, kept, type Slot, settled, slotId, slotSchema } from "./slot";
 
@@ -198,9 +199,9 @@ export const panelActions = (where: Accessor<Where>, key: string) => ({
   },
 });
 
-/** The panels' page over the conversation in a stacked window (`phone.tsx`): whether it is up and holds panels, and
- * bringing it up (one holding panels) or taking it away. */
-export type PanelPage = { shown: () => boolean; holds: () => boolean; show: () => void; hide: () => void };
+/** The panels' page over the conversation in a stacked window (`phone.tsx`, a route of the app's stack): whether it is up
+ * and holds panels, bringing it up (one holding panels) or taking it away, and what it shows (`phone`). */
+export type PanelPage = { shown: () => boolean; holds: () => boolean; show: () => void; hide: () => void; phone: PhonePanels };
 /** The dock on screen (set by `dock.tsx`): the conversation it is of, and in a stacked window its page of panels. */
 export type DockControls = { where: Accessor<Where>; page?: PanelPage };
 export const dockControls = signal<DockControls>();

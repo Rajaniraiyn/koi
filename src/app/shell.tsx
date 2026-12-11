@@ -1,12 +1,13 @@
 // The window content, laid out by the room it has (`stacked()`), never by the device. One stack holds the app's pages
-// (`nav.ts`), and the sidebar is one view in its root page whatever the room, so turning a phone or narrowing a window
-// never builds it again:
-// - side by side, the root page is the shell: the sidebar beside the main pane, resizable by its edge;
+// (`nav.ts`), and the session's page, with the conversation in it, is the same page whatever the room, so turning a phone
+// or narrowing a window never builds the conversation again (a built view cannot move between a stack's pages, so the
+// page that holds the heavy view is the one that stays; the sidebar, a virtualized list, is built where the room puts it):
+// - side by side, the stack is the session's page alone: the sidebar beside the main pane, resizable by its edge;
 // - stacked, the root page is the sessions list alone and the session is pushed on it, under a header with the sessions
 //   button: the platform's push, and its swipe back (UIKit's interactive pop, Android's predictive back) reveals the list.
 // Settings' pages go over either, where the OS opens no windows.
 // Settings is a window of its own where the OS opens windows. `app.tsx` owns the window and menus.
-import { cleanup, effect, keymap, Text, untracked, View } from "nsh";
+import { cleanup, effect, keymap, Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
 import { Window } from "nsh/desktop";
@@ -33,6 +34,7 @@ import { systemMenu } from "../ui/menu";
 import { shareAnchor } from "./share";
 import { Settings, SettingsPage, settingsTitle } from "../settings/settings";
 import { dockControls, togglePanels } from "../panels";
+import { PanelsPage } from "../panels/phone";
 import { waitingCount } from "./presence";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { SignInSheet } from "./sign-in";
@@ -69,10 +71,10 @@ function subtitle() {
 }
 
 /**
- * The sidebar, in the root page whatever the room: beside the main pane (side by side), its frame as wide as the sidebar
- * or none, so showing and hiding it is one frame changing (`pressSidebar` glides it) and its content keeps its own width
- * inside, clipped while the frame moves; or the whole page (stacked), the sessions list the session is pushed on. One
- * view across the line: the frame's size changes, nothing is built again. A terminal's sidebar has no island beside it
+ * The sidebar: beside the main pane in the session's page (side by side), its frame as wide as the sidebar or none, so
+ * showing and hiding it is one frame changing (`pressSidebar` glides it) and its content keeps its own width inside,
+ * clipped while the frame moves; or the whole root page (stacked), the sessions list the session is pushed on. A
+ * terminal's sidebar has no island beside it
  * to set it apart: a divider does.
  */
 export function SidebarSide(props: { children: JSX.Element }) {
@@ -97,18 +99,12 @@ export function SidebarSide(props: { children: JSX.Element }) {
   );
 }
 
-/** The panels page is up over the conversation (stacked). */
-const panelsUp = () => dockControls()?.page?.shown() ?? false;
-
 /**
- * Stacked, the sessions, the conversation and its panels lie left to right, and one side shows at a time: the list
- * coming up takes the panels' page away (it lies over the session, whose page the list's pop leaves), and Escape over
- * the list, a key's change, brings the session back at once, nothing a key does waits on motion.
+ * Stacked, the sessions, the conversation and its panels lie left to right in the stack, one page on top: the list
+ * coming up pops the panels' page with the session (`showSessions`), and Escape over the list, a key's change, brings
+ * the session back at once, nothing a key does waits on motion.
  */
-function oneSideAtATime() {
-  effect(() => {
-    if (sessionsUp()) untracked(() => panelsUp() && dockControls()?.page?.hide());
-  });
+function escapeToSession() {
   effect(() => {
     if (sessionsUp()) cleanup(keymap.bind("escape", () => showSession(true), { when: "always" }));
   });
@@ -166,6 +162,7 @@ function SessionPage() {
   return (
     <NavPage
       title={title()}
+      headerVisible={stacked()}
       headerTitle={titleView()}
       headerLeft={sessions()}
       headerRight={right()}
@@ -174,33 +171,22 @@ function SessionPage() {
       // A key's change (Mod+B, Escape) lands at once.
       animation={quick() ? "none" : "default"}
       {...systemHeader}
-      class="bg-background"
+      class={windowBase()}
+      contentBackground={!clearHome()}
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
-      header={<Header title={title()} left={sessions()} right={right()} reveal={reveal} />}
+      header={stacked() ? <Header title={title()} left={sessions()} right={right()} reveal={reveal} /> : undefined}
     >
-      <View class="flex-1 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
-        <MainPane />
-        <SessionReveal />
-      </View>
-    </NavPage>
-  );
-}
-
-/**
- * The root page. Side by side it is the shell: the sidebar and the main pane, whose own bar is its chrome, clear of the
- * safe area (a phone on its side keeps the notch out). Stacked it is the sessions list, the sidebar alone, headerless
- * (the sidebar has its bar), that the session is pushed on. The sidebar is the same view either way.
- */
-function HomePage() {
-  return (
-    <NavPage title="Koi" headerVisible={false} {...systemHeader} class={windowBase()} contentBackground={!clearHome()}>
-      <View class={`flex-1 flex-row pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "pb-[env(safe-area-inset-bottom)]" : ""}`}>
-        <SidebarSide>
-          <Sidebar />
-        </SidebarSide>
-        {/* Built where the room is side by side: the session's page holds it stacked. */}
+      <View class={`flex-1 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "" : "flex-row pt-[env(safe-area-inset-top)]"}`}>
+        {/* Side by side the sidebar is beside the conversation, in this page: the room decides whether it is there. */}
         <If when={!stacked()}>
-          <MainPane />
+          <SidebarSide>
+            <Sidebar />
+          </SidebarSide>
+        </If>
+        <MainPane />
+        {/* Only a pop reveals the list (stacked): side by side its blur layers would be bound to the window's width for nothing. */}
+        <If when={stacked()}>
+          <SessionReveal />
         </If>
       </View>
     </NavPage>
@@ -208,8 +194,26 @@ function HomePage() {
 }
 
 /**
- * Whether the shell's page leaves out the stack's page color, so the window's material shows through it: side by side on
- * Windows (nsh#4850), where the stack only ever holds this page (Settings is a window) and nothing slides over it.
+ * The root page, stacked only: the sessions list, the sidebar alone, headerless (the sidebar has its bar), that the
+ * session is pushed on. Side by side the sidebar is in the session's page, beside the conversation.
+ */
+function HomePage() {
+  return (
+    <NavPage title="Koi" headerVisible={false} {...systemHeader} class={windowBase()}>
+      <View class="flex-1 flex-row pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)]">
+        <If when={stacked()}>
+          <SidebarSide>
+            <Sidebar />
+          </SidebarSide>
+        </If>
+      </View>
+    </NavPage>
+  );
+}
+
+/**
+ * Whether the session's page leaves out the stack's page color, so the window's material shows through it: side by side
+ * on Windows (nsh#4850), where the stack only ever holds this page (Settings is a window) and nothing slides over it.
  * Stacked, the page keeps it for pages that push over it.
  */
 const clearHome = () => os === "windows" && systemWindows && !stacked();
@@ -221,6 +225,8 @@ function Page(props: { route: Route }) {
       return <HomePage />;
     case "session":
       return <SessionPage />;
+    case "panels":
+      return <PanelsPage />;
     case "settings":
       return <SettingsPage section={route.section} />;
   }
@@ -267,7 +273,7 @@ function tabTitle() {
 export function App() {
   reopenLastSession(hostById);
   serveIntents(hostById);
-  oneSideAtATime();
+  escapeToSession();
   return (
     // The window's base. It hears every press, mouse move and key, so sizes, hover and hints follow the input in use
     // (lib/input).

@@ -9,8 +9,9 @@
 // - expanded and wider: the tree as laid out;
 // - medium (the sidebar still docked beside a pane too narrow for two columns): every tab in one group, in the tree's
 //   order, the conversation's among them; the tree is kept as it was and comes back as the window widens;
-// - stacked: no tree; the panels are a page over the conversation (`phone.tsx`), under the shell's header, which is the
-//   bar.
+// - stacked: no tree; the area holds the conversation alone, its rail not drawn (the shell's header is the bar), and the
+//   panels are a page of the app's stack over the session (`phone.tsx`, `app/nav.ts`). The same area, so crossing the line
+//   is a change of layout: the conversation in it is never built again.
 import { cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { DockArea, type DockAreaLayout, type DockAreaRef, type DockTab } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -47,7 +48,7 @@ import { frontIn, groupOf, groupsIn, keysOf, reveal, topGroupsIn } from "./layou
 import * as pages from "./pages";
 import { DragPreview } from "./dock-parts";
 import { gripClass } from "./parts";
-import { createPhonePage, PhonePanels } from "./phone";
+import { createPhonePage, PhoneConversation, type PhonePanels } from "./phone";
 import { sameEntries, sameItems } from "../lib/same";
 import { adoptIds } from "../upstream/dock-ids";
 import { IconButton } from "../ui/button";
@@ -57,9 +58,10 @@ import { intentDelay } from "../ui/row";
 const settleDelay = 150;
 import * as icon from "../ui/icon";
 
-/** The tree shows as one group of tabs: a medium window, side by side but with no room for two columns beside the
- * sessions sidebar. */
-const tabbed = computed(() => !stacked() && structure() === "medium");
+/** The area shows one group: every tab of the tree in it (a medium window, side by side but with no room for two columns
+ * beside the sessions sidebar), or the conversation alone, bare (stacked, whose panels are a page of the stack). The same
+ * area either way, so the conversation in it is never built again at the line. */
+const tabbed = computed(() => stacked() || structure() === "medium");
 
 
 /** Half the room between two tabs on a rail: each tab's slot keeps it on both sides. */
@@ -131,6 +133,7 @@ export function PanelDock(props: {
   };
   /** A tab chosen while tabbed: the conversation shows it, and the tree too, so the window widening shows it where it is. */
   const fromTabbed = (reported: DockAreaLayout) => {
+    if (untracked(stacked)) return;
     const group = tabbedGroup(reported);
     const key = group?.panels[group.activeIndex ?? 0];
     if (!key || key === untracked(front)) return;
@@ -160,25 +163,12 @@ export function PanelDock(props: {
   const shownLayout = computed((): DockAreaLayout => {
     const at = layout();
     if (!tabbed()) return { ...at, left: waiting() };
-    const panels = keysOf(at);
+    const panels = stacked() ? [conversationKey] : keysOf(at);
     return { center: { type: "tabs", id: tabbedId(), panels, activeIndex: Math.max(0, panels.indexOf(front())) }, left: waiting() };
   }, { equals: (a, b) => sameEntries(a.left, b.left) && (a.center === b.center || JSON.stringify(a.center) === JSON.stringify(b.center)) });
 
   // The stacked layout's page of panels: every one but the conversation.
   const page = createPhonePage(computed(() => keysOf(layout()).filter((key) => key !== conversationKey), { equals: sameItems }), here);
-
-  // Stacked, the panels are a page over the conversation, which the shell's header and Mod+Alt+B bring up; side by side
-  // they are in the tree, with nothing to show or hide.
-  const pageControls: DockControls = {
-    where,
-    page: { shown: page.open, holds: () => page.panels().length > 0, show: () => page.setOpen(true), hide: () => page.setOpen(false) },
-  };
-  const areaControls: DockControls = { where };
-  effect(() => dockControls.set(stacked() ? pageControls : areaControls));
-  cleanup(() => {
-    const now = untracked(dockControls);
-    if (now === pageControls || now === areaControls) dockControls.set(undefined);
-  });
 
   // A requested panel is in the layout already: the area selects it in its group (tabbed, the one group shows it), and
   // stacked the page shows it.
@@ -361,12 +351,13 @@ export function PanelDock(props: {
   const seam = 0.5;
   const half = () => (islands() ? gap() / 2 - seam : -seam);
   const placed = () => {
+    if (stacked()) return undefined;
     const edge = islands() ? gap() : 0;
     return { marginTop: seam, marginRight: edge - half(), marginBottom: edge + seam, marginLeft: -half() };
   };
   /** A panel's card. Flush, its top hairline sets it apart from its rail, inside the pane, so the rail stays a bar tall
    * as it is beside islands. */
-  const island = () => (islands() ? `flex-1 ${islandClass}` : "flex-1 border-t-(length:--hairline) border-line bg-background");
+  const island = () => (islands() ? `flex-1 ${islandClass}` : stacked() ? "flex-1 bg-background" : "flex-1 border-t-(length:--hairline) border-line bg-background");
 
   let resting: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(resting));
@@ -398,26 +389,33 @@ export function PanelDock(props: {
     );
   };
 
-  const PhonePage = () => (
-    <PhonePanels
-      page={page}
-      title={(key) => (panelOf(key)?.kind === "launcher" ? "New panel" : title(key))}
-      icon={panelIcon}
-      content={content}
-      parked={parkedKeys}
-      kept={(key) => keptHere().includes(key) || (page.open() && keptTabs().includes(key))}
-      fresh={(key) => panelOf(key)?.kind === "launcher"}
-      onNew={() => {
-        const launcher = page.panels().find((key) => panelOf(key)?.kind === "launcher");
-        if (launcher) page.show(launcher);
-        else openPanelIn(untracked(where), { kind: "launcher", id: newPanelId() });
-      }}
-      onReady={() => addPanelIn(untracked(where), { kind: "launcher", id: newPanelId() })}
-      onClose={(key) => closePanelIn(untracked(where), key)}
-    >
-      {props.conversation()}
-    </PhonePanels>
-  );
+  // Stacked, the panels are a page of the app's stack over the conversation (`phone.tsx`), which the shell's header and
+  // Mod+Alt+B bring up; side by side they are in the tree, with nothing to show or hide.
+  const phone: PhonePanels = {
+    page,
+    title: (key) => (panelOf(key)?.kind === "launcher" ? "New panel" : title(key)),
+    icon: panelIcon,
+    content,
+    kept: (key) => keptHere().includes(key) || keptTabs().includes(key),
+    fresh: (key) => panelOf(key)?.kind === "launcher",
+    onNew: () => {
+      const launcher = page.panels().find((key) => panelOf(key)?.kind === "launcher");
+      if (launcher) page.show(launcher);
+      else openPanelIn(untracked(where), { kind: "launcher", id: newPanelId() });
+    },
+    onReady: () => addPanelIn(untracked(where), { kind: "launcher", id: newPanelId() }),
+    onClose: (key) => closePanelIn(untracked(where), key),
+  };
+  const pageControls: DockControls = {
+    where,
+    page: { shown: page.open, holds: () => page.panels().length > 0 && !page.closing(), show: () => page.show(page.shown() ?? ""), hide: page.hide, phone },
+  };
+  const areaControls: DockControls = { where };
+  effect(() => dockControls.set(stacked() ? pageControls : areaControls));
+  cleanup(() => {
+    const now = untracked(dockControls);
+    if (now === pageControls || now === areaControls) dockControls.set(undefined);
+  });
 
   const Dock = () => (
     <DockArea
@@ -427,7 +425,8 @@ export function PanelDock(props: {
       }}
       class="flex-1"
       // Never the area's own compact presentation (one group at a time, by its own width): narrow is the window's to
-      // decide, and tabbed shows every tab in one group, locked so no drag makes a tree of what is shown flat.
+      // decide, and tabbed shows every tab in one group (stacked, the conversation's alone), locked so no drag makes a
+      // tree of what is shown flat.
       compact={false}
       locked={tabbed()}
       layout={shownLayout()}
@@ -436,7 +435,7 @@ export function PanelDock(props: {
       panels={[{ id: conversationKey, closable: false }]}
       groupClass={islands() ? "flex-1" : "flex-1 bg-background"}
       groupStyle={{ marginHorizontal: half(), marginVertical: -seam }}
-      tabBarClass={`flex-row ${bar} ${islands() ? "" : "bg-background"}`}
+      tabBarClass={stacked() ? "hidden" : `flex-row ${bar} ${islands() ? "" : "bg-background"}`}
       tabClass="group justify-center self-stretch"
       contentClass="flex-1"
       handleClass={islands() ? "" : "bg-line"}
@@ -468,11 +467,12 @@ export function PanelDock(props: {
           </If>
         </View>
       )}
+      // Stacked, the rail is not drawn: the page's header is the bar.
       renderTabBarPrefix={(tab) => (
-        <View class="flex-row self-stretch">{Prefix(tab)}</View>
+        <View class="flex-row self-stretch">{stacked() ? null : Prefix(tab)}</View>
       )}
       renderToolbar={(tab) => (
-        <View class="min-w-0 flex-1 flex-row self-stretch">{Toolbar(tab)}</View>
+        <View class="min-w-0 flex-1 flex-row self-stretch">{stacked() ? null : Toolbar(tab)}</View>
       )}
       renderDragPreview={(tab) => <DragPreview title={title(tab.panel)} icon={panelIcon(tab.panel)} />}
     />
@@ -480,9 +480,9 @@ export function PanelDock(props: {
 
   return (
     <View class={`min-h-0 flex-1 ${islands() ? "" : "bg-background"}`} style={placed()}>
-      <If when={stacked()} else={<Dock />}>
-        <PhonePage />
-      </If>
+      <PhoneConversation panels={phone}>
+        <Dock />
+      </PhoneConversation>
     </View>
   );
 }
