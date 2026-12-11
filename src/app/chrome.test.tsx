@@ -27,7 +27,14 @@ test("the session title reveals its workspace and machine on hover", async () =>
   await app.keyboard.press("escape");
   await app.press("label:Open a panel");
   await app.waitFor("role:tab[New tab]");
-  await app.hover("id:tab >> nth=0");
+  // The panel opens beside the conversation, which stays alone in its group, its header the bar. A medium window shows
+  // every tab in one group, the conversation's first: its own tab, whose hover is the same details.
+  await app.setViewport(820, 700);
+  await app.waitFor("id:session-title", { state: "gone" });
+  await app.waitFor("role:tab[New session]");
+  // The tab's own view, not the rail's `role:tab` box around it: a headless hover enters only the view it matches, and
+  // the card's trigger is nested in that box (a real pointer hit-tests down to it).
+  await app.hover("id:tab >> text:New session");
   await app.waitFor("label:Session details >> text:/work");
 });
 
