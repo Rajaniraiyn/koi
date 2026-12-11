@@ -208,7 +208,8 @@ const tinted = (strength: Record<Mode, number>): OsTokens["colors"] => ({
  *   Title 3 15/20, Title 2 17/22, Title 1 22/26; hairlines one device pixel on a Retina screen (half a point; nsh draws
  *   at least a pixel on a 1x screen, docs/layout.md); continuous corners (`traits.continuousCorners`); the selection
  *   tinted with the accent while the window is key, gray when it is not (AppKit's emphasized and unemphasized
- *   selection).
+ *   selection); theme.json's radii, 8-point controls and selections in 10-point overlays and 12-point panes, rounder
+ *   than Fluent's as AppKit's are, so it sets none of its own.
  * - Windows, Fluent 2 ("Typography": Body 14/20, Caption 12/16, as the family's already; "Geometry", Windows 11's
  *   corners): Segoe UI Variable; 4 points round in-page controls (buttons, list backplates), 8 round top-level surfaces
  *   (windows, flyouts, dialogs, cards); the selection tinted with the accent, as File Explorer's, gray without the focus.

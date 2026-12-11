@@ -31,6 +31,17 @@ follows its own width, its completion list pointer × room, its keyboard etiquet
   `--sheet-inset` (16, 24 from medium), popovers and menus their rows by `--popover-inset` (4 pointer, 8 finger).
 - **Gestures** follow `direct()` and the layout's direction: the drawer and the panels page swipe for a finger or a pen,
   mirrored in right-to-left languages (`rightToLeft()`).
+- **The OS only where something is native** (`lib/traits.ts`): its window controls (the traffic lights' offset), its
+  materials and what they can draw (`windowBackdrop`, `visualEffects`, `blurs`, `overlaysBlur`: a feature asks what the
+  material can do, never which OS it is), its conventions (`conventions`: context menus, dialog button order, settings'
+  grouping and search placement, wording such as "Find a setting"), its type scale and radii (`theme/tokens.ts`
+  `familyTokens`, `osTokens`), and workarounds for one platform's renderer, each naming its NSH issue. Everything else
+  (heights, gaps, what shows on hover, what a size class shows) reads an axis above, so a Mac, a Linux desktop and a
+  browser lay the sidebar, the rows and the menus out as Windows does, in their own type and corners.
+- **Type names a role** (`ui/type.ts`: `body`, `label`, `meta`, `title`, `headline`), never Tailwind's fixed steps
+  (`text-sm`, `text-xs`): the family and the OS set each role (macOS's 13 / 11, iOS's 17 / 13, the desktops' 14 / 12),
+  so a menu item, a settings row and a sidebar title read at the OS's own size beside each other. The prompt's text and
+  code spans keep their own sizes.
 
 # Panels
 
@@ -205,7 +216,8 @@ its place, never a cell's signal; the Archived view is the same kind of list.
 | Input: wheel, trackpad | No snap. The list moves as the wheel or the fingers say, as macOS source lists, Windows' navigation views and GTK sidebars do; a snap would fight a trackpad's momentum and a wheel's lines. The stuck heading is the boundary's cue. |
 | Input: touch fling | No snap: iOS's sectioned lists have sticky headers and no snapping, Android's RecyclerView none either. Pull to refresh reconnects offline machines (a finger or pen, when there is a remote machine). Rows are the finger's target (44 / 48), headings and items alike. |
 | Input: keyboard | Next / Previous session (and the palette, a notification) that open a session whose line is off screen scroll it to the middle of the list, clear of the stuck heading; at once from the keyboard and under reduced motion, animated otherwise. A line already in view does not move. Tab reaches the lines that have cells. |
-| Platform class / OS | Same structure everywhere; only the stuck heading's ground differs per OS (above). Context menus, long-press sheets and drafts as before. |
+| Platform class / OS | Same structure everywhere; only the stuck heading's ground differs, by what the window's material can draw (above: drawn again where a view can wear it, a blur where only the window can, the sidebar's color where there is none). Context menus, long-press sheets and drafts as before. |
+| Input: hover | A pointer that hovers (a mouse, a trackpad, a pen over the glass) sees a heading's chevron and action and a session's Archive on the hovered line, Archive on the open one. Without a hover (a finger, a pen straight onto the glass) the headings' controls show at rest and Archive is in the long press's actions: the row keeps its title's room and nothing waits for a hover. |
 | Settings, state | Reduced motion: the reveal scroll lands at once, folds and Show more land at once (`glide`). Searching shows every match and no Show more; folded workspaces open while searching. |
 
 Three levels, after Rex's sidebar, each told apart by weight and height rather than by indent:
@@ -235,8 +247,11 @@ window's edge), the titles follow an inline icon and the row's gap later. Lines 
 workspace is `--space-gap` (12) after the last line of the one above, a machine `--space-section` (24). Each gap is the
 padding under a line in its own cell, so a stuck heading's ground reaches it and cells reused for lines of other kinds
 keep the rhythm. Hover, press and the selected fill take the row's own shape, `--radius-control` (4 on Windows, as
-WinUI's list backplates; 6 on Linux), 8 pt in from the sidebar's edges, so on Windows the fill keeps clear of the
-window's edge and its rounded corner.
+WinUI's list backplates; 6 on Linux; theme.json's 8 on macOS and elsewhere), 8 pt in from the sidebar's edges, so the
+fill keeps clear of the window's edge and its rounded corner. None of these numbers is an OS's: the insets and heights are
+the input's tokens and the radius the OS's token, so they add up alike everywhere (`sidebar.test.tsx` measures the rows
+and their reveal on macOS, Windows, Linux and the web with a pointer, iOS and Android with a finger). A row's floating
+action sits at its logical end, so it mirrors in a right-to-left language.
 
 Add a workspace has no button of its own in the sidebar's bar: with one machine it lives where a workspace is chosen
 (the draft's workspace menu, "Add workspace…"), the File menu, the palette and the empty states; with several machines
@@ -260,10 +275,11 @@ until it is cleared, which gives the pages back; closing Settings clears it.
 | OS: Windows | In the rail's bar, where Settings' title bar row is: "Find a setting". |
 | OS: Linux | In the rail's bar, as GNOME Settings' sidebar header bar holds its search: "Search". |
 | OS: macOS | Under the traffic lights, atop the sidebar, as System Settings: the bar above it stays empty for the window's controls. "Search". |
-| Space: stacked (phones, a narrow window) | Atop the list of pages, as iOS's and Android's Settings ("Search settings" on Android); a result pushes its page, and Back returns to the results. |
+| Space: stacked (phones, a narrow window, a phone on its side) | Atop the list of pages, as iOS's and Android's Settings ("Search settings" on Android); a result pushes its page, and Back returns to the results. |
+| Platform: the web | Settings has no window of its own, so no bar: atop the list of pages, beside the page where there is room. |
 | Space: a rail of icons alone | A search button stands in for the field; asked for (the button, Mod+F) the rail widens to its names while the search is open. |
 | Input: keyboard | Mod+F (Alt+F in a browser, which keeps Mod+F) focuses the field of the list shown. Down and Up walk from the field through the results and back; Return in the field opens the first result, on a result that result. Escape clears the field, then leaves it for the open page's row; Escape on a result clears the search and returns to the field. |
-| Platform class | The field is `SearchField` everywhere and the results are the rail's own rows or the list's own links: no look of their own. In a bar the field takes its presses, its icon and edges too (`windowDrag: false`); the rest of the bar drags the window. |
+| Platform class | The field is `SearchField` everywhere and the results are the rail's own rows or the list's own links: no look of their own. In a bar the field takes its presses, its icon and edges too (`windowDrag: false`); the rest of the bar drags the window. The rail's section titles and result groups start on its rows' icons (the rows' own padding), in the OS's type roles. |
 
 The index is the pages' rows. What is data already is read from it: each harness's options (`harness.options`), the
 shortcuts Keyboard lists, the choices of a few rows ("dark" finds Theme). The rest is one line per row in `written`,
