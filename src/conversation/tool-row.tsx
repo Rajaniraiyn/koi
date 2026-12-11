@@ -1,4 +1,4 @@
-import { computed, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import type { ToolPart } from "../host/messages";
 import { approvalOf } from "../harness/approval";
 import { AnswerBelow } from "./answer-below";
@@ -11,7 +11,7 @@ import { fileActions, opensPanels } from "./file-actions";
 import { openPanel } from "../panels";
 import { Row, titleInset } from "./row";
 import { ToolScope, workspaceIn } from "./scope";
-import { look } from "./tool-views";
+import { type Look, look } from "./tool-views";
 
 /** What a call's state says beside its title: only what is not as expected. A call that went through says nothing, and
  * one that runs spins (`Row`'s mark) and says nothing either. */
@@ -25,6 +25,16 @@ function stateOf(part: ToolPart) {
     return approvalOf(part.approval.descriptor).cancel ? "Canceled" : "Denied";
   }
   return stateText[part.state];
+}
+
+/** A call's look, worked out once per call and workspace: a published call never changes, so a row asks and is not a computed of its own. */
+const looks = new WeakMap<ToolPart, { workspace?: string; shown: Look }>();
+function lookOf(part: ToolPart, workspace?: string): Look {
+  const known = looks.get(part);
+  if (known && known.workspace === workspace) return known.shown;
+  const shown = look(part, workspace);
+  looks.set(part, { workspace, shown });
+  return shown;
 }
 
 /** The turn holding a call, by its prompt's id (else the reply's), which the changes panel shows. */
@@ -47,10 +57,9 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
   // Kept by call id, so it survives the list reusing this row for another turn.
   const choices = disclosure(scope);
   const open = () => approval() !== undefined || (choices.opened(props.part.toolCallId) ?? shown().open === true);
-  // The workspace is read as a value so session list changes do not rebuild every row's look.
-  const workspace = computed(() => workspaceIn(scope));
-  const shown = computed(() => look(props.part, workspace()));
-  const actions = computed(() => fileActions(scope, shown().file, () => turnOf(scope, props.part.toolCallId)));
+  // The workspace is the conversation's one value (`scope.workspace`), so a session list change does not rebuild every row's look.
+  const shown = () => lookOf(props.part, workspaceIn(scope));
+  const actions = () => fileActions(scope, shown().file, () => turnOf(scope, props.part.toolCallId));
   // Its file's path opens the file in the panels, where there are any (not a terminal; a phone's panels page).
   const link = () => {
     const [file, subject] = [shown().file, shown().subject];

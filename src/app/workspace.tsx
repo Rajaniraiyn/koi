@@ -5,6 +5,7 @@ import { computed, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
 import type { Host } from "../host";
+import { sessionOf } from "../host/session-table";
 import { hosts } from "./machines";
 import { Conversation } from "../conversation/conversation";
 import { SessionUsageDialog } from "../conversation/usage";
@@ -42,7 +43,7 @@ function Leading() {
 
 /** The conversation's compact header and fallback share anchor. */
 function SessionHeader(props: { host: Host; id?: string }) {
-  const info = () => props.host.sessions().find((session) => session.id === props.id);
+  const info = () => (props.id === undefined ? undefined : sessionOf(props.host, props.id));
   const state = () => {
     const session = info();
     return session ? stateOf(props.host, session) : "idle";
@@ -76,7 +77,7 @@ function SessionActions(props: { host: Host; id: string }) {
         refocus={(chosen) => chosen !== "usage"}
         onSelect={(id, anchor) => {
           if (id === "usage") return void usage.set(true);
-          const session = props.host.sessions().find((each) => each.id === props.id);
+          const session = untracked(info);
           if (session) void runSessionAction(props.host, session, id, anchor);
         }}
         accessibilityLabel="Session actions"
@@ -142,7 +143,7 @@ type Place = { host: Host; workspace: string; session?: string; draft?: string; 
 function place(): Place | undefined {
   const open = shown();
   if (open) {
-    const workspace = open.host.sessions().find((session) => session.id === open.id)?.workspace;
+    const workspace = sessionOf(open.host, open.id)?.workspace;
     return workspace === undefined ? undefined : { host: open.host, workspace, session: open.id };
   }
   const target = draftTarget();
@@ -162,7 +163,7 @@ function WorkspaceDock(props: { first: Place }) {
   const session = computed(() => here().session);
   const draft = computed(() => here().draft);
   const target = computed(() => here().target);
-  const title = () => session() ? (host().sessions().find((info) => info.id === session())?.title ?? "Session") : "New session";
+  const title = () => session() ? (sessionOf(host(), session() ?? "")?.title ?? "Session") : "New session";
   return (
     <PanelDock
       host={host()}

@@ -1,7 +1,8 @@
 import { expect, test } from "nsh/test";
+import { noteChange } from "../host/changes";
 import type { AgentMessage } from "../host/messages";
 import { untaken } from "./segments";
-import { sameTurns, turnsOf } from "./turns";
+import { sameTurns, turnsOf, turnWork } from "./turns";
 
 const message = (id: string, role: AgentMessage["role"], ...parts: object[]) => ({ id, role, parts }) as AgentMessage;
 
@@ -82,4 +83,32 @@ test("a steer the agent has not taken in is untaken, until a steering message an
   // Its files wait with it.
   const shot = { type: "file" as const, mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=", filename: "shot.png" };
   expect(untaken(message("m", "assistant", { type: "data-steer", id: "s2", data: { text: "", files: [shot] } }))).toEqual([{ key: "s2", text: "", files: [shot] }]);
+});
+
+test("a change the chat tells makes the turns of those replies alone, the same turns as reading the whole list", () => {
+  const first = Array.from({ length: 200 }, (_, at) => message(`m${at}`, at % 3 === 0 ? "user" : "assistant"));
+  const before = turnsOf(first);
+  const shape = (turns: readonly { key: string; messages: AgentMessage[] }[]) => turns.map((turn) => [turn.key, turn.messages.map((each) => each.id)]);
+  // A reply grows, one is appended, a prompt is appended, a reply in the middle is replaced, and a reply becomes a wake that starts a turn.
+  const grown = first.with(199, message("m199", "assistant", { type: "text", text: "more" }));
+  noteChange(grown, { from: first, places: new Set([199]) });
+  const spent = { ...turnWork };
+  const next = turnsOf(grown, before);
+  expect(turnWork.messages - spent.messages).toBeLessThanOrEqual(4);
+  expect(shape(next)).toEqual(shape(turnsOf(grown)));
+  expect(next[0]).toBe(before[0]);
+  const appended = [...grown, message("m200", "assistant")];
+  noteChange(appended, { from: grown, places: new Set([200]) });
+  expect(shape(turnsOf(appended, next))).toEqual(shape(turnsOf(appended)));
+  const prompted = [...appended, message("m201", "user")];
+  noteChange(prompted, { from: appended, places: new Set([201]) });
+  expect(shape(turnsOf(prompted, turnsOf(appended, next)))).toEqual(shape(turnsOf(prompted)));
+  const edited = prompted.with(50, message("m50", "assistant", { type: "text", text: "edit" }));
+  noteChange(edited, { from: prompted, places: new Set([50]) });
+  const afterPrompt = turnsOf(prompted, turnsOf(appended, next));
+  expect(shape(turnsOf(edited, afterPrompt))).toEqual(shape(turnsOf(edited)));
+  // The head of a turn replaced by a message that no longer starts one joins the turn before it.
+  const headless = edited.with(51, message("m51", "assistant"));
+  noteChange(headless, { from: edited, places: new Set([51]) });
+  expect(shape(turnsOf(headless, turnsOf(edited, afterPrompt)))).toEqual(shape(turnsOf(headless)));
 });

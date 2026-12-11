@@ -26,7 +26,7 @@ export type Asking = { key: string; kind: "question"; id: string; state: Questio
 /** The agents a reply started, by their calls' ids (a run's record's id), keyed by the first. */
 export type Agents = { key: string; kind: "agents"; ids: string[] };
 /** `alone`: never grouped with its neighbours (see `standsAlone`). */
-type Atom = Words | Steer | Asking | Agents | { key: string; kind: "step"; step: Step; alone: boolean };
+export type Atom = Words | Steer | Asking | Agents | { key: string; kind: "step"; step: Step; alone: boolean };
 export type Segment = Words | Steer | Asking | Agents | { key: string; kind: "work"; steps: Step[] };
 
 export const isTool = (step: Step): step is ToolPart => step.type !== "reasoning";

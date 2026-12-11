@@ -7,6 +7,7 @@
 import { signal, type Signal } from "nsh";
 import { type AgentMessage, type RunSource, RunIndex, runIndex } from "./messages";
 import { sameItems } from "../lib/same";
+import { busy } from "./busy";
 import type { ChatView } from "./chat-state";
 import { LiveNeeds, pendingIn } from "./needs";
 
@@ -110,6 +111,31 @@ class LiveUsers {
   }
 }
 
+/**
+ * Which reply is being written, by id: a view asks about its own reply (`is(id)`) and wakes when that reply starts or stops
+ * being the live one, not when another does. The set of flags holds one signal per reply a view asked about.
+ */
+class LiveReply {
+  private readonly flags = new Map<string, Signal<boolean>>();
+  private id: string | undefined;
+
+  /** Tracked: whether reply `id` is the one being written. */
+  is(id: string) {
+    let flag = this.flags.get(id);
+    if (!flag) this.flags.set(id, (flag = signal(this.id === id)));
+    return flag();
+  }
+
+  /** The reply being written now (none: no turn is under way). */
+  set(id: string | undefined) {
+    if (id === this.id) return;
+    const was = this.id;
+    this.id = id;
+    if (was !== undefined) this.flags.get(was)?.set(false);
+    if (id !== undefined) this.flags.get(id)?.set(true);
+  }
+}
+
 /** A chat's indexes, advanced together. */
 export class ChatIndex {
   readonly runs = new LiveRuns();
@@ -117,6 +143,8 @@ export class ChatIndex {
   private readonly prompts = new LiveUsers([]);
   private readonly tail = signal<string>();
   private list: readonly AgentMessage[] = [];
+  private readonly writing = new LiveReply();
+  private working_ = false;
 
   /** The replies each index has read since it was built: a budget test holds them to what changed, whatever the session holds. */
   get work() {
@@ -126,6 +154,17 @@ export class ChatIndex {
   /** The id of the last reply (tracked): a view that asks whether a reply is the one being written wakes when that changes, not at each chunk. */
   last() {
     return this.tail();
+  }
+
+  /** Whether reply `id` is the one being written: a turn is under way and it is the last (tracked by that reply alone). */
+  writes(id: string) {
+    return this.writing.is(id);
+  }
+
+  /** A turn started or ended. */
+  working(now: boolean) {
+    this.working_ = now;
+    this.writing.set(now ? this.list.at(-1)?.id : undefined);
   }
 
   /** The pending items, oldest first (tracked). */
@@ -146,6 +185,7 @@ export class ChatIndex {
     this.needs.advance(before, next, changed);
     this.prompts.advance(before, next, changed);
     this.tail.set(next.at(-1)?.id);
+    this.writing.set(this.working_ ? next.at(-1)?.id : undefined);
   }
 }
 
@@ -157,6 +197,9 @@ export const pendingOf = (chat: ChatView) => (chat.index ? chat.index.pending() 
 
 /** The prompts of `chat` (tracked), oldest first. */
 export const usersOf = (chat: ChatView) => (chat.index ? chat.index.users() : chat.messages.filter((message) => message.role === "user"));
+
+/** Whether reply `id` of `chat` is the one being written (tracked by that reply alone where the chat keeps an index). */
+export const writesOf = (chat: ChatView, id: string) => (chat.index ? chat.index.writes(id) : busy(chat.status) && chat.messages.at(-1)?.id === id);
 
 /** The id of the last reply of `chat` (tracked). */
 export const lastOf = (chat: ChatView) => (chat.index ? chat.index.last() : chat.messages.at(-1)?.id);

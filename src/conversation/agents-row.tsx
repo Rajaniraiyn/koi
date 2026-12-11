@@ -26,7 +26,7 @@ import { Icon } from "../ui/glyph";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
 import { type } from "../ui/type";
-import { active, type AgentNode, type AgentStatus, flatten, groupSpoken, groupTitle, span, statusesOf, statusTable, tally, type Tone } from "./agents";
+import { active, type AgentNode, type AgentStatus, flatten, groupSpoken, groupTitle, span, statusTable, tally, type Tone } from "./agents";
 import { AgentAvatar, AgentStack, type Avatar } from "./agent-stack";
 import { disclosure } from "./disclosure";
 import { QuestionCard } from "./question";
@@ -206,13 +206,25 @@ export function Blocked(props: { agent: AgentNode }) {
   );
 }
 
+const flats = new WeakMap<readonly AgentNode[], { everyone: AgentNode[]; statuses: AgentStatus[] }>();
+/** Every agent of a forest and their statuses, listed once per forest. */
+function flat(forest: readonly AgentNode[]) {
+  let found = flats.get(forest);
+  if (!found) {
+    const everyone = flatten(forest);
+    flats.set(forest, (found = { everyone, statuses: everyone.map((node) => node.status) }));
+  }
+  return found;
+}
+
 /** The agents a reply started (`ids`, in order); `id` keeps the disclosure's choice in the session. One agent is its own
  * row; several sit under one that counts them. */
 export function AgentsRow(props: { id: string; ids: string[] }) {
   const scope = ToolScope();
   const forest = agentsOf(scope, () => props.ids);
-  const everyone = computed(() => flatten(forest()), { equals: (a, b) => a.length === b.length && a.every((node, index) => node === b[index]) });
-  const statuses = computed(() => statusesOf(forest()), { equals: (a, b) => a.length === b.length && a.every((each, index) => each === b[index]) });
+  // The forest keeps its nodes while they are unchanged, so what is read of it once per forest serves every binding of the row.
+  const everyone = () => flat(forest()).everyone;
+  const statuses = () => flat(forest()).statuses;
   const choices = disclosure(scope);
   const open = () => choices.opened(props.id) ?? false;
   const titles = () => everyone().map((agent) => agent.title);

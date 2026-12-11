@@ -9,6 +9,7 @@
 // dropped. A chat that moves forward (a mirror's recent window advances as turns start) keeps what
 // slid out of it among the held pages, so nothing the reader sees goes away.
 import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { changeOf, noteChange } from "../host/changes";
 import type { AgentMessage } from "../host/messages";
 import { messageOf } from "../lib/errors";
 
@@ -69,11 +70,20 @@ export function transcript(source: Source) {
   });
 
   /** What the conversation draws: the held pages, then the chat's own. */
-  const messages = computed<readonly AgentMessage[]>(() => {
+  let built: { older: readonly AgentMessage[]; live: readonly AgentMessage[]; list: readonly AgentMessage[] } | undefined;
+  const messages = computed<readonly AgentMessage[]>((before) => {
     const older = held();
     const live = source.live();
-    return older.length ? [...older, ...live] : live;
-  }, { equals: sameMessages });
+    if (!older.length) return live;
+    const list = [...older, ...live];
+    // The chat's change carries over, its places moved past the held pages (`host/changes.ts`).
+    const change = changeOf(live);
+    if (change && before && built?.list === before && built.older === older && built.live === change.from) {
+      noteChange(list, { from: before, places: new Set([...change.places].map((place) => place + older.length)) });
+    }
+    built = { older, live, list };
+    return list;
+  }, { equals: (a, b) => a === b || (!changeOf(b)?.places.size && sameMessages(a, b)) });
 
   /** The place in the store of the first message held, where the next read ends. */
   const cursor = () => (source.base() ?? 0) - held().length;

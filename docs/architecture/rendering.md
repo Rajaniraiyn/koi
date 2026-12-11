@@ -675,7 +675,7 @@ no longer has. `body(scope, session, message id, part)` reads one.
   the preview; `host/history.ts` (a harness's history rebuilt from the store) reads previews; a mirror's own caches have no byte
   cap yet (Stage 6); the message streaming now is saved whole at each checkpoint (O(message), unchanged).
 
-**Stage 3. Chunk cost O(1).** **Status: done for (a), (b), (c), (d); (e) partial** (2026-12-11). Budget tests:
+**Stage 3. Chunk cost O(1).** **Status: done for (a), (b), (c), (d), (e)** (2026-12-11; the turn grouping, the keyed lookups and the turn edges 2026-12-11, later). Budget tests:
 `src/conversation/chunk-budget.test.tsx` (core ops for one chunk, 30 turns x 3/10/40 agents, 3 vs 300 turns, depth 12 with
 asks) and `src/host/chat-index.test.ts` (replies read per chunk, wakes per reader; both fail on the old code). Builder:
 `heavySession` / `seedHeavySession` in `src/host/long-sessions.ts`.
@@ -712,11 +712,26 @@ What changed:
 - Frozen hidden views (principle 8): `agentOf` / `agentsOf` take `shown`; a hidden subagent panel reads no run. The kept
   computed form (not `lib/freeze.ts`) because it must keep `before`'s node identity.
 
-Left: `turnsOf` / `foldTurn` per chunk are still O(held messages) (0.14 ms at 300 turns); `conversation.tsx` `info` and
-`workspace.tsx` per-session `.find`; `presence.ts` `waitingCount` and `nav.ts` `isUnread` (`unread().includes`, one signal read by
-every row); `ToolRow` and `AgentRow` still create per-row computeds; `agentsOf` for a wake/agents row re-runs once when the
-status or last-reply id changes (turn start and end: O(agents) once, not per chunk); pending items are not in `SessionInfo`
-(stage 1/6). Pending asks in the stored sessions of the test settle as failed (`settleInterrupted`); live asks are covered by
+Turn grouping and edges (later the same day):
+- `turnsOf` goes on from the change the chat tells (`host/changes.ts`: `chat-state.ts` notes, for each list it publishes, the list it went on
+  from and the places it replaced or appended; `transcript.ts` carries it over the held pages). The turns of those replies are made
+  again, found from the end, and the others are kept: a chunk reads 4 messages and steps over 2 turns whatever the session holds
+  (before: every held message, 42 in the 30- and the 300-turn tests, whose chat holds a window of recent replies; 0.14 ms at 300
+  turns in the stage's first numbers). A list without a told change (a restore, a reply that went, an older page) is read as
+  before. `sameTurns` compares from the end.
+- `foldTurn` takes each published reply apart once (atoms with their keys, plan writes, finished edits are per-reply `WeakMap`s: a
+  published reply never changes): a chunk folds 1 reply, not the turn's. The fold's own walk over the turn's replies stays a pointer pass.
+- `conversation.tsx`'s `info` and the `.find`s of `workspace.tsx` read `sessionOf`. `ToolRow` has no computeds (its look is a per-call
+  `WeakMap`), `AgentsRow` keeps the forest's computed alone (its flat list and statuses are read once per forest).
+- A turn's start and end: `ChatIndex.writes(id)` (one flag per reply, set by `working(now)` and the last reply's id) replaces the
+  `busy(status) && last === id` read of `agentContext.live`, which woke every agents row of every turn. Ops for a start / an end
+  with the tracker off, 30 vs 300 turns: 1,336 / 533 vs 1,389 / 533 before; 692 / 337 vs 701 / 337 after. With the tracker on, a
+  start costs more as the session has more prompts until they outnumber its ticks (the rail's height / 6): bounded by the screen.
+- Budget tests (`chunk-budget.test.tsx`, "groups the same messages", "a turn's start and end"; `turns.test.ts`) fail on the old code.
+
+Left: `presence.ts` `waitingCount` and `nav.ts` `isUnread` (`unread().includes`, one signal read by every row; stage 7/8); `turnKeys` and the
+chat's own `with` copy of the list are still a pointer pass over the held turns per chunk; pending items are not in `SessionInfo` (stage 1/6).
+Pending asks in the stored sessions of the test settle as failed (`settleInterrupted`); live asks are covered by
 the index tests.
 
 **Stage 4. One shell, data swap** (in-flight; keep to this contract). One Conversation with a signal id, settle gate, view state

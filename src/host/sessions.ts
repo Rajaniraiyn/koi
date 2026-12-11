@@ -4,6 +4,7 @@ import { batch, signal, untracked } from "nsh";
 import type { System } from "./system";
 import { type Agent, agents, isAgent, type RegisteredHarnesses } from "./agents";
 import { compatibleEffort, effortSchema, isModelNativeOption, optionSchema, withNativeValue, type Effort, type HarnessOptions, type NativeOption, type OptionValue } from "../harness/settings";
+import { busy } from "./busy";
 import { Chat, type ChatView } from "./chat-state";
 import type { Defaults } from "./defaults";
 import type { Events } from "./events";
@@ -82,7 +83,7 @@ const waitingIn = (messages: AgentMessage[]) =>
   messages.at(-1)?.parts.some((part) => ("state" in part && part.state === "approval-requested") || (part.type === "data-question" && part.data.status === "pending")) ?? false;
 
 /** Whether a turn is in flight: sent and not yet over. */
-export const busy = (status: ChatStatus) => status === "submitted" || status === "streaming";
+export { busy };
 
 export type ConfirmedSelection = { agent: Agent; model: string | null };
 

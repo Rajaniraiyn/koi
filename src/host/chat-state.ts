@@ -8,6 +8,8 @@
 import { AbstractChat, type ChatState, type ChatStatus, type ChatTransport, readUIMessageStream } from "ai";
 import { batch, signal } from "nsh";
 import { provideStructuredClone } from "../upstream/structured-clone";
+import { busy } from "./busy";
+import { noteChange } from "./changes";
 import { ChatIndex } from "./chat-index";
 import { type AgentChunk, type AgentMessage, dataSchemas, holderOf, metadataSchema } from "./messages";
 
@@ -64,9 +66,13 @@ function signalState(changed: () => void, throttle: number, index: ChatIndex): C
   const commit = (run: () => void) => (isolated(run), isolated(changed));
   /** The places of the replies replaced since the list last published; none: any (the list was set whole, or a reply went). */
   let replaced: Set<number> | undefined = new Set();
+  /** The list the views saw last: the one the next list goes on from. */
+  let published: AgentMessage[] = [];
   const messages = publisher(() => commit(() => {
     const places = replaced;
     replaced = new Set();
+    if (places && current !== published) noteChange(current, { from: published, places });
+    published = current;
     batch(() => {
       index.advance(current, places);
       shown.set(current);
@@ -90,7 +96,7 @@ function signalState(changed: () => void, throttle: number, index: ChatIndex): C
       return status();
     },
     set status(next) {
-      settle(() => status.set(next));
+      settle(() => batch(() => (index.working(busy(next)), status.set(next))));
     },
     get error() {
       return error();

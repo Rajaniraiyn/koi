@@ -3,7 +3,7 @@
 import type { AgentMessage, AgentPart, ToolPart } from "../host/messages";
 import type { Activity } from "../theme/preferences";
 import { changesOf, countsOf } from "./file-changes";
-import { type Agents, type Asking, atoms, isTool, type Step, type Steer, type Words } from "./segments";
+import { type Agents, type Asking, type Atom, atoms, isTool, type Step, type Steer, type Words } from "./segments";
 import { type Plan, planIn } from "./todos";
 
 type StepItem = { key: string; kind: "step"; step: Step };
@@ -30,13 +30,26 @@ const pinned = (step: Step) => isTool(step) && (step.state === "approval-request
 
 type Entry = { item: Item; message: AgentMessage };
 
+/** What a fold read of replies, for the budget tests: the replies it took apart (a published reply never changes, so once each). */
+export const foldWork = { messages: 0 };
+
+/** A reply's atoms with the keys they hold in the session. Calls are keyed by their id; words and thoughts by their place, which repeats from one reply to the next. */
+const atomsIn = new WeakMap<AgentMessage, { atom: Atom; key: string }[]>();
+function keyedAtoms(message: AgentMessage) {
+  let found = atomsIn.get(message);
+  if (!found) {
+    foldWork.messages++;
+    found = atoms(message.parts).map((atom) => ({ atom, key: atom.kind === "step" && isTool(atom.step) ? atom.key : `${message.id}:${atom.key}` }));
+    atomsIn.set(message, found);
+  }
+  return found;
+}
+
 /** Splits the turn's atoms into sections at each steer, keyed in the session. */
 function sectionsOf(turnKey: string, replies: readonly AgentMessage[], showReasoning: boolean) {
   const sections: { key: string; steer?: Steer; entries: Entry[] }[] = [{ key: turnKey, entries: [] }];
   for (const message of replies) {
-    for (const atom of atoms(message.parts)) {
-      // Calls are keyed by their id; words and thoughts by their place, which repeats from one reply to the next.
-      const key = atom.kind === "step" && isTool(atom.step) ? atom.key : `${message.id}:${atom.key}`;
+    for (const { atom, key } of keyedAtoms(message)) {
       if (atom.kind === "steer") sections.push({ key: `${turnKey}:${atom.key}`, steer: { ...atom, key }, entries: [] });
       else if (atom.kind === "text" || atom.kind === "question") sections.at(-1)?.entries.push({ item: { ...atom, key }, message });
       // Keyed by its first agent's call, unique in the session, as calls are.
@@ -47,15 +60,25 @@ function sectionsOf(turnKey: string, replies: readonly AgentMessage[], showReaso
   return sections;
 }
 
+const planWrites = new WeakMap<AgentMessage, { id: string; plan?: Plan }[]>();
+/** The plan writes of a reply, read once. */
+function writesIn(message: AgentMessage) {
+  let found = planWrites.get(message);
+  if (!found) {
+    found = message.parts.flatMap((part) => ("toolCallId" in part && (part.type === "tool-TodoWrite" || part.type === "tool-update_plan") ? [{ id: part.toolCallId, plan: planIn(part) }] : []));
+    planWrites.set(message, found);
+  }
+  return found;
+}
+
 /** The latest plan the turn wrote, and the key of its first plan write, where the plan sits in the log. */
 function planOf(replies: readonly AgentMessage[]) {
   let first: string | undefined;
   let plan: Plan | undefined;
   for (const message of replies)
-    for (const part of message.parts) {
-      if (!("toolCallId" in part) || (part.type !== "tool-TodoWrite" && part.type !== "tool-update_plan")) continue;
-      first ??= part.toolCallId;
-      plan = planIn(part) ?? plan;
+    for (const write of writesIn(message)) {
+      first ??= write.id;
+      plan = write.plan ?? plan;
     }
   return first && plan ? { key: `plan:${first}`, first, plan } : undefined;
 }
@@ -72,18 +95,34 @@ function editOf(part: AgentPart) {
   return found;
 }
 
+const filesOfMessage = new WeakMap<AgentMessage, { paths: string[]; added: number; removed: number }>();
+/** What a reply's finished edits changed, read once. */
+function editsIn(message: AgentMessage) {
+  let found = filesOfMessage.get(message);
+  if (!found) {
+    found = { paths: [], added: 0, removed: 0 };
+    for (const part of message.parts) {
+      const edit = editOf(part);
+      found.paths.push(...edit.paths);
+      found.added += edit.added;
+      found.removed += edit.removed;
+    }
+    filesOfMessage.set(message, found);
+  }
+  return found;
+}
+
 /** The files the turn's finished edits changed (a subagent's too), and their lines added and removed. */
 function filesOf(replies: readonly AgentMessage[]): Files {
   const paths = new Set<string>();
   let added = 0;
   let removed = 0;
-  for (const message of replies)
-    for (const part of message.parts) {
-      const edit = editOf(part);
-      edit.paths.forEach((path) => paths.add(path));
-      added += edit.added;
-      removed += edit.removed;
-    }
+  for (const message of replies) {
+    const edit = editsIn(message);
+    edit.paths.forEach((path) => paths.add(path));
+    added += edit.added;
+    removed += edit.removed;
+  }
   return { count: paths.size, added, removed };
 }
 

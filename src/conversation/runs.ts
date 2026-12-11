@@ -1,8 +1,8 @@
 import { isTextUIPart, isToolUIPart } from "ai";
 import { computed } from "nsh";
-import { busy, type Host } from "../host";
+import type { Host } from "../host";
 import { isAgent } from "../host/agents";
-import { lastOf, runsOf } from "../host/chat-index";
+import { runsOf, writesOf } from "../host/chat-index";
 import { type AgentMessage, type AgentPart, RunIndex, type RunSource, type SubagentRun } from "../host/messages";
 import { sessionOf } from "../host/session-table";
 import { duration, runningSince } from "../ui/time";
@@ -41,8 +41,8 @@ export function agentContext(scope: { host: Host; session: string }, workspace?:
     workspace,
     live(run: SubagentRun) {
       const chat = scope.host.chat(scope.session);
-      // Read as the status and the last reply's id (each wakes its readers when it changes), never the list: a chunk moves neither.
-      if (busy(chat.status) && lastOf(chat) === run.message.id) return true;
+      // Read as one flag of the run's reply (it wakes the rows of the turn that starts or ends, not every turn's), never the list.
+      if (writesOf(chat, run.message.id)) return true;
       // A background run goes on after its turn: the host says whether it still drives it.
       return run.info?.background === true && run.info.status === "running" && sessionOf(scope.host, scope.session)?.background === true;
     },
