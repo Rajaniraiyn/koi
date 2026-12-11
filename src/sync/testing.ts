@@ -1,11 +1,12 @@
 import { signal } from "nsh";
 import { expect } from "nsh/test";
 import { defineHarness, finishTurn, noHostTools, promptContent, startTurn } from "../harness/define";
-import type { LocalHost } from "../host";
+import type { LocalHost, SessionInfo } from "../host";
 import { deferred } from "../lib/deferred";
 import { sleep } from "../lib/sleep";
 import type { ChildStream } from "../native/child";
 import { type Admit, type Channel, serve } from ".";
+import { loopback } from "./loopback";
 import type { Machine, MachineStore } from "./machine";
 export { echoHarnesses } from "../harness/echo";
 
@@ -103,4 +104,39 @@ export function lineStream(host: LocalHost, admit: Admit, id = host.id) {
     kill: exit,
   };
   return { stream, greeting: () => greeting, exit };
+}
+
+/** What a frame is called in `Wire`: an event's name, `reply` for a call's answer. */
+export type Frame = { name: string; bytes: number };
+
+/** A loopback that counts what the host writes: `frames` has every frame, in order, with its UTF-8 size. */
+export function countingLoopback() {
+  const [here, there] = loopback();
+  const frames: Frame[] = [];
+  const server: Channel = {
+    ...here,
+    send(text) {
+      const json: unknown = JSON.parse(text);
+      const name = json && typeof json === "object" && "event" in json && typeof json.event === "string" ? json.event : "reply";
+      frames.push({ name, bytes: new TextEncoder().encode(text).length });
+      return here.send(text);
+    },
+  };
+  return { server, client: there, frames };
+}
+
+/** `count` sessions of a host's own shape, in `workspaces` workspaces, newest first. */
+export function syntheticSessions(count: number, workspaces = 20): SessionInfo[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `session-${index}`,
+    workspace: `/work/project-${index % workspaces}`,
+    agent: "claude-code",
+    title: `Session ${index} in project ${index % workspaces}`,
+    status: "ready",
+    waiting: false,
+    hasMessages: true,
+    permissionMode: "default",
+    updated: count - index,
+    queue: [],
+  }));
 }

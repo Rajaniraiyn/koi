@@ -9,6 +9,7 @@ import { sleep } from "../lib/sleep";
 import { connect } from "./connect";
 import { loopback } from "./loopback";
 import { answer } from "./rpc";
+import { protocolVersion } from "./protocol";
 import { serve } from "./serve";
 import { echoHarnesses, until } from "./testing";
 
@@ -63,12 +64,12 @@ test("pairing loads session summaries first and fetches older messages on demand
   }
 });
 
-test("an older paired host mirrors its history with no page cursor", async () => {
+test("a host without the optional capabilities mirrors its history with no page cursor", async () => {
   const [here, there] = loopback();
   const messages: AgentMessage[] = [{ id: "first", role: "user", parts: [{ type: "text", text: "Legacy prompt" }] }];
   answer(here, {
-    async hello() { return { id: "legacy", name: "desk", home: "/", token: "token", workspaces: [], sessions: [] }; },
-    async resume() { return { messages, streaming: false }; },
+    async hello() { return { id: "legacy", name: "desk", home: "/", token: "token", protocol: protocolVersion, seq: 0, workspaces: [], sessions: [] }; },
+    async resume() { return { messages, streaming: false, queue: [] }; },
   }, { hello: true, resume: true });
   const remote = await connect(there, "token");
   try {
@@ -124,7 +125,7 @@ test("the last paired chat view releases the host subscription and reopens fresh
     reads++;
     return host.resume(id);
   } }, here, () => "token");
-  const remote = await connect(there, "token");
+  const remote = await connect(there, "token", { warm: 0 });
   try {
     const releaseOne = remote.retainChat(session);
     const releaseTwo = remote.retainChat(session);
@@ -180,7 +181,7 @@ test("releasing a paired chat during resume ignores the late result", async () =
     }
     return snapshot;
   } }, here, () => "token");
-  const remote = await connect(there, "token");
+  const remote = await connect(there, "token", { warm: 0 });
   try {
     const release = remote.retainChat(session);
     const abandoned = remote.chat(session);
@@ -215,7 +216,7 @@ test("a paired chat read without a lease is let go once unread for a while, and 
     pins++;
     return () => { pins--; };
   } }, here, () => "token");
-  const remote = await connect(there, "token", { idleChat: 40 });
+  const remote = await connect(there, "token", { idleChat: 40, warm: 0 });
   try {
     // A momentary read follows the session, then stops once nothing reads it.
     const read = remote.chat(session);

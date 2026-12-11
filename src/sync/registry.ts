@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Host } from "../host";
 import { messageOf } from "../lib/errors";
 import { persisted } from "../lib/persisted";
-import { refusal, refused } from ".";
+import { mismatched, refusal, refused } from ".";
 import {
   type KoiMachine,
   type Machine,
@@ -184,6 +184,11 @@ export function createRegistry(options: {
         entry.reached = undefined;
         update(id, { host: undefined, unpaired: true, retrying: false });
         reached?.close();
+      } else if (mismatched(error)) {
+        // Another build of Koi: trying again changes nothing until one of them is updated; Reconnect tries once more.
+        entry.attempt = 0;
+        entry.reached?.setRetrying(false);
+        update(id, { retrying: false });
       } else if (error instanceof SignInRequired) {
         entry.attempt = 0;
         entry.reached?.setRetrying(false);

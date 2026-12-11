@@ -1,9 +1,10 @@
-import type { LocalHost } from "../host";
+import type { LocalHost, QueuedPrompt, SessionInfo } from "../host";
 import type { AgentChunk } from "../host/messages";
 import { isWithin } from "../lib/path";
 import { answer, type Channel } from "./rpc";
 import type { PairingFeed } from "../host/pairing";
-import { anotherKoi, type Event, type Lists, refusal, type Remote, remoteNames } from "./protocol";
+import { summaryOf, type SessionSummary } from "../host/sessions";
+import { anotherKoi, type Event, protocolVersion, refusal, type Remote, remoteNames, summaryPage, type SummaryPage, versionMismatch } from "./protocol";
 
 /** Decides a hello: the token to reconnect with, or none for a wrong secret. `local`: the connection is from this machine's loopback. */
 export type Admit = (secret: string, local: boolean) => string | undefined;
@@ -20,8 +21,48 @@ type FollowedChat = {
 
 /** Serves `host` on `channel` once its hello is admitted. A device may read files only in the host's home folder and workspaces. */
 export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = host.id, local = false, pairing, address }: ServeOptions = {}) {
-  // Archived sessions travel in the same list, told apart by `archived`: the device splits them again.
-  const lists = (): Lists => ({ workspaces: host.workspaces(), sessions: [...host.sessions(), ...(host.archived?.() ?? [])] });
+  // Archived sessions travel with the others, told apart by `archived`: the device splits them again.
+  const all = (): SessionInfo[] => [...host.sessions(), ...(host.archived?.() ?? [])];
+  // What the device has been told of each session, so a change is one `upsert` and a removal one `remove`, whatever the count.
+  // `json` is made when two summaries are compared; an unchanged session keeps its object and costs one comparison.
+  const known = new Map<string, { info: SessionInfo; summary: SessionSummary; json?: string }>();
+  const jsonOf = (entry: { summary: SessionSummary; json?: string }) => (entry.json ??= JSON.stringify(entry.summary));
+  /** The ids a paging walk goes through, from the snapshot it started at; one that is gone by then is skipped (its `remove` was told). */
+  let order: string[] = [];
+  let seq = 0;
+  let told: string | undefined;
+  /** The queue each followed chat was last given, to tell its changes. */
+  const queues = new Map<string, QueuedPrompt[]>();
+  /** Tells the device what changed in the sessions since it was last told, or nothing when `quiet`. */
+  const sync = (quiet = false) => {
+    const now = new Map(all().map((info) => [info.id, info]));
+    for (const id of known.keys()) {
+      if (now.has(id)) continue;
+      known.delete(id);
+      queues.delete(id);
+      if (!quiet) publish({ event: "remove", seq: ++seq, id });
+    }
+    for (const [id, info] of now) {
+      const was = known.get(id);
+      if (was?.info === info) continue;
+      const entry = { info, summary: summaryOf(info) };
+      known.set(id, entry);
+      if (!quiet && (!was || jsonOf(was) !== jsonOf(entry))) publish({ event: "upsert", seq: ++seq, session: entry.summary });
+      if (!quiet && following.has(id) && queues.has(id) && queues.get(id) !== info.queue) {
+        queues.set(id, info.queue);
+        publish({ event: "queue", session: id, queue: info.queue });
+      }
+    }
+    const workspaces = host.workspaces();
+    const json = JSON.stringify(workspaces);
+    if (!quiet && told !== undefined && json !== told) publish({ event: "workspaces", workspaces });
+    told = json;
+  };
+  const page = (cursor: number): SummaryPage => {
+    const end = cursor + summaryPage;
+    const sessions = order.slice(cursor, end).flatMap((id) => known.get(id)?.summary ?? []);
+    return { seq, sessions, next: end < order.length ? end : undefined };
+  };
   const stops = new Set<() => void>();
   const following = new Map<string, FollowedChat>();
   const terminals = new Map<string, () => void>();
@@ -36,6 +77,7 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     const entry = following.get(session);
     if (!entry) return;
     following.delete(session);
+    queues.delete(session);
     void entry.reader?.cancel().catch(() => {});
     entry.release?.();
   };
@@ -46,17 +88,20 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
 
   const remote: Remote = {
     ...host,
-    async hello(secret, install) {
+    async hello(secret, install, protocol) {
       // Asked for another install: not ours to judge the secret, nor count it a wrong guess.
-      if (install !== undefined && install !== id) throw new Error(anotherKoi);
+      if (install !== null && install !== id) throw new Error(anotherKoi);
       const token = admit(secret, local);
       if (!token) throw new Error(refusal);
+      if (protocol !== protocolVersion) throw new Error(versionMismatch("device", protocol));
       await host.ready;
       if (closed) throw new Error("The connection is closed");
       paired = true;
+      sync(true);
+      order = [...known.keys()];
       stops.add(
         host.observe((event) => {
-          if (event.type === "lists") publish({ event: "lists", ...lists() });
+          if (event.type === "lists") sync();
           else if (!following.has(event.session)) return;
           else if (event.type === "message") publish({ event: "message", session: event.session, message: event.message });
           else publish({ event: "turn", session: event.session });
@@ -67,7 +112,11 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
         stops.add(pairing.observe(tellPairing));
         tellPairing();
       }
-      return { id, name: host.name, home: host.home, token, address, historyPages: true, chatLeases: true, promptIndex: true, usageReport: host.usage ? true : undefined, usageOverview: host.usageOverview ? true : undefined, scopedHarnessOptions: host.scopedHarnessOptions, ...lists() };
+      return { id, name: host.name, home: host.home, token, address, protocol: protocolVersion, historyPages: true, chatLeases: true, promptIndex: true, usageReport: host.usage ? true : undefined, usageOverview: host.usageOverview ? true : undefined, search: host.search ? true : undefined, scopedHarnessOptions: host.scopedHarnessOptions, workspaces: host.workspaces(), ...page(0) };
+    },
+    async summaries(cursor) {
+      if (cursor === undefined) order = [...known.keys()];
+      return page(cursor ?? 0);
     },
     async readFile(path) {
       within(path);
@@ -92,13 +141,15 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
         const { messages, stream, error, before } = await host.resume(session);
         if (following.get(session) !== entry || entry.request !== requestId) {
           void stream?.cancel().catch(() => {});
-          return { messages: [], streaming: false };
+          return { messages: [], streaming: false, queue: [] };
         }
         void entry.reader?.cancel().catch(() => {});
         entry.reader = stream?.getReader();
         entry.resumed = true;
         if (entry.reader) void forward(entry, entry.reader, requestId);
-        return { messages, streaming: Boolean(entry.reader), error, before };
+        const queue = known.get(session)?.info.queue ?? [];
+        queues.set(session, queue);
+        return { messages, streaming: Boolean(entry.reader), error, before, queue };
       } catch (error) {
         if (following.get(session) === entry && entry.request === requestId && !entry.resumed) unfollow(session);
         throw error;
@@ -115,6 +166,12 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     },
     async usageOverview(filter) {
       return host.usageOverview?.(filter);
+    },
+    async body(session, message, part) {
+      return host.body?.(session, message, part);
+    },
+    async search(query, options) {
+      return (await host.search?.(query, options)) ?? { hits: [] };
     },
     async followTerminal(id, from) {
       terminals.get(id)?.();

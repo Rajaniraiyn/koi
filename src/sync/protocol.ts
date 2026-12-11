@@ -1,12 +1,31 @@
 // Calls, events and pairing between a device and its host. The name tables are checked against the types, so an unlisted `Actions` call fails to compile.
 import type { WebSocketChatTransportResponse } from "ai";
-import type { Actions, HistoryPage, PromptPage, SessionInfo, TerminalEvent, UsageFilter, UsageOverview, UsageReport } from "../host";
+import type { Actions, HistoryPage, PromptPage, QueuedPrompt, SearchOptions, SearchPage, TerminalEvent, UsageFilter, UsageOverview, UsageReport } from "../host";
 import type { AgentChunk, AgentMessage } from "../host/messages";
+import type { SessionSummary } from "../host/sessions";
 import type { Pairing } from "../host/pairing";
 
-export type Lists = { workspaces: string[]; sessions: SessionInfo[] };
+/**
+ * The wire's version. A host and a device that differ answer a clear error instead of a broken mirror: the host refuses a
+ * hello that does not name its version, the device one whose reply does not. Bump it with any change to calls or events.
+ */
+export const protocolVersion = 3;
+/** Summaries per page: `hello` carries the first, `summaries` the rest. */
+export const summaryPage = 64;
+export const versionMismatch = (peer: "host" | "device", theirs: number | undefined) =>
+  `This Koi speaks protocol ${protocolVersion} but the ${peer} speaks ${theirs ?? "an older one"}: update the Koi that is behind`;
+/** Whether `error` is a version mismatch (either end's): retrying cannot help until one end is updated. */
+export const mismatched = (error: unknown) => error instanceof Error && error.message.startsWith("This Koi speaks protocol ");
+
+/**
+ * A page of the session summaries (archived ones too, told apart by `archived`). `seq`: the last keyed event the page
+ * includes, so the events that follow it on the link continue from `seq + 1`. `next`: the cursor of the next page, none at the end.
+ */
+export type SummaryPage = { seq: number; sessions: SessionSummary[]; next?: number };
 /** `id`: which Koi, however reached (`Host.id`); `address`: where the device reaches it (`Host.address`). */
-export type Hello = Lists & {
+export type Hello = SummaryPage & {
+  workspaces: string[];
+  protocol: number;
   id: string;
   name: string;
   home: string;
@@ -17,6 +36,7 @@ export type Hello = Lists & {
   promptIndex?: true;
   usageReport?: true;
   usageOverview?: true;
+  search?: true;
   scopedHarnessOptions?: true;
 };
 
@@ -26,15 +46,21 @@ export type Remote = Actions & {
    * paired with; a different one answers `anotherKoi` before judging the secret, so only that Koi's refusal unpairs. A Koi
    * older than `install` ignores it and judges the secret as before.
    */
-  hello(secret: string, install?: string): Promise<Hello>;
-  /** The chat's recent messages and cursor for an older page. While a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. */
-  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string; before?: number }>;
+  hello(secret: string, install: string | null, protocol: number): Promise<Hello>;
+  /** The summaries from `cursor` (a `next`), or from the start of a fresh snapshot when none: how a mirror reads the pages after `hello`'s and recovers from a gap in the keyed events. */
+  summaries(cursor?: number): Promise<SummaryPage>;
+  /** The chat's recent messages and cursor for an older page, and its queued prompts (`queue` events follow their changes). While a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. */
+  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string; before?: number; queue: QueuedPrompt[] }>;
   unfollowChat(session: string): Promise<void>;
   history(session: string, before?: number): Promise<HistoryPage>;
   prompts(session: string, before?: number): Promise<PromptPage>;
   prompt(session: string, message: string): Promise<string | undefined>;
   usage(session: string): Promise<UsageReport | undefined>;
   usageOverview(filter: UsageFilter): Promise<UsageOverview | undefined>;
+  /** The host's transcript search (`Host.search`), where its hello says it has one. */
+  search(query: string, options?: SearchOptions): Promise<SearchPage>;
+  /** A tool call's whole output, of which the messages a device holds carry a preview (`Host.body`). */
+  body(session: string, message: string, part: number): Promise<unknown>;
   /** Replays output after UTF-16 offset `from`, then follows live output. The reply reports the offset at subscription. */
   followTerminal(id: string, from: number): Promise<number>;
   unfollowTerminal(id: string): Promise<void>;
@@ -88,7 +114,7 @@ export const actionNames = {
 
 export const remoteNames = {
   ...actionNames,
-  hello: true, resume: true, unfollowChat: true, history: true, prompts: true, prompt: true, usage: true, usageOverview: true, followTerminal: true, unfollowTerminal: true,
+  hello: true, summaries: true, resume: true, unfollowChat: true, history: true, prompts: true, prompt: true, usage: true, usageOverview: true, search: true, body: true, followTerminal: true, unfollowTerminal: true,
 } satisfies Record<keyof Remote, true>;
 
 /** The AI SDK's `WebSocketChatTransport` frames. */
@@ -96,7 +122,12 @@ export type StreamFrame =
   | (Omit<Extract<WebSocketChatTransportResponse, { type: "chunk" }>, "chunk"> & { chunk: AgentChunk })
   | Extract<WebSocketChatTransportResponse, { type: "end" }>;
 export type Event =
-  | ({ event: "lists" } & Lists)
+  | { event: "workspaces"; workspaces: string[] }
+  /** A session's summary changed or appeared; `seq` counts these and `remove` events from the hello's, one by one: a skipped number tells the mirror to read the summaries again. */
+  | { event: "upsert"; seq: number; session: SessionSummary }
+  | { event: "remove"; seq: number; id: string }
+  /** The queued prompts of a followed chat changed. */
+  | { event: "queue"; session: string; queue: QueuedPrompt[] }
   | { event: "pairing"; pairing?: Pairing }
   | { event: "turn"; session: string }
   /** A reply changed outside any turn (a background run went on): its new state, for the mirror to put in its place. */

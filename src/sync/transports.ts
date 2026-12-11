@@ -2,6 +2,7 @@
 import { UrlScheme } from "nsh";
 import { connect as connectSocket } from "websocket";
 import { messageOf } from "../lib/errors";
+import { budgetsFor } from "../lib/budgets";
 import { inPage } from "../lib/traits";
 import { answeredByAnother, type Channel, connect } from ".";
 import { installOf, type KoiMachine, type Reached, type ReachOptions, type MachineRoute, SignInRequired, type Transport } from "./machine";
@@ -84,7 +85,7 @@ export function koiTransport(routes: KoiRoutes, available = true): Transport<Koi
     async reach(machine, options = {}): Promise<Reached> {
       const install = installOf(machine);
       const { mirror, route } = await through(machine, options, async (channel, secret, route) => ({
-        mirror: await connect(channel, options.secret ?? secret ?? machine.token ?? "", { retry: options.retry, install }),
+        mirror: await connect(channel, options.secret ?? secret ?? machine.token ?? "", { retry: options.retry, install, warm: budgetsFor({ remote: true }).warmChats }),
         route,
       }));
       const token = route.via === "lan" ? mirror.token : machine.token;

@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { createHost } from "../host";
 import type { AgentChunk } from "../host/messages";
 import { loopback } from "./loopback";
-import { type Event, type Remote, remoteNames } from "./protocol";
+import { type Event, protocolVersion, type Remote, remoteNames } from "./protocol";
 import { caller } from "./rpc";
 import { serve } from "./serve";
 
@@ -28,7 +28,7 @@ test("a connection closed while waiting for the host never subscribes to it", as
     },
   }, () => { admitted.resolve(); return "token"; });
   const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
-  const hello = remote.hello("secret").catch((error: Error) => error.message);
+  const hello = remote.hello("secret", null, protocolVersion).catch((error: Error) => error.message);
   await admitted.promise;
   there.close();
   expect(await hello).toBe("Lost it");
@@ -75,7 +75,7 @@ test("each forwarded chunk waits for the previous write to be accepted", async (
     if (event.type === "end") finished.resolve();
     else if (event.chunk.type === "text-delta") received.push(event.chunk.delta);
   }, () => "Lost it");
-  await remote.hello("secret");
+  await remote.hello("secret", null, protocolVersion);
   expect((await remote.resume("session", "request")).streaming).toBe(true);
   expect(writes).toBe(1);
   expect(received).toEqual([]);
@@ -119,7 +119,7 @@ for (const lost of ["chunk", "end"]) {
       },
     }, () => "token");
     const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
-    await remote.hello("secret");
+    await remote.hello("secret", null, protocolVersion);
     const resume = remote.resume("session", "request").catch(() => {});
     await disconnected.promise;
     await resume;
@@ -136,12 +136,12 @@ test("a failed session list write closes the connection instead of leaving a sta
   serve(host, {
     ...here,
     send(text) {
-      if (JSON.parse(text).event === "lists") throw new Error("Outgoing queue is full");
+      if (JSON.parse(text).event === "upsert") throw new Error("Outgoing queue is full");
       return here.send(text);
     },
   }, () => "token");
   const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
-  await remote.hello("secret");
+  await remote.hello("secret", null, protocolVersion);
   await host.createSession("/work");
   await disconnected.promise;
 });
@@ -163,7 +163,7 @@ test("a failed RPC reply prevents later calls while the socket closes", async ()
     close: closing.resolve, // The native socket may still deliver buffered requests while closing.
   }, () => "token");
   const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
-  await remote.hello("secret");
+  await remote.hello("secret", null, protocolVersion);
   dropReply = true;
   const first = remote.createSession("/work").catch(() => {});
   try {
@@ -184,7 +184,7 @@ test("removeWorktree is available over sync", async () => {
   host.removeWorktree = async (path: string, opts?: { discard?: boolean }) => { removed.push({ path, opts }); return { removed: true }; };
   serve(host, here, () => "token");
   const { remote: rpc } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
-  await rpc.hello("secret");
+  await rpc.hello("secret", null, protocolVersion);
   expect(await (rpc as any).removeWorktree("/tmp/wt", { discard: true })).toEqual({ removed: true });
   expect(removed).toEqual([{ path: "/tmp/wt", opts: { discard: true } }]);
   there.close();

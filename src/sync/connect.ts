@@ -1,12 +1,14 @@
 import { type ChatTransport, generateId } from "ai";
 import { type Accessor, batch, signal, type Signal, untracked } from "nsh";
+import { deferred } from "../lib/deferred";
 import { sameItems } from "../lib/same";
-import type { Actions, Connection, Host, SessionInfo, TerminalEvent, UsageFilter } from "../host";
+import type { Actions, Connection, Host, QueuedPrompt, SearchOptions, SessionInfo, TerminalEvent, UsageFilter } from "../host";
 import { Chat } from "../host/chat-state";
 import type { AgentChunk, AgentMessage } from "../host/messages";
+import type { SessionSummary } from "../host/sessions";
 import { Scrollback } from "../host/terminals";
 import type { Pairing } from "../host/pairing";
-import { actionNames, anotherKoi, remoteNames, type Event, type Lists, type Remote, type StreamFrame } from "./protocol";
+import { actionNames, answeredByAnother, anotherKoi, protocolVersion, remoteNames, type Event, type Remote, type StreamFrame, type SummaryPage, versionMismatch } from "./protocol";
 import { type Channel, caller, methods } from "./rpc";
 
 export class OfflineError extends Error {
@@ -71,8 +73,12 @@ export type Mirror = Host & {
  * gone unread for the connection's `idleChat`, so a momentary read (a press, a follower's poll) does not follow the
  * session for the connection's life. Letting it go flips `gone`, which every reader tracked: a view still showing it
  * reads again and follows a fresh one.
+ *
+ * A chat nothing holds is parked, not dropped: the host stops sending it (`unfollowChat`) but this device keeps its tail,
+ * the last `warm` of them (the wire's budget, `lib/budgets.ts`), so showing it again paints at once from memory while one `resume` brings it
+ * up to date. A parked chat beyond the bound is the one dropped.
  */
-type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number; gone: Signal<boolean>; lastRead: number; idle?: ReturnType<typeof setTimeout> };
+type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number; gone: Signal<boolean>; lastRead: number; idle?: ReturnType<typeof setTimeout>; parked?: boolean; /** The host's answer to the resume in flight: leaving the chat waits for it, or the host would answer nothing. */ answering?: Promise<unknown> };
 type IncomingStream = { channel: Channel; session: string; stream: ReadableStreamDefaultController<AgentChunk>; sequence: number; end(): void };
 
 /**
@@ -80,23 +86,62 @@ type IncomingStream = { channel: Channel; session: string; stream: ReadableStrea
  * offline; `retry` backs its Reconnect action. `install`: the Koi it must be (a kept machine's id), else any; reconnects
  * hold to the first hello's.
  */
-export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number; install?: string } = {}): Promise<Mirror> {
+export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number; install?: string; warm?: number } = {}): Promise<Mirror> {
   const idleChat = options.idleChat ?? 60_000;
+  const warm = options.warm ?? 4;
+  /** The parked chats, least recently left first. */
+  const parked: string[] = [];
   const workspaces = signal<string[]>([], { equals: sameItems });
   const sessions = signal<SessionInfo[]>([], { equals: sameItems });
   const archived = signal<SessionInfo[]>([], { equals: sameItems });
-  // A list arrives whole, as fresh objects: a session unchanged keeps its object, so only rows that changed rerun.
-  // Archived sessions come in it, told apart by `archived`.
-  const setSessions = (now: SessionInfo[]) => {
-    const was = new Map([...untracked(sessions), ...untracked(archived)].map((session) => [session.id, session]));
-    const kept = now.map((next) => {
-      const previous = was.get(next.id);
-      return previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
-    });
+  // The sessions as keyed summaries, kept in the order the host listed them, a new one first. A session unchanged keeps its
+  // object, so only rows that changed rerun. Archived sessions come among them, told apart by `archived`. The queue is not in
+  // a summary: a followed chat has its own (`queues`), the rest show none and their count in `queued`.
+  const summaries = new Map<string, SessionSummary>();
+  const infos = new Map<string, SessionInfo>();
+  const queues = new Map<string, QueuedPrompt[]>();
+  /** The last keyed event applied; the next must be `seq + 1`, or the summaries are read again. */
+  let seq = 0;
+  /** While summaries are being read (`adopt`): the ids seen since, so the ones the host no longer has can go. */
+  let seen: Set<string> | undefined;
+  /** Set between asking for a fresh snapshot and its first page: events in between are inside that page. */
+  let awaitingBase = false;
+  const publishSessions = () => {
+    const all = [...infos.values()];
     batch(() => {
-      sessions.set(kept.filter((session) => session.archived === undefined));
-      archived.set(kept.filter((session) => session.archived !== undefined).sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0)));
+      sessions.set(all.filter((session) => session.archived === undefined));
+      archived.set(all.filter((session) => session.archived !== undefined).sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0)));
     });
+  };
+  const infoOf = (summary: SessionSummary): SessionInfo => ({ ...summary, queue: queues.get(summary.id) ?? [] });
+  /** Puts summary `next` in place; false when it is what the mirror already holds. */
+  const place = (next: SessionSummary) => {
+    seen?.add(next.id);
+    const previous = summaries.get(next.id);
+    if (previous && JSON.stringify(previous) === JSON.stringify(next)) return false;
+    summaries.set(next.id, next);
+    const info = infoOf(next);
+    if (infos.has(next.id)) infos.set(next.id, info);
+    else {
+      const rest = [...infos];
+      infos.clear();
+      infos.set(next.id, info);
+      for (const [id, each] of rest) infos.set(id, each);
+    }
+    return true;
+  };
+  const displace = (id: string) => {
+    seen?.delete(id);
+    queues.delete(id);
+    summaries.delete(id);
+    return infos.delete(id);
+  };
+  const setQueue = (id: string, queue: QueuedPrompt[] | undefined) => {
+    if (queue ? queues.get(id) === queue : !queues.delete(id)) return;
+    if (queue) queues.set(id, queue);
+    const summary = summaries.get(id);
+    if (summary) infos.set(id, infoOf(summary));
+    publishSessions();
   };
   const pairing = signal<Pairing>();
   const chats = new Map<string, MirroredChat>();
@@ -111,13 +156,14 @@ export async function connect(channel: Channel, secret: string, options: { retry
   let promptIndex = false;
   let usageReport = false;
   let usageOverview = false;
+  let search = false;
   let scopedHarnessOptions: true | undefined;
   let current: { channel: Channel } & ReturnType<typeof caller<Remote, Event>>;
 
   const { connection, settle, ready } = connectionState(() => name);
 
   // While disconnected, `reconnect` resumes instead.
-  const resume = (session: string) => void untracked(() => connection() === "connected" && chats.get(session)?.chat.resumeStream());
+  const resume = (session: string) => void untracked(() => connection() === "connected" && !chats.get(session)?.parked && chats.get(session)?.chat.resumeStream());
 
   const followTerminal = (id: string) => {
     const shown = terminals.get(id);
@@ -164,10 +210,61 @@ export async function connect(channel: Channel, secret: string, options: { retry
     for (const request of requests.values()) if (request.channel === channel) request.end();
   };
 
+  /** Takes in the summaries of a page, and, from the last of a walk, drops the ones the host did not list. */
+  const adopt = async (first: SummaryPage, link: typeof current) => {
+    const mine = ++reading;
+    const listed = new Set<string>();
+    seen = listed;
+    awaitingBase = false;
+    seq = first.seq;
+    let changed = false;
+    for (let page: SummaryPage | undefined = first; page; ) {
+      for (const summary of page.sessions) changed = place(summary) || changed;
+      if (page.next === undefined) break;
+      if (changed) (publishSessions(), (changed = false));
+      try {
+        page = await link.remote.summaries(page.next);
+      } catch {
+        // The link went; the reconnect reads the summaries again.
+        if (mine === reading) seen = undefined;
+        return;
+      }
+      if (mine !== reading || current !== link) return;
+    }
+    if (mine !== reading) return;
+    seen = undefined;
+    for (const id of [...infos.keys()]) if (!listed.has(id)) changed = displace(id) || changed;
+    if (changed) publishSessions();
+  };
+  let reading = 0;
+  /** A keyed event skipped a number: read the summaries again from a new snapshot. */
+  const resync = () => {
+    if (awaitingBase) return;
+    awaitingBase = true;
+    const link = current;
+    link.remote.summaries().then(
+      (first) => void (current === link ? adopt(first, link) : (awaitingBase = false)),
+      () => void (awaitingBase = false),
+    );
+  };
+  /** Applies one keyed event in order; one that is late (already in a page read) is ignored. */
+  const keyed = (number: number, apply: () => boolean) => {
+    if (awaitingBase || number <= seq) return;
+    if (number !== seq + 1) return resync();
+    seq = number;
+    if (apply()) publishSessions();
+  };
+
   const heard = (event: Event) => {
     switch (event.event) {
-      case "lists":
-        return batch(() => (workspaces.set(event.workspaces), setSessions(event.sessions)));
+      case "workspaces":
+        return workspaces.set(event.workspaces);
+      case "upsert":
+        return keyed(event.seq, () => place(event.session));
+      case "remove":
+        return keyed(event.seq, () => displace(event.id));
+      case "queue":
+        return setQueue(event.session, event.queue);
       case "pairing":
         return pairing.set(event.pairing);
       case "turn":
@@ -200,8 +297,11 @@ export async function connect(channel: Channel, secret: string, options: { retry
       const chunks = new ReadableStream<AgentChunk>({ start: (opened) => void (stream = opened), cancel: () => void deleteRequest() });
       requests.set(requestId, { channel: link.channel, session: chatId, stream, sequence: -1, end });
       abortSignal?.addEventListener("abort", end, { once: true });
+      const answer = deferred<void>();
+      const asked = chats.get(chatId);
+      if (asked) asked.answering = answer.promise;
       try {
-        const { messages, streaming, error, before } = await link.call("resume", [chatId, requestId], abortSignal);
+        const { messages, streaming, error, before, queue } = await link.call("resume", [chatId, requestId], abortSignal);
         const entry = chats.get(chatId);
         if (abortSignal?.aborted || current !== link || untracked(connection) !== "connected" || entry?.chat !== chat()) {
           end();
@@ -210,6 +310,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
         batch(() => {
           chat().messages = messages;
           entry.before.set(before);
+          setQueue(chatId, queue);
         });
         if (streaming) return chunks;
         end();
@@ -219,6 +320,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
       } catch (error) {
         end();
         throw error;
+      } finally {
+        answer.resolve();
       }
     },
   });
@@ -227,14 +330,13 @@ export async function connect(channel: Channel, secret: string, options: { retry
   async function attach(channel: Channel, secret: string, install?: string) {
     const openedAt = closeCount;
     let ended = false;
-    let pending: { lists?: Lists; pairing?: Extract<Event, { event: "pairing" }> } | undefined = {};
+    // What reaches us before the hello reply (the keyed events past its page, workspaces, pairing), in order.
+    let pending: Event[] | undefined = [];
     const lost = () => `Lost the connection to ${name}`;
     const rpc = caller<Remote, Event>(channel, remoteNames, (event) => {
       if (ended) return;
       if (current?.channel === channel && !closed) heard(event);
-      // A full list or pairing update may reach us before the hello reply.
-      else if (pending && event.event === "lists") pending.lists = event;
-      else if (pending && event.event === "pairing") pending.pairing = event;
+      else if (pending && (event.event === "upsert" || event.event === "remove" || event.event === "workspaces" || event.event === "pairing")) pending.push(event);
     }, lost);
     channel.onClose(() => {
       ended = true;
@@ -243,7 +345,14 @@ export async function connect(channel: Channel, secret: string, options: { retry
       if (connection() === "connected") settle("reconnecting");
       closeListeners.forEach((listener) => listener());
     });
-    const hello = await rpc.remote.hello(secret, install);
+    // A host before the protocol check reads the version as `install` and answers `anotherKoi`: that is its age, not another Koi.
+    const hello = await rpc.remote.hello(secret, install ?? null, protocolVersion).catch((error: unknown) => {
+      throw install === undefined && answeredByAnother(error) ? new Error(versionMismatch("host", undefined)) : error;
+    });
+    if (hello.protocol !== protocolVersion) {
+      channel.close();
+      throw new Error(versionMismatch("host", hello.protocol));
+    }
     if (ended || openedAt !== closeCount) {
       channel.close();
       throw new Error(lost());
@@ -264,15 +373,19 @@ export async function connect(channel: Channel, secret: string, options: { retry
     promptIndex = !!hello.promptIndex;
     usageReport = !!hello.usageReport;
     usageOverview = !!hello.usageOverview;
+    search = !!hello.search;
     scopedHarnessOptions = hello.scopedHarnessOptions;
     name = hello.name;
-    const lists = pending?.lists ?? hello;
-    const pairingUpdate = pending?.pairing;
+    const early = pending ?? [];
     pending = undefined;
     batch(() => {
-      workspaces.set(lists.workspaces);
-      setSessions(lists.sessions);
-      if (pairingUpdate) heard(pairingUpdate);
+      workspaces.set(hello.workspaces);
+      // The queues of chats followed before a reconnect come again with their resumes.
+      queues.clear();
+      for (const [id, summary] of summaries) infos.set(id, infoOf(summary));
+      void adopt(hello, current);
+      publishSessions();
+      for (const event of early) heard(event);
       settle("connected");
     });
     return hello;
@@ -281,7 +394,15 @@ export async function connect(channel: Channel, secret: string, options: { retry
   const hello = await attach(channel, secret, options.install);
   function openChat(session: string): MirroredChat {
     const existing = chats.get(session);
-    if (existing) return existing;
+    if (existing) {
+      if (existing.parked) {
+        // Shown again: what it kept paints at once, and the host sends the rest.
+        existing.parked = false;
+        parked.splice(parked.indexOf(session), 1);
+        resume(session);
+      }
+      return existing;
+    }
     const chat: Chat = new Chat(session, transport(() => chat));
     const entry: MirroredChat = { chat, before: signal<number>(), viewers: 0, gone: signal(false), lastRead: 0 };
     chats.set(session, entry);
@@ -291,11 +412,23 @@ export async function connect(channel: Channel, secret: string, options: { retry
 
   /** Stops following `entry` once nothing holds it: no lease, no read within `idleChat`, no turn streaming into it. */
   function letGo(session: string, entry: MirroredChat) {
-    if (entry.viewers || entry.idle !== undefined || chats.get(session) !== entry) return;
-    chats.delete(session);
-    if (chatLeases && untracked(connection) === "connected") void current.remote.unfollowChat(session).catch(() => {});
-    void entry.chat.dispose();
-    entry.gone.set(true);
+    if (entry.viewers || entry.idle !== undefined || chats.get(session) !== entry || entry.parked) return;
+    entry.parked = true;
+    setQueue(session, undefined);
+    // The host stops sending it once it has answered a resume in flight (it answers nothing to one it is told to forget).
+    void Promise.resolve(entry.answering).then(() => {
+      if (entry.parked && chatLeases && untracked(connection) === "connected") void current.remote.unfollowChat(session).catch(() => {});
+    });
+    parked.push(session);
+    // A chat the host sent no messages (nothing loaded) or one with a stream under way is not worth keeping.
+    while (parked.length > warm) {
+      const old = parked.shift() ?? session;
+      const dropped = chats.get(old);
+      chats.delete(old);
+      if (!dropped) continue;
+      void dropped.chat.dispose();
+      dropped.gone.set(true);
+    }
   }
 
   /** A read without a lease: it keeps the chat for `idleChat` after the last one. */
@@ -367,6 +500,16 @@ export async function connect(channel: Channel, secret: string, options: { retry
         return usageOverview ? current.remote.usageOverview(filter) : undefined;
       } : undefined;
     },
+    async body(session: string, message: string, part: number) {
+      await ready();
+      return current.remote.body(session, message, part);
+    },
+    get search() {
+      return search ? async (query: string, options?: SearchOptions) => {
+        await ready();
+        return search ? current.remote.search(query, options) : { hits: [] };
+      } : undefined;
+    },
     connected: () => connection() === "connected",
     connection,
     retry: options.retry,
@@ -413,6 +556,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
       entry.gone();
       read(session, entry);
       return entry.chat;
+    },
+    prefetchChat(session) {
+      // Followed like a read without a lease: it loads its tail, and parks after `idleChat` unless a view takes it.
+      if (!chats.has(session)) read(session, openChat(session));
     },
     retainChat(session) {
       const entry = openChat(session);
