@@ -3,8 +3,8 @@ import { desktop } from "../forms";
 import { targetTokens } from "../theme/tokens";
 
 /** The session's row in the sidebar: its mark says it needs approval (the approval itself says so in words). */
-const row = "label:Needs approval >> nth=0";
-const inSidebar = (app: { count(selector: string): number }) => app.count("label:Needs approval") > app.count("text:Needs approval");
+const row = "id:sidebar-row >> label:Needs approval";
+const inSidebar = (app: { count(selector: string): number }) => app.count("id:sidebar-row >> label:Needs approval") > 0;
 
 test("a workspace's New session opens the draft, which its first prompt makes a session; its context menu deletes it", async () => {
   const app = await open("../app/command-palette.preview.tsx", desktop.macos);
@@ -20,6 +20,8 @@ test("a workspace's New session opens the draft, which its first prompt makes a 
   // The echo agent asks for an approval: the row says so, and the bar shows the session.
   await app.waitUntil(() => inSidebar(app));
   await app.waitFor("label:Session actions");
+  // A pointer comes to the row before it clicks: the list's one menu is for the row the pointer is on.
+  await app.hover(row);
   await app.rightClick(row);
   expect(app.menu()?.map((entry) => entry.label)).toEqual(["New session in this workspace", "Copy workspace path", "Share transcript", "Archive session", "Delete session…"]);
   expect(app.shows("role:menuitem[Delete session…]")).toBe(false);
