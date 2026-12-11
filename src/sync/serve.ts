@@ -1,5 +1,6 @@
 import type { LocalHost, QueuedPrompt, SessionInfo } from "../host";
 import { type AgentChunk, type AgentMessage, parentOf } from "../host/messages";
+import { previewSteps } from "../host/steps";
 import { isWithin } from "../lib/path";
 import { answer, type Channel } from "./rpc";
 import type { PairingFeed } from "../host/pairing";
@@ -225,6 +226,18 @@ export function serve(host: LocalHost, channel: Channel, admit: Admit, { id = ho
     },
     async usageOverview(filter) {
       return host.usageOverview?.(filter);
+    },
+    async history(session, before, previews) {
+      const page = await host.history?.(session, before);
+      if (!page) return { messages: [] };
+      const first = page.start;
+      if (!previews || first === undefined) return page;
+      // A reply still being written (the page's last, in a running turn) is whole: its steps are still arriving.
+      const messages = page.messages.map((message, at) => (page.live && at === page.messages.length - 1 ? message : previewSteps(message, first + at)));
+      return { ...page, messages };
+    },
+    async steps(session, message, ordinal, run) {
+      return (await host.steps?.(session, message, ordinal, run)) ?? [];
     },
     async body(session, message, part) {
       return host.body?.(session, message, part);

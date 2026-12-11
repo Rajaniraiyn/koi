@@ -1,7 +1,13 @@
 // The wire's byte budget: what a list change and a hello cost must not grow with the number of sessions.
+import { generateId } from "ai";
+import { SessionStore } from "koi-store";
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
+import { agent, bash, reply, user, words } from "../conversation/synthetic";
 import { createHost, type HostEvent, type SessionInfo } from "../host";
+import { type AgentMessage, subagentRun } from "../host/messages";
+import { sessionStore } from "../host/session-store";
+import { completeRun, elidedOf, previewedRuns, stepsOf } from "../host/steps";
 import { connect } from "./connect";
 import { loopback } from "./loopback";
 import { type Event, protocolVersion, type Remote, remoteNames } from "./protocol";
@@ -110,4 +116,67 @@ test("a device and a host of different protocols refuse each other with a clear 
   const [newer, farther] = loopback();
   answer(newer, { async hello() { return { id: "new", name: "new", home: "/", token: "t", protocol: protocolVersion + 1, workspaces: [], sessions: [], seq: 0 }; } }, { hello: true });
   await expect(connect(farther, "token")).rejects.toThrow(`the host speaks ${protocolVersion + 1}`);
+});
+
+/** A reply of `runs` subagents, each of `steps` tool steps of `bytes` of output, which a collapsed row shows as a line. */
+const crowded = (turn: number, runs: number, steps: number, bytes: number): AgentMessage[] => [
+  user(`u${turn}`, `Look into it, round ${turn}.`),
+  reply(`a${turn}`, ...Array.from({ length: runs }, (_, run) => [
+    ...agent(`t${turn}r${run}`, `Agent ${run} of ${turn}`),
+    ...Array.from({ length: steps }, (_, step) => bash(`t${turn}r${run}s${step}`, step, bytes, `t${turn}r${run}`)),
+  ]).flat(), words(turn)),
+];
+
+test("a history page carries each run's last step; the whole run is read when a view of it opens", async () => {
+  const [runs, steps, bytes, turns] = [6, 40, 1500, 8];
+  const scope = `steps-${generateId()}`;
+  const store = sessionStore(scope, SessionStore.inMemory());
+  const info = { id: "long", agent: "claude-code" as const, workspace: "/work", updated: 1, title: "Long", permissionMode: "default", status: "ready" as const, waiting: false, hasMessages: true, queue: [] };
+  const transcript = Array.from({ length: turns }, (_, turn) => crowded(turn, runs, steps, bytes)).flat();
+  await store.save(info, undefined, undefined, undefined, []);
+  await store.save(info, undefined, undefined, undefined, transcript);
+  const host = createHost(scope, "desk", undefined, undefined, store);
+  await host.ready;
+  const wire = countingLoopback();
+  serve(host, wire.server, () => "token");
+  const remote = await connect(wire.client, "token");
+  await until(() => remote.sessions().length === 1);
+
+  // The page before the tail, whole and as a preview, over the same wire.
+  const bytesOf = async (previews: boolean) => {
+    const from = wire.frames.length;
+    const page = await remote.history?.("long", turns * 2 - 2, { previews });
+    return { page, bytes: wire.frames.slice(from).reduce((total, frame) => total + frame.bytes, 0) };
+  };
+  const whole = await bytesOf(false);
+  const preview = await bytesOf(true);
+  console.log(`STEPS ${turns - 1} turns of ${runs} runs x ${steps} steps: whole page ${whole.bytes} B, preview ${preview.bytes} B (${Math.round((preview.bytes / whole.bytes) * 100)}%)`);
+  expect(preview.bytes).toBeLessThan(whole.bytes / 10);
+
+  // A previewed reply: one step of each run (its line), the mark of how many went, and the record counting them all.
+  const message = preview.page?.messages.find((each) => each.id === `a${turns - 2}`);
+  expect(message).toBeDefined();
+  if (!message) return;
+  const run = `t${turns - 2}r2`;
+  expect(previewedRuns(message).length).toBe(runs);
+  expect(stepsOf(message, run).length).toBe(1);
+  const mark = elidedOf(stepsOf(message, run)[0]);
+  expect(mark?.steps).toBe(steps - 1);
+  expect(subagentRun([message], run)?.info?.usage?.toolUses).toBe(steps);
+
+  // Opening that run reads its steps alone: a run's worth of bytes, not the reply's.
+  const from = wire.frames.length;
+  const read = await remote.steps?.("long", message.id, mark?.ordinal ?? -1, run);
+  const fetched = wire.frames.slice(from).reduce((total, frame) => total + frame.bytes, 0);
+  console.log(`STEPS one run of ${steps} steps read: ${fetched} B`);
+  expect(read?.length).toBe(steps);
+  expect(fetched).toBeLessThan(whole.bytes / (runs * 2));
+  // Put in the reply's place, it is the reply as the store holds it, the other runs still previews.
+  const original = whole.page?.messages.find((each) => each.id === message.id);
+  const completed = completeRun(message, run, read ?? []);
+  expect(stepsOf(completed, run)).toEqual(original ? stepsOf(original, run) : []);
+  expect(previewedRuns(completed).length).toBe(runs - 1);
+  // A place that holds another message answers none.
+  expect(await remote.steps?.("long", "someone-else", mark?.ordinal ?? 0, run)).toEqual([]);
+  remote.close();
 });

@@ -194,7 +194,14 @@ export type Host = Omit<Actions, "changes"> & {
   /** Reads the newest page of `session` ahead of its view (hover, focus, a neighbour of the one shown), keeping it warm; never throws. */
   prefetchChat?(session: string): void;
   historyBefore?(session: string): number | undefined;
-  history?(session: string, before?: number): Promise<HistoryPage>;
+  /**
+   * The page of messages before `before` (the newest when none). `previews`: a finished reply's subagent steps come as the
+   * last one of each run (`previewSteps`), the whole run read by `steps` when a view of it opens (`completeRun`); a host that
+   * keeps its pages as they are says nothing of it.
+   */
+  history?(session: string, before?: number, options?: { previews?: boolean }): Promise<HistoryPage>;
+  /** The steps of `run` in the reply `message` at `ordinal` (a previewed run's mark, `elidedOf`), whole; none where that place holds another message or this host cannot read it. */
+  steps?(session: string, message: string, ordinal: number, run: string): Promise<AgentPart[]>;
   prompts?(session: string, before?: number): Promise<PromptPage>;
   /** Every prompt of `session`, oldest first, in one cheap read (the conversation's rail). A host without it is paged through `prompts`. */
   promptIndex?(session: string): Promise<PromptEntry[]>;
@@ -476,6 +483,8 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     retainChat: sessions.retainChat,
     prefetchChat: (id: string) => void sessions.prefetch(id).catch(() => {}),
     warmChats: sessions.warmChats,
+    warmBytes: sessions.warmBytes,
+    rest: sessions.rest,
     historyBefore: sessions.historyBefore,
     history: sessions.history,
     async prompts(id: string, before?: number): Promise<PromptPage> {
@@ -483,8 +492,6 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
       return sessionStorage ? sessionStorage.prompts(id, before) : { rows: [] };
     },
     async promptIndex(id: string): Promise<PromptEntry[]> {
-    warmBytes: sessions.warmBytes,
-    rest: sessions.rest,
       await checkSession(id);
       return sessionStorage ? sessionStorage.promptIndex(id) : [];
     },
@@ -499,6 +506,10 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     }),
     usageOverview: sessionStorage && ((filter) => sessionStorage.usageOverview(filter)),
     search: sessionStorage && ((query: string, options?: SearchOptions) => sessionStorage.search(query, options)),
+    steps: sessionStorage && (async (id: string, message: string, ordinal: number, run: string) => {
+      await checkSession(id);
+      return sessionStorage.steps(id, message, ordinal, run);
+    }),
     body: sessionStorage && (async (id: string, message: string, part: number) => {
       await checkSession(id);
       return sessionStorage.body(id, message, part);
@@ -520,8 +531,8 @@ export function createHost(id: string, name: string, overrides: Harnesses = {}, 
     /** The app is quitting: every agent process closes. */
     closeAgents: sessions.closeAll,
   } satisfies Host & Record<string, unknown>;
+  restWhenAway(host);
   return host;
 }
 
 export type LocalHost = ReturnType<typeof createHost>;
-  restWhenAway(host);

@@ -7,12 +7,14 @@ import { isAgent } from "./agents";
 import { effortSchema, optionsSchema, type HarnessOptions } from "../harness/settings";
 import { parseJson } from "../lib/json";
 import { dataSchemas, isToolPart, metadataSchema, parentOf, type AgentMessage, type AgentPart } from "./messages";
+import { stepsOf } from "./steps";
 import { checkAttachments, type Attachment } from "./attachments";
 import type { QueuedPrompt, SessionInfo } from "./sessions";
 import { contextUseSchema, promptCacheSchema } from "./context";
 
 export type NativeResume = NonNullable<HarnessV1StartOptions["resumeFrom"]>;
-export type HistoryPage = { messages: AgentMessage[]; before?: number };
+/** `start`: the place in the session of the page's first message. `live`: a turn runs, so the last message may still grow. */
+export type HistoryPage = { messages: AgentMessage[]; before?: number; start?: number; live?: true };
 export type { PromptSummary };
 /** What a session list shows of a transcript, written by the store with every save (`koi-store`'s `SessionDigest`): no list parses a message. */
 export type SessionDigest = NativeDigest;
@@ -204,6 +206,17 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
     async body(id: string, message: string, part: number): Promise<unknown> {
       const json = await store.body(scope, id, message, part);
       return json === null ? undefined : parseJson(json);
+    },
+    /** The steps of `run` in the reply `message` at `ordinal`, whole, of which a page over the wire holds a preview (`previewSteps`); none where that place holds another message. */
+    async steps(id: string, message: string, ordinal: number, run: string): Promise<AgentPart[]> {
+      const { rows } = await store.messages(scope, id, ordinal + 1, 1);
+      const row = rows[0];
+      if (!row || row.ordinal !== ordinal || row.id !== message) return [];
+      const checked = await safeValidateUIMessages<AgentMessage>({ messages: [parseJson(row.payload)], metadataSchema: storedMetadata });
+      if (!checked.success) throw new Error(`Stored message ${ordinal} is malformed.`);
+      const [whole] = checked.data;
+      placeBodies(whole);
+      return stepsOf(whole, run);
     },
     async prompt(id: string, message: string): Promise<string | undefined> {
       return await store.prompt(scope, id, message) ?? undefined;

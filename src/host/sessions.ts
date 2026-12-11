@@ -193,14 +193,6 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   const resumes = new Map<string, NativeResume>();
   const removing = new Set<string>();
   const ends = new Set<(id: string, status: ChatStatus) => void>();
-  /** Chunks for the replies that hold subagent runs (`Chat.patch`), by session, in the order they came. */
-  const patches = new Map<string, { run: string; chunks: AgentChunk[] }[]>();
-  const applying = new Set<string>();
-  /** Sessions whose agent started a turn by itself, which the chat has not finished: mirrors that missed its stream are told once it has. */
-  const unprompted = new Set<string>();
-  /** The replies patched and not yet told to mirrors, by session. */
-  const patched = new Map<string, { replies: Map<string, AgentMessage>; timer: ReturnType<typeof setTimeout> }>();
-  const info = (id: string) => list().find((session) => session.id === id);
   /** Who waits for a session's turn to settle or the session to go (`settled`), by session. */
   const settlers = new Map<string, Set<() => void>>();
   /** Wakes everyone waiting on session `id`'s turn (or on every session's, with none): it has ended, or the session or the host is gone. */
@@ -217,6 +209,14 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     waiting.add(wake);
     settlers.set(id, waiting);
   });
+  /** Chunks for the replies that hold subagent runs (`Chat.patch`), by session, in the order they came. */
+  const patches = new Map<string, { run: string; chunks: AgentChunk[] }[]>();
+  const applying = new Set<string>();
+  /** Sessions whose agent started a turn by itself, which the chat has not finished: mirrors that missed its stream are told once it has. */
+  const unprompted = new Set<string>();
+  /** The replies patched and not yet told to mirrors, by session. */
+  const patched = new Map<string, { replies: Map<string, AgentMessage>; timer: ReturnType<typeof setTimeout> }>();
+  const info = (id: string) => list().find((session) => session.id === id);
   const sessionOptions = async (session: SessionInfo) => {
     if (session.nativeOptions) return session.nativeOptions;
     const fields = await catalog.options(session.agent, session.workspace, session.model);
@@ -492,6 +492,8 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
   function start(id: string, workspace: string, agent: Agent): Entry {
     const transport = runtimeFor(id, workspace, agent);
     const chat: Chat = new Chat(id, transport, () => {
+      // Whoever waits on the turn is let go however the row stands (not hydrated, being removed): only the chat leaving busy matters.
+      if (!busy(chat.status)) settle(id);
       const session = info(id);
       if (!session || !entry.hydrated || removing.has(id)) return;
       // One change of the row (one list, one "lists" to the paired devices) however many of its fields moved.
@@ -500,8 +502,6 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       const finished = chat.status !== session.status && busy(session.status) && !busy(chat.status);
       if (chat.status !== session.status) Object.assign(change, { status: chat.status, updated: Date.now() }, finished && finishedContext(harnesses[session.agent].harness, chat.messages.at(-1)));
       const waiting = waitingIn(chat.messages);
-      // Whoever waits on the turn is let go however the row stands (not hydrated, being removed): only the chat leaving busy matters.
-      if (!busy(chat.status)) settle(id);
       if (waiting !== session.waiting) change.waiting = waiting;
       if (Object.keys(change).length) set(id, change);
       if (finished) {
@@ -655,6 +655,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
         events.tell({ type: "lists" });
       } finally {
         removing.delete(id);
+        settle(id);
       }
     },
     /**
@@ -674,13 +675,13 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       // Read from the database again once unarchived.
       if (storage) restored.set(id, undefined);
       void nativeArchive(session, true);
-        settle(id);
       clearTimeout(entry?.timer);
       runtimes.get(id)?.close();
       runtimes.delete(id);
       chats.delete(id);
       managed.delete(id);
       patches.delete(id);
+      settle(id);
       list.update((all) => all.map((each) => (each.id === id ? archived : each)));
       events.tell({ type: "lists" });
     },
@@ -700,7 +701,6 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     /** Writes a delegated run's record into the reply that holds it (or the turn's, while it runs). */
     reportRun: (id: string, run: string, record: Subagent) => withSession(id, async () => open(id).transport.reportRun({ type: "koi-subagent", toolCallId: run, ...record })),
     /** A delegated task ended: wakes the session's agent to it. */
-      settle(id);
     delegatedEnded: (id: string, run: EndedRun) => withSession(id, async () => open(id).transport.delegatedEnded(run)),
     /** The agent has a delegated task's outcome. */
     acknowledge: (id: string, run: string) => void runtimes.get(id)?.acknowledge(run),
@@ -848,7 +848,7 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
       // A running turn's reply is checkpointed as it streams: its tools still run.
       const live = chats.get(id);
       const ended = !(live && (busy(live.chat.status) || live.transport.running()));
-      return { messages: page.messages.map((message) => settleInterrupted(message, ended)), before: page.before };
+      return { messages: page.messages.map((message) => settleInterrupted(message, ended)), before: page.before, start: page.start, live: ended ? undefined : true };
     },
     /** The messages, the running turn's chunks from its start, and why the last turn failed, for a mirror to resume from. */
     async resume(id: string) {

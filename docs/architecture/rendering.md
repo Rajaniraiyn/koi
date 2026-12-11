@@ -926,10 +926,39 @@ at 25 ms, 0.7 s; "before" = every run followed and no window, which is what the 
 run receives only its own. (The host already joins deltas of one tick, so the window's gain shows only where words come apart: 8
 words 3 ms apart go as 1 chunk instead of 8, a test.) What is left: the wiring of the two row leases in `conversation/`
 (`AgentDetail` in `agents-row.tsx` takes `useRunLease(host, session, run)`, `WholeOutput`/the expanded tool detail takes
-`useOutputLease`) belongs to the stage 3 follow-ups' files and is not yet done; completed replies in history pages and `resume` keep
-their full steps (the page is the unit, previews per stage 2); a collapsed agent row's last-tool line is only as fresh as the
-run's record (it reads `usage.toolUses` for the count); eviction on `lifecycle() === "background"` and a needs feed for sessions
-nobody follows are not done.
+`useOutputLease`) belongs to the stage 3 follow-ups' files; a collapsed agent row's last-tool line is only as fresh as the
+run's record (it reads `usage.toolUses` for the count); a needs feed for sessions nobody follows is not done.
+
+*Stage 6 leftovers (protocol 5; `src/sync/resume.test.ts`, `host/warm.test.ts`, `sync/warm.test.ts`, `sync/views.test.ts`, `host/away.test.ts`, `sync/wire.test.ts`).*
+
+1. **Resume settles in every case.** `resume` waited for the chat to leave busy through the `ends` listener, which fires only
+   for a session that still exists, is hydrated and is not being removed, so a removal or an unhydrated chat left the promise
+   pending. Each session now has a "turn settled or gone" signal (`settled(id)`, `settle(id)` in `host/sessions.ts`): the
+   chat's change callback fires it whenever the chat is not busy, before any row check; `remove`, `archive` and `closeAll`
+   fire it too. After the wait `resume` prepares the session again, which refuses a removed one and reloads an unloaded
+   one. No timeout. Tests: with a 3,000-round turn whose log closes at once while the chat still reads it, a resume asked
+   in that window is refused when the session is removed, and settles when the host closes its agents (the removal one hangs
+   on the old code).
+2. **Eviction on background.** `Budgets.away` (`lib/budgets.ts`): one chat and 8 MiB on this machine, one chat and 4 MiB over
+   the wire. One effect on `lifecycle() === "background"` (`host/away.ts`, holders kept weakly) calls `rest(true)` on every
+   host and mirror, `rest(false)` when shown. Host (`sessions.rest`): the warm chats are cut to the away budget (the chat
+   last left stays; one a view reads, runs or has background work never goes), and the usual budget applies again when
+   shown, a chat that went being read from the store when next opened. Mirror (`connect.rest`): reads that nothing holds are
+   parked at once, `viewsOf` answers no views so the host stops sending the steps of runs and live outputs (the leases stay
+   with their views and `leases()` still counts them), and the parked chats are cut to the wire's away budget; shown, each
+   chat whose views were not told resumes once and catches up from the turn's start. Measured: host 4 warm chats, 50,080 B ->
+   1 chat, 12,520 B; mirror 3 parked chats, 37,623 B -> 1, 12,541 B (about 4x less held in both); a run lease receives 0 steps
+   while away and all of them in one resume after. Not done here: the panel and page budgets (`keepTabs`, `parkedPages`) are
+   UI-side and have no away budget yet.
+3. **History pages carry a run's last step, not every step.** With `previews`, `Host.history(session, before, { previews: true })`
+   over the wire (`serve.ts` `history`) cuts each finished reply's runs (`host/steps.ts` `previewSteps`) to the run's last tool
+   step, the calls that start nested runs and anything waiting on the user; the kept step's metadata says how many went and
+   where the reply is stored (`elidedOf`), and the run's record counts the tool uses of the whole run. The whole run is read by
+   `Host.steps(session, message, ordinal, run)` (a one-message read of the store, `Remote.steps`) and put in place with
+   `completeRun`. The reply a running turn is still writing stays whole. Measured (`wire.test.ts`, 7 turns of 6 runs x 40
+   steps): a page is 719,131 B whole and 24,979 B as preview (3%); reading one run's 40 steps is 59,419 B. Opt-in: the
+   conversation's transcript passes `previews` and calls `steps` through `useRunLease`'s run (an agent row opening, a docked
+   panel) and swaps the result in with `completeRun`; until it does, pages come whole.
 
 **Stage 7. Sidebar and list rows. Done (2026-12-11).** Row = f(`summary(id)`) only; target <= 30 mount items per cell (now ~95) and a title change
 at <= 4 ops (now 34); keyed summaries replace `sessions().find` for rows. Files: `sidebar/rows.tsx`, `sidebar/model.ts`,

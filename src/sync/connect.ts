@@ -551,9 +551,13 @@ export async function connect(channel: Channel, secret: string, options: { retry
     sessions,
     archived,
     historyBefore: (session) => chats.get(session)?.before(),
-    async history(session, before) {
+    async history(session, before, options) {
       await ready();
-      return historyPages ? current.remote.history(session, before) : { messages: [] };
+      return historyPages ? current.remote.history(session, before, options?.previews) : { messages: [] };
+    },
+    async steps(session, message, ordinal, run) {
+      await ready();
+      return current.remote.steps(session, message, ordinal, run);
     },
     get prompts() {
       return promptIndex ? async (session: string, before?: number) => {
@@ -641,10 +645,6 @@ export async function connect(channel: Channel, secret: string, options: { retry
       // Followed like a read without a lease: it loads its tail, and parks after `idleChat` unless a view takes it.
       if (!chats.has(session)) read(session, openChat(session));
     },
-    retainChat(session) {
-      const entry = openChat(session, (entry) => void entry.viewers++);
-      let retained = true;
-      return () => {
     rest(gone) {
       if (away === gone) return;
       away = gone;
@@ -668,6 +668,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
       trimParked();
     },
     parked: () => ({ chats: parked.length, bytes: parkedBytes() }),
+    retainChat(session) {
+      const entry = openChat(session, (entry) => void entry.viewers++);
+      let retained = true;
+      return () => {
         if (!retained) return;
         retained = false;
         entry.viewers--;
@@ -687,6 +691,6 @@ export async function connect(channel: Channel, secret: string, options: { retry
       };
     },
   };
-}
   restWhenAway(mirror);
   return mirror;
+}

@@ -1,7 +1,7 @@
 // Calls, events and pairing between a device and its host. The name tables are checked against the types, so an unlisted `Actions` call fails to compile.
 import type { WebSocketChatTransportResponse } from "ai";
 import type { Actions, HistoryPage, PromptPage, QueuedPrompt, SearchOptions, SearchPage, TerminalEvent, UsageFilter, UsageOverview, UsageReport } from "../host";
-import type { AgentChunk, AgentMessage } from "../host/messages";
+import type { AgentChunk, AgentMessage, AgentPart } from "../host/messages";
 import type { SessionSummary } from "../host/sessions";
 import type { Pairing } from "../host/pairing";
 
@@ -9,7 +9,7 @@ import type { Pairing } from "../host/pairing";
  * The wire's version. A host and a device that differ answer a clear error instead of a broken mirror: the host refuses a
  * hello that does not name its version, the device one whose reply does not. Bump it with any change to calls or events.
  */
-export const protocolVersion = 4;
+export const protocolVersion = 5;
 /**
  * What a device's views follow of a session, by id: the runs whose steps stream (a docked subagent, an expanded agent row)
  * and the tool calls whose live output streams (an expanded row). The session's own chunks, every run's record and
@@ -68,7 +68,10 @@ export type Remote = Actions & {
   unfollowChat(session: string): Promise<void>;
   /** Narrows what a followed chat streams to `views` (a view went): immediately, with no replay. A view not in the resume that began the stream cannot be added here. */
   views(session: string, views: Views): Promise<void>;
-  history(session: string, before?: number): Promise<HistoryPage>;
+  /** A page of the transcript; `previews`: the steps of finished replies' runs come cut (`previewSteps`), the whole run read by `steps`. */
+  history(session: string, before?: number, previews?: boolean): Promise<HistoryPage>;
+  /** The whole steps of `run` in the reply `message` at `ordinal` (`Host.steps`). */
+  steps(session: string, message: string, ordinal: number, run: string): Promise<AgentPart[]>;
   prompts(session: string, before?: number): Promise<PromptPage>;
   prompt(session: string, message: string): Promise<string | undefined>;
   usage(session: string): Promise<UsageReport | undefined>;
@@ -130,7 +133,7 @@ export const actionNames = {
 
 export const remoteNames = {
   ...actionNames,
-  hello: true, summaries: true, resume: true, unfollowChat: true, views: true, history: true, prompts: true, prompt: true, usage: true, usageOverview: true, search: true, body: true, followTerminal: true, unfollowTerminal: true,
+  hello: true, summaries: true, resume: true, unfollowChat: true, views: true, history: true, steps: true, prompts: true, prompt: true, usage: true, usageOverview: true, search: true, body: true, followTerminal: true, unfollowTerminal: true,
 } satisfies Record<keyof Remote, true>;
 
 /** The AI SDK's `WebSocketChatTransport` frames. */
