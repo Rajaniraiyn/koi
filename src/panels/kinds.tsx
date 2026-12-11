@@ -62,7 +62,6 @@ export const titleOf = (panel: Panel) => kindOf(panel).title?.(panel) ?? kindOf(
 export const iconOf = (panel: Panel) => kindOf(panel).icon;
 /** Whether the panel's view holds its session's chat live while mounted. */
 export const followsOf = (panel: Panel) => kindOf(panel).follows?.(panel) ?? false;
-export const kindNameOf = (panel: Panel) => kindOf(panel).name;
 /** A panel as it is kept and read back: one of the kinds, with what its kind keeps. */
 export const panelSchema = z.custom<Panel>((value) => Object.values(kinds()).some((each) => each.data.safeParse(value).success)).transform((panel) => kindOf(panel).data.parse(panel));
 /** A panel left its place for good: what it holds outside its view ends. */

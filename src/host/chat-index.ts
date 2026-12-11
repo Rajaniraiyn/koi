@@ -200,6 +200,3 @@ export const usersOf = (chat: ChatView) => (chat.index ? chat.index.users() : ch
 
 /** Whether reply `id` of `chat` is the one being written (tracked by that reply alone where the chat keeps an index). */
 export const writesOf = (chat: ChatView, id: string) => (chat.index ? chat.index.writes(id) : busy(chat.status) && chat.messages.at(-1)?.id === id);
-
-/** The id of the last reply of `chat` (tracked). */
-export const lastOf = (chat: ChatView) => (chat.index ? chat.index.last() : chat.messages.at(-1)?.id);

@@ -10,67 +10,23 @@
 import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { openPanel } from "../panels";
-import { runsOf } from "../host/chat-index";
-import { type AgentMessage, type Wake, wakeOf } from "../host/messages";
+import type { Wake } from "../host/messages";
 import { sessionOf } from "../host/session-table";
-import type { Host } from "../host";
 import { clockTime } from "../ui/time";
 import { Glyph } from "../ui/glyph";
 import { row, smallHeight } from "../ui/scale";
 import { focusRing, hover, press } from "../ui/states";
-import { agentStatus, nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun } from "./agents";
+import { nodeOf, statusTable, uniqueMarks, type AgentStatus, type WakeRun, wakeRun } from "./agents";
 import { panelOf, toneClass } from "./agents-row";
 import { AgentAvatar, AgentStack } from "./agent-stack";
 import { disclosure } from "./disclosure";
 import { agentsOf, said, tookOf } from "./runs";
 import { ToolScope } from "./scope";
-import { textOf } from "./turns";
-import { wakeHeading, wakeRailLabel, wakeSpoken, wakeTitle, clipName, runNameText, type WakeInfo, type WakeRunLike } from "./wake-copy";
-import { runName } from "../harness/subagent";
+import { wakeHeading, wakeSpoken, wakeTitle, type WakeInfo } from "./wake-copy";
 import * as icon from "../ui/icon";
 import { type } from "../ui/type";
 
-export { wakeHeading, wakeSpoken, wakeTitle, wakeRailLabel };
-export type { WakeInfo, WakeRunLike };
-
-function statusFromMark(status: Wake["runs"][number]["status"]): AgentStatus {
-  // marker snapshot statuses are done/failed/stopped only
-  return status;
-}
-
-type WakeCtx = { host: Host; session: string };
-
-function liveWakeRuns(wake: Wake, ctx: WakeCtx): WakeRunLike[] {
-  const index = runsOf(ctx.host.chat(ctx.session));
-  return uniqueMarks(wake.runs).map((mark) => {
-    const run = index.get(mark.toolCallId);
-    if (run) {
-      // live=true: keep native-running status as recorded; for unreachable delegated
-      // runs we still get unreachable via agentStatus when link is offline.
-      const status = agentStatus(run, true, true);
-      const title = runName(run.info, run.call?.input).title;
-      const machine = run.info?.remote?.machineName;
-      return { name: title, status, machine };
-    }
-    return { name: clipName(mark.name) ?? runNameText(undefined), status: statusFromMark(mark.status) };
-  });
-}
-
-/** The marker as a line of the turn's rail and the row's label. Reads live runs through the session's run index. */
-function wakeLabel(wake: Wake, ctx: WakeCtx) {
-  if (wake.cause === "compaction") return "Conversation compacted";
-  if (wake.cause === "agent" || wake.runs.length === 0) return wakeRailLabel({ cause: wake.cause, runs: [] });
-  return wakeRailLabel({ cause: wake.cause, runs: liveWakeRuns(wake, ctx) });
-}
-
-/**
- * What the rail says for the turn `head` starts, read only while its tick shows: the prompt's words, or what woke the
- * agent, whose runs are read live. The head's marker is read once here, so a streamed word reads no head.
- */
-export function turnLabel(head: AgentMessage, ctx: WakeCtx): () => string {
-  const wake = wakeOf(head);
-  return wake ? () => wakeLabel(wake, ctx) : () => textOf(head);
-}
+export { wakeHeading, wakeSpoken, wakeTitle };
 
 export function WakeDivider(props: { wake: Wake }) {
   const scope = ToolScope();

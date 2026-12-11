@@ -292,9 +292,6 @@ export function ancestors(nodes: readonly AgentNode[], node: Pick<AgentNode, "pa
   return chain;
 }
 
-/** The statuses of `nodes` and of everything under them. */
-export const statusesOf = (nodes: readonly AgentNode[]) => flatten(nodes).map((node) => node.status);
-
 /**
  * The group's heading. One agent, with none under it, is named by its title, as it reads on its own; more are counted
  * (those under them too). A reply with one agent still gets the group's row rather than a bare card: the same collapsed

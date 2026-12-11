@@ -21,8 +21,6 @@ export const treeRow = "h-(--tree-row)";
 export const fieldHeight = "min-h-(--search)";
 /** A bar over a page or panel, as tall as the scale's `--bar`, which is the short one in a short room (`roomTokens`). */
 export const bar = "min-h-(--bar)";
-/** A bar's row: its controls `--bar-inset` from its edges and `--bar-gap` apart. */
-export const barRow = "flex-row items-center px-(--bar-inset) gap-(--bar-gap)";
 
 /** The spacing rhythm: from a page's or card's edge to its content, between related parts, between sections. */
 export const space = {

@@ -458,5 +458,3 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
   );
 }
 
-/** One machine's list (previews). */
-export const MachineSection = (props: { machine: MachineEntry; named?: boolean }) => <SessionList machines={[props.machine]} named={props.named} />;

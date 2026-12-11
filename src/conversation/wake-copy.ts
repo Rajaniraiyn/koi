@@ -1,4 +1,4 @@
-// Wording for autonomous/wake turns: one place so divider, rail label, and any
+// Wording for autonomous/wake turns: one place so the divider and any
 // other surface say the same thing. Keyed to cause and run state; names runs by
 // title and falls back to a generic noun only when no name exists.
 import type { AgentStatus } from "./agents";
@@ -112,11 +112,6 @@ export function wakeSpoken(wake: WakeInfo) {
   // subagent cause means parent continued because of these runs.
   if (wake.runs.length === 1) return `${named(wake.runs[0], false)} ${gerund(wake.runs[0].status)}`;
   return `${subject(wake.runs, false)} ${outcomeGerund(wake.runs)}`;
-}
-
-/** Turn-rail label: same as divider title (names live runs). */
-export function wakeRailLabel(wake: WakeInfo) {
-  return wakeTitle(wake);
 }
 
 /** Heading used above the expanded list. */

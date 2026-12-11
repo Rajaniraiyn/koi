@@ -140,9 +140,9 @@ export type SubagentRun = { toolCallId: string; call?: ToolPart; info?: Subagent
 
 export const isToolPart = (part: AgentPart): part is ToolPart => part.type === "dynamic-tool" || part.type.startsWith("tool-");
 
-/** The runs of `message`, in the order they first appear (an Agent call, or a record), each with its steps. One pass. */
+/** Every run `message` holds, at any depth, in the order they first appear (an Agent call, or a record), each with its steps and its `parentRunId` saying where it stands in the tree. One pass. */
 const runsOfMessage = new WeakMap<AgentMessage, SubagentRun[]>();
-function runsOf(message: AgentMessage): SubagentRun[] {
+export function subagentsIn(message: AgentMessage): SubagentRun[] {
   const known = runsOfMessage.get(message);
   if (known) return known;
   const runs = new Map<string, SubagentRun>();
@@ -335,7 +335,7 @@ export class RunIndex implements RunSource {
     this.reordered = false;
     const ids: string[] = [];
     let newest = -1;
-    for (const run of runsOf(message)) {
+    for (const run of subagentsIn(message)) {
       const id = run.toolCallId;
       const list = this.held.get(id);
       if (list && !list.length) {
@@ -369,7 +369,7 @@ export class RunIndex implements RunSource {
   private untake(message: AgentMessage, at: number): string[] {
     this.firstMoved = false;
     const ids: string[] = [];
-    for (const run of runsOf(message)) {
+    for (const run of subagentsIn(message)) {
       const id = run.toolCallId;
       const list = this.held.get(id);
       if (!list) continue;
@@ -489,8 +489,6 @@ export function holderOf(messages: readonly AgentMessage[], target: string): Age
   return subagentRun(messages, target)?.message ?? messages.findLast((message) => message.parts.some((part) => part.type === "data-question" && part.id === target));
 }
 
-/** Every run `message` holds, at any depth, in the order they first appear; `parentRunId` says where each stands in the tree. */
-export const subagentsIn = (message: AgentMessage): SubagentRun[] => runsOf(message);
 
 export const stepCalls = (run: SubagentRun) => run.steps.filter(isToolPart);
 

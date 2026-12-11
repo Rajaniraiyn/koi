@@ -107,5 +107,3 @@ export function discardDraftsIn(host: Host, path: string) {
 /** Every draft typed for a machine the user forgot. */
 export const forgetDraftsOf = (hostId: string) => drafts.forget((at) => at.startsWith(`${hostId}\n`));
 
-/** Resolves once the kept drafts are in. */
-export const draftsLoaded = drafts.loaded;

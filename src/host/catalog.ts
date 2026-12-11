@@ -16,7 +16,6 @@ export const modelsSchema = z.array(z.object({
   inputModalityScope: z.literal("session").optional(),
 }));
 export const healthSchema = z.object({ installed: z.boolean(), version: z.string().optional(), signedIn: z.boolean().optional(), message: z.string() });
-export const healthsSchema = z.object(eachAgent(() => healthSchema.optional()));
 
 export function createCatalog(storage: HostStorage, harnesses: RegisteredHarnesses, sandbox: SandboxSession, home: string, options: (agent: Agent) => Promise<HarnessOptions | undefined>) {
   // Model, health and configuration discovery spawn native runtimes. A remote client or

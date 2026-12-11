@@ -97,7 +97,6 @@ export const threadSendInput = z.strictObject({
   // outputSchema: z.record(z.string(), z.json()).optional().describe("JSON Schema for a result the turn must return as data, read back as `output` from `thread_wait`. Never steers."),
   clientRequestId: clientRequestId.optional(),
 });
-export type ThreadSendInput = z.infer<typeof threadSendInput>;
 
 export const capabilitiesInput = z.strictObject({
   environmentId: environmentTarget,
@@ -163,7 +162,6 @@ export const threadSendResult = z.strictObject({
   // TODO(t3-parity): read — omitted (optional in T3): Koi does not tell when a steer was read; enable when a harness reports that it took a steer in (Claude's `priority: "next"` message read back, Codex's `turn/steer` item).
   // read: z.boolean().optional(),
 });
-export type ThreadSendResult = z.infer<typeof threadSendResult>;
 
 // T3's `OrchestratorMcpThreadStatus`, for `thread_wait` and `thread_read` below.
 // const threadStatus = z.enum(["idle", ...runStatuses]);
@@ -266,7 +264,6 @@ const providerCapability = z.strictObject({
   canRunCrossProviderChildTask: z.boolean(),
   constraints: z.array(z.string()),
 });
-export type ProviderCapability = z.infer<typeof providerCapability>;
 
 export const capabilitiesResult = z.strictObject({
   parentThreadId: nullable(id),

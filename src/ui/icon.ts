@@ -77,7 +77,6 @@ import {
   Moon,
   Network,
   Palette,
-  PanelBottom,
   PanelLeft,
   PanelLeftOpen,
   PanelRight,
@@ -120,7 +119,6 @@ import {
 } from "nsh-icon-lucide";
 import { conventions } from "../lib/traits";
 import { draw } from "./icon-sets/draw";
-import { DrawerMenu } from "./icons";
 
 // Actions.
 
@@ -178,10 +176,7 @@ export const splitDown = draw({ sf: "rectangle.split.1x2", lucide: Rows2 });
 export const sidebar = draw({ sf: "sidebar.left", lucide: PanelLeft, cell: "☰" });
 /** The sidebar, hidden: what shows it. Lucide draws the opening arrow; the other sets' sidebar mark says it already. */
 export const showSidebar = draw({ sf: "sidebar.left", lucide: PanelLeftOpen, cell: "☰" });
-/** A phone's sessions drawer: Koi's two lines on Apple and in Lucide's place, the OS's menu button elsewhere. */
-export const drawer = draw({ sf: "line.3.horizontal", lucide: DrawerMenu, cell: "☰" });
 export const panelRight = draw({ sf: "sidebar.right", lucide: PanelRight });
-export const panelBottom = draw({ sf: "rectangle.bottomthird.inset.filled", lucide: PanelBottom });
 /** The panel launcher: every kind of panel. */
 export const panels = draw({ sf: "square.grid.2x2", lucide: LayoutGrid });
 
