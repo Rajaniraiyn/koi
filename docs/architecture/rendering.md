@@ -593,7 +593,9 @@ Each stage is independently landable, has a test that fails before it, and state
 files with the in-flight pass (`conversation.tsx`, `host/*`, `sync/*`, `panels/*`, `workspace.tsx`); coordinate on that pass.
 Ordering is by measured payoff and by risk (a hard failure ranks above a slow path).
 
-**Stage 0. Budget tests (no behaviour change).** Add scratch-turned-permanent tests: wire bytes per event vs sessions
+**Stage 0. Budget tests (no behaviour change). Done (2026-12-11),** landed with the stages it measures: `src/sync/wire.test.ts`
+(`countingLoopback`), `src/conversation/chunk-budget.test.tsx`, `src/conversation/switch.test.tsx`, `src/host/memory.test.ts`,
+`src/host/heavy.test.ts` (`heavySession` in `long-sessions.ts`), `src/panels/dock.test.tsx`, `src/sidebar/row-budget.test.tsx`. Add scratch-turned-permanent tests: wire bytes per event vs sessions
 (`src/sync/*` loopback counter), chunk ops vs agents/depth (`src/conversation/`), mount items per switch, held-bytes cap
 (`src/host/memory.test.ts`), tab switch counts (`src/panels/dock.test.tsx`). Gain: every later stage has a number. Files:
 `src/sync/testing.ts`, new `*.test.ts(x)` beside the code, `src/host/long-sessions.ts` (add a `heavySession` builder: tools x
