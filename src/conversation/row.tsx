@@ -9,12 +9,13 @@
 //   title's own text (nsh #5432: the innermost pressable wins, so no button inside the row's button);
 // - `onPress` instead of a disclosure: the row opens something (a plan in its panel).
 // Height is the scale's `row` (a pointer's dense row, a finger's target).
-import { computed, Text, token, View } from "nsh";
+import { cleanup, computed, Text, token, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph, Icon } from "../ui/glyph";
 import { ContextMenu, type MenuAction } from "../ui/menu";
 import { iconSize, row } from "../ui/scale";
+import { intentDelay } from "../ui/row";
 import { Shimmer } from "../ui/shimmer";
 import { Spinner } from "../ui/spinner";
 import { focusRing, hover, press } from "../ui/states";
@@ -79,7 +80,12 @@ export function Row(props: {
   /** Its name and status are announced as they change (a reply's agents). */
   announce?: boolean;
   menu?: { items: MenuAction[]; onSelect: (id: string) => void };
+  /** A press looks near: the pointer rests on the line (`intentDelay`) or the keyboard focus reaches it (an agent's run is
+   * followed ahead of the press, `agents-row.tsx`). */
+  onIntent?: () => void;
 }) {
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(resting));
   const expandable = () => !!props.detail && !props.onPress;
   const open = () => !!props.open && expandable();
   // Built the first time it opens, then kept, so closing plays its reveal and a closed row holds nothing.
@@ -91,6 +97,9 @@ export function Row(props: {
     <Pressable
       onPress={() => (props.onPress ? props.onPress() : props.onToggle?.())}
       disabled={!expandable() && !props.onPress}
+      onMouseEnter={props.onIntent && (() => (clearTimeout(resting), (resting = setTimeout(() => props.onIntent?.(), intentDelay))))}
+      onMouseLeave={props.onIntent && (() => clearTimeout(resting))}
+      onFocus={props.onIntent && (() => props.onIntent?.())}
       accessibilityLabel={props.label ?? props.title}
       accessibilityDescription={props.description}
       accessibilityLiveRegion={props.announce ? "polite" : undefined}

@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import type { ToolPart } from "../host/messages";
 import { approvalOf } from "../harness/approval";
 import { AnswerBelow } from "./answer-below";
@@ -10,7 +10,7 @@ import { Counts, countsOf } from "./file-changes";
 import { fileActions, opensPanels } from "./file-actions";
 import { openPanel } from "../panels";
 import { Row, titleInset } from "./row";
-import { ToolScope, workspaceIn } from "./scope";
+import { ToolScope, useOutputLease, workspaceIn } from "./scope";
 import { type Look, look } from "./tool-views";
 
 /** What a call's state says beside its title: only what is not as expected. A call that went through says nothing, and
@@ -60,6 +60,13 @@ export function ToolRow(props: { part: ToolPart; onApprove: Approve }) {
   // The workspace is the conversation's one value (`scope.workspace`), so a session list change does not rebuild every row's look.
   const shown = () => lookOf(props.part, workspaceIn(scope));
   const actions = () => fileActions(scope, shown().file, () => turnOf(scope, props.part.toolCallId));
+  // The live output of a running call streams to a mirror while its row is open: the detail stays built after a close, so the
+  // lease is the row's. A closed row shows the call's record and its preview, which come with the page.
+  // Read through computeds that equality cuts: the call and its row are new objects as the reply streams, and a lease that let go
+  // and took hold again with each would ask the host to resume the chat again and again.
+  const call = computed(() => props.part.toolCallId);
+  const following = computed(() => open());
+  if (scope) useOutputLease(() => scope.host, () => scope.session, call, following);
   // Its file's path opens the file in the panels, where there are any (not a terminal; a phone's panels page).
   const link = () => {
     const [file, subject] = [shown().file, shown().subject];

@@ -14,7 +14,7 @@
 // Axes: input decides heights (the row token: a finger's target after a touch) and hover; state decides the rest; a
 // level indents on the steps' hairline, three levels at most, deeper ones keep the last indent and say their level to a
 // screen reader. Only what is open is built, and a row reads the clock only while its agent runs.
-import { computed, Text, View } from "nsh";
+import { cleanup, computed, Text, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { isToolUIPart } from "ai";
 import type { Host } from "../host";
@@ -34,7 +34,7 @@ import { machineOf } from "./remotes";
 import { Row, type Tone as RowTone } from "./row";
 import { agentsOf, said } from "./runs";
 import { runningSince } from "../ui/time";
-import { ToolScope, useChatLease } from "./scope";
+import { ToolScope, useChatLease, useRunLease } from "./scope";
 import { isTool, type Segment, sameSegments, segments } from "./segments";
 import { ToolRow } from "./tool-row";
 import { compact as tokens, dollars } from "./usage";
@@ -96,7 +96,7 @@ const workOf = (segment: Segment) => {
 
 /** What an agent's row opens to where no panel can show it (a terminal): its own steps, the line it says now, what it
  * used, and the agents it started. */
-function AgentDetail(props: { node: AgentNode }) {
+function AgentDetail(props: { node: AgentNode; shown: () => boolean }) {
   const scope = ToolScope();
   const steps = computed<Segment[]>((before) => segments(props.node.run.message.parts, props.node.id, before), { equals: sameSegments });
   const approve = (approvalId: string, decision: Parameters<Host["approve"]>[2]) => (scope ? scope.host.approve(scope.session, approvalId, decision) : Promise.resolve());
@@ -110,7 +110,7 @@ function AgentDetail(props: { node: AgentNode }) {
       </If>
       <If when={usageOf(props.node)}>{(usage) => <Text class={`${type.meta} tabular-nums text-muted-foreground`}>{usage()}</Text>}</If>
       <Each of={props.node.children} key={(child) => child.id}>
-        {(child) => <AgentRow node={child()} />}
+        {(child) => <AgentRow node={child()} shown={props.shown} />}
       </Each>
     </>
   );
@@ -121,11 +121,28 @@ function AgentDetail(props: { node: AgentNode }) {
  * started): the history keeps one line per agent, never its steps. In a terminal, which has no panels, it opens in place.
  * `took` is the reply's own row's alone: a row inside a group says no time, its group's line does.
  */
-function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; announce?: boolean; took?: string; mark?: JSX.Element }) {
-  const choices = disclosure(ToolScope());
+function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; announce?: boolean; took?: string; mark?: JSX.Element; shown?: () => boolean }) {
+  const scope = ToolScope();
+  const choices = disclosure(scope);
   const node = () => props.node;
   const key = () => `agent:${node().id}`;
   const open = () => choices.opened(key()) ?? false;
+  // Its steps stream to a mirror while the row is open and on screen (a row inside one that is closed is not); the detail stays built
+  // after a close, so the lease is the row's, not the detail's. A press that looks near follows the run a moment ahead of it.
+  // Read through computeds that equality cuts: the node is a new object as its run streams, and a lease that let go and took hold
+  // again with each would ask the host to resume the chat again and again.
+  const leased = computed(() => open() && !props.onOpen && (props.shown?.() ?? true));
+  const run = computed(() => node().id);
+  if (scope) useRunLease(() => scope.host, () => scope.session, run, leased);
+  let prewarm: (() => void) | undefined;
+  let prewarmed: ReturnType<typeof setTimeout> | undefined;
+  const release = () => (clearTimeout(prewarmed), prewarm?.(), (prewarm = undefined));
+  cleanup(release);
+  const ahead = () => {
+    if (!scope || prewarm || leased()) return;
+    prewarm = scope.host.retainRun?.(scope.session, node().id);
+    prewarmed = setTimeout(release, prewarmHold);
+  };
   const level = () => node().depth + 1;
   const spoken = () =>
     [
@@ -148,12 +165,16 @@ function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; 
       running={node().status === "running"}
       indent={node().depth < indentLevels ? "avatar" : "flat"}
       onPress={props.onOpen && (() => props.onOpen?.(node()))}
-      detail={() => <AgentDetail node={node()} />}
+      detail={() => <AgentDetail node={node()} shown={leased} />}
+      onIntent={ahead}
       open={open()}
       onToggle={() => choices.choose(key(), !open())}
     />
   );
 }
+
+/** Ms a run stays followed after a press looked near it: long enough to open the row, short enough that a pass over it costs nothing. */
+const prewarmHold = 4000;
 
 type Pending = { question?: { id: string; state: QuestionState }; call?: ToolPart };
 
@@ -259,7 +280,7 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
               indent="avatar"
               detail={() => (
                 <Each of={forest()} key={(agent) => agent.id}>
-                  {(agent) => <AgentRow node={agent()} onOpen={openAgent()} />}
+                  {(agent) => <AgentRow node={agent()} onOpen={openAgent()} shown={open} />}
                 </Each>
               )}
               open={open()}
