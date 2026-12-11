@@ -26,6 +26,7 @@ import { textOf } from "./turns";
 import { wakeHeading, wakeRailLabel, wakeSpoken, wakeTitle, clipName, runNameText, type WakeInfo, type WakeRunLike } from "./wake-copy";
 import { runName } from "../harness/subagent";
 import * as icon from "../ui/icon";
+import { type } from "../ui/type";
 
 export { wakeHeading, wakeSpoken, wakeTitle, wakeRailLabel };
 export type { WakeInfo, WakeRunLike };
@@ -115,9 +116,9 @@ export function WakeDivider(props: { wake: Wake }) {
       class={`${row} -mx-1.5 gap-2 ${pressable} w-full`}
     >
       <AgentAvatar {...avatar(each.run())} />
-      <Text class={`line-clamp-1 min-w-0 flex-1 text-sm ${tone(each.run().status)}`}>{each.run().title}</Text>
-      <Text class={`shrink-0 text-xs ${tone(each.run().status)}`}>{statusTable[each.run().status].label}</Text>
-      <If when={snapshot(each)}>{(took) => <Text class="shrink-0 text-xs tabular-nums text-faint">{took()}</Text>}</If>
+      <Text class={`line-clamp-1 min-w-0 flex-1 ${type.body} ${tone(each.run().status)}`}>{each.run().title}</Text>
+      <Text class={`shrink-0 ${type.meta} ${tone(each.run().status)}`}>{statusTable[each.run().status].label}</Text>
+      <If when={snapshot(each)}>{(took) => <Text class={`shrink-0 ${type.meta} tabular-nums text-faint`}>{took()}</Text>}</If>
     </Pressable>
   );
   return (
@@ -127,15 +128,15 @@ export function WakeDivider(props: { wake: Wake }) {
         <View accessibilityLabel={wakeSpoken(info())} class="flex-row items-center gap-3">
           {rule}
           <View class="min-w-0 shrink flex-row items-center gap-2">
-            <If when={single} else={<Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>}>
+            <If when={single} else={<Text class={`line-clamp-1 shrink ${type.body} text-muted-foreground`}>{title()}</Text>}>
               {(only) => (
                 <Pressable accessibilityLabel={`Open ${only().run().title}`} onPress={() => open(only().run())} class={`${smallHeight} -mx-1.5 ${pressable}`}>
                   <AgentAvatar {...avatar(only().run())} />
-                  <Text class={`line-clamp-1 shrink text-sm ${tone(only().run().status)}`}>{title()}</Text>
+                  <Text class={`line-clamp-1 shrink ${type.body} ${tone(only().run().status)}`}>{title()}</Text>
                 </Pressable>
               )}
             </If>
-            <Text class="shrink-0 text-xs tabular-nums text-faint">{stamp(single && snapshot(single))}</Text>
+            <Text class={`shrink-0 ${type.meta} tabular-nums text-faint`}>{stamp(single && snapshot(single))}</Text>
           </View>
           {tail}
         </View>
@@ -159,10 +160,10 @@ export function WakeDivider(props: { wake: Wake }) {
             class={`${row} -mx-1.5 ${pressable}`}
           >
             <AgentStack agents={runs.map(({ run }) => avatar(run()))} />
-            <Text class="line-clamp-1 shrink text-sm text-muted-foreground">{title()}</Text>
+            <Text class={`line-clamp-1 shrink ${type.body} text-muted-foreground`}>{title()}</Text>
             <Glyph icon={expanded() ? icon.chevronDown : icon.chevronRight} role="mark" class="shrink-0 text-muted-foreground" />
           </Pressable>
-          <Text class="shrink-0 text-xs tabular-nums text-faint">{stamp()}</Text>
+          <Text class={`shrink-0 ${type.meta} tabular-nums text-faint`}>{stamp()}</Text>
           {tail}
         </View>
       </Collapsible>

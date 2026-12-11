@@ -33,6 +33,7 @@ import { BottomSheet } from "./sheet";
 import { hover, press } from "./states";
 import type { PopupSide } from "./motion";
 import { openingMotion, overlayForm } from "./surface";
+import { type } from "./type";
 
 export type Action<Id extends string = string> = {
   id: Id;
@@ -159,7 +160,7 @@ function MenuRows<Id extends string>(props: { groups: readonly ActionGroup<Id>[]
           <If when={index()}>
             <MenuSeparator class="mx-1 my-1 h-px bg-border" />
           </If>
-          <If when={group().label}>{(label) => <Text class="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">{label()}</Text>}</If>
+          <If when={group().label}>{(label) => <Text class={`px-2 pt-1.5 pb-1 ${type.meta} font-medium text-muted-foreground`}>{label()}</Text>}</If>
           <Each of={group().actions} key={(action) => action.id}>
             {(action) => (
               <MenuItem
@@ -175,10 +176,10 @@ function MenuRows<Id extends string>(props: { groups: readonly ActionGroup<Id>[]
                   {(icon) => <Icon icon={icon()} size={iconSize.control} class="text-muted-foreground group-data-destructive:text-destructive" />}
                 </If>
                 <View class="min-w-0 flex-1">
-                  <Text class={`text-sm text-popover-foreground group-data-destructive:text-destructive ${cells ? "group-checked:font-bold" : "group-checked:font-medium"}`}>{action().label}</Text>
-                  <If when={action().detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
+                  <Text class={`${type.label} text-popover-foreground group-data-destructive:text-destructive ${cells ? "group-checked:font-bold" : "group-checked:font-medium"}`}>{action().label}</Text>
+                  <If when={action().detail}>{(detail) => <Text class={`${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
                 </View>
-                <If when={action().shortcut}>{(shortcut) => <Text class="text-xs text-faint">{keymap.label(shortcut())}</Text>}</If>
+                <If when={action().shortcut}>{(shortcut) => <Text class={`${type.meta} text-faint`}>{keymap.label(shortcut())}</Text>}</If>
               </MenuItem>
             )}
           </Each>
@@ -201,8 +202,8 @@ function SheetRow<Id extends string>(props: { action: Action<Id>; onSelect: (id:
     >
       <If when={props.action.icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class={props.action.destructive ? "text-destructive" : "text-muted-foreground"} />}</If>
       <View class="min-w-0 flex-1">
-        <Text class={`text-base ${tone()} group-checked:font-medium`}>{props.action.label}</Text>
-        <If when={props.action.detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
+        <Text class={`${type.body} ${tone()} group-checked:font-medium`}>{props.action.label}</Text>
+        <If when={props.action.detail}>{(detail) => <Text class={`${type.meta} text-muted-foreground`}>{detail()}</Text>}</If>
       </View>
     </Button>
   );
@@ -220,7 +221,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
   return (
     <BottomSheet open={props.open} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.title ?? "Actions"}>
       <Scroll class="shrink" contentClass={`gap-3 ${inset.sheet} pt-1 pb-4`}>
-        <If when={props.title}>{(title) => <Text role="header" class="line-clamp-1 px-1 text-sm font-medium text-muted-foreground">{title()}</Text>}</If>
+        <If when={props.title}>{(title) => <Text role="header" class={`line-clamp-1 px-1 ${type.meta} font-medium text-muted-foreground`}>{title()}</Text>}</If>
         <If when={props.quick?.length}>
           <View class="flex-row gap-2">
             <Each of={props.quick ?? []} key={(action) => action.id}>
@@ -232,7 +233,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
                   class={`flex-1 items-center gap-1.5 rounded-(--radius-pane) bg-raised px-2 py-3 ${press.fill()} ${press.give} disabled:opacity-40`}
                 >
                   <If when={action().icon}>{(icon) => <Icon icon={icon()} size={iconSize.control} class={action().destructive ? "text-destructive" : "text-foreground"} />}</If>
-                  <Text class={`line-clamp-1 text-xs ${action().destructive ? "text-destructive" : "text-foreground"}`}>{action().label}</Text>
+                  <Text class={`line-clamp-1 ${type.meta} ${action().destructive ? "text-destructive" : "text-foreground"}`}>{action().label}</Text>
                 </Button>
               )}
             </Each>
@@ -241,7 +242,7 @@ function ActionSheet<Id extends string>(props: Omit<ActionsProps<Id>, "onSelect"
         <Each of={props.groups.filter((group) => group.actions.length)} key={(group, index) => group.label ?? index}>
           {(group) => (
             <View class="gap-1">
-              <If when={group().label}>{(label) => <Text class="px-1 text-xs font-medium text-muted-foreground">{label()}</Text>}</If>
+              <If when={group().label}>{(label) => <Text class={`px-1 ${type.meta} font-medium text-muted-foreground`}>{label()}</Text>}</If>
               <View class="overflow-hidden rounded-(--radius-pane) bg-raised">
                 <Each of={group().actions} key={(action) => action.id}>
                   {(action, index) => (

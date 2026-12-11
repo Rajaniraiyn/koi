@@ -106,7 +106,7 @@ function AgentDetail(props: { node: AgentNode }) {
         {(segment) => <If when={workOf(segment())}>{(work) => <Work id={work().key} steps={work().steps} onApprove={approve} />}</If>}
       </Each>
       <If when={props.node.detail}>
-        {(said) => <Text class={`line-clamp-2 text-sm ${props.node.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{said()}</Text>}
+        {(said) => <Text class={`line-clamp-2 ${type.body} ${props.node.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{said()}</Text>}
       </If>
       <If when={usageOf(props.node)}>{(usage) => <Text class={`${type.meta} tabular-nums text-muted-foreground`}>{usage()}</Text>}</If>
       <Each of={props.node.children} key={(child) => child.id}>

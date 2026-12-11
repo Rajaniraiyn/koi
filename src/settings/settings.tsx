@@ -100,7 +100,7 @@ function HarnessDirectory(props: { onOpen: (id: SettingsSection) => void }) {
           {(page) => <LinkRow label={page().label} icon={page().icon} onPress={() => props.onOpen(page().id)} />}
         </Each>
         <If when={!listed().length}>
-          <Text class="px-(--space-inset) py-3 text-sm text-muted-foreground">No matching harnesses</Text>
+          <Text class={`px-(--space-inset) py-3 ${type.body} text-muted-foreground`}>No matching harnesses</Text>
         </If>
       </Section>
     </>
@@ -116,7 +116,7 @@ const PageAbout = (props: { id: SettingsSection; inset?: string }) => (
   <If when={pageOf(props.id).about}>
     {(about) => (
       <View class={props.inset ?? ""}>
-        <Text class="text-sm text-muted-foreground">{about()}</Text>
+        <Text class={`${type.body} text-muted-foreground`}>{about()}</Text>
       </View>
     )}
   </If>
@@ -243,7 +243,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
               {(group) => (
                 <View class="gap-0.5">
                   <If when={group().title && !iconsOnly()}>
-                    <Text class="px-2.5 pb-1 text-xs font-medium text-faint">{group().title}</Text>
+                    <Text class={`px-2 pb-1 ${type.meta} font-medium text-faint`}>{group().title}</Text>
                   </If>
                   <Each of={group().pages}>
                     {(page) => (
@@ -251,7 +251,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
                         <SidebarRow ref={(ref) => pageRows.set(page().id, ref)} selected={selectedPage() === page().id} onPress={() => props.onOpen(page().id)} accessibilityLabel={page().label}>
                           <Icon icon={page().icon} size={iconSize.inline} class="text-muted-foreground group-selected:text-foreground" />
                           <If when={!iconsOnly()}>
-                            <Text class="line-clamp-1 flex-1 text-sm text-foreground">{page().label}</Text>
+                            <Text class={`line-clamp-1 flex-1 ${type.body} text-foreground`}>{page().label}</Text>
                           </If>
                         </SidebarRow>
                       </View>
@@ -276,7 +276,7 @@ function Panes(props: { window?: boolean; section: SettingsSection; onOpen: (id:
             <If when={!compact()} else={<PageAbout id={props.section} inset={pageLead} />}>
               <View class="gap-1">
                 <If when={!window}>
-                  <Text role="header" class="text-xl font-semibold tracking-tight text-foreground">{pageOf(props.section).label}</Text>
+                  <Text role="header" class={`${type.headline} font-semibold tracking-tight text-foreground`}>{pageOf(props.section).label}</Text>
                 </If>
                 <PageAbout id={props.section} />
               </View>

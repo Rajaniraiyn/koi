@@ -7,6 +7,7 @@ import { Surface } from "../ui/material";
 import { iconSize, row } from "../ui/scale";
 import { hover, press, rowFocusRing } from "../ui/states";
 import * as icon from "../ui/icon";
+import { type } from "../ui/type";
 
 /** A row; `labelIndices` and `detailIndices` are the matched characters (UTF-16 offsets). */
 export type Suggestion = {
@@ -41,10 +42,10 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
               class={`${row} flex-row items-center gap-2 rounded-(--radius-control) px-2 py-1 ${hover("hover:bg-hover")} ${press.fill()} selected:bg-selected ${rowFocusRing}`}
             >
               <Icon icon={icons[item().kind]} size={iconSize.inline} class="text-muted-foreground" />
-              <Highlighted text={item().label} indices={item().labelIndices} class="shrink-0 text-sm text-foreground" />
-              <If when={item().hint}>{(hint) => <Text class="shrink-0 font-mono text-xs text-faint">{hint()}</Text>}</If>
+              <Highlighted text={item().label} indices={item().labelIndices} class={`shrink-0 ${type.body} text-foreground`} />
+              <If when={item().hint}>{(hint) => <Text class={`shrink-0 font-mono ${type.meta} text-faint`}>{hint()}</Text>}</If>
               <If when={item().detail}>
-                {(detail) => <Highlighted text={detail()} indices={item().detailIndices} class="line-clamp-1 flex-1 text-xs text-muted-foreground" />}
+                {(detail) => <Highlighted text={detail()} indices={item().detailIndices} class={`line-clamp-1 flex-1 ${type.meta} text-muted-foreground`} />}
               </If>
             </Button>
           )}
@@ -52,7 +53,7 @@ export function SuggestionList(props: { items: Suggestion[]; note?: string; high
       </Scroll>
       <If when={props.note}>
         {(note) => (
-          <Text accessibilityLiveRegion="polite" class="line-clamp-2 px-2 py-1.5 text-xs text-muted-foreground">
+          <Text accessibilityLiveRegion="polite" class={`line-clamp-2 px-2 py-1.5 ${type.meta} text-muted-foreground`}>
             {note()}
           </Text>
         )}

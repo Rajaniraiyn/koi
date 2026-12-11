@@ -31,6 +31,7 @@ import { activityModes, paneChoices, schemes } from "./appearance";
 import { LinkRow, pageInset, pageLead, Section, target } from "./parts";
 import { composerKeys, delegable } from "./system";
 import * as icon from "../ui/icon";
+import { type } from "../ui/type";
 
 /** A setting search can find: the label of its row (or the title of its section) on `page`, and what else it matches. */
 export type Setting = {
@@ -273,12 +274,12 @@ export function settingsSearch(props: {
               }
             >
               <View class="gap-0.5">
-                <Text role="header" class="px-2.5 pb-1 text-xs font-medium text-faint">{group().page.label}</Text>
+                <Text role="header" class={`px-2 pb-1 ${type.meta} font-medium text-faint`}>{group().page.label}</Text>
                 <Each of={group().results} key={(result) => result.key}>
                   {(result) => (
                     <View onFocusIn={() => at.set(indexOf(result()))}>
                       <SidebarRow ref={keep(result())} onPress={() => pick(result())} accessibilityLabel={accessibilityLabel(result())}>
-                        <Text class="line-clamp-1 flex-1 text-sm text-foreground">{result().label}</Text>
+                        <Text class={`line-clamp-1 flex-1 ${type.body} text-foreground`}>{result().label}</Text>
                       </SidebarRow>
                     </View>
                   )}
@@ -288,7 +289,7 @@ export function settingsSearch(props: {
           )}
         </Each>
         <If when={!flat().length}>
-          <Text class={`${results.form === "rail" ? "px-2.5" : `${pageInset} ${pageLead}`} py-2 text-sm text-muted-foreground`}>No matching settings</Text>
+          <Text class={`${results.form === "rail" ? "px-2" : `${pageInset} ${pageLead}`} py-2 ${type.body} text-muted-foreground`}>No matching settings</Text>
         </If>
       </View>
     );

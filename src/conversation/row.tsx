@@ -21,6 +21,7 @@ import { focusRing, hover, press } from "../ui/states";
 import { avatarSize } from "./agent-stack";
 import { reveals } from "./disclosure";
 import * as icon from "../ui/icon";
+import { type } from "../ui/type";
 
 /** What a status says: news (muted), something the user must see to (warn), a failure (destructive). */
 export type Tone = "muted" | "warn" | "danger";
@@ -85,7 +86,7 @@ export function Row(props: {
   const built = computed<boolean>((was) => was || open());
   /** The title up to its link, the space before the link kept. */
   const titleText = () => (props.link && props.title.endsWith(props.link.text) ? props.title.slice(0, -props.link.text.length) : props.title);
-  const titleClass = () => `line-clamp-1 min-w-0 shrink ${props.mono ? "font-mono text-xs" : "text-sm"} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`;
+  const titleClass = () => `line-clamp-1 min-w-0 shrink ${props.mono ? `font-mono ${type.meta}` : type.body} text-muted-foreground ${hover("group-hover:text-foreground")} group-disabled:text-muted-foreground`;
   const line = () => (
     <Pressable
       onPress={() => (props.onPress ? props.onPress() : props.onToggle?.())}
@@ -125,7 +126,7 @@ export function Row(props: {
       </Shimmer>
       {/* Steady digits: a running status counts its seconds, and what follows it stays put. Whole unless it would take
           more than half the row (an agent's place and time in a narrow pane). */}
-      <If when={props.status}>{(status) => <Text class={`line-clamp-1 max-w-[50%] shrink-0 text-xs tabular-nums ${toneInk[props.tone ?? "muted"]}`}>{status()}</Text>}</If>
+      <If when={props.status}>{(status) => <Text class={`line-clamp-1 max-w-[50%] shrink-0 ${type.meta} tabular-nums ${toneInk[props.tone ?? "muted"]}`}>{status()}</Text>}</If>
       {props.trailing}
       <If when={expandable()}>
         <Glyph icon={open() ? icon.chevronDown : icon.chevronRight} role="mark" class="shrink-0 text-muted-foreground" />

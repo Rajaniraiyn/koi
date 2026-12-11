@@ -46,14 +46,14 @@ const look = {
     page: "bg-sidebar dark:bg-background",
     group: `overflow-hidden rounded-(--radius-pane) ${corners} bg-card`,
     head: "px-(--space-inset)",
-    title: "text-sm text-muted-foreground",
+    title: `${type.body} text-muted-foreground`,
     divider: "border-t-(length:--hairline) border-line first:border-t-0",
   },
   plain: {
     page: "bg-background",
     group: "",
     head: "px-(--space-inset)",
-    title: "text-sm font-medium text-primary",
+    title: `${type.body} font-medium text-primary`,
     divider: "",
   },
   // macOS's grouped forms: the group a quiet fill, no border; its rows parted by hairlines.
@@ -211,7 +211,7 @@ export const SwitchRow = (props: { label: string; accessibilityLabel?: string; d
     <View class="flex-row items-center gap-2">
       <If when={props.reset}>
         <Button onPress={() => props.reset?.()} accessibilityLabel={`Reset ${props.label}`} class="min-h-8 justify-center px-1">
-          <Text class="text-xs text-muted-foreground">Reset</Text>
+          <Text class={`${type.meta} text-muted-foreground`}>Reset</Text>
         </Button>
       </If>
       <ToggleSwitch label={props.accessibilityLabel ?? props.label} checked={props.checked} onChange={props.onChange} />
@@ -277,7 +277,7 @@ export function Tiles<T extends { id: string; label: string }>(props: {
             <View class="rounded-(--radius) border-2 border-transparent p-0.5 group-checked:border-primary">{props.picture(option)}</View>
             <View class="flex-row items-center gap-1.5">
               <If when={props.icon}>{(icon) => <Icon icon={icon()(option())} size={iconSize.inline} class="text-muted-foreground group-checked:text-foreground" />}</If>
-              <Text class="text-xs text-muted-foreground group-checked:font-medium group-checked:text-foreground">{option().label}</Text>
+              <Text class={`${type.meta} text-muted-foreground group-checked:font-medium group-checked:text-foreground`}>{option().label}</Text>
             </View>
           </Radio>
         )}
@@ -296,7 +296,7 @@ export function PerMachine(props: { empty: string; each: (props: { host: Host })
             <If when={hosts().length > 1}>
               <View class={`flex-row items-center gap-2 ${look.divider} px-4 pt-3 pb-1`}>
                 <Icon icon={kinds[kindOf(host())].icon} size={iconSize.inline} class="text-faint" />
-                <Text class="text-xs font-medium text-faint">{host().name}</Text>
+                <Text class={`${type.meta} font-medium text-faint`}>{host().name}</Text>
               </View>
             </If>
             <Part host={host()} />

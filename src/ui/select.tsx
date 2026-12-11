@@ -54,7 +54,7 @@ function DesktopSelect(props: Props) {
         searchable={!!props.searchLabel}
         searchPlaceholder={props.searchLabel}
         searchAccessibilityLabel={props.searchLabel}
-        searchClass="min-h-(--control) px-3 text-sm text-foreground"
+        searchClass={`min-h-(--control) px-3 ${type.body} text-foreground`}
         popupClass="rounded-(--radius) border-(length:--hairline) border-border bg-popover text-popover-foreground shadow-md"
         listClass="p-(--popover-inset)"
         itemClass={`group ${controlHeight} flex-row items-center gap-2.5 rounded-(--radius-control) px-2 py-1 selected:bg-selected ${hover("hover:bg-accent")} focus:bg-accent`}
@@ -108,7 +108,7 @@ function SelectBody(props: Props & { open: boolean; onDone: () => void }) {
       <If when={props.searchLabel}>
         {(label) => <View class="py-1"><SearchField value={query()} placeholder={label()} onChange={query.set} /></View>}
       </If>
-      <If when={!items().length}><Text class="px-3 py-2 text-sm text-muted-foreground">No matching options</Text></If>
+      <If when={!items().length}><Text class={`px-3 py-2 ${type.body} text-muted-foreground`}>No matching options</Text></If>
       <Each of={items()} key={(item) => item.value}>
         {(item) => {
           // The key: a row keeps its value; its ref leaves with it.

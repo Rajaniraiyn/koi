@@ -7,6 +7,7 @@ import { token, Text, View } from "nsh";
 import { HarnessIcon } from "../ui/harness-icon";
 import { iconSize } from "../ui/scale";
 import { type AgentStatus, statusTable } from "./agents";
+import { type } from "../ui/type";
 
 /** What one circle shows: the harness that runs the agent (none: the generic agent mark) and how it stands. */
 export type Avatar = { harness?: string; status?: AgentStatus };
@@ -48,7 +49,7 @@ export function AgentStack(props: { agents: readonly Avatar[] }) {
       </Each>
       <If when={rest() > 0}>
         <View style={{ height: avatarSize(), minWidth: avatarSize(), marginStart: -overlap() }} class={`shrink-0 px-0.5 ${circle}`}>
-          <Text class="text-xs font-medium tabular-nums text-muted-foreground">{`+${rest()}`}</Text>
+          <Text class={`${type.meta} font-medium tabular-nums text-muted-foreground`}>{`+${rest()}`}</Text>
         </View>
       </If>
     </View>

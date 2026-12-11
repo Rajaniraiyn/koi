@@ -128,14 +128,14 @@ export function DelegatedPanel(props: Where & { panel: DelegatedData }) {
       <View accessibilityLiveRegion="polite" class="gap-0.5 border-b-(length:--hairline) border-border px-4 py-2">
         <View class="flex-row items-center gap-2">
           <AgentAvatar harness={node()?.harness} status={status()} />
-          <Text role="header" class="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground">{title()}</Text>
-          <If when={status()}>{(now) => <Text class="shrink-0 text-xs text-muted-foreground">{statusTable[now()].label}</Text>}</If>
+          <Text role="header" class={`line-clamp-2 min-w-0 flex-1 ${type.body} font-medium text-foreground`}>{title()}</Text>
+          <If when={status()}>{(now) => <Text class={`shrink-0 ${type.meta} text-muted-foreground`}>{statusTable[now()].label}</Text>}</If>
           <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(props, { id: props.panel.toolCallId }, parent(), messages())} />
         </View>
         {/* Under the title: past the circle and the line's gap (`gap-2`). */}
         <View style={{ paddingStart: avatarSize() + 8 }} class="flex-row items-center gap-2">
           <Icon icon={mark().icon} size={iconSize.mark} class="text-muted-foreground" />
-          <Text class="min-w-0 shrink text-xs tabular-nums text-muted-foreground">{place()}</Text>
+          <Text class={`min-w-0 shrink ${type.meta} tabular-nums text-muted-foreground`}>{place()}</Text>
         </View>
       </View>
       <If

@@ -22,6 +22,7 @@ import { compact } from "../conversation/usage";
 import { type Segment, sameSegments, segments } from "../conversation/segments";
 import { focusRing, hover } from "../ui/states";
 import * as icon from "../ui/icon";
+import { type } from "../ui/type";
 
 /** The tool call that started the subagent (Claude's Task/Agent, Codex's collab agents). */
 type SubagentData = {
@@ -36,7 +37,7 @@ type SubagentData = {
 function Task(props: { prompt: string }) {
   const open = signal(false);
   const long = () => props.prompt.split("\n").length > 3 || props.prompt.length > 240;
-  const text = () => <Text class={`text-sm text-muted-foreground ${long() && !open() ? "line-clamp-3" : ""}`}>{props.prompt}</Text>;
+  const text = () => <Text class={`${type.body} text-muted-foreground ${long() && !open() ? "line-clamp-3" : ""}`}>{props.prompt}</Text>;
   return (
     <If when={long()} else={<View selectable>{text()}</View>}>
       <Pressable
@@ -55,9 +56,9 @@ function Task(props: { prompt: string }) {
 function Report(props: { result?: string; error?: string; onLink: OnLink }) {
   return (
     <View class="gap-1 border-t-(length:--hairline) border-border pt-3">
-      <Text class="text-xs font-medium text-muted-foreground">{props.error && !props.result ? "Error" : "Report"}</Text>
+      <Text class={`${type.meta} font-medium text-muted-foreground`}>{props.error && !props.result ? "Error" : "Report"}</Text>
       <If when={props.result}>{(result) => <Words words={{ text: result(), streaming: false }} onLink={props.onLink} />}</If>
-      <If when={props.error}>{(error) => <Text class="text-sm text-destructive">{error()}</Text>}</If>
+      <If when={props.error}>{(error) => <Text class={`${type.body} text-destructive`}>{error()}</Text>}</If>
     </View>
   );
 }
@@ -129,11 +130,11 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
               <View accessibilityLiveRegion="polite" class="gap-0.5 border-b-(length:--hairline) border-border px-4 py-2">
                 <View class="flex-row items-center gap-2">
                   <AgentAvatar harness={agent().harness} status={agent().status} />
-                  <Text role="header" class="line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground">{agent().title}</Text>
+                  <Text role="header" class={`line-clamp-2 min-w-0 flex-1 ${type.body} font-medium text-foreground`}>{agent().title}</Text>
                   <Button label="Open parent" variant="ghost" size="small" class="shrink-0" onPress={() => openParent(where, agent(), ancestors(forest(), agent())[0], chat().messages)} />
                 </View>
                 {/* Under the title: past the circle and the line's gap (`gap-2`). */}
-                <Text style={{ paddingStart: avatarSize() + 8 }} class="line-clamp-1 text-xs tabular-nums text-muted-foreground">{meta().join(" · ")}</Text>
+                <Text style={{ paddingStart: avatarSize() + 8 }} class={`line-clamp-1 ${type.meta} tabular-nums text-muted-foreground`}>{meta().join(" · ")}</Text>
               </View>
               <Scroll class="flex-1" contentClass="gap-3 px-4 py-3">
                 {/* The prompt, unless the title already says it all (a one-line prompt is its own title). */}
@@ -152,7 +153,7 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
                     </If>
                   )}
                 </Each>
-                <If when={summary()}>{(text) => <Text class="text-sm text-muted-foreground">{text()}</Text>}</If>
+                <If when={summary()}>{(text) => <Text class={`${type.body} text-muted-foreground`}>{text()}</Text>}</If>
                 <If when={report() || problem()}><Report result={report()} error={problem()} onLink={followIn} /></If>
               </Scroll>
             </View>
