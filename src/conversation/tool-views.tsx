@@ -5,6 +5,7 @@ import type { ToolPart } from "../host/messages";
 import { command, diffs, fields, files, hits, hitsOf, lines, ran, record, returned, shell, toolTitle, words } from "./tool-blocks";
 import { resolvePath, shortPath } from "../lib/path";
 import { type Todo, TodoList } from "./todos";
+import { WholeOutput } from "./tool-body";
 import { acpKindOf } from "../harness/acp-tools";
 import * as icon from "../ui/icon";
 
@@ -155,4 +156,14 @@ const views: Views = {
 function viewOf<P extends keyof ByType>(type: P, part: ByType[P], workspace?: string): Look {
   return views[type](part, workspace);
 }
-export const look = (part: ToolPart, workspace?: string) => viewOf(part.type, part, workspace);
+/** `part` with the whole `output` the store kept apart: JSON the store wrote from this very call, taken as its page is. */
+const entire = (part: ToolPart, output: unknown) => ({ ...part, body: undefined, output }) as ToolPart;
+
+/** A call's row. One whose output the store holds only a preview of (`ToolBody`) draws the preview, and once opened the whole output. */
+export function look(part: ToolPart, workspace?: string): Look {
+  const shown = viewOf(part.type, part, workspace);
+  const { body } = part;
+  if (!body || !shown.detail) return shown;
+  const preview = shown.detail;
+  return { ...shown, detail: () => <WholeOutput body={body} preview={preview} whole={(output) => viewOf(part.type, entire(part, output), workspace).detail} /> };
+}
