@@ -5,6 +5,7 @@ import { AlertDialog } from "nsh/base";
 import { Application, type MenuItem, Tray, Window, type WindowProgress } from "nsh/desktop";
 import templateIcon from "../assets/tray.svg";
 import colorIcon from "../assets/tray-color.svg";
+import { KeepAwake } from "koi-awake";
 import { busy, type Host, type SessionInfo } from "../host";
 import { isUnread, settingsOpen } from "./nav";
 import { z } from "zod";
@@ -133,6 +134,9 @@ export function showPresence(hosts: Accessor<Host[]>) {
     equals: (a, b) => a?.state === b?.state && a?.value === b?.value,
   });
   effect(() => Window.get("main")?.set({ progress: progress() }));
+  // A turn under way keeps the computer from sleeping on its own (the display may still turn off); an approval waiting does not.
+  const working = computed(() => hosts().some((host) => host.sessions().some((session) => busy(session.status))));
+  effect(() => KeepAwake.set(working()));
   Application.on("reopen", showMain);
   const icon = conventions.trayIcon === "template" ? templateIcon : colorIcon; // macOS draws an SVG as a template in the menu bar's color
   const menu: MenuItem[] = [{ label: "Show Koi", onSelect: showMain }, { type: "separator" }, { role: "quit", label: "Quit Koi" }];

@@ -141,6 +141,9 @@
     "koi-feedback": {
       "path": "ext/koi-feedback"
     },
+    "koi-awake": {
+      "path": "ext/koi-awake"
+    },
     "nsh-icon": "^0.2.4",
     "nsh-extra": {
       "version": "^0.9.0",

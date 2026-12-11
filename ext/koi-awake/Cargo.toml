@@ -1,0 +1,14 @@
+[package]
+name = "koi-awake"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.9.0"
+
+# The desktops' power APIs (IOKit, logind over D-Bus, `SetThreadExecutionState`); the library alone, without its CLI.
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
+caffeinate = { git = "https://github.com/Rajaniraiyn/caffeinate", tag = "v0.3.1", default-features = false }

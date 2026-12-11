@@ -8,6 +8,12 @@
       "module": "koi-appearance"
     },
     {
+      "name": "koi-awake",
+      "version": "0.1.0",
+      "path": "ext/koi-awake",
+      "module": "koi-awake"
+    },
+    {
       "name": "koi-feedback",
       "version": "0.1.0",
       "path": "ext/koi-feedback",
