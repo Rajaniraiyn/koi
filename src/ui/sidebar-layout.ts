@@ -41,7 +41,9 @@ export const drawer = () => stacked();
 
 // Taken as the drawer opens: a press on the page or the drawer's button (a touch's, even) never reshapes it under the press.
 const panelKept = signal(false);
-effect(() => drawerOpen() && untracked(() => panelKept.set(!direct())));
+effect(() => {
+  if (drawerOpen()) untracked(() => panelKept.set(!direct()));
+});
 /** The drawer is a pointer's panel of the sidebar's width, the page beside it to press (input axis, not the window's
  * width); a hand's fills the window. Open, its shape is kept as it came. */
 export const drawerPanel = () => (drawerOpen() ? panelKept() : !direct());

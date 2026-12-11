@@ -101,7 +101,7 @@ test("a narrow desktop window's drawer is a panel beside the page: a press on th
   await app.keyboard.press("mod+b");
   await app.waitUntil(() => drawerOut(app));
   // The sidebar's width, with the page beside it, not the window's whole.
-  expect(app.layout(drawer).width).toBeLessThan(480);
+  expect(app.layout(drawer)?.width ?? Infinity).toBeLessThan(480);
   await app.hover("label:Prompt");
   await app.press("id:drawer-scrim");
   await app.waitUntil(() => drawerShut(app));
