@@ -812,6 +812,18 @@ export function createSessions(harnesses: RegisteredHarnesses, system: System, e
     async resume(id: string) {
       await prepare(id);
       const { chat, transport, saved, start, before } = open(id);
+      // A turn's log closes before the chat has read its last chunks: with no stream left to replay, what the chat holds now would
+      // be a reply short of its end that nothing completes, so the answer waits for the chat to take the whole turn in.
+      if (!transport.running() && busy(chat.status)) {
+        await new Promise<void>((resolve) => {
+          const done = (ended: string) => {
+            if (ended !== id) return;
+            ends.delete(done);
+            resolve();
+          };
+          ends.add(done);
+        });
+      }
       const counted = storage ? Math.min(Math.max(0, chat.messages.length - recentMessages), saved.length) : 0;
       // The tail a device paints first is bounded in bytes too, not only in messages: a phone's link carries a reply's
       // worth, and the pages before it follow by `history` as they are read. The last two messages always go.
