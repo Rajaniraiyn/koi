@@ -6,7 +6,9 @@ import { readdir, readFile } from "fs/promises";
 import { expect, test } from "nsh/test";
 import { durations, paced } from "./motion";
 
-const src = new URL("..", import.meta.url).pathname;
+/** `src/`: the module's own path is a file URL on some systems and a plain path (`d:/koi/…`) on Windows, where a URL's
+ * `pathname` would not name it. */
+const src = import.meta.url.replace(/^file:\/\//, "").replace(/[^/]*\/[^/]*$/, "");
 
 /**
  * Literals that stay, each with its reason. `file` is relative to `src/`, `literal` the text the check found there.

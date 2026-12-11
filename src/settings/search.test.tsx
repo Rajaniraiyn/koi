@@ -145,3 +145,22 @@ test("a phone's list of pages starts with the field, and a result pushes its pag
   // Back to the results, as iOS's Settings keeps them.
   await app.waitFor("label:Wrap long lines, Appearance");
 });
+
+// Where no window of Settings' own has a bar (a browser, a phone either way up), the field heads the list of pages,
+// in the OS's words: Android's "Search settings", "Search" elsewhere.
+const atop = [
+  { name: "a browser beside the page", options: { platform: "web", width: 1000, height: 700 }, label: "Search" },
+  { name: "an Android phone", options: { platform: "android", width: 390, height: 844 }, label: "Search settings" },
+  { name: "a phone on its side", options: { platform: "ios", width: 844, height: 390 }, label: "Search" },
+] as const;
+
+for (const each of atop) {
+  test(`${each.name}: the field heads the list of pages and finds a setting`, async () => {
+    const app = await open("./settings.preview.tsx", each.options);
+    await app.waitFor(`label:${each.label}`);
+    expect(app.shows("id:title-bar")).toBe(false);
+    expect(app.layout(`label:${each.label}`)!.y).toBeLessThan(app.layout("label:General")!.y);
+    await app.type(`label:${each.label}`, "wrap");
+    await app.waitFor("label:Wrap long lines, Appearance");
+  });
+}

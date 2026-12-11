@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { desktop } from "../forms";
+import { targetTokens } from "../theme/tokens";
 
 /** The session's row in the sidebar: its mark says it needs approval (the approval itself says so in words). */
 const row = "label:Needs approval >> nth=0";
@@ -111,3 +112,61 @@ test("on an Android tablet a long press on a session row opens its actions in th
   await app.waitUntil(() => asked === "Delete “Hello”?");
   await app.waitFor(row, { state: "gone" });
 });
+
+// The sidebar's hierarchy is the same on every platform; what changes is the input. A pointer's rows are dense and
+// their actions wait for the hover (the open session keeps its Archive); a finger's rows are its target, nothing waits
+// for a hover it cannot give, and Archive is in the long press's actions.
+const pointers = ["macos", "windows", "linux", "web"] as const;
+const fingers = ["android", "ios"] as const;
+
+async function withSession(platform: (typeof pointers)[number] | (typeof fingers)[number]) {
+  // Wide enough to keep the sidebar docked beside the session on every platform, a tablet's too.
+  const app = await open("../app/command-palette.preview.tsx", { platform, width: 1100, height: 760 });
+  await app.press("role:button[New session in work]");
+  await app.type("label:Prompt", "Hello");
+  await app.press("role:button[Send]");
+  await app.waitUntil(() => inSidebar(app));
+  const at = (selector: string) => {
+    const layout = app.layout(selector);
+    if (!layout) throw new Error(`${selector} is not on screen (${platform})`);
+    return layout;
+  };
+  // The session's row: the one line holding its harness's mark.
+  const mark = at("id:sidebar-mark >> nth=0");
+  const sessionRow = () => {
+    for (let index = 0; ; index++) {
+      const row = app.layout(`id:sidebar-row >> nth=${index}`);
+      if (!row) throw new Error(`no row holds the session's mark (${platform})`);
+      if (mark.y >= row.y && mark.y + mark.height <= row.y + row.height) return row;
+    }
+  };
+  return { app, at, mark, row: sessionRow() };
+}
+
+for (const platform of pointers) {
+  test(`${platform}: a session is a pointer's navigation item on the workspace's edge, its actions shown on hover`, async () => {
+    const { app, at, mark, row } = await withSession(platform);
+    expect(row.height).toBe(targetTokens("desktop", "mouse")["nav-row"]);
+    expect(at("label:Collapse work").height).toBe(targetTokens("desktop", "mouse").row);
+    expect(mark.x).toBe(at("text:work >> nth=0").x);
+    // The open session keeps its Archive; the heading's New session waits for the hover.
+    expect(app.viewStyle("role:button[Archive session]")?.effectiveOpacity).toBe(1);
+    expect(app.viewStyle("role:button[New session in work]")?.effectiveOpacity).toBe(0);
+    await app.hover("label:Collapse work");
+    await app.waitUntil(() => app.viewStyle("role:button[New session in work]")?.effectiveOpacity === 1);
+  });
+}
+
+for (const platform of fingers) {
+  test(`${platform}: a finger's session rows are its target, nothing waits for a hover, and Archive is in the long press's actions`, async () => {
+    const { app, at, mark, row } = await withSession(platform);
+    const family = platform === "ios" ? "ios" : "android";
+    expect(row.height).toBe(targetTokens(family, "touch")["nav-row"]);
+    expect(mark.x).toBe(at("text:work >> nth=0").x);
+    expect(app.shows("role:button[Archive session]")).toBe(false);
+    expect(app.viewStyle("role:button[New session in work]")?.effectiveOpacity).toBe(1);
+    // The age is the session row's alone (the transcript shows "Hello" too).
+    await app.longPress("text:now");
+    await app.waitUntil(() => app.shows("text:Archive session") || !!app.menu()?.some((entry) => entry.label === "Archive session"));
+  });
+}
