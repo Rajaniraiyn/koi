@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { desktop } from "../forms";
 
 /** Opens the preview with the tray and the badge recorded instead of shown. */
-async function withPresence(platform: "macos" | "windows" = "macos") {
+async function withPresence(platform: "macos" | "windows" | "linux" = "macos") {
   const trays: { title?: { text: string }[]; tooltip?: string }[] = [];
   const badges: number[] = [];
   const app = await open("./presence.preview.tsx", {
@@ -46,6 +46,32 @@ test("on macOS closing the main window hides it, the app runs on, and the Dock i
 
 test("on Windows closing the main window still quits", async () => {
   const { app } = await withPresence("windows");
+  await app.window("main").pressClose();
+  await app.waitUntil(() => app.window("main").state() === null);
+  expect(app.quit()).toBe(true);
+});
+
+test("on Linux closing the main window while an agent works asks first: Cancel keeps it, Quit quits", async () => {
+  const { app } = await withPresence("linux");
+  await app.press("role:button[New session in work]");
+  await app.type("label:Prompt", "Hello");
+  await app.press("role:button[Send]");
+  await app.waitFor("text:Needs approval");
+  const asked: string[] = [];
+  let answer = "Cancel";
+  app.onDialog((dialog) => (asked.push(dialog.title ?? ""), answer));
+  await app.window("main").pressClose();
+  await app.waitUntil(() => asked.length === 1);
+  expect(asked[0]).toBe("Quit Koi?");
+  expect(app.window("main").state()?.visible).toBe(true);
+  expect(app.quit()).toBe(false);
+  answer = "Quit";
+  await app.window("main").pressClose();
+  await app.waitUntil(() => app.quit());
+});
+
+test("on Linux closing the main window with no agent working quits at once", async () => {
+  const { app } = await withPresence("linux");
   await app.window("main").pressClose();
   await app.waitUntil(() => app.window("main").state() === null);
   expect(app.quit()).toBe(true);

@@ -7,14 +7,16 @@ import { watchUnread } from "./nav";
 import { entryOf } from "../sidebar/machine";
 import { SessionList } from "../sidebar/rows";
 import { Sidebar } from "../sidebar/sidebar";
-import { closePressed, hidesOnClose, showPresence } from "./presence";
+import { askBeforeQuitting, closePressed, closesAtOnce, showPresence } from "./presence";
+import { busy } from "../host";
 
 const host = previewHost();
 host.addWorkspace("/work");
 showPresence(() => [host]);
+askBeforeQuitting(() => host.sessions().filter((session) => busy(session.status)).length);
 const Watch = () => (watchUnread(host), null);
 mount(() => (
-  <Window id="main" title="Koi" closeOnPress={!hidesOnClose()} onClosePress={closePressed}>
+  <Window id="main" title="Koi" closeOnPress={closesAtOnce()} onClosePress={closePressed}>
     <View class="flex-1 flex-row bg-background">
       <Watch />
       <View class="w-72">

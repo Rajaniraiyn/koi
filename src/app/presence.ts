@@ -57,23 +57,40 @@ export const keepInTray = persisted("keepInTray", false, z.boolean());
 /** Whether closing the main window hides it instead of quitting: macOS's convention, elsewhere while kept in the tray. Reactive. */
 export const hidesOnClose = () => conventions.closeHides || (offersTray && keepInTray());
 
-/** The main window's close press: hides it while `hidesOnClose`; otherwise the window closes as it does. */
+/** The agents working on this machine, which quitting stops (`askBeforeQuitting`); none until it is called. */
+// Held in an object: a signal reads a function given it as its initializer, and a function set as an update.
+const counted = signal<{ working: Accessor<number> }>({ working: () => 0 });
+const working = () => counted().working();
+
+/** Whether the main window's close press closes it at once: not while it hides instead (`hidesOnClose`), and not while
+ * closing it would quit with agents working (Windows and Linux quit as their last window closes), so the press can ask
+ * first (`closePressed`). Reactive. */
+export const closesAtOnce = () => !hidesOnClose() && !working();
+
+/** The main window's close press: hides it while `hidesOnClose`; otherwise, while it waited (`closesAtOnce`), it is a
+ * quit, which asks first as the Quit key's does. */
 export function closePressed() {
   if (hidesOnClose()) hideMain();
+  else if (working()) void requestQuit();
 }
 
 /** Quitting ends the agents working on this machine (they run as the app's children): while `working()` counts any, a
- * quit (its key, the menu, the tray's, and on macOS and Windows a logout or shutdown) asks first, in the system's own
- * alert over the window brought forward. An alert that cannot show lets the quit go on. Call once. */
-export function askBeforeQuitting(working: Accessor<number>) {
+ * quit (its key, the menu, the tray's, closing the last window where that quits, and on macOS and Windows a logout or
+ * shutdown) asks first, in the system's own alert over the window brought forward. An alert that cannot show lets the quit go on. Call once. */
+export function askBeforeQuitting(count: Accessor<number>) {
   // Platform class: on the web leaving the page is the request, and the agents are not the page's.
   if (!systemWindows) return;
-  Application.on("quitRequest", async () => {
-    const count = working();
-    if (!count || (await confirmQuit(count))) Application.quit();
-    else Application.cancelQuitRequest();
-  });
+  counted.set({ working: count });
+  Application.on("quitRequest", () => void requestQuit(true));
   Application.setQuitRequestOptions({ system: true });
+}
+
+/** A quit the user asked for: at once when no agent works, else once the user confirms. `pending`: the platform's quit
+ * request, which a declined confirmation cancels. */
+async function requestQuit(pending = false) {
+  const count = working();
+  if (!count || (await confirmQuit(count))) Application.quit();
+  else if (pending) Application.cancelQuitRequest();
 }
 
 async function confirmQuit(count: number) {

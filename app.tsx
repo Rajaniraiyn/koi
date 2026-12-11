@@ -17,7 +17,7 @@ import { applies, menuOf, type MenuName, run } from "./src/app/commands";
 import { keyOf } from "./src/lib/keys";
 import { App } from "./src/app/shell";
 import { hosts } from "./src/app/machines";
-import { closePressed, hidesOnClose, showPresence } from "./src/app/presence";
+import { closePressed, closesAtOnce, showPresence } from "./src/app/presence";
 import { hiddenTitleBar } from "./src/ui/title-bar";
 import { systemAnswered } from "./src/theme/system";
 import { menuBar as hasMenuBar, windowBackdrop } from "./src/lib/traits";
@@ -61,7 +61,7 @@ void systemAnswered.then(() => mount(() => (
     restoreBounds
     titleBar={hiddenTitleBar()}
     backdrop={windowBackdrop}
-    closeOnPress={!hidesOnClose()}
+    closeOnPress={closesAtOnce()}
     onClosePress={closePressed}
   >
     {App}
