@@ -102,6 +102,7 @@ export function ModelPicker(props: ModelPickerProps) {
           placement={props.placement}
           popoverClass="w-120"
           popoverHeight={height()}
+          sheetHeight={{ fraction: 0.72 }}
           trigger={(press) => (
             <MenuTrigger
               onPress={press}
@@ -120,8 +121,8 @@ export function ModelPicker(props: ModelPickerProps) {
             </View>
           )}
           sheet={() => (
-            <View class="shrink">
-              <PickerBody title="Select model">
+            <View class="min-h-0 flex-1">
+              <PickerBody title="Select model" fill>
                 <ModelSections catalog={props.catalog ?? {}} agent={props.agent} chosen={chosenId()} lockedAgent={props.lockedAgent} agentIssues={props.agentIssues} loadModels={props.loadModels} onBrowse={browsing.set} onChange={change} />
               </PickerBody>
               <If when={!browsing() || browsing() === props.agent}>{effort}</If>

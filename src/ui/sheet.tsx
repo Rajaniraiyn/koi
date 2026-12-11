@@ -10,6 +10,7 @@ import { cleanup, context, effect, keymap, safeArea, signal, type Signal, untrac
 import { Sheet, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { opaqueSheets } from "../lib/traits";
+import { afterKeyboard } from "../upstream/sheet-keyboard";
 import { feedback } from "./feedback";
 import { material, sheetCorners } from "./material";
 
@@ -49,7 +50,8 @@ export function BottomSheet(props: {
   const owner = host && ownerOf(host);
   const id = Symbol();
   const mine = () => owner?.() === id;
-  const shown = () => props.open && (!owner || mine());
+  const settled = afterKeyboard(() => props.open && (!owner || mine()));
+  const shown = () => settled();
   const release = () => {
     if (mine()) owner?.set(undefined);
   };

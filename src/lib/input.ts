@@ -33,7 +33,7 @@ const touchEcho = 800;
  * Pro, a Surface Pen in range), so its next lift hovers again. */
 const penHover = 500;
 /** A soft keyboard taller than this is up; iOS's shortcuts bar over a hardware keyboard is shorter. */
-const softKeyboard = 120;
+export const softKeyboard = 120;
 
 const pointerNow = signal<Pointer>(likelyPointer);
 // A hover is assumed where a mouse is the likely pointer, so the first frame has its washes; a phone waits to see one.

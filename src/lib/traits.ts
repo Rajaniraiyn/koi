@@ -45,6 +45,9 @@ export const handheld = os === "ios" || os === "android";
 /** UIKit gives the window's size classes (iOS and iPadOS, not Mac Catalyst): the room follows them where they decide
  * (`src/ui/space.tsx`), so Koi's compact agrees with the system's own adaptive presentations. */
 export const uiKitSizeClasses = os === "ios" && !platform.catalyst;
+/** The OS resizes the window for the soft keyboard (Android's `adjustResize`) rather than drawing the keyboard over it
+ * (iOS): the window's height shrinks as the keyboard rises, so it is no measure of the room the app has. */
+export const keyboardResizesWindow = os === "android";
 /** Haptic feedback exists (iOS and Android; a touch laptop has none). */
 export const haptics = platform.select({ ios: true, android: true, default: false }) ?? false;
 

@@ -33,7 +33,7 @@
 // - Screen readers still hear it: the rows are `menuitemradio` with `checked`. The OS's own menus (iOS's, macOS's and
 //   Windows' context menus) keep their system checkmark, which is theirs to draw.
 import { context, effect, keymap, Scroll, signal, Text, token, View, type ViewRef } from "nsh";
-import { Button, MenuButton, Popover } from "nsh/base";
+import { Button, MenuButton, Popover, type SheetDetent } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Icon } from "./glyph";
 import { conventions } from "../lib/traits";
@@ -183,6 +183,9 @@ export function ChoiceSurface(props: {
   popoverHeight?: number;
   /** More rows than a short room's popover shows (the default): there it takes the sheet at the whole height. */
   long?: boolean;
+  /** A sheet of one height, whatever it holds, its rows scrolling inside it: a choice whose content changes under the
+   * finger (the model's harness tabs, its effort row) never resizes the sheet, so its slide is never relaid out. */
+  sheetHeight?: SheetDetent;
   onOpen?: () => void;
   onClose?: () => void;
   popover: () => JSX.Element;
@@ -227,6 +230,7 @@ export function ChoiceSurface(props: {
       <ChoiceSheet
         open={opened().form === "sheet" || opened().form === "full-sheet"}
         full={opened().form === "full-sheet"}
+        height={props.sheetHeight}
         onOpenChange={props.onOpenChange}
         onClose={props.onClose}
         accessibilityLabel={props.accessibilityLabel}
@@ -239,9 +243,9 @@ export function ChoiceSurface(props: {
 
 /** The bottom sheet a choice takes (`ChoiceSurface`'s, a select's), its body on the sheet's inset (`PickerBody`); `full`
  * at the window's whole height. */
-export function ChoiceSheet(props: { open: boolean; full?: boolean; onOpenChange: (open: boolean) => void; onClose?: () => void; accessibilityLabel: string; children: JSX.Element }) {
+export function ChoiceSheet(props: { open: boolean; full?: boolean; height?: SheetDetent; onOpenChange: (open: boolean) => void; onClose?: () => void; accessibilityLabel: string; children: JSX.Element }) {
   return (
-    <BottomSheet open={props.open} detents={props.full ? ["large"] : undefined} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.accessibilityLabel}>
+    <BottomSheet open={props.open} detents={props.full ? ["large"] : props.height ? [props.height] : undefined} onOpenChange={props.onOpenChange} onClose={props.onClose} accessibilityLabel={props.accessibilityLabel}>
       <OnSheet.Provider value={true}>{props.children}</OnSheet.Provider>
     </BottomSheet>
   );
@@ -249,10 +253,10 @@ export function ChoiceSheet(props: { open: boolean; full?: boolean; onOpenChange
 
 /** A choice's titled rows: the title (the OS's), then the rows, which scroll past the room there is. On the sheet they
  * sit the sheet's inset from its sides, on the popover the popover's; the title's text lines up with the rows'. */
-export function PickerBody(props: { title: string; children: JSX.Element }) {
+export function PickerBody(props: { title: string; children: JSX.Element; /** Fills the surface it is on (a sheet of one height). */ fill?: boolean }) {
   const edge = OnSheet() ? inset.sheet : inset.popoverX;
   return (
-    <View class="shrink pb-2">
+    <View class={`${props.fill ? "min-h-0 flex-1" : "shrink"} pb-2`}>
       {/* The OS's title: iOS's centered on a bar, Material's and the desktops' smaller at the rows' start, on a short bar. */}
       <If
         when={conventions.titleAlign === "center"}
@@ -266,7 +270,7 @@ export function PickerBody(props: { title: string; children: JSX.Element }) {
           <Text role="header" class={`line-clamp-1 flex-1 text-center ${type.title} font-semibold text-foreground`}>{props.title}</Text>
         </View>
       </If>
-      <Scroll class="shrink" contentClass={`gap-0.5 ${edge}`}>
+      <Scroll class={props.fill ? "min-h-0 flex-1" : "shrink"} contentClass={`gap-0.5 ${edge}`}>
         {props.children}
       </Scroll>
     </View>

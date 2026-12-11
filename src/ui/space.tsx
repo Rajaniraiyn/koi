@@ -25,9 +25,10 @@
 // Leaving a class upward takes `settle` more than its line, so a resize that hovers on a line does not swap the layout
 // (and remount what it holds) at every step. The `medium:` class applies at 600 while `stacked()` lets go only past the
 // band, so classes only tweak a look inside one layout; the layout itself stays on these signals.
-import { computed, context, horizontalSizeClass, locale, signal, split, verticalSizeClass, View, windowSize, type Accessor, type Size, type ViewProps } from "nsh";
+import { computed, context, horizontalSizeClass, keyboardFrame, locale, signal, split, verticalSizeClass, View, windowSize, type Accessor, type Size, type ViewProps } from "nsh";
 import app from "../../nsh.json";
-import { uiKitSizeClasses } from "../lib/traits";
+import { softKeyboard } from "../lib/input";
+import { keyboardResizesWindow, uiKitSizeClasses } from "../lib/traits";
 
 const widthClasses = ["compact", "medium", "expanded", "large"] as const;
 const heightClasses = ["compact", "medium", "expanded"] as const;
@@ -90,29 +91,43 @@ export const spaceOf = (size: Size, was?: Space): Space => ({
 const byUiKit = <C extends string>(classes: readonly C[], measured: C, uiKit: "compact" | "regular"): C =>
   uiKit === "compact" ? classes[0] : classes[Math.max(1, classes.indexOf(measured))];
 
-/** The window's room, following its size live. */
-export const windowClass: Accessor<Space> = computed(
-  (was) => {
-    const measured = spaceOf(windowSize(), was);
-    if (!uiKitSizeClasses) return measured;
-    return { width: byUiKit(widthClasses, measured.width, horizontalSizeClass()), height: byUiKit(heightClasses, measured.height, verticalSizeClass()) };
-  },
-  { equals: sameSpace },
-);
+/** The classes of `size`, given the ones it had: measured, and UIKit's where it decides. */
+function classify(size: Size, was?: Space): Space {
+  const measured = spaceOf(size, was);
+  if (!uiKitSizeClasses) return measured;
+  return { width: byUiKit(widthClasses, measured.width, horizontalSizeClass()), height: byUiKit(heightClasses, measured.height, verticalSizeClass()) };
+}
 
-/** The window is short: bars and headers give their room to the content. */
+/** The window's room, following its size live. */
+export const windowClass: Accessor<Space> = computed((was) => classify(windowSize(), was), { equals: sameSpace });
+
+/** The window is short: bars and headers give their room to the content. It is the window as it is, so a soft keyboard
+ * that takes its height makes it short (the bars give way to it); the structure does not follow that (`layoutClass`). */
 export const short = computed(() => windowClass().height === "compact");
+
+/**
+ * The window's size without the soft keyboard's doing, where the OS resizes the window for it (`keyboardResizesWindow`):
+ * a keyboard rising under a 1100x800 unfolded foldable leaves it 1100x450, which is no phone on its side, so the layout
+ * (sidebar beside the page, or a drawer) must not flip as the keyboard comes and goes: it would remount the page while
+ * the keyboard, or a sheet that waits on it, animates. While the keyboard is up and the width is the same, the size is
+ * held as it was; a width that changes (a rotation, a fold) is a real resize and takes the window's.
+ */
+const layoutSize = computed<Size>((was) => {
+  const size = windowSize();
+  return was && keyboardFrame().height > softKeyboard && size.width === was.width ? was : size;
+}, { equals: (one, other) => one.width === other.width && one.height === other.height });
+const layoutClass: Accessor<Space> = keyboardResizesWindow ? computed((was) => classify(layoutSize(), was), { equals: sameSpace }) : windowClass;
 
 /** The width class the structure follows: the window's, one class down in a short room. */
 export const structure: Accessor<WidthClass> = computed(() => {
-  const { width } = windowClass();
-  return short() ? widthClasses[Math.max(0, widthClasses.indexOf(width) - 1)] : width;
+  const { width, height } = layoutClass();
+  return height === "compact" ? widthClasses[Math.max(0, widthClasses.indexOf(width) - 1)] : width;
 });
 
 /** One pane at a time, the sidebar in a drawer: a compact structure, or a medium one in a short room (a phone on its
  * side), whose height cannot spare a docked sidebar beside the content as a tall medium window's can. Replaces every
  * layout `phone`. */
-export const stacked = computed(() => structure() === "compact" || (short() && structure() === "medium"));
+export const stacked = computed(() => structure() === "compact" || (layoutClass().height === "compact" && structure() === "medium"));
 
 /** Scripts written from right to left, and the languages written in one when the tag names no script. */
 const rtlScripts = new Set(["Adlm", "Arab", "Hebr", "Mand", "Nkoo", "Rohg", "Samr", "Syrc", "Thaa"]);
