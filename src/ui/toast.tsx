@@ -4,7 +4,7 @@ import { Icon } from "./glyph";
 import { sidebarDocked, sidebarWidth } from "./sidebar-layout";
 import { Surface } from "./material";
 import { controlHeight, iconSize } from "./scale";
-import { paced } from "./motion";
+import { durations, paced } from "./motion";
 import { type } from "./type";
 import { mirrorToastPhases } from "../upstream/toast-phases";
 import { conventions } from "../lib/traits";
@@ -15,7 +15,8 @@ type Tone = "error";
 const toastTimeout: Record<Tone | "done", number> = { done: 2000, error: 5000 };
 
 // The manager reports no moment its phases end, so `phases` mirrors them beside it (`upstream/toast-phases.ts`).
-const motion = { duration: 400, exitDuration: 200 };
+// The phases last as long as the view's own transition (`paced.morph`) and its exit (`state`).
+const motion = { duration: durations.morph, exitDuration: durations.state };
 const manager = new ToastManager(motion);
 const entries = signal(manager.visible(3));
 const phases = mirrorToastPhases(manager, motion, () => entries.set(manager.visible(3)));
