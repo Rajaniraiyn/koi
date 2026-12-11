@@ -120,3 +120,12 @@ test("a folded workspace keeps its count and most urgent state; many machines fo
   await app.press("text:Show less");
   await app.waitFor("text:Terminal docked at the bottom", { state: "gone" });
 });
+
+test("a pointer resting on a row reads its session ahead; before any hover nothing is read", async () => {
+  const app = await open("./list.preview.tsx", { platform: "macos", width: 1200, height: 800 });
+  await ready(app);
+  expect(app.storage().prefetched).toBeUndefined();
+  await app.hover(`text:${first}`);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(JSON.parse(app.storage().prefetched ?? "[]").length).toBeGreaterThan(0);
+});

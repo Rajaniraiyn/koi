@@ -6,7 +6,7 @@
 // it, so the keymap binds those over the composer alone) and the keymap elsewhere; `handler: "keymap"` keeps it in the
 // keymap everywhere; `handler: "component"` leaves the action to a component of its own. A command that does not
 // apply is hidden, dimmed and inert.
-import type { ViewRef } from "nsh";
+import { effect, untracked, type ViewRef } from "nsh";
 import { agents, busy, type Host, type SessionInfo } from "../host";
 import { permissionModesIn } from "../harness/access";
 import { hosts, pairing } from "./machines";
@@ -67,6 +67,31 @@ function step(by: 1 | -1) {
   const at = list.findIndex(({ host, session }) => shown()?.host === host && shown()?.id === session.id);
   const next = list[(at + by + list.length) % list.length];
   if (next) openSession(next.host, next.session.id);
+}
+
+/**
+ * Reads ahead the sessions a key press would open: the one before and the one after the session shown, each its newest
+ * page only, once the shown one has rested a moment (a held key passing through many reads none of them). Call it
+ * while rendering: it lasts as long as its owner.
+ */
+export function prefetchNeighbours() {
+  effect(() => {
+    const at = shown();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    untracked(() => {
+      if (!at) return;
+      timer = setTimeout(() => {
+        const list = allSessions();
+        const index = list.findIndex(({ host, session }) => host === at.host && session.id === at.id);
+        if (index < 0) return;
+        for (const by of [1, -1]) {
+          const next = list[(index + by + list.length) % list.length];
+          if (next && next !== list[index]) next.host.prefetchChat?.(next.session.id);
+        }
+      }, 120);
+    });
+    return () => clearTimeout(timer);
+  });
 }
 
 /** A command on the session shown: it applies while there is one (and `when` holds for it). */

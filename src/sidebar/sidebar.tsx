@@ -14,6 +14,7 @@ import { Shortcut } from "../ui/shortcut";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
 import { inactive, TitleBar } from "../ui/title-bar";
+import { followTranscriptSearch } from "./model";
 import { type } from "../ui/type";
 import { direct, hardwareKeyboard } from "../lib/input";
 import { conventions } from "../lib/traits";
@@ -74,6 +75,7 @@ function Search() {
 /** Has no fill of its own: beside the session it shows the window's, in the stacked layout's drawer the page's blur.
  * `children` replace the machine list (previews). */
 export function Sidebar(props: { children?: JSX.Element }) {
+  followTranscriptSearch();
   const dim = inactive("title");
   return (
     <View class="flex-1">

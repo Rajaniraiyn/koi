@@ -6,7 +6,7 @@
 //
 // Two heights: the headings and free lines keep the dense `row`; a navigation item (a session, a draft) is the roomier
 // `nav-row` and leads with a mark, so the items, the lines the eye scans for, carry the list's rhythm.
-import { Text, token, View, type ViewProps, type ViewRef } from "nsh";
+import { cleanup, Text, token, View, type ViewProps, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { Glyph } from "./glyph";
@@ -99,9 +99,14 @@ type RowProps = {
    * hover leaves the title its room at rest; the trailing meta under it hides while it shows. */
   overlay?: boolean;
   onPress?: () => void;
+  /** Called when a press looks near: the pointer rests over the row (`intentDelay`) or the keyboard focus reaches it. */
+  onIntent?: () => void;
   accessibilityLabel?: string;
   ref?: (ref: ViewRef) => void;
 };
+
+/** Ms a pointer rests over a row before it counts as intent: a pass across the list prefetches nothing. */
+export const intentDelay = 80;
 
 const labelClass = (props: RowProps) => {
   if (props.kind === "section") return `${type.label} font-semibold text-sidebar-foreground`;
@@ -135,6 +140,8 @@ export function Row(props: RowProps) {
       </If>
     </>
   );
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(resting));
   const inner = `min-w-0 flex-1 self-stretch flex-row items-center ${list.columns} ${list.padding} ${list.radius}`;
   const ground = () => {
     if (!item) return "";
@@ -144,6 +151,11 @@ export function Row(props: RowProps) {
     <View
       ref={props.ref}
       testID="sidebar-row"
+      onMouseEnter={() => {
+        if (props.onIntent) resting = setTimeout(props.onIntent, intentDelay);
+      }}
+      onMouseLeave={() => clearTimeout(resting)}
+      onFocusIn={props.onIntent}
       tooltip={props.tip ? <Tip label={props.tip} /> : undefined}
       class={`group ${props.nav ? list.item : list.height} min-w-0 flex-row items-center ${list.radius} ${ground()}`}
     >

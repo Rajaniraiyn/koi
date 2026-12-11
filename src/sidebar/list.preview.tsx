@@ -2,7 +2,7 @@
 // desk), workspaces of a few and of many sessions (one folds behind "Show more"), sessions waiting, failed and idle,
 // and the scratch workspace.
 import { previewHost } from "../preview";
-import { mount, View } from "nsh";
+import { mount, Storage, View } from "nsh";
 import { type Host, scratchPath } from "../host";
 import { entryOf } from "./machine";
 import { SessionList } from "./rows";
@@ -15,6 +15,14 @@ async function seed(host: Host, path: string, titles: string[]) {
 }
 
 const studio = previewHost({ name: "studio" });
+// What the rows asked to read ahead, for the test: "prefetched" holds the session ids in order.
+const prefetched: string[] = [];
+const prefetch = studio.prefetchChat;
+studio.prefetchChat = (id) => {
+  prefetched.push(id);
+  void Storage.setItem("prefetched", JSON.stringify(prefetched));
+  prefetch?.(id);
+};
 // Workspaces list newest first: the last added leads.
 await studio.addWorkspace("/src/empty");
 await seed(studio, "/src/nsh", ["Release 0.8.2 notes", "GTK menu anchoring"]);

@@ -6,6 +6,7 @@ import { hosts, local, machineList } from "../app/machines";
 import { browseLocal, canBrowseLocal } from "../app/folder-picker";
 import { isUnread, picking, search, settingsOpen, shown, shownSession } from "../app/nav";
 import { closeDrawer } from "../ui/sidebar-layout";
+import { searchSessions } from "../app/transcript-search";
 
 
 export type SessionState = "approval" | "working" | "failed" | "background" | "unread" | "idle";
@@ -102,7 +103,12 @@ export function startScratch() {
 export const severalMachines = () => machineList().length > 1;
 
 const needle = computed(() => search().trim().toLowerCase());
-export const matches = (session: SessionInfo) => !needle() || session.title.toLowerCase().includes(needle());
+/** The sessions whose transcripts hold the words searched (each machine's store answers, once the typing rests). */
+const inTranscripts = signal<ReadonlySet<string>>(new Set());
+/** Starts reading what the stores find for the sidebar's search. Call once while rendering the sidebar. */
+export const followTranscriptSearch = () => searchSessions(search, inTranscripts);
+/** A session matches the search by its title or by its transcript. */
+export const matches = (session: SessionInfo) => !needle() || session.title.toLowerCase().includes(needle()) || inTranscripts().has(session.id);
 export function matchingSessionsByWorkspace(host: Host) {
   const groups = new Map<string, SessionInfo[]>();
   for (const session of host.sessions()) {

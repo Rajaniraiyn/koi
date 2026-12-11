@@ -210,6 +210,7 @@ function SessionLine(props: { line: () => Extract<Line, { kind: "session" }> }) 
         mark={<HarnessIcon harness={session().agent} />}
         selected={open()}
         onPress={() => openSession(line().host, session().id)}
+        onIntent={() => line().host.prefetchChat?.(session().id)}
         trailing={<SessionMeta state={line().state} draft={!!draft()} updated={session().updated} covered={!hovering() ? "" : open() ? "opacity-0" : "group-hover:opacity-0"} />}
         // Over the age; with times off there is none to give way, so it takes its own column beside the state's mark.
         overlay={!!ago(session().updated)}

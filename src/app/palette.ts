@@ -30,6 +30,10 @@ export type Entry = {
   /** One of the app's commands: remembered when used. */
   command?: boolean;
   run: () => void | Promise<void>;
+  /** Where the words of a transcript search fall in `detail` (UTF-16 offsets): drawn emphasized. */
+  marks?: { start: number; end: number }[];
+  /** Called when the highlight rests on the entry: it reads ahead what running it will show (a session's newest page). */
+  prefetch?: () => void;
 };
 
 /** A list other than the root: the commands alone (no `entries`: the view lists them), or a choice's. */

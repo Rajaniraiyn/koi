@@ -1,7 +1,7 @@
 // The command palette (Mod+K): one field over every session, workspace and applicable command, each command with the
 // key the keymap runs it with; Mod+Shift+P opens it on the commands alone. Recently used commands come first.
 import { press } from "../ui/states";
-import { computed, Text, View } from "nsh";
+import { cleanup, computed, Text, View } from "nsh";
 import { Command } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import { z } from "zod";
@@ -14,12 +14,14 @@ import { StateMark } from "../sidebar/state-mark";
 import { Shortcut } from "../ui/shortcut";
 import { ago, fullTime } from "../ui/time";
 import { Tip } from "../ui/button";
+import { intentDelay } from "../ui/row";
 import { Dialog } from "../ui/dialog";
 import { controlHeight, fieldHeight, iconSize } from "../ui/scale";
 import { keyOf } from "../lib/keys";
 import { cells } from "../lib/traits";
 import { allSessions, applies, type Command as AppCommand, registry, run } from "./commands";
 import { openSession } from "./nav";
+import { searchTranscripts, transcriptEntries } from "./transcript-search";
 import { close, commandsPage, type Entry, open, page, query, show } from "./palette";
 import * as icon from "../ui/icon";
 
@@ -57,6 +59,7 @@ function rootEntries(typed: boolean): Entry[] {
         age: session.updated,
         state: stateOf(host, session),
         run: () => openSession(host, session.id),
+        prefetch: () => host.prefetchChat?.(session.id),
       };
     });
   const workspaces = hosts().flatMap((host) =>
@@ -72,7 +75,7 @@ function rootEntries(typed: boolean): Entry[] {
   );
   const rest = commandEntries();
   const lately = typed ? [] : recent().flatMap((id) => rest.filter((entry) => entry.id === id).map((entry) => ({ ...entry, group: "Recently used" })));
-  return [...lately, ...sessions, ...workspaces, ...rest.filter((entry) => !lately.some((each) => each.id === entry.id))];
+  return [...lately, ...sessions, ...workspaces, ...(typed ? transcriptEntries() : []), ...rest.filter((entry) => !lately.some((each) => each.id === entry.id))];
 }
 
 /** Two entries draw and search alike (their `run` may be a fresh closure doing the same). */
@@ -91,7 +94,23 @@ const sameEntry = (a: Entry, b: Entry) =>
   (a.keywords ?? []).join("\n") === (b.keywords ?? []).join("\n");
 const sameEntries = (a: Entry[], b: Entry[]) => a.length === b.length && a.every((entry, at) => sameEntry(entry, b[at]));
 
+/** A row's muted words after its title; a transcript match shows its first matched words emphasized. */
+function Detail(props: { text: string; marks?: Entry["marks"] }) {
+  return (
+    <If when={props.marks?.[0]} else={<Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground" style={{ textOverflow: "ellipsis-middle" }}>{props.text}</Text>}>
+      {(mark) => (
+        <View class="min-w-0 flex-1 flex-row overflow-hidden">
+          <Text class="min-w-0 shrink line-clamp-1 text-xs text-muted-foreground">{props.text.slice(0, mark().start)}</Text>
+          <Text class="shrink-0 text-xs font-medium text-popover-foreground">{props.text.slice(mark().start, mark().end)}</Text>
+          <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground">{props.text.slice(mark().end)}</Text>
+        </View>
+      )}
+    </If>
+  );
+}
+
 export function CommandPalette() {
+  searchTranscripts();
   // Typing narrows the rows in the list itself; only whether there is a query changes them.
   const typed = computed(() => !!query().trim());
   const rows = computed(
@@ -109,6 +128,14 @@ export function CommandPalette() {
     if (!row.keepsOpen) close();
     void row.run();
   };
+  // The highlight resting on a session for a moment (not one passing as the keys run down the list) reads its newest page.
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(resting));
+  const highlighted = ({ highlighted: id }: { highlighted: string | null }) => {
+    clearTimeout(resting);
+    const row = id === null ? undefined : byId().get(id);
+    if (row?.prefetch) resting = setTimeout(row.prefetch, intentDelay);
+  };
   return (
     <Dialog open={open()} onClose={close} motion="instant" class="mx-auto mt-16 w-full max-w-150 shrink overflow-hidden rounded-(--radius)" accessibilityLabel="Command palette">
       <Command
@@ -116,6 +143,7 @@ export function CommandPalette() {
         query={query()}
         onQueryChange={(event) => query.set(event.query)}
         onSelect={choose}
+        onHighlightChange={highlighted}
         onCancel={() => (page() && page() !== commandsPage ? show() : close())}
         autoFocus
         placeholder={page()?.placeholder ?? "Search sessions, workspaces and commands"}
@@ -140,7 +168,7 @@ export function CommandPalette() {
               </View>
               <View class="min-w-0 flex-1 flex-row items-baseline gap-2 overflow-hidden">
                 <Text class={`min-w-0 shrink line-clamp-1 text-sm ${row()?.danger ? "text-destructive" : "text-popover-foreground"}`}>{entry.label}</Text>
-                <If when={row()?.detail}>{(detail) => <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground" style={{ textOverflow: "ellipsis-middle" }}>{detail()}</Text>}</If>
+                <If when={row()?.detail}>{(detail) => <Detail text={detail()} marks={row()?.marks} />}</If>
               </View>
               <If when={row()?.state}>{(state) => <StateMark state={state()} />}</If>
               <If when={row()?.age}>{(age) => <If when={ago(age())}>{(text) => <Text tooltip={<Tip label={fullTime(age())} />} class="min-w-8 text-right text-xs text-muted-foreground tabular-nums">{text()}</Text>}</If>}</If>

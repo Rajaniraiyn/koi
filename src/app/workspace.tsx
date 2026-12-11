@@ -1,5 +1,6 @@
 // The main pane: the dock of the workspace open now, whose conversation is the session shown or
 // the draft of a new session; the welcome before there is any workspace.
+import { prefetchNeighbours } from "./commands";
 import { computed, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { Toolbar, ToolbarSeparator } from "nsh/base";
@@ -151,6 +152,7 @@ function place(): Place | undefined {
 /** The dock of the conversation shown, which stays as another is shown: each has its panels (`panels/slot.ts`), and a
  * page of one parks while another shows. */
 function WorkspaceDock(props: { first: Place }) {
+  prefetchNeighbours();
   let last = props.first;
   const here = computed(() => (last = place() ?? last));
   // `here` is a new place whenever any session changes (its mode, model, state); the machine, the workspace, the session
