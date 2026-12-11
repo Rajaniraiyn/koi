@@ -281,6 +281,18 @@ test("what the conversation and the sidebar show is kept with the preferences", 
   expect(app.shows("id:session-preview-time")).toBe(false);
 });
 
+test("the prompt tracker is on until Settings turns it off, and the choice is kept", async () => {
+  const app = await open(preview, desktop.linux);
+  await app.waitFor("label:Prompt tracker");
+  const saved = () => JSON.parse(app.storage().preferences ?? "{}");
+  expect(app.accessibility("label:Prompt tracker")?.checked).toBe("true");
+  await app.press("label:Prompt tracker");
+  await app.waitUntil(() => saved().promptTracker === false);
+  expect(app.accessibility("label:Prompt tracker")?.checked).toBe("false");
+  await app.press("label:Prompt tracker");
+  await app.waitUntil(() => saved().promptTracker === true);
+});
+
 test("each platform offers only what it can honour", async () => {
   // Linux's monospace font is the desktop's: no code font; a pointer's density and width.
   const linux = await open(preview, { platform: "linux", width: 1100, height: 760 });

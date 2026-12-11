@@ -39,6 +39,9 @@ const preferencesSchema = displaySchema.extend({
    * its haptics by default (none where there are none), or nothing. */
   interfaceFeedback: z.enum(["haptics", "off"]).catch("haptics"),
   staleCache: staleSchema.catch(staleSchema.parse({})),
+  /** The prompt tracker beside the conversation: a rail of ticks under a pointer, a scrubber under a finger
+   * (`conversation/turn-rail.tsx`, `turn-scrubber.tsx`). On by default. */
+  promptTracker: z.boolean().catch(true),
   /** Where a web link pressed in Koi opens (`app/links.ts`): Koi's browser panel, beside the conversation it was in, or
    * the system's browser. Koi's by default, as a dev server's page always opened there: following a link keeps the
    * conversation in view, and the panel's Open in browser is one press away. */
@@ -62,12 +65,14 @@ export const sounds = computed(() => preferences().sounds);
 export const interfaceFeedback = computed(() => preferences().interfaceFeedback);
 export const staleCache = computed(() => preferences().staleCache);
 export const webLinks = computed(() => preferences().webLinks);
+export const promptTracker = computed(() => preferences().promptTracker);
 /** A new value only when a display field changed, so readers do not rerun for other preferences. */
 export const display = computed(() => displaySchema.parse(preferences()), { equals: (was, now) => displaySchema.keyof().options.every((name) => was[name] === now[name]) });
 
 const setPreferences = (change: Partial<Preferences>) => preferences.update((was) => ({ ...was, ...change }));
 export const setSendKey = (sendKey: SendKey) => setPreferences({ sendKey });
 export const setFollowUp = (followUp: FollowUp) => setPreferences({ followUp });
+export const setPromptTracker = (promptTracker: boolean) => setPreferences({ promptTracker });
 export const setSounds = (sounds: boolean) => setPreferences({ sounds });
 export const setInterfaceFeedback = (interfaceFeedback: InterfaceFeedback) => setPreferences({ interfaceFeedback });
 export type WebLinks = Preferences["webLinks"];

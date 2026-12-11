@@ -80,6 +80,8 @@ const gestures = {
   // No channel has a cue for a sheet: its motion says it.
   sheetOpened: { weight: 2 },
   sheetClosed: { weight: 2 },
+  // A scrubber passing a prompt: the lightest tick, one per prompt crossed, never closer than `spacing`.
+  scrubbed: { weight: 1, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   snapped: { weight: 2, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   drawerThreshold: { weight: 2, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   longPressed: { weight: 3, system: [impact("medium")], haptics: [impact("medium")], trackpad: [pad("levelChange")] },
@@ -310,6 +312,8 @@ export const feedback = {
   sheetToggled: (open: boolean) => gesture(open ? "sheetOpened" : "sheetClosed"),
   /** A sheet's drag came to rest at another detent. */
   detentChanged: () => gesture("detentChanged"),
+  /** A scrubber's finger passed a prompt. */
+  scrubbed: () => gesture("scrubbed"),
   /** A dragged edge snapped shut or open (the sidebar's). */
   snapped: () => gesture("snapped"),
   /** The drawer's drag passed its open or shut threshold: once per crossing. */

@@ -80,6 +80,9 @@ export function transcript(source: Source) {
   /** Whether the store has more before what is held. */
   const earlier = computed(() => !!source.history() && cursor() > 0);
 
+  /** The read under way, so a caller that needs the page waits for it rather than finding `up` a no-op. */
+  let inflight: Promise<void> | undefined;
+
   /** Reads the page before what is held, if none is being read; its result applies only to the transcript it started from. */
   async function up() {
     const history = untracked(source.history);
@@ -89,15 +92,37 @@ export function transcript(source: Source) {
     failure.set(undefined);
     if (source.online && !source.online()) return failure.set({ message: "Offline", offline: true });
     reading.set(true);
-    try {
-      const page = await history(before);
-      if (disposed || mine !== generation) return;
-      if (page.messages.length) held.set([...page.messages, ...untracked(held)]);
-    } catch (error) {
-      if (!disposed && mine === generation) failure.set({ message: messageOf(error) });
-    } finally {
-      if (!disposed && mine === generation) reading.set(false);
+    let read: Promise<void> | undefined;
+    read = (async () => {
+      try {
+        const page = await history(before);
+        if (disposed || mine !== generation) return;
+        if (page.messages.length) held.set([...page.messages, ...untracked(held)]);
+      } catch (error) {
+        if (!disposed && mine === generation) failure.set({ message: messageOf(error) });
+      } finally {
+        if (!disposed && mine === generation) reading.set(false);
+        if (inflight === read) inflight = undefined;
+      }
+    })();
+    inflight = read;
+    await read;
+  }
+
+  /**
+   * Holds the pages back to the one with `ordinal` (a place in the store), each read after the last: the list is one
+   * unbroken run of messages, so what lies between the held pages and a far prompt is read too, a page at a time, and no
+   * more than that. Resolves whether `ordinal` is held, false where a read failed, the transcript changed or the view went.
+   */
+  async function reach(ordinal: number) {
+    const mine = generation;
+    while (!disposed && mine === generation && untracked(cursor) > ordinal) {
+      const before = untracked(cursor);
+      if (inflight) await inflight;
+      else await up();
+      if (untracked(failure) || (untracked(cursor) >= before && !inflight)) break;
     }
+    return !disposed && mine === generation && untracked(cursor) <= ordinal;
   }
 
   const retry = () => {
@@ -117,6 +142,9 @@ export function transcript(source: Source) {
     /** The messages held before the chat's own. */
     held: () => held(),
     earlier,
+    /** The place in the store of the first message held: the prompts before it are not drawn yet. */
+    cursor: () => cursor(),
+    reach,
     /** Whether a read of an earlier page runs. */
     loading: () => reading(),
     /** Why the last read failed. */

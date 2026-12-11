@@ -4,6 +4,7 @@ import { Icon } from "../ui/glyph";
 import base from "../../theme.json";
 import { feedback } from "../ui/feedback";
 import { cells, os } from "../lib/traits";
+import { direct } from "../lib/input";
 import { stacked } from "../ui/space";
 import { Button } from "../ui/button";
 import { focusRing } from "../ui/states";
@@ -21,7 +22,9 @@ import {
   proseSizes,
   resetLook,
   type Scheme,
+  promptTracker,
   setDisplay,
+  setPromptTracker,
   setLook,
   typeChoices,
 } from "../theme/preferences";
@@ -250,6 +253,12 @@ export function Appearance() {
           <SwitchRow label="Expand tool groups" detail="Show the steps in each group by default." checked={display().expandTools} onChange={(expandTools) => setDisplay({ expandTools })} />
           <SwitchRow label="Show reasoning" detail="The agent's thinking, among its work." checked={display().showReasoning} onChange={(showReasoning) => setDisplay({ showReasoning })} />
         </If>
+        <SwitchRow
+          label="Prompt tracker"
+          detail={direct() ? "Press and hold the right edge of a conversation to scrub through its prompts." : "A column of ticks beside the conversation: hover to preview a prompt, press to jump to it."}
+          checked={promptTracker()}
+          onChange={setPromptTracker}
+        />
       </Section>
       <Section title="Files and diffs">
         <If when={!cells}><DiffPreview /></If>

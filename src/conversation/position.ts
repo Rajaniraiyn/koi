@@ -4,6 +4,8 @@
 // (`onViewable`), and the place it reopens at is measured once a scroll comes to rest.
 import { cleanup, effect, type ListRef, reduceMotion, signal, untracked, type ViewToken } from "nsh";
 import { hovering } from "../lib/input";
+import { cells } from "../lib/traits";
+import { promptTracker } from "../theme/preferences";
 import { recent } from "./recent";
 
 /** Pixels from the end within which the list keeps following a growing reply. */
@@ -18,8 +20,12 @@ type Place = { row: string; offset: number } | "end";
 const places = recent<string, Place>(64);
 /** Ms a scroll rests before the place it left is measured, to reopen at. */
 const rest = 150;
-/** The turn rail's ticks are too small for a finger: where a pointer has been seen hovering only. */
-export const railed = hovering;
+/**
+ * The prompt tracker's form for the input in use (Settings → Conversation turns it off): a rail of ticks where a pointer
+ * has been seen hovering (a tick is too small for a finger, and hovers to preview), the scrubber under a finger or a pen
+ * that has not hovered, none in a terminal's cells.
+ */
+export const tracker = (): "ticks" | "scrubber" | undefined => (cells || !promptTracker() ? undefined : hovering() ? "ticks" : "scrubber");
 
 export function conversationPosition(options: {
   key: string;
@@ -36,6 +42,8 @@ export function conversationPosition(options: {
     if (index >= 0) return { index, offset: left.offset };
   };
   const reading = signal(untracked(() => resume()?.index ?? options.turns().length - 1));
+  // The first and last rows on screen: the tracker marks the prompts between them.
+  const viewing = signal<{ first: number; last: number }>({ first: untracked(reading), last: untracked(reading) }, { equals: (a, b) => a.first === b.first && a.last === b.last });
   const animated = () => !reduceMotion();
   // Where the last scroll left the list: how far its end is, in screens.
   let screensFromEnd = 0;
@@ -75,6 +83,8 @@ export function conversationPosition(options: {
     away,
     following,
     reading,
+    /** The first and last turn on screen. */
+    viewing: () => viewing(),
     resume,
     ref(node: ListRef) {
       list = node;
@@ -92,7 +102,9 @@ export function conversationPosition(options: {
     /** The list's `onViewableItemsChange`: the first row that shows is the one being read. */
     onViewable({ viewableItems }: { viewableItems: ViewToken<unknown>[] }) {
       if (!viewableItems.length) return;
-      first = Math.min(...viewableItems.map((token) => token.index));
+      const indexes = viewableItems.map((token) => token.index);
+      first = Math.min(...indexes);
+      viewing.set({ first, last: Math.max(...indexes) });
       settleReading();
     },
     toEnd,
