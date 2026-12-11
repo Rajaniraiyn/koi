@@ -9,8 +9,9 @@
 // - A workspace is a small label (meta size, bold, muted, its full path in the tooltip) on the dense `row`, over its
 //   sessions, newest first, the first few shown and "Show N more" for the rest. Folded, it carries its sessions' most
 //   urgent state and their count. Its name starts where the marks of its items do.
-//   It sticks to the top while its sessions scroll under it, and the next workspace's heading pushes it off, as
-//   iOS's sectioned lists and Android's sticky headers do. Nothing snaps (`DESIGN.md`, "Sidebar").
+//   Where a blur draws (`headingsStick`), it sticks to the top while its sessions scroll under it, blurring them, and
+//   the next workspace's heading pushes it off, as iOS's sectioned lists and Android's sticky headers do. Nothing
+//   snaps (`DESIGN.md`, "Sidebar").
 // - A new conversation's draft is a line of its own above the sessions, newest typed first: the unfinished work is
 //   what you return to, so it leads. A session's own draft is not a second line: its line wears the pen (and, untitled,
 //   the prompt as its title).
@@ -37,7 +38,7 @@ import { Button, IconButton, Tip } from "../ui/button";
 import { Actions } from "../ui/actions";
 import { groupsOf } from "../ui/menu";
 import { glide } from "../ui/motion";
-import { headingGround, list, Row } from "../ui/row";
+import { headingGround, headingsStick, list, Row } from "../ui/row";
 import { HarnessIcon } from "../ui/harness-icon";
 import { iconSize } from "../ui/scale";
 import { Spinner } from "../ui/spinner";
@@ -246,7 +247,7 @@ function EmptyLine(props: { line: () => Extract<Line, { kind: "empty" }> }) {
 const Covering = context<() => string | undefined>(() => undefined);
 
 /** One cell: its line's view, made again only when the line's kind changes, and the space after it. A workspace's
- * heading stands on the sidebar's ground, which hides the lines under it while it sticks. */
+ * heading, stuck over the lines passing under it, blurs them (`headingGround`). */
 function Cell(props: { line: () => Line }) {
   const line = props.line;
   const kind = computed(() => line().kind);
@@ -269,7 +270,7 @@ function Cell(props: { line: () => Line }) {
     return <Text class={`px-2 pt-3 ${type.meta} text-faint`}>{now.kind === "note" ? now.text : ""}</Text>;
   };
   return (
-    <View class={`${list.inset} ${spaceAfter[line().after]} ${heading() ? (ground().class ?? "") : ""}`} macos={heading() ? ground().macos : undefined} style={heading() ? ground().style : undefined}>
+    <View class={`${list.inset} ${spaceAfter[line().after]}`} style={heading() ? ground().style : undefined}>
       {view()}
     </View>
   );
@@ -319,7 +320,7 @@ export function SessionList(props: { machines: readonly MachineEntry[]; named?: 
       testID="sessions"
       each={lines().lines}
       keyExtractor={(line) => line.key}
-      stickyHeaderIndices={lines().sticky}
+      stickyHeaderIndices={headingsStick ? lines().sticky : undefined}
       estimatedItemSize={token("nav-row") + token("row-gap")}
       onViewableItemsChange={({ viewableItems }) => {
         viewable.set(new Set(viewableItems.map((token) => token.key)));

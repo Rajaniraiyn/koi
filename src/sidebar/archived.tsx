@@ -8,7 +8,7 @@ import { ago, fullTime } from "../ui/time";
 import { Actions } from "../ui/actions";
 import type { MenuAction } from "../ui/menu";
 import { groupsOf } from "../ui/menu";
-import { headingGround, list, Row } from "../ui/row";
+import { list, Row } from "../ui/row";
 import { Tip } from "../ui/button";
 import { HarnessIcon } from "../ui/harness-icon";
 import { type } from "../ui/type";
@@ -74,13 +74,11 @@ export function Archived() {
       ...sessions.map((session) => ({ key: `archived:${host.id}\n${session.id}`, host, session })),
     ]);
   });
-  const sticky = () => lines().flatMap((line, index) => (isSession(line) ? [] : [index]));
   return (
     <List
       testID="archived"
       each={lines()}
       keyExtractor={(line) => line.key}
-      stickyHeaderIndices={sticky()}
       estimatedItemSize={token("nav-row") + token("row-gap")}
       keyboardDismissMode={conventions.keyboardDismiss}
       empty={<View class={list.inset}><Text class={`px-2 pt-4 ${type.meta} text-faint`}>No archived sessions</Text></View>}
@@ -103,7 +101,7 @@ export function Archived() {
           };
           return <ArchivedRow line={session} />;
         };
-        return <View class={`${list.inset} pb-(--row-gap) ${heading() ? (headingGround().class ?? "") : ""}`} macos={heading() ? headingGround().macos : undefined} style={heading() ? headingGround().style : undefined}>{view()}</View>;
+        return <View class={`${list.inset} pb-(--row-gap)`}>{view()}</View>;
       }}
     </List>
   );

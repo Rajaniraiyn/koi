@@ -168,8 +168,8 @@ The band behind the composer reaches the list end's gap above it, clear there, s
 under the composer; it ended at the composer's top, so lines met it sharp and only its gutters showed the blur. Before
 the shared primitive, the shader's band drew no tint where a GPU drew it (the fade sat under the shader's opaque
 output), and its edge was fixed at the bottom. Over the window's own material (Mica, macOS's sidebar) no fill matches
-the ground: a blur there takes `tint={false}`. Sticky headings stand on their ground evenly (`headingGround`), no
-falloff: they stay as they are.
+the ground: a blur there takes `tint={false}`. Sticky headings have no fill at all (`headingGround`): clear at rest,
+an even blur, no falloff, only while lines pass under them.
 
 ## Inventory
 
@@ -180,7 +180,7 @@ falloff: they stay as they are.
 | Sidebar edge drag | Follows 1:1: a layout per pointer move, the scrub's own. Only the sidebar's frames read the width (shown, docked and every class are compared values), the edge takes no focus, and Storage is written on release. NSH's `ResizablePanelGroup` was measured and costs the core as much per move (`~/Pictures/koi-references/koi/sidebar-resize-2026-12-10/`) | Per move | Same |
 | Panels: a group coming or going (a panel opened beside the conversation, Maximize / Restore, closing a group's last tab) | Glide | Frames only | At once |
 | Sidebar folds, Show more / less, the search field opening | Glide: the lines below spring; folded or added lines go or show at once where they stand | Frames only | At once |
-| Sidebar scroll: a workspace heading sticks, the next pushes it off | Native: the platform pins sticky cells each scroll frame; no snap on any input (`# Sidebar`) | UI thread | Same |
+| Sidebar scroll: a workspace heading sticks (where a blur draws), the next pushes it off | Native: the platform pins sticky cells each scroll frame; no snap on any input (`# Sidebar`) | UI thread | Same |
 | Sidebar reveals the opened session's line (Next session, palette) | `scrollToIndex` to the middle; at once from the keyboard | UI thread | At once |
 | Archived ↔ Sessions | At once. It was a glide that moved no frame (the footer stays put) and laid the other list out under a running animation | — | — |
 | Composer pill ↔ card (compact rooms) | One grid whose parts change places (`places` in `composer.tsx`): scoped `animateLayout` on its spring, gated as a glide, moves the text, attach and the end's controls (mic, Send or Stop) with the edge they stand on, and carries into the transcript it resizes. Attach and Send are the same views in both shapes, never a removal and an insertion | Frames only | At once |
@@ -212,7 +212,7 @@ its place, never a cell's signal; the Archived view is the same kind of list.
 
 | Axis | Decision |
 |---|---|
-| Space | Headings stick at the top of the list in every room: the docked sidebar, the stacked drawer, a tablet's pane. The heading stands on the sidebar's own ground (`headingGround`: macOS's sidebar material drawn again under it, the theme's sidebar color elsewhere, the page's tint in the drawer), so it is unseen at rest and hides what passes under it. Only workspace headings stick: a machine's heading scrolls (one level of sticking, as the platforms' sectioned lists have). |
+| Space | Workspace headings stick at the top of the list where a backdrop blur draws (`headingsStick`: macOS, Windows, iOS, Android 12+), in every room. A stuck heading has no fill: clear at rest, it blurs the lines passing under it (`headingGround`), as a fill near the sidebar's ground read as a hard band over every material. Where no blur draws (Linux), headings scroll with their lines. Only workspace headings stick: a machine's heading scrolls (one level of sticking, as the platforms' sectioned lists have). |
 | Input: wheel, trackpad | No snap. The list moves as the wheel or the fingers say, as macOS source lists, Windows' navigation views and GTK sidebars do; a snap would fight a trackpad's momentum and a wheel's lines. The stuck heading is the boundary's cue. |
 | Input: touch fling | No snap: iOS's sectioned lists have sticky headers and no snapping, Android's RecyclerView none either. Pull to refresh reconnects offline machines (a finger or pen, when there is a remote machine). Rows are the finger's target (44 / 48), headings and items alike. |
 | Input: keyboard | Next / Previous session (and the palette, a notification) that open a session whose line is off screen scroll it to the middle of the list, clear of the stuck heading; at once from the keyboard and under reduced motion, animated otherwise. A line already in view does not move. Tab reaches the lines that have cells. |
@@ -225,7 +225,7 @@ Three levels, after Rex's sidebar, each told apart by weight and height rather t
 - **Machine** (named only among several, or unreachable): its device (a laptop for this one, a globe for one elsewhere;
   `kinds[…].device`), then its name in the strongest weight, on an item's height (`--nav-row`).
 - **Workspace**: a small label (meta size, semibold, muted) on the dense `--row`, its full path in the hover's tooltip.
-  It is what sticks.
+  It is what sticks, where a blur draws.
 - **Session** (and a new conversation's draft): a navigation item, `--nav-row` tall (36 with a pointer, WinUI's
   NavigationViewItem; 30 compact; the touch target with a finger), led by its harness's mark (`HarnessIcon` over
   `harnessIcon`, the one source of harness marks; a draft leads with its pen) on a small rounded tile (`control-xs`,
