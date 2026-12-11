@@ -231,3 +231,64 @@ test("a prompt typed as another session shows is kept for the session it was typ
   await app.press("Open a");
   await app.waitFor("only for a");
 }, 120_000);
+
+const opened = async (turns = "5") => {
+  const app = await open("./switch.preview.tsx", { platform: "macos", width: 1100, height: 900, reducedMotion: true, storage: { turns, delay: "0" } });
+  await app.waitFor("Open a", { timeout: 60_000 });
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 4:/");
+  return app;
+};
+
+test("undo never brings back another session's text, and the caret comes back where it was left", async () => {
+  const app = await opened();
+  await app.type("label:Prompt", "alpha beta");
+  // The caret goes in front of "beta".
+  for (let step = 0; step < 4; step++) await app.keyboard.press("left");
+  await app.press("Open b");
+  await app.waitFor("text:/Prompt number 4:/");
+  expect(app.value("label:Prompt")).toBe("");
+  await app.type("label:Prompt", "gamma");
+  // Every undo b has is its own typing: nothing of a's text is behind it.
+  for (let step = 0; step < 4; step++) await app.keyboard.press("mod+z");
+  expect(app.value("label:Prompt")).not.toContain("alpha");
+  expect(app.value("label:Prompt")).not.toContain("beta");
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 4:/");
+  expect(app.value("label:Prompt")).toBe("alpha beta");
+  // Typed at the caret it kept, not at the end.
+  await app.keyboard.press("x");
+  await app.waitUntil(() => app.value("label:Prompt") === "alpha xbeta");
+  // Undo in a takes back a's typing; b's text is nowhere in its history.
+  await app.keyboard.press("mod+z");
+  await app.keyboard.press("mod+z");
+  expect(app.value("label:Prompt")).not.toContain("gamma");
+}, 120_000);
+
+test("dictation stays with the session it started in: a switch stops it, and its words are that session's draft", async () => {
+  const app = await opened();
+  await app.type("label:Prompt", "Please");
+  await app.press("role:button[Dictate]");
+  await app.fake("nsh-extra/speech", "hear", ["fix the build"]);
+  await app.waitFor("text:Please fix the build");
+  expect(app.shows("role:button[Stop dictating]")).toBe(true);
+  await app.press("Open b");
+  await app.waitFor("text:/Prompt number 4:/");
+  // b does not listen, and nothing said is in its draft.
+  expect(app.shows("role:button[Stop dictating]")).toBe(false);
+  expect(app.shows("role:button[Dictate]")).toBe(true);
+  expect(app.value("label:Prompt")).toBe("");
+  // The recognizer was stopped with the switch: nothing is left to hear.
+  let heard = true;
+  await app.fake("nsh-extra/speech", "hear", ["into b"]).catch(() => (heard = false));
+  expect(heard).toBe(false);
+  await app.wait(100);
+  expect(app.value("label:Prompt")).toBe("");
+  await app.type("label:Prompt", "own words");
+  await app.press("Open a");
+  await app.waitFor("text:/Prompt number 4:/");
+  expect(app.value("label:Prompt")).toBe("Please fix the build");
+  expect(app.shows("role:button[Stop dictating]")).toBe(false);
+  await app.press("Open b");
+  await app.waitFor("own words");
+}, 120_000);

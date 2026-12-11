@@ -119,6 +119,11 @@ export function Conversation(props: { host: Host; id: string }) {
   const indexed = signal<{ key: string; prompts: { id: string; recall: RecallPrompt }[]; before?: number }>();
   /** Where the shell shows: the machine and the session, which are data (this conversation stays as another session shows). */
   const key = computed(() => `${props.host.id}\n${props.id}`);
+  /** The composer's place: this session's draft, written to by its own id and machine even after another session shows (dictation's last words). */
+  const place = computed(() => {
+    const { host, id } = props;
+    return { key: key(), write: (text: string) => setDraft(host, id, text) };
+  });
   const indexedHere = () => { const read = indexed(); return read?.key === key() ? read : undefined; };
   const recentBefore = () => props.host.historyBefore?.(props.id);
   let disposed = false;
@@ -595,6 +600,7 @@ export function Conversation(props: { host: Host; id: string }) {
             }
             draft={sender.draft()}
             onDraft={(text) => setDraft(props.host, props.id, text)}
+            session={place()}
             onSend={(intent) => void send(intent)}
             onStop={() => void props.host.stop(props.id)}
             busy={busy()}

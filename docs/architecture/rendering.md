@@ -790,9 +790,30 @@ half and already exists (`prefetchNeighbours`, the sidebar's hover prefetch).
 
 Left: freezing the previous list if the settled cost matters (needs `shown` in `ToolScope`); an anchor older than the first page
 of a session whose chat was let go opens at the end (reading the pages back to it is `transcript.reach`); the composer's editor
-state (undo, caret) is one editor across sessions, only its text is per session; the tracker's ticks cost at settle is
-unchanged. The phone session page and the desktop dock use this one shell (`workspace.tsx`); docked subagent panels keep their own
+state (undo, caret) is one editor across sessions, only its text is per session (fixed after, below); the tracker's ticks cost at
+settle is unchanged. The phone session page and the desktop dock use this one shell (`workspace.tsx`); docked subagent panels keep their own
 scope and `shown` leases (stage 5/6).
+
+*Follow-up: the composer's editor and dictation per session.*
+- Editor state is per session. nsh's editor takes its state (document, history, selection) when it is made; it has no way to
+  export a history or put one back (`setContent` is itself an undoable step, which is how session B's undo reached session A's
+  text). So `composer/editor.tsx` `createField` makes each session's editor as the session comes to show (an `Each` of the
+  session's key, as the transcript) and lets it go with it: its history starts empty, so no undo reaches another session's
+  text. The caret and selection are data, `SessionView.editor` (`lib/view-state.ts`, `{text, anchor, head}`), written on each
+  transaction and restored when the same draft comes back (a draft that changed meanwhile, sent or recalled, opens at its end).
+  What does not come back is the undo history itself: it ends with the session's editor, as it does in a messenger. Held editors
+  per session would keep it, at an editor, its plugins and listeners per kept session, which the 256-entry view cap is not
+  meant to pay; the cost of re-keying is one editor made per switch (the composer is one `RichEditor`, the shell stays).
+  The keys bound to history (Up/Down) are re-bound to the new editor; a focus the old editor held is let go with it
+  (`onBlur`), and the new one takes it where the platform's rule says (`takeFocusOnShow`). The terminal's field keeps the same
+  shape (its caret is the `Input`'s selection).
+- Dictation is bound to the session it started in (`composer/dictation.tsx`, `DictationTarget`). When the composer comes to show
+  another session, dictation stops there: the recognizer is stopped (not aborted), so its last words arrive and are written to the
+  draft they were said for, never to the one now shown, whose mic is at rest. A native messenger does the same: leaving a chat
+  puts away the keyboard and the dictation with it, the words stay in that chat's draft, and the other chat is not typed into;
+  carrying a live microphone across chats would write a prompt for one session into another's, and silently changes where the user's
+  words go. A Send now that was waiting for the last words is dropped (it was for the session left). Tests: `switch.test.tsx`
+  (undo and caret; dictation).
 
 **Stage 5. Panels: front-only, data for the rest, global browser LRU.** `dock.tsx` `renderPanel` renders a body only for the group's
 front key or the keep-alive set; `panelView` Storage record; terminal `scrollback` set and replay; chat lease tied to mounted

@@ -1,5 +1,5 @@
 // Dictation through the platform's recognizer (nsh-extra `Speech`); shown only where speech is recognized.
-import { cleanup, signal, View } from "nsh";
+import { cleanup, effect, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Speech, type SpeechSession } from "nsh-extra";
 import { Icon } from "../ui/glyph";
@@ -21,30 +21,63 @@ const failures: Partial<Record<string, string>> = {
   failed: "Dictation stopped",
 };
 
+/** The draft a dictation writes to: the place it belongs to (`key`) and how to put text in that place's draft, whichever
+ * place the composer shows by then. */
+export type DictationTarget = { key: string; write: (text: string) => void };
+
 /** Dictation into `text`, which outlives the button showing it: the composer moves its mic between the pill and the
  * card, and a session must not end with the button that started it. It goes on until `finish`, which keeps what was
- * heard in the text (to edit, send, or add to by dictating again: a new dictation joins the text it finds). */
-export function createDictation(props: { text: () => string; onText: (text: string) => void }) {
-  const listening = signal<SpeechSession>();
+ * heard in the text (to edit, send, or add to by dictating again: a new dictation joins the text it finds).
+ *
+ * Dictation belongs to the place it started in (`target`). When the composer comes to show another place, dictation
+ * stops there, as a messenger's does when the reader goes to another chat: the recognizer is asked for its last words
+ * and they are written to the place dictated in, never to the one now shown, whose mic is at rest. */
+export function createDictation(props: { text: () => string; target: () => DictationTarget }) {
+  /** The running session and the place it dictates into. */
+  const listening = signal<{ session: SpeechSession; key: string }>();
+  /** Sessions stopped by a change of place that have yet to give their last words, to the place they started in. */
+  const leaving = new Set<SpeechSession>();
   /** The words the recognizer still revises: the running session's transcript, at the end of the text, until the
    * session ends at a pause (or `finish`) and they are final. */
   const heard = signal("");
   /** `finish` was asked: the session ending now ends dictation, then this runs (Send now's send). */
   let finishing: (() => void) | undefined;
-  cleanup(() => listening()?.abort());
+  cleanup(() => {
+    listening()?.session.abort();
+    for (const session of leaving) session.abort();
+  });
+  // Another place comes to show: what runs stops, its words to go where they were said.
+  effect(() => {
+    const key = props.target().key;
+    untracked(() => {
+      const run = listening();
+      if (!run || run.key === key) return;
+      listening.set(undefined);
+      heard.set("");
+      // Its Send now was for the place it left: sending the new place's draft would be the wrong prompt.
+      finishing = undefined;
+      leaving.add(run.session);
+      run.session.stop();
+    });
+  });
   const listen = () => {
+    const target = props.target();
     const before = props.text().trimEnd();
     const join = (said: string) => (before && said ? `${before} ${said}` : before || said);
     const session = Speech.start();
+    const mine = () => listening()?.session === session;
     session.on("result", ({ text, isFinal }) => {
-      if (listening() !== session) return;
-      heard.set(isFinal ? "" : text);
-      props.onText(join(text));
+      if (!mine() && !leaving.has(session)) return;
+      if (mine()) heard.set(isFinal ? "" : text);
+      target.write(join(text));
     });
     session.on("end", ({ text, error }) => {
-      if (listening() !== session) return;
+      if (!mine()) {
+        if (leaving.delete(session) && text) target.write(join(text));
+        return;
+      }
       heard.set("");
-      if (text) props.onText(join(text));
+      if (text) target.write(join(text));
       // The platform's recognizer ends at a pause; dictation goes on while the user keeps talking, until Stop or Send
       // now, as a phone's assistant's does. A session that heard nothing (the user stopped talking) ends it.
       if (!finishing && !error && text) return listen();
@@ -55,7 +88,7 @@ export function createDictation(props: { text: () => string; onText: (text: stri
       if (failure) notify(failure, { tone: "error" });
       then?.();
     });
-    listening.set(session);
+    listening.set({ session, key: target.key });
   };
   return {
     available,
@@ -74,10 +107,10 @@ export function createDictation(props: { text: () => string; onText: (text: stri
     },
     /** Stops listening once the recognizer has the last words in the text, then runs `then`. */
     finish: (then: () => void = () => {}) => {
-      const session = listening();
-      if (!session) return then();
+      const run = listening();
+      if (!run) return then();
       finishing = then;
-      session.stop();
+      run.session.stop();
     },
   };
 }

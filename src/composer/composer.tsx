@@ -72,6 +72,10 @@ const cornerTokens = { pill: "radius-pill", pane: "radius-pane" } as const;
 export function Composer(props: {
   draft: string;
   onDraft: (text: string) => void;
+  /** Which place the draft belongs to, when the composer stays while it changes (a conversation's session): the editor's undo
+   * history and caret are that place's own, and dictation writes to the place it started in, stopping when this changes.
+   * `write` puts text in that place's draft whichever is shown by then. None: one place. */
+  session?: { key: string; write: (text: string) => void };
   /** `send` from Return (while busy, as `followUp` says), the other follow-up from Alt+Return. */
   onSend: (intent: SendIntent) => void;
   /** None: nothing to stop (a draft). */
@@ -139,9 +143,13 @@ export function Composer(props: {
   const sendOther = () => send(props.busy ? otherIntent() : "send");
   const { stopping, stop } = holdStop(() => props.busy, () => props.onStop);
 
-  const dictation = createDictation({ text: () => props.draft, onText: (text) => props.onDraft(text) });
+  const dictation = createDictation({
+    text: () => props.draft,
+    target: () => props.session ?? { key: "", write: props.onDraft },
+  });
   const field = createField(
     {
+      get session() { return props.session?.key; },
       get draft() { return props.draft; },
       onDraft: (text) => props.onDraft(text),
       get suggestions() { return props.suggestions; },
