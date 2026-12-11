@@ -57,28 +57,46 @@ export function pendingDock(props: { host: Host; session: string }) {
   const more = computed(() => Math.max(0, items().length - 1));
   const said = signal("");
   let header: ViewRef | undefined;
-  // The items there as the dock is made are its content, not news; each one after it is said.
+  // The dock follows the session shown (`session` changes): what it held of the one before is not this one's. The items there as
+  // the dock is made, or as it moves to another session, are its content, not news; each one after it is said.
   const known = new Set<string>();
   let settled = false;
-  const settling = setTimeout(() => (settled = true), 0);
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  let had = false;
+  let place: string | undefined;
   cleanup(() => clearTimeout(settling));
+  const land = () => setTimeout(() => header?.focus());
   // The queue's own order is oldest first; the new ones are those no earlier read held.
   effect(() => {
     const now = items();
+    const here = `${props.host.id}\n${props.session}`;
     untracked(() => {
+      if (here !== place) {
+        place = here;
+        known.clear();
+        settled = false;
+        said.set("");
+        clearTimeout(settling);
+        settling = setTimeout(() => (settled = true), 0);
+      }
       const fresh = now.filter((item) => !known.has(item.key));
       fresh.forEach((item) => known.add(item.key));
       const newest = fresh.at(-1);
       if (settled && newest) said.set(`${kindWord(newest)}: ${sourceOf(newest)}${now.length > 1 ? `, ${now.length} waiting` : ""}`);
     });
   });
-  const land = () => setTimeout(() => header?.focus());
   // A card comes forward: a keyboard user lands on it, unless the prompt holds the focus (typing is not interrupted).
-  // Nothing left: the prompt gets the focus back, as an answered approval always gave it.
-  let had = false;
+  // Nothing left: the prompt gets the focus back, as an answered approval always gave it. Showing another session's queue
+  // (or none) is neither: the prompt keeps what it had.
+  let seen: string | undefined;
   effect(() => {
     const key = frontKey();
+    const here = `${props.host.id}\n${props.session}`;
     untracked(() => {
+      if (here !== seen) {
+        seen = here;
+        had = false;
+      }
       if (key !== undefined) {
         if (keyed() && !composerHasFocus()) land();
       } else if (had) setTimeout(focusComposer);

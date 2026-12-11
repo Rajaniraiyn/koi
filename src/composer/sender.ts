@@ -24,26 +24,33 @@ export function promptSender(options: {
   place?: () => string;
   issue?: () => Notice | undefined;
 }) {
-  const sending = signal(false);
-  const failure = signal<string>();
+  // What a send leaves is the place's: a composer that follows the session shown (`key` changes) does not carry one session's
+  // send under way, or its failure, to the next.
+  const going = signal<ReadonlySet<string>>(new Set());
+  const failed = signal<{ key: string; message: string }>();
+  const sending = () => going().has(options.key());
+  const failureOf = () => (failed()?.key === options.key() ? failed()?.message : undefined);
+  const fail = (message: string) => failed.set({ key: untracked(options.key), message });
+  const clear = () => failed.update((last) => (last?.key === untracked(options.key) ? undefined : last));
   const offline = () => options.host().connection?.() === "offline";
   effect(() => {
-    if (options.host().connection?.() === "connected") untracked(() => failure.set(undefined));
+    if (options.host().connection?.() === "connected") untracked(() => failed.set(undefined));
   });
 
   /** Runs `go` as a send: false while another is under way, or when the host refused it (its reason is the notice). */
   const run = async (go: () => Promise<void>) => {
-    if (sending()) return false;
-    failure.set(undefined);
-    sending.set(true);
+    const key = untracked(options.key);
+    if (untracked(sending)) return false;
+    clear();
+    going.update((all) => new Set(all).add(key));
     try {
       await go();
       return true;
     } catch (error) {
-      failure.set(messageOf(error));
+      failed.set({ key, message: messageOf(error) });
       return false;
     } finally {
-      sending.set(false);
+      going.update((all) => new Set([...all].filter((each) => each !== key)));
     }
   };
 
@@ -55,7 +62,7 @@ export function promptSender(options: {
     /** Send is off: a send is under way, or the machine is gone. */
     blocked: () => sending() || offline(),
     /** Says why something failed that was not a send (a queue action). */
-    fail: (message: string) => failure.set(message),
+    fail,
     run,
     draft: () => draftOf(options.host(), options.key()),
     files: () => attachmentsOf(options.host(), options.key()),
@@ -84,9 +91,9 @@ export function promptSender(options: {
     /** Over the composer, in order: the machine's connection, a failed send, whatever else (`issue`). */
     notice(): Notice | undefined {
       const connection = connectionNotice(options.host());
-      const failed = failure();
-      if (connection && (offline() || !failed)) return connection;
-      return failed ? { text: failed, tone: "error" } : options.issue?.();
+      const message = failureOf();
+      if (connection && (offline() || !message)) return connection;
+      return message ? { text: message, tone: "error" } : options.issue?.();
     },
   };
 }

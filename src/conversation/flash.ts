@@ -24,6 +24,8 @@ export function flasher() {
   return {
     /** Whether turn `key` is marked (tracked by that turn alone). */
     is: (key: string) => flag(key)(),
+    /** Lets the mark go now (the session shown changed). */
+    stop,
     /** Marks turn `key`; the mark before it goes. */
     flash(key: string) {
       stop();

@@ -38,7 +38,7 @@ function Transcript(props: { host: Host; session: string; workspace: string }) {
   const chat = () => props.host.chat(props.session);
   const turns = computed<Turn[]>((before) => turnsOf(chat().messages, before), { equals: sameTurns });
   const working = () => busy(chat().status);
-  const seconds = turnClock(() => chat().messages, working);
+  const seconds = turnClock(() => chat().messages, working, () => props.session);
   const lastKey = () => turns().at(-1)?.key;
   // One scan of the session list for every row, waking rows only when the answer changes.
   const waiting = computed(() => !!props.host.sessions().find((session) => session.id === props.session)?.waiting);

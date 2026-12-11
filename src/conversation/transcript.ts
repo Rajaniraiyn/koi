@@ -34,8 +34,12 @@ export type Source = {
 const sameMessages = (a: readonly AgentMessage[], b: readonly AgentMessage[]) => a === b || (a.length === b.length && a.every((message, index) => message === b[index]));
 
 export function transcript(source: Source) {
-  /** The messages before the chat's own, read from the store (or slid out of the chat), oldest first. */
-  const held = signal<readonly AgentMessage[]>([]);
+  /** The messages before the chat's own, read from the store (or slid out of the chat), oldest first, and the session they belong to. */
+  const kept = signal<{ key: string; messages: readonly AgentMessage[] }>({ key: untracked(source.key), messages: [] });
+  const none: readonly AgentMessage[] = [];
+  /** What is held for the session shown: another session's pages are never read, in the update that changes the session or after it. */
+  const held = () => (kept().key === source.key() ? kept().messages : none);
+  const hold = (messages: readonly AgentMessage[]) => kept.set({ key: untracked(source.key), messages });
   const reading = signal(false);
   const failure = signal<{ message: string; offline?: boolean }>();
   /** Counts the changes a read in flight must not outlive: another session, or a chat that came in or went. */
@@ -49,7 +53,7 @@ export function transcript(source: Source) {
     generation++;
     reading.set(false);
     failure.set(undefined);
-    held.set([]);
+    hold(none);
   };
 
   // A chat that moved forward keeps what slid out of it; another chat, or one that came in or went out, starts over.
@@ -65,7 +69,7 @@ export function transcript(source: Source) {
       const slid = was.live.findIndex((message) => message.id === live[0].id);
       if (slid < 0) return restart();
       // The store's base moves on by as many as slid out, so a read under way still ends where it meant to.
-      if (slid > 0) held.set([...held(), ...was.live.slice(0, slid)]);
+      if (slid > 0) hold([...held(), ...was.live.slice(0, slid)]);
     });
   });
 
@@ -107,7 +111,7 @@ export function transcript(source: Source) {
       try {
         const page = await history(before);
         if (disposed || mine !== generation) return;
-        if (page.messages.length) held.set([...page.messages, ...untracked(held)]);
+        if (page.messages.length) hold([...page.messages, ...untracked(held)]);
       } catch (error) {
         if (!disposed && mine === generation) failure.set({ message: messageOf(error) });
       } finally {
