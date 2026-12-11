@@ -1047,11 +1047,49 @@ What is native and what is not:
 
 The effect is one `AnimatedValue` (0 session on top, 1 list on top) sprung on the UI thread from the commit of the pop, so it
 costs no JS per frame; it cannot follow the finger until NSH exposes the transition's progress (`nsh-upstream.md`, "No
-transition progress on a NavStack"). Not done, and why: `panels` stays the session page's edge page (`panels/phone.tsx`),
-because the dock that fills it (and its state) lives in the Workspace and a pushed page cannot hold a view of its tree; and
-the Workspace is the one view that is built again at the line (it moves from the shell page, side by side, to the session
-page, stacked: one page holds it in each room, since a native stack cannot show two pages side by side). A phone's rotation
-stays stacked, so it builds nothing; the draft, the transcript's anchor and the panels are data and come back.
+transition progress on a NavStack"). Stage 8 left three items open; they are closed below.
+
+*Stage 8 result, part two (2026-12-12).*
+- **Panels are a route.** Stacked, the panels page is one more constant route, `{name: "panels"}`, pushed on the session
+  (`nav.ts` `showPanels` / `hidePanels`, `panelsUp`). The system's back, UIKit's interactive pop and Android's predictive back
+  take it away natively; `edge-page.ts` (the overlay, its pan, its `BackHandler` progress, the dim and the blur) is deleted.
+  The panels are data as before: which are open, which shows (`createPhonePage`, per conversation) live in the dock, and the
+  route's page (`PanelsPage`, `panels/phone.tsx`) builds only the panel shown, from `dockControls().page.phone`. The system's
+  header carries the title (the menu of the open panels) and New panel; the desktops' own `Header` carries Back too. The
+  right-edge swipe stays, as a decision at its release (`PhoneConversation`: a hand's drag past half the width, or a flick,
+  pushes the route; with no panel it puts the launcher there first), since a native push cannot follow the finger. Closing
+  the last panel pops first and removes it once the slide settles (`closing` keeps it out of what the toggle offers
+  meanwhile). `showSessions` pops the session and the panels over it together. Cost, 432x900: opening the page 477 mount items
+  / 614 ops the first time, 347 / 511 after; closing it 119-128 items / 106 ops, the same each time (the page's teardown lands
+  inside the close, 244 once when measured before the wait was long enough). A browser page kept mounted hidden
+  (`pages.ts`) is no longer held by the phone page: popping it takes the page's views with it and the next show builds it
+  again at its address (the area's closed left dock still keeps the pages of other conversations).
+- **The Workspace is not rebuilt at the line.** Two layers rebuilt it. In the dock, stacked and wide were two branches that each
+  built `conversation()`; now the `DockArea` is the same view in both and stacked only changes its layout (one group holding
+  the conversation, its rail not drawn, locked), so the conversation is a data swap there, as the medium window's one group
+  is. In the stack, the workspace lived in the root page wide and in the session's page stacked; a built view cannot be put
+  in another page (measured: a view moves between two `If`s of one tree with no ops, but vanishes moved between two NavStack
+  pages). So the page that holds the conversation is now the same in both rooms: the stack is `[session]` side by side and
+  `[home, session]` stacked, and crossing the line only adds or drops the list's page under the session (`setRoutes` keeps
+  the session's page by value). The sidebar, a virtualized list, is the part built where the room puts it (the session page
+  beside the conversation wide, the home page whole stacked). Evidence (`nsh test --trace`): across a crossing the
+  transcript's and the composer's view ids ("What should we work on?", the prompt's placeholder) are the same views before
+  and after, while the sidebar's, the header's and the composer's room-dependent chips are new. Cost of a crossing in the
+  nav preview (two sessions, no transcript): about 1,000 items going wide (the sidebar, the workspace's chrome, the chips),
+  729 going narrow; in the dock preview 913-917 wide (was 1,203-1,403) and 413-424 narrow (was 668-670). The draft survives.
+  What is left is chrome the room decides (a docked sidebar, the rail), not the conversation.
+- **A plain resize is layout only.** Traced: a resize inside a room sends 7-9 ops (frames and overflows, one text measure
+  each, and the text input's caret view deleted and made anew: `nsh-upstream.md`, "A text input's caret view is deleted and
+  made anew on every relayout"). The 35-115 "mount items" are `Frame` and `Overflow` updates of the views laid out again
+  (89 wide width, 55 wide height, 115 / 60 on a stacked session, 35 on the list), not views created. Nothing in Koi remounts
+  on a plain resize, so no change was needed; the budgets assert it.
+- **Dead code.** `edge-page.ts`, the panels page's overlay, dim, blur and `visible` logic, `phone.tsx`'s `ready` bookkeeping
+  and `oneSideAtATime`'s effect that took the panels away as the list came are gone; `sidebar-layout.ts` had no
+  `drawerPanel` / `panelKept` left (only the `drawer` and `closeDrawer` aliases of `stacked()` / `showSession()`, still read by
+  `sidebar/*`, which another change owns), and `feedback.drawerThreshold` has no caller.
+- **Tests.** `nav.test.tsx`: plain resizes (ops and frames per room), the crossing (cost per cycle, the draft and one prompt
+  kept). `dock.test.tsx`: the panels page's open and close costs, the crossing in the dock, and the phone tests rewritten for
+  the route (the system's back closes it; the leading swipe opens it; a mouse's drag still does nothing).
 
 **Stage 9. Rust: search and write-time summaries.** `koi-store` `search(query, scope, limit)` as a `Later` (FTS5 or scan),
 summary columns written on `save`. Files: `ext/koi-store/src/database.rs`, `schema.sql`, `src/host/session-store.ts`,

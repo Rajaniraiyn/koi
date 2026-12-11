@@ -262,11 +262,10 @@ test("on a phone a panel is a page over the conversation, its title the panel's,
   await app.press("role:button[Open file]");
   await app.waitFor("role:toolbar[Panel] >> text:README.md");
   expect(app.count("role:tab")).toBe(0);
-  // The page covers the screen from edge to edge.
+  // The page covers the screen from edge to edge, as a page of the stack.
   const page = app.layout("label:Panels");
   expect(page?.x).toBe(0);
   expect(page?.width).toBe(432);
-  expect(page?.height).toBe(900);
   await app.press("role:toolbar[Panel] >> role:button[Back]");
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
   await app.keyboard.press("mod+alt+b");
@@ -343,7 +342,7 @@ test("on a phone closing the last panel takes the page away, and the toggle afte
   await app.waitFor("label:Prompt");
   await app.press("role:button[Open changes]");
   await app.waitFor("role:toolbar[Panel] >> text:Changes");
-  await app.press("role:button[Open panels]");
+  await app.press("role:toolbar[Panel] >> role:button[Open panels]");
   await app.press("text:Close Changes");
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
   await app.keyboard.press("mod+alt+b");
@@ -351,12 +350,12 @@ test("on a phone closing the last panel takes the page away, and the toggle afte
   await app.waitFor("role:button[Terminal]");
 });
 
-test("on a phone a swipe toward the trailing edge takes the page away, and one toward the leading edge brings it back", async () => {
+test("on a phone the system's back takes the page away, and a swipe toward the leading edge brings it back", async () => {
   const app = await open("./dock.preview.tsx", android);
   await app.waitFor("label:Prompt");
   await app.press("role:button[Open file]");
   await app.waitFor("role:toolbar[Panel] >> text:README.md");
-  await app.drag("role:toolbar[Panel] >> text:README.md", { x: 300, y: 0 });
+  await app.back();
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
   await app.drag("text:What should we work on?", { x: -300, y: 0 });
   await app.waitFor("role:toolbar[Panel] >> text:README.md");
@@ -368,7 +367,7 @@ test("on a phone with no panel a swipe toward the leading edge opens the launche
   await app.drag("text:What should we work on?", { x: -300, y: 0 });
   await app.waitFor("role:toolbar[Panel] >> text:New panel");
   await app.waitFor("role:button[Terminal]");
-  await app.press("role:button[Back]");
+  await app.back();
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
   // A short drag does not take the page: the launcher it readied goes again, and the header's button still offers one.
   await app.drag("text:What should we work on?", { x: -40, y: 0 });
@@ -735,4 +734,64 @@ test("the last tabs shown in a group stay mounted but frozen: a hidden one costs
   // re-lays out): dearer than a toggle, still under the remount of Stage 5 (2,452).
   expect(costs["back to Terminal"].mountItems).toBeLessThan(2452);
   expect(costs["back to evicted Terminal, prewarmed"].mountItems).toBeLessThan(costs["back to evicted Terminal"].mountItems);
+});
+
+// Measured on a 432x900 phone (items, ops): opening the panels page 477 and 614 the first time, then 347 and 511; closing
+// it 119 to 128 and 106. The budgets keep about 15% over. The page is built when it is pushed and taken away when it is
+// popped, so opening and closing cost the same each time and nothing accumulates.
+const pageBudget = { firstItems: 560, items: 400, ops: 590, closeItems: 150, closeOps: 125 } as const;
+
+test("on a phone opening and closing the panels page costs the page alone, the same each time", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  const opens: { items: number; ops: number }[] = [];
+  const closes: { items: number; ops: number }[] = [];
+  for (let turn = 0; turn < 4; turn++) {
+    let before = app.workCounts();
+    await app.press("role:button[Open file]");
+    await app.waitFor("role:toolbar[Panel] >> text:README.md");
+    await app.wait(500);
+    let after = app.workCounts();
+    opens.push({ items: after.mountItems - before.mountItems, ops: after.ops - before.ops });
+    before = app.workCounts();
+    await app.back();
+    await app.waitFor("role:toolbar[Panel]", { state: "gone" });
+    await app.wait(1000);
+    after = app.workCounts();
+    closes.push({ items: after.mountItems - before.mountItems, ops: after.ops - before.ops });
+  }
+  expect(opens[0].items).toBeLessThanOrEqual(pageBudget.firstItems);
+  for (const cost of opens.slice(1)) {
+    expect(cost.items).toBeLessThanOrEqual(pageBudget.items);
+    expect(cost.ops).toBeLessThanOrEqual(pageBudget.ops);
+  }
+  for (const cost of closes) {
+    expect(cost.items).toBeLessThanOrEqual(pageBudget.closeItems);
+    expect(cost.ops).toBeLessThanOrEqual(pageBudget.closeOps);
+  }
+});
+
+// Measured here (the dock preview, no transcript): 913 to 917 items going wide, 413 to 424 going narrow.
+const crossing = { wide: 1060, narrow: 490 } as const;
+
+test("on a phone crossing the line keeps the workspace's conversation: its draft stays, the cost is the same each time", async () => {
+  const app = await open("./dock.preview.tsx", android);
+  await app.waitFor("label:Prompt");
+  await app.type("label:Prompt", "kept");
+  const wide: number[] = [];
+  const narrow: number[] = [];
+  for (let cycle = 0; cycle < 3; cycle++) {
+    let before = app.workCounts().mountItems;
+    await app.setViewport(1100, 800);
+    await app.wait(600);
+    wide.push(app.workCounts().mountItems - before);
+    before = app.workCounts().mountItems;
+    await app.setViewport(android.width, android.height);
+    await app.wait(600);
+    narrow.push(app.workCounts().mountItems - before);
+    expect(app.count("label:Prompt")).toBe(1);
+    expect(app.value("label:Prompt")).toBe("kept");
+  }
+  expect(Math.max(...wide)).toBeLessThanOrEqual(crossing.wide);
+  expect(Math.max(...narrow)).toBeLessThanOrEqual(crossing.narrow);
 });

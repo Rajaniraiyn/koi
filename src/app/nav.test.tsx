@@ -131,3 +131,76 @@ test("crossing the line puts the sidebar beside the session as the one view, the
   await app.waitUntil(() => listUp(app));
   await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
 });
+
+/** A plain resize inside a room builds nothing: the core is sent a few ops (frames, the text input's caret view made
+ * anew: `nsh-upstream.md`), and the mount items are the frames of what is laid out again, which grow with the views the
+ * window holds. Measured: wide 89 (width) and 55 (height) items, stacked session 115 and 60, stacked list 35, each 7 to 9
+ * ops; the budgets keep about 15% over. */
+const plain = { ops: 11, wideWidth: 105, wideHeight: 65, sessionWidth: 135, sessionHeight: 70, listWidth: 45 } as const;
+
+async function resized(app: App, sizes: [number, number][]) {
+  const costs: { size: string; items: number; ops: number }[] = [];
+  for (const [width, height] of sizes) {
+    const before = app.workCounts();
+    await app.setViewport(width, height);
+    await app.wait(400);
+    const after = app.workCounts();
+    costs.push({ size: `${width}x${height}`, items: after.mountItems - before.mountItems, ops: after.ops - before.ops });
+  }
+  return costs;
+}
+
+/** What went over `ops` or `items` in `costs`, as the text a failure shows: which resize and what it cost. */
+const over = (costs: Awaited<ReturnType<typeof resized>>, items: number) => JSON.stringify(costs.filter((cost) => cost.ops > plain.ops || cost.items > items));
+
+test("a plain resize inside a room is layout only: a few ops and a bounded number of frames, wide and stacked", async () => {
+  const wide = await start({ platform: "linux", width: 1100, height: 760 });
+  // The first resize of a room settles what the first frames left to do (the window's late ops): it is not a plain one.
+  await resized(wide, [[1050, 760], [1100, 760]]);
+  expect(over(await resized(wide, [[1000, 760], [1100, 760], [900, 760], [1100, 760]]), plain.wideWidth)).toBe("[]");
+  expect(over(await resized(wide, [[1100, 700], [1100, 760], [1100, 640], [1100, 760]]), plain.wideHeight)).toBe("[]");
+
+  const phone = await start();
+  await resized(phone, [[400, 844], [390, 844]]);
+  expect(over(await resized(phone, [[420, 844], [390, 844], [450, 844], [390, 844]]), plain.sessionWidth)).toBe("[]");
+  await resized(phone, [[390, 820], [390, 844]]);
+  expect(over(await resized(phone, [[390, 800], [390, 844], [390, 700], [390, 844]]), plain.sessionHeight)).toBe("[]");
+  await phone.back();
+  await phone.waitUntil(() => listUp(phone));
+  await phone.wait(500);
+  await resized(phone, [[400, 844], [390, 844]]);
+  expect(over(await resized(phone, [[420, 844], [390, 844], [450, 844], [390, 844]]), plain.listWidth)).toBe("[]");
+});
+
+/** Crossing the line adds or drops the sessions list's page under the session's, whose conversation stays; what is built
+ * is the sidebar where the room puts it. Measured in this preview (two sessions, no transcript): 1,003 to 1,022 items
+ * going wide, 729 going narrow; the budgets keep about 15% over. */
+const line = { wide: 1180, narrow: 840 } as const;
+
+test("crossing the line costs the sidebar and the layout, not the conversation: the same each time, within budget", async () => {
+  const app = await start();
+  await app.type("label:Prompt", "kept across");
+  await app.setViewport(1100, 800);
+  await app.waitFor(sidebar);
+  await app.setViewport(portrait.width, portrait.height);
+  await app.waitUntil(() => sessionUp(app));
+  await app.wait(500);
+  const wide: number[] = [];
+  const narrow: number[] = [];
+  for (let cycle = 0; cycle < 3; cycle++) {
+    let before = app.workCounts().mountItems;
+    await app.setViewport(1100, 800);
+    await app.waitFor(sidebar);
+    await app.wait(500);
+    wide.push(app.workCounts().mountItems - before);
+    before = app.workCounts().mountItems;
+    await app.setViewport(portrait.width, portrait.height);
+    await app.waitUntil(() => sessionUp(app));
+    await app.wait(500);
+    narrow.push(app.workCounts().mountItems - before);
+  }
+  expect(Math.max(...wide)).toBeLessThanOrEqual(line.wide);
+  expect(Math.max(...narrow)).toBeLessThanOrEqual(line.narrow);
+  expect(app.count("label:Prompt")).toBe(1);
+  expect(app.value("label:Prompt")).toBe("kept across");
+});
