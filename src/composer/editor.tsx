@@ -265,7 +265,9 @@ function richField(input: FieldInput): Field {
         contentLayer={
           <If when={focused() ? hint() : undefined}>
             {(at) => (
-              <Text class="pointer-events-none absolute line-clamp-1 text-base text-muted-foreground" style={{ left: at().x, top: at().y, height: at().height }}>
+              // Bounded by the field's end, so in a narrow composer (a phone, a compact window) a long hint ends in an
+              // ellipsis inside the field rather than running under Send.
+              <Text class="pointer-events-none absolute line-clamp-1 text-base text-muted-foreground" style={{ left: at().x, right: 0, top: at().y, height: at().height }}>
                 {at().text}
               </Text>
             )}
