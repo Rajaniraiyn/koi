@@ -12,7 +12,9 @@ import { mount, signal, Storage, Text, View } from "nsh";
 import type { Host } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { previewHost } from "../preview";
+import { Button } from "../ui/button";
 import { Conversation } from "./conversation";
+import { revealMessage, searchHitKey, setSearchHits } from "./reveal";
 import { type RailEntry } from "./prompt-index";
 import { TurnRail } from "./turn-rail";
 import { TurnScrubber } from "./turn-scrubber";
@@ -82,6 +84,11 @@ void desk.createSession("/work").then(session.set);
 
 const form = await Storage.getItem("rail");
 /** Storage `pane`: the conversation's width in points, to see the rail where the room beside the thread holds it and where it does not. */
+/** Storage `find: "on"`: buttons that ask the conversation to land on prompt 300's message as the palette's hit does (`Find in palette`)
+ * and as the sidebar's search leaves it for a session about to be shown (`Open from search`, which shows the session anew). */
+const finding = (await Storage.getItem("find")) === "on";
+/** Prompt 300 is message 598: two messages per prompt. */
+const hit = 2 * 299;
 const paneWidth = Number(await Storage.getItem("pane")) || undefined;
 
 mount(() =>
@@ -97,6 +104,21 @@ mount(() =>
     </View>
   ) : (
     <View class="flex-1 bg-background">
+      <If when={finding}>
+        <View class="flex-row">
+          <Button label="Find in palette" onPress={() => session() && revealMessage(host, session() ?? "", hit)} />
+          <Button
+            label="Open from search"
+            onPress={() => {
+              const id = session();
+              if (!id) return;
+              setSearchHits(new Map([[searchHitKey(host, id), hit]]));
+              session.set(undefined);
+              setTimeout(() => session.set(id), 50);
+            }}
+          />
+        </View>
+      </If>
       <View style={{ width: paneWidth }} class="flex-1">
         <If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If>
       </View>

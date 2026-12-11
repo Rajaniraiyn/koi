@@ -8,7 +8,7 @@ import { selectRun } from "../composer/selection";
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "../ui/glyph";
-import { streaming } from "../ui/motion";
+import { paced, streaming } from "../ui/motion";
 import { AttachmentDrop } from "../composer/attachments";
 import { Composer, composerBand } from "../composer/composer";
 import { PendingAnnouncer, PendingCards, PendingPanel, pendingDock } from "../composer/pending";
@@ -41,6 +41,8 @@ import { StaleCache } from "./stale-cache";
 import { ToolScope, useChatLease } from "./scope";
 import { TodoCard } from "./todos";
 import { promptIndex } from "./prompt-index";
+import { flasher } from "./flash";
+import { revealed, revealMessage, revealOf, searchHitOf } from "./reveal";
 import { railPlace, TurnRail } from "./turn-rail";
 import { TurnScrubber } from "./turn-scrubber";
 import { FailedTurn, TurnReply } from "./turn";
@@ -272,6 +274,43 @@ export function Conversation(props: { host: Host; id: string }) {
   /** The pane's width: the rail sits in a gutter of its own while the room beside the thread holds it, else over the thread's edge. */
   const pane = signal(0);
   const list = signal<ListRef>();
+  const flashes = flasher();
+  /**
+   * Lands on the message at `ordinal` (a place in the store, a search hit's): the pages back to it are read, as a jump to a far
+   * prompt's are, then the list goes to the turn holding it at once and the turn is marked for a moment.
+   */
+  async function land(ordinal: number) {
+    const mine = ++jumps;
+    const reached = await window.reach(ordinal);
+    if (mine !== jumps || disposed || !reached) return;
+    // The list takes the pages in with the next frame.
+    await sleep(0);
+    if (mine !== jumps || disposed) return;
+    const message = window.messages()[ordinal - window.cursor()];
+    const at = message ? turns().findIndex((turn) => turn.messages.includes(message)) : -1;
+    if (at < 0) return;
+    position.jump(at, false);
+    flashes.flash(turns()[at].key);
+  }
+  // A search's hit for the session shown (the sidebar's search leaves its best one) is asked once as the session comes to show.
+  effect(() => {
+    const host = props.host;
+    const id = props.id;
+    untracked(() => {
+      const hit = searchHitOf(host, id);
+      if (hit) revealMessage(host, id, hit.ordinal);
+    });
+  });
+  // Asked to land on a message, once the list is there with turns in it.
+  const listed = computed(() => !!list() && turns().length > 0);
+  effect(() => {
+    const ask = revealOf(props.host, props.id);
+    if (!ask || !listed()) return;
+    untracked(() => {
+      revealed(ask);
+      void land(ask.ordinal);
+    });
+  });
   // A window that does not fill the viewport cannot be scrolled to its top, where older messages are asked for: it is filled,
   // a page at a time, until the viewport's start lies inside it. Measured, not counted: a turn of big outputs fills a
   // viewport alone, and a page of those is megabytes to read and check.
@@ -384,7 +423,7 @@ export function Conversation(props: { host: Host; id: string }) {
               const rowScope = { ...scope, rowMessages: () => turn().messages };
               return (
                 <ToolScope.Provider value={rowScope}>
-                  <View class="w-full max-w-(--thread-width) gap-6 self-center px-4">
+                  <View testID={`turn ${turn().key}`} class={`w-full max-w-(--thread-width) gap-6 self-center rounded-(--radius) px-4 transition-colors ${paced.morph} motion-reduce:transition-none ${flashes.is(turn().key) ? "bg-selected" : "bg-transparent"}`}>
                     <Contained what="This turn">
                       <If when={turn().messages[0]?.role === "user" ? turn().messages[0] : undefined}>{(prompt) => <Prompt message={prompt()} />}</If>
                       <If when={wakeOf(turn().messages[0])}>{(wake) => <WakeDivider wake={wake()} />}</If>

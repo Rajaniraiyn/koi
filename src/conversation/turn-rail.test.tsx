@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { sleep } from "../lib/sleep";
 import { previewOf, readPrompts } from "./prompt-index";
 import { railPlace, railWidth, ticksOf, wheelStep } from "./turn-rail";
 import { promptAt, thumbTop } from "./turn-scrubber";
@@ -171,4 +172,31 @@ test("the rail has a gutter of its own where the pane has room beside the thread
   await narrow.waitFor("id:rail-edge");
   await narrow.hover("id:rail-edge");
   await narrow.waitFor("id:rail-edge", { state: "gone" });
+});
+
+const find = { session: "600,5,0", find: "on" };
+
+test("a search hit lands on its message: the pages back to it are read, the list goes to its turn and marks it for a moment", async () => {
+  const app = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: find });
+  await app.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
+  expect(app.shows(`text:${promptText(300)}`)).toBe(false);
+  await app.press("role:button[Find in palette]");
+  await app.waitFor(`text:${promptText(300)}`, { timeout: 30_000 });
+  // Only the pages down to it were read, and none of the prompts before it are drawn.
+  expect(app.shows(`text:${promptText(1)}`)).toBe(false);
+  // The turn's mark is the selection's wash; it is let go after its hold.
+  const wash = () => app.viewStyle("id:turn p299")?.backgroundColor;
+  const marked = wash();
+  expect(marked).toMatch(/^#[0-9a-f]{6,8}$/);
+  expect(marked).not.toBe("#00000000");
+  await sleep(2_500);
+  expect([undefined, "#00000000"]).toContain(wash());
+});
+
+test("a session opened from the sidebar's search lands on the best hit it found there", async () => {
+  const app = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: find });
+  await app.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
+  await app.press("role:button[Open from search]");
+  await app.waitFor(`text:${promptText(300)}`, { timeout: 30_000 });
+  expect(app.shows(`text:${promptText(1)}`)).toBe(false);
 });

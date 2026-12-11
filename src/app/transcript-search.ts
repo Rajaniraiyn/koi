@@ -3,6 +3,7 @@
 // nothing here reads a message. A search starts once the typed words have rested a moment, and a newer query drops the
 // answer of an older one.
 import { effect, signal, untracked } from "nsh";
+import { revealMessage, searchHitKey, setSearchHits } from "../conversation/reveal";
 import type { Host, SearchHit } from "../host";
 import { hosts } from "./machines";
 import { openSession } from "./nav";
@@ -57,7 +58,7 @@ const entryOf = (host: Host, hit: SearchHit, words: string[]): Entry[] => {
     // The palette keeps the entries its filter finds in these words: the search already found them.
     keywords: words,
     age: session.updated,
-    run: () => openSession(host, session.id),
+    run: () => (revealMessage(host, session.id, hit.ordinal), openSession(host, session.id)),
     prefetch: () => host.prefetchChat?.(session.id),
   }];
 };
@@ -88,20 +89,27 @@ export function searchSessions(typed: () => string, into: { set(ids: ReadonlySet
     () => true,
     async (words, stale) => {
       const ids = new Set<string>();
+      // The best hit of each session, the first the machine gives (hits come best first): what opening it from the list lands on.
+      const best = new Map<string, number>();
       await Promise.all(
         hosts().map(async (host) => {
           let cursor: string | undefined;
           for (let read = 0; read < sessionPages && !stale(); read++) {
             const answer = await host.search?.(words, { limit: 100, cursor }).catch(() => undefined);
             if (!answer) return;
-            for (const hit of answer.hits) ids.add(hit.session);
+            for (const hit of answer.hits) {
+              ids.add(hit.session);
+              if (!best.has(searchHitKey(host, hit.session))) best.set(searchHitKey(host, hit.session), hit.ordinal);
+            }
             cursor = answer.next;
             if (!cursor) return;
           }
         }),
       );
-      if (!stale()) into.set(ids);
+      if (stale()) return;
+      setSearchHits(best);
+      into.set(ids);
     },
-    () => void (into().size && into.set(new Set())),
+    () => (setSearchHits(new Map()), void (into().size && into.set(new Set()))),
   );
 }
