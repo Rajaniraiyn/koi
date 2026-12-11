@@ -26,7 +26,7 @@ const entriesOf = (name: string, count: number): RailEntry[] =>
 function Pane(props: { name: string; entries: RailEntry[]; class: string; scrubber?: boolean }) {
   const current = signal(props.entries.length - 1);
   return (
-    <View class={`flex-row rounded-(--radius-pane) border-(length:--hairline) border-border bg-card ${props.class}`}>
+    <View testID={`pane ${props.name}`} class={`flex-row rounded-(--radius-pane) border-(length:--hairline) border-border bg-card ${props.class}`}>
       <If when={!props.scrubber}>
         <TurnRail entries={props.entries} current={current()} span={{ first: Math.max(0, current() - 1), last: current() }} onJump={current.set} />
       </If>

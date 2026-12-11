@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { sleep } from "../lib/sleep";
 import { previewOf, readPrompts } from "./prompt-index";
-import { railPlace, railWidth, ticksOf, wheelStep } from "./turn-rail";
+import { placeOn, promptOn, railPlace, railWidth, ticksOf, trackOf, wheelStep } from "./turn-rail";
 import { promptAt, thumbTop } from "./turn-scrubber";
 
 const panes = { rail: "panes" };
@@ -13,6 +13,21 @@ test("a few turns get a tick each; more than the rail holds share ticks, every t
   expect(shared[0].first).toBe(0);
   expect(shared.at(-1)?.last).toBe(59);
   for (let at = 1; at < shared.length; at++) expect(shared[at].first).toBe(shared[at - 1].last + 1);
+});
+
+test("every point of the track is a prompt: each prompt's place gives it back, the ends hold past the track", () => {
+  // A short session has room to spare; a long one the rail's height, less the room kept for the ends.
+  expect(trackOf(4, 400)).toBe(36);
+  expect(trackOf(600, 800)).toBe(736);
+  for (const count of [2, 4, 600]) {
+    const track = trackOf(count, 800);
+    for (const index of [0, 1, count >> 1, count - 2, count - 1]) expect(promptOn(placeOn(index, count, track), count, track)).toBe(index);
+  }
+  expect(promptOn(-20, 600, 736)).toBe(0);
+  expect(promptOn(900, 600, 736)).toBe(599);
+  // Between two places, the nearer prompt.
+  expect(promptOn(5, 4, 36)).toBe(0);
+  expect(promptOn(7, 4, 36)).toBe(1);
 });
 
 test("a wheel's notch steps a turn; a touchpad's travel adds up to one", () => {
@@ -59,11 +74,18 @@ test("a host with no index is read page by page, the pages' newest-first rows jo
   expect(await readPrompts(indexed, "s")).toBe(rows);
 });
 
-test("a press on a tick jumps to its turn, and Mod+Alt+Up and Down step", async () => {
+// The few-prompt pane's rail: 4 prompts 12 points apart, its target reaching 8 points past the first and last.
+const few = "id:pane Few >> id:prompt-rail";
+const placeOf = (index: number) => ({ x: 16, y: 8 + index * 12 });
+
+test("a press on the rail jumps to the prompt under it, and Mod+Alt+Up and Down step", async () => {
   const app = await open("./turn-rail.preview.tsx", { platform: "macos", width: 900, height: 600, storage: panes });
   await app.waitFor("text:Few: turn 4 of 4");
-  await app.press("label:Jump to prompt 2: Why does the sidebar flicker when it opens? It only happens on Linux.");
+  await app.press(few, { position: placeOf(1) });
   await app.waitFor("text:Few: turn 2 of 4");
+  // Past the first prompt's place, inside the target's reach: still the first.
+  await app.press(few, { position: { x: 16, y: 2 } });
+  await app.waitFor("text:Few: turn 1 of 4");
   // The newest rail has the keys (here the scrubbed pane's): each step goes on from the last.
   await app.keyboard.press("mod+alt+up");
   await app.keyboard.press("mod+alt+up");
@@ -72,22 +94,27 @@ test("a press on a tick jumps to its turn, and Mod+Alt+Up and Down step", async 
   await app.waitFor("text:Scrubbed: turn 599 of 600");
 });
 
-test("resting on a tick shows its prompt, where it stands and when it was sent", async () => {
+test("the pointer on the rail shows the prompt under it at once, where it stands and when it was sent", async () => {
   const app = await open("./turn-rail.preview.tsx", { platform: "macos", width: 900, height: 600, storage: panes });
-  await app.hover("label:Jump to prompt 1: Fix the failing build on main");
-  await app.waitFor("text:Fix the failing build on main");
-  await app.waitFor("text:1 of 4 · 4 hours ago");
+  await app.waitFor("text:Few: turn 4 of 4");
+  // The middle of the few-prompt rail is between the second and third prompts, nearer the third.
+  await app.hover(few);
+  await app.waitFor("text:Add a test for the composer's history");
+  await app.waitFor("text:3 of 4 · 2 hours ago");
 });
 
-test("a tick takes the keyboard's focus and jumps on Enter and Space", async () => {
+test("the rail takes the keyboard's focus: the arrows aim, Enter and Space jump", async () => {
   const app = await open("./turn-rail.preview.tsx", { platform: "linux", width: 900, height: 600, storage: panes });
   await app.waitFor("text:Few: turn 4 of 4");
   await app.keyboard.press("tab");
+  await app.keyboard.press("up");
+  await app.waitFor("text:3 of 4 · 2 hours ago");
   await app.keyboard.press("enter");
-  await app.waitFor("text:Few: turn 1 of 4");
-  await app.keyboard.press("tab");
+  await app.waitFor("text:Few: turn 3 of 4");
+  await app.keyboard.press("home");
+  await app.waitFor("text:Fix the failing build on main");
   await app.keyboard.press("space");
-  await app.waitFor("text:Few: turn 2 of 4");
+  await app.waitFor("text:Few: turn 1 of 4");
 });
 
 // The long session: 600 prompts in the store, the chat holding the last few.
@@ -101,9 +128,10 @@ const probeOf = (app: { storage(): Record<string, string> }) => JSON.parse(app.s
 test("the rail lists every prompt of the store, read once, though the chat holds five of them", async () => {
   const app = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: long() });
   await app.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
-  // The first tick reaches the first prompt, which no page has been read for; the last is the one being read.
-  await app.waitFor(`label:Jump to prompt 1: ${previewOf(`${promptText(1)}\nIt only happens when the window is narrow, and only after the second launch.`)}`);
-  expect(app.shows(`label:Jump to prompt 600: ${promptText(600)}`)).toBe(true);
+  // The rail's middle is the middle of the session, which no page has been read for.
+  await app.hover("id:prompt-rail");
+  await app.waitUntil(() => app.texts().some((text) => /^\d+ of 600/.test(text) && Number(/^(\d+)/.exec(text)?.[1]) > 280 && Number(/^(\d+)/.exec(text)?.[1]) < 320));
+  expect(app.shows(`text:${promptText(300)}`)).toBe(false);
   expect(probeOf(app).index).toBe(1);
   // The window is shorter than a page, so the store's page before it is read to fill it; nothing more.
   expect(probeOf(app).fetched.length).toBeLessThanOrEqual(1);
@@ -127,7 +155,7 @@ test("Settings turns the tracker off: no rail under a pointer, no scrubber under
   const off = { preferences: JSON.stringify({ promptTracker: false }) };
   const desktop = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: long(off) });
   await desktop.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
-  expect(desktop.shows(`label:Jump to prompt 600: ${promptText(600)}`)).toBe(false);
+  expect(desktop.shows("id:prompt-rail")).toBe(false);
   const phone = await open("./turn-rail.preview.tsx", { platform: "android", width: 400, height: 820, storage: long(off) });
   await phone.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
   expect(phone.shows("label:Prompts")).toBe(false);
@@ -137,11 +165,11 @@ test("a finger gets the scrubber and a mouse the ticks, never both", async () =>
   const mouse = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: long() });
   await mouse.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
   expect(mouse.shows("label:Prompts")).toBe(false);
-  expect(mouse.shows(`label:Jump to prompt 600: ${promptText(600)}`)).toBe(true);
+  expect(mouse.shows("id:prompt-rail")).toBe(true);
   const finger = await open("./turn-rail.preview.tsx", { platform: "android", width: 400, height: 820, storage: long() });
   await finger.waitFor(`text:${promptText(600)}`, { timeout: 30_000 });
   await finger.waitFor("label:Prompts");
-  expect(finger.shows(`label:Jump to prompt 600: ${promptText(600)}`)).toBe(false);
+  expect(finger.shows("id:prompt-rail")).toBe(false);
 });
 
 test("dragging the thumb up the track previews prompts and lets go on a far one, reading only the pages down to it", async () => {
@@ -165,10 +193,10 @@ test("the rail has a gutter of its own where the pane has room beside the thread
   expect(railPlace(784 + 2 * railWidth - 1, 784)).toBe("overlay");
   expect(railPlace(0, 784)).toBe("overlay");
   const wide = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: { session: "600,5,0", pane: "1000" } });
-  await wide.waitFor("label:/^Jump to prompt 600/", { timeout: 30_000 });
+  await wide.waitFor("id:prompt-rail", { timeout: 30_000 });
   expect(wide.shows("id:rail-edge")).toBe(false);
   const narrow = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: { session: "600,5,0", pane: "600" } });
-  await narrow.waitFor("label:/^Jump to prompt 600/", { timeout: 30_000 });
+  await narrow.waitFor("id:prompt-rail", { timeout: 30_000 });
   await narrow.waitFor("id:rail-edge");
   await narrow.hover("id:rail-edge");
   await narrow.waitFor("id:rail-edge", { state: "gone" });
