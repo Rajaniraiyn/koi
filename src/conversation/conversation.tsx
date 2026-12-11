@@ -2,6 +2,7 @@
 // unchanged parts and publishes at most every 50 ms (`src/host/chat-state.ts`); derived values use `computed` with
 // equality and lists are keyed, so a streamed word reaches only its own text view.
 import { messageOf } from "../lib/errors";
+import { sleep } from "../lib/sleep";
 import { sameItems } from "../lib/same";
 import { selectRun } from "../composer/selection";
 import { cleanup, computed, createAnimatedValue, effect, keyboardFrame, List, type ListRef, reduceMotion, signal, Text, token, untracked, View } from "nsh";
@@ -19,7 +20,9 @@ import { type Agent, agentIds, agents, busy as turnBusy, defaultAgent, type Host
 import { permissionModesIn } from "../harness/access";
 import type { NativeOption } from "../harness/settings";
 import { interruptsOf, isAgent } from "../host/agents";
-import { type AgentMessage, wakeOf } from "../host/messages";
+import { usersOf } from "../host/chat-index";
+import { wakeOf } from "../host/messages";
+import { sessionOf } from "../host/session-table";
 import { queries } from "../host/queries";
 import { followLink, type OnLink } from "../app/links";
 import { display, followUp } from "../theme/preferences";
@@ -32,17 +35,19 @@ import { turnClock } from "./clock";
 import { disclosure, onToggleSteps, stepsOpen } from "./disclosure";
 import { foldTurn } from "./fold";
 import { PendingSteers, Prompt } from "./message";
-import { conversationPosition, follow, railed } from "./position";
+import { conversationPosition, follow, tracker } from "./position";
 import { QueueBar } from "./queue";
 import { StaleCache } from "./stale-cache";
 import { ToolScope, useChatLease } from "./scope";
 import { TodoCard } from "./todos";
-import { type RailTurn, TurnRail } from "./turn-rail";
+import { promptIndex } from "./prompt-index";
+import { TurnRail } from "./turn-rail";
+import { TurnScrubber } from "./turn-scrubber";
 import { FailedTurn, TurnReply } from "./turn";
 import { pageSize, transcript } from "./transcript";
 import { sameTurns, textOf, type Turn, turnsOf } from "./turns";
 import { TopEdge } from "./top-edge";
-import { turnLabel, WakeDivider } from "./wake";
+import { WakeDivider } from "./wake";
 import { type SendIntent } from "../composer/send-controls";
 import type { RecallPrompt } from "../composer/recall";
 import { type ModelCatalog, modelCatalog } from "../composer/models";
@@ -68,6 +73,8 @@ const modelNameIn = (catalog?: ModelCatalog) => (id: string, harness?: string) =
 const top = 24;
 const bottom = 16;
 const between = 32;
+/** Ms after a conversation is built before its prompt tracker is. */
+const railDelay = 60;
 
 
 type HistoryScope = { host: Host; id: string; before: number };
@@ -126,17 +133,22 @@ export function Conversation(props: { host: Host; id: string }) {
     void [props.host, props.id, recentBefore()];
     untracked(() => indexed.set(undefined));
   });
-  // A window that is not a page long cannot be scrolled to its top, where older messages are asked for: it is filled.
-  effect(() => {
-    if (window.earlier() && !window.loading() && !window.error() && window.messages().length < pageSize) untracked(() => void window.up());
-  });
-  const info = computed(() => props.host.sessions().find((session) => session.id === props.id));
+  const info = computed(() => sessionOf(props.host, props.id));
+  /** The session's workspace as a value: every row of its transcript reads this one, not the session list. */
+  const workspaceOf = computed(() => info()?.workspace);
   const busy = computed(() => turnBusy(chat().status));
   /** Whether this session's agent can be interrupted to send a message at once. */
   const interruptible = () => { const agent = info()?.agent; return !!agent && isAgent(agent) && interruptsOf(agent); };
   // The window's layout changes at once while words arrive: a glide would animate the growing rows with it.
   streaming(busy);
-  const started = computed(() => messages().length > 0);
+  // A session the store says has messages draws the transcript form (the composer docked) from the first frame, while its
+  // page is still being read: the new-session form (the composer in the middle) is only for a session with none.
+  // The prompt tracker is not the first frame's: its ticks (one view or more per prompt, a hundred and more in a long
+  // session) mount once the transcript's rows have, so a switch paints the turns first.
+  const settled = signal(false);
+  const settling = setTimeout(() => settled.set(true), railDelay);
+  cleanup(() => clearTimeout(settling));
+  const started = computed(() => messages().length > 0 || info()?.hasMessages === true);
   const turns = computed<Turn[]>((before) => turnsOf(window.messages(), before), { equals: sameTurns });
   const turnKeys = computed(() => turns().map(({ key }) => key), { equals: sameItems });
   // The prompt index covers what lies before the chat's own messages.
@@ -175,24 +187,37 @@ export function Conversation(props: { host: Host; id: string }) {
     return promise;
   }
   // The prompts to recall: the index's older ones, then those of the messages held and the chat's (the window's may be fewer).
-  const users = computed(() => [...window.held(), ...messages()].filter((message) => message.role === "user"), { equals: sameItems });
+  // The chat keeps its prompts as its replies change (`ChatIndex.users`): a streamed chunk filters none.
+  const heldUsers = computed(() => window.held().filter((message) => message.role === "user"), { equals: sameItems });
+  const users = computed(() => [...heldUsers(), ...usersOf(chat())], { equals: sameItems });
   const history = computed<RecallPrompt[]>(() => {
     const ids = new Set(users().map(({ id }) => id));
     return [...(indexed()?.prompts ?? []).flatMap(({ id, recall }) => ids.has(id) ? [] : [recall]), ...users().map(textOf)];
   }, { equals: sameItems });
   // Rows ask whether they are the last by key, so a streamed word or an older page changes no other row's bindings.
   const lastKey = computed(() => turns().at(-1)?.key);
-  // The rail's turns, one per head message: a streamed word changes none, and a turn's words (a wake turn's, what woke
-  // the agent) are read only while its tick shows, so a chunk costs the rail nothing however long the session.
-  const railTurnOf = new WeakMap<AgentMessage, RailTurn>();
-  const railTurn = ({ key, messages: [head] }: Turn) => {
-    const known = railTurnOf.get(head);
-    if (known) return known;
-    const made = { key, text: turnLabel(head, { host: props.host, session: props.id }) };
-    railTurnOf.set(head, made);
-    return made;
+  // The prompt tracker lists every prompt of the session: the store's (`prompt-index.ts`, read once as it opens), then the
+  // ones drawn. A streamed word changes none of them.
+  const entries = promptIndex({
+    host: () => props.host,
+    session: () => props.id,
+    key: () => `${props.host.id}\n${props.id}`,
+    older: () => recentBefore() !== undefined,
+    cursor: window.cursor,
+    users,
+  });
+  const slot = computed(() => new Map(entries().map((entry, index) => [entry.id, index])));
+  /** The prompt turn `index` belongs to: its own, or the nearest before it (an autonomous turn between prompts); before any drawn, the one ahead of the first drawn. */
+  const promptOf = (index: number) => {
+    const drawn = turns();
+    const places = slot();
+    for (let at = Math.min(index, drawn.length - 1); at >= 0; at--) {
+      const found = places.get(drawn[at].key);
+      if (found !== undefined) return found;
+    }
+    const first = drawn.findIndex(({ key }) => places.has(key));
+    return Math.max(0, (places.get(drawn[first]?.key ?? "") ?? 0) - 1);
   };
-  const railTurns = computed(() => turns().map(railTurn), { equals: sameItems });
 
   const agent = (): Agent => info()?.agent ?? defaultAgent;
   const catalog = modelCatalog(() => props.host, agent);
@@ -213,10 +238,51 @@ export function Conversation(props: { host: Host; id: string }) {
   };
 
   const position = conversationPosition({ key: `${props.host.id}\n${props.id}`, turns: turnKeys });
+  const railCurrent = computed(() => promptOf(position.reading()));
+  const railSpan = computed(() => ({ first: promptOf(position.viewing().first), last: promptOf(position.viewing().last) }), { equals: (a, b) => a.first === b.first && a.last === b.last });
+  /** The prompt whose page is being read for a jump: the tracker shows it as current meanwhile. */
+  const reaching = signal<number>();
+  let jumps = 0;
+  /**
+   * Goes to prompt `index`. A prompt whose page is not drawn is read first: the list is one unbroken run, so the pages
+   * between the oldest drawn and it are read too (`transcript.reach`, a page at a time, each after the last), and nothing
+   * before it; the list then goes to it at once, a glide through rows not measured yet lands short.
+   */
+  async function jumpTo(index: number, glide: boolean) {
+    const entry = entries()[index];
+    if (!entry) return;
+    const mine = ++jumps;
+    const at = () => turns().findIndex(({ key }) => key === entry.id);
+    if (at() < 0) {
+      reaching.set(index);
+      const reached = entry.ordinal !== undefined && (await window.reach(entry.ordinal));
+      if (mine === jumps) reaching.set(undefined);
+      if (mine !== jumps || disposed || !reached) return;
+      // The list takes the pages in with the next frame.
+      await sleep(0);
+      if (mine !== jumps || disposed) return;
+      glide = false;
+    }
+    const found = at();
+    if (found >= 0) position.jump(found, glide);
+  }
   const seconds = turnClock(messages, busy);
   const floating = () => started() && floats;
   const dock = signal(0);
   const list = signal<ListRef>();
+  // A window that does not fill the viewport cannot be scrolled to its top, where older messages are asked for: it is filled,
+  // a page at a time, until the viewport's start lies inside it. Measured, not counted: a turn of big outputs fills a
+  // viewport alone, and a page of those is megabytes to read and check.
+  effect(() => {
+    if (!window.earlier() || window.loading() || window.error()) return;
+    const count = window.messages().length;
+    const node = list();
+    untracked(() => {
+      const fill = (short: boolean) => !disposed && short && void window.up();
+      if (!node) return void fill(count < pageSize);
+      void node.measureScrollPosition().then((place) => fill(place ? place.index === 0 && place.offset === 0 : count < pageSize), () => fill(count < pageSize));
+    });
+  });
   // The list feeds its scroll offset here; the top edge binds to it (`top-edge.tsx`).
   const scrolled = createAnimatedValue(0);
   // The list scrolls under the floating composer: its content ends the dock's height (and a gap) above the bottom.
@@ -253,7 +319,7 @@ export function Conversation(props: { host: Host; id: string }) {
   const modelName = computed(() => modelNameIn(catalog()));
 
   // Rows find their session's open states and file actions through this.
-  const scope = { host: props.host, session: props.id, answersBelow: true as const };
+  const scope = { host: props.host, session: props.id, answersBelow: true as const, workspace: workspaceOf };
   /** The expandable groups in turn `index`. */
   const groupsOf = (index: number) => {
     const turn = turns()[index];
@@ -262,7 +328,7 @@ export function Conversation(props: { host: Host; id: string }) {
     if (!turn) return [];
     const { activity, showReasoning } = display();
     return foldTurn(turn.key, replies, { live, activity, showReasoning }).sections.flatMap((section) =>
-      section.blocks.flatMap((block) => block.kind === "log" && block.items.length > 1 ? [block.key] : []),
+      section.blocks.flatMap((block) => block.kind === "log" && block.items.length > 1 ? [{ key: block.key, count: block.items.length }] : []),
     );
   };
   /** Opens the steps of the turn being read (or the nearest one above with steps), or closes them, putting its top in view. */
@@ -270,9 +336,9 @@ export function Conversation(props: { host: Host; id: string }) {
     for (let index = Math.min(position.reading(), turns().length - 1); index >= 0; index--) {
       const groups = groupsOf(index);
       if (!groups.length) continue;
-      const open = groups.some((key) => stepsOpen(scope, key));
+      const open = groups.some(({ key, count }) => stepsOpen(scope, key, count));
       const choices = disclosure(scope);
-      groups.forEach((key) => choices.choose(key, !open));
+      groups.forEach(({ key }) => choices.choose(key, !open));
       if (open) position.reveal(index);
       return;
     }
@@ -343,9 +409,16 @@ export function Conversation(props: { host: Host; id: string }) {
         </ToolScope.Provider>
       </If>
       <If when={started()}><TopEdge offset={scrolled} /></If>
-      <If when={railed() && started()}>
-        <View class="absolute top-0 left-0 justify-center" style={{ bottom: under(), pointerEvents: "box-none" }}>
-          <TurnRail turns={railTurns()} current={position.reading()} onJump={position.jump} />
+      {/* The prompt tracker: ticks on the leading edge under a pointer, a scrubber on the trailing one under a finger
+          (`position.ts`, `tracker`; Settings → Conversation turns it off). */}
+      <If when={started() && settled() && tracker() === "ticks"}>
+        <View class="absolute top-0 left-0 flex-row" style={{ bottom: under(), pointerEvents: "box-none" }}>
+          <TurnRail entries={entries()} current={railCurrent()} span={railSpan()} pending={reaching()} onJump={jumpTo} />
+        </View>
+      </If>
+      <If when={started() && settled() && tracker() === "scrubber"}>
+        <View class="absolute inset-x-0 top-0" style={{ bottom: under(), pointerEvents: "box-none" }}>
+          <TurnScrubber entries={entries()} current={railCurrent()} span={railSpan()} pending={reaching()} onJump={jumpTo} />
         </View>
       </If>
       {/* Sits above the home indicator, or above the keyboard when it is up. */}

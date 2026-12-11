@@ -14,6 +14,7 @@ import { TrayCard } from "../composer/tray";
 import { ActionRow } from "../ui/action-row";
 import { interruptLabel } from "./interrupt";
 import * as icon from "../ui/icon";
+import { sessionOf } from "../host/session-table";
 
 const shownRows = 3;
 
@@ -107,7 +108,7 @@ function Row(props: { prompt: QueuedPrompt; index: number; count: number; busy: 
 }
 
 export function QueueBar(props: { host: Host; session: string; busy: boolean; interruptible: boolean; onError: (message: string) => void }) {
-  const queue = () => props.host.sessions().find((session) => session.id === props.session)?.queue ?? [];
+  const queue = () => sessionOf(props.host, props.session)?.queue ?? [];
   const all = signal(false);
   const rows = () => (all() || queue().length <= shownRows ? queue() : queue().slice(0, shownRows - 1));
   const run = (call: Promise<void>) => void call.catch((error: unknown) => props.onError(messageOf(error)));

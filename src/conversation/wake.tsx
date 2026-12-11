@@ -10,7 +10,9 @@
 import { computed, Text, View } from "nsh";
 import { Button as Pressable, Collapsible } from "nsh/base";
 import { openPanel } from "../panels";
-import { type AgentMessage, type Wake, wakeOf, runIndex } from "../host/messages";
+import { runsOf } from "../host/chat-index";
+import { type AgentMessage, type Wake, wakeOf } from "../host/messages";
+import { sessionOf } from "../host/session-table";
 import type { Host } from "../host";
 import { clockTime } from "../ui/time";
 import { Glyph } from "../ui/glyph";
@@ -39,7 +41,7 @@ function statusFromMark(status: Wake["runs"][number]["status"]): AgentStatus {
 type WakeCtx = { host: Host; session: string };
 
 function liveWakeRuns(wake: Wake, ctx: WakeCtx): WakeRunLike[] {
-  const index = runIndex(ctx.host.chat(ctx.session).messages);
+  const index = runsOf(ctx.host.chat(ctx.session));
   return uniqueMarks(wake.runs).map((mark) => {
     const run = index.get(mark.toolCallId);
     if (run) {
@@ -93,7 +95,7 @@ export function WakeDivider(props: { wake: Wake }) {
     openPanel(scope.host, scope.session, found.node ? panelOf(found.node, scope.rowMessages) : { kind: "subagent", toolCallId: found.id, turn: scope.rowMessages?.() });
   };
   // A run not among the loaded replies has no node to say its harness: the session's own ran it.
-  const sessionHarness = () => scope?.host.sessions().find((session) => session.id === scope.session)?.agent;
+  const sessionHarness = () => scope && sessionOf(scope.host, scope.session)?.agent;
   const avatar = (found: WakeRun) => ({ harness: found.node?.harness ?? sessionHarness(), status: found.status });
   const tone = (status: AgentStatus) => toneClass[statusTable[status].text];
   const pressable = `min-w-0 shrink flex-row items-center gap-1.5 rounded-(--radius-control) px-1.5 ${hover("hover:bg-hover")} ${press.fill()} ${focusRing}`;

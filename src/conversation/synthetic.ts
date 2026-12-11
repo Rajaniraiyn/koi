@@ -10,21 +10,21 @@ const output = (n: number, bytes: number) => Array.from({ length: Math.ceil(byte
 
 const code = (n: number) => ["```ts", `export function step${n}(input: number) {`, "  return input * 2 + " + n + ";", "}", "```"].join("\n");
 
-function bash(id: string, n: number, bytes: number, nest?: string): AgentPart {
+export function bash(id: string, n: number, bytes: number, nest?: string): AgentPart {
   return {
     type: "tool-bash", toolCallId: id, state: "output-available", input: { command: `echo ${n}` }, output: { stdout: output(n, bytes), stderr: "", interrupted: false },
     ...(nest ? { callProviderMetadata: { koi: { parentToolCallId: nest } } } : {}),
   };
 }
 
-function edit(id: string, path: string): AgentPart {
+export function edit(id: string, path: string): AgentPart {
   return {
     type: "tool-edit", toolCallId: id, state: "output-available", input: { file_path: path, old_string: "a", new_string: "b\nc" },
     output: { filePath: path, oldString: "a", newString: "b\nc", originalFile: "a", structuredPatch: [], userModified: false, replaceAll: false },
   };
 }
 
-function agent(id: string, description: string, nested?: { parent?: string }): AgentPart[] {
+export function agent(id: string, description: string, nested?: { parent?: string }): AgentPart[] {
   return [
     { type: "tool-Agent", toolCallId: id, state: "output-available", input: { description, prompt: `${description}.`, subagent_type: "general-purpose" }, output: { status: "async_launched", agentId: id, description, prompt: `${description}.`, outputFile: `/tmp/${id}.out` },
       ...(nested?.parent ? { callProviderMetadata: { koi: { parentToolCallId: nested.parent } } } : {}) },
@@ -32,9 +32,9 @@ function agent(id: string, description: string, nested?: { parent?: string }): A
   ];
 }
 
-const user = (id: string, text: string, files: AgentPart[] = []): AgentMessage => ({ id, role: "user", parts: [...files, { type: "text", text }] });
-const reply = (id: string, ...parts: AgentPart[]): AgentMessage => ({ id, role: "assistant", parts });
-const words = (n: number): AgentPart => ({ type: "text", text: `Here is what I found for item ${n}.\n\n- one\n- two\n\n${code(n)}\n\nThat should do it.`, state: "done" });
+export const user = (id: string, text: string, files: AgentPart[] = []): AgentMessage => ({ id, role: "user", parts: [...files, { type: "text", text }] });
+export const reply = (id: string, ...parts: AgentPart[]): AgentMessage => ({ id, role: "assistant", parts });
+export const words = (n: number): AgentPart => ({ type: "text", text: `Here is what I found for item ${n}.\n\n- one\n- two\n\n${code(n)}\n\nThat should do it.`, state: "done" });
 
 /** The messages of turn `n`: a prompt and a reply of a kind that cycles (words, calls, a subagent, nested agents, a question, a wake, an image). */
 export function turnMessages(n: number): AgentMessage[] {
@@ -66,3 +66,31 @@ export function syntheticSession(count: number): AgentMessage[] {
   for (let n = 0; messages.length < count; n++) messages.push(...turnMessages(n));
   return messages;
 }
+
+/**
+ * A turn of the workload that costs the most: `tools` calls (a few with `big` bytes of output, an edit with a long diff),
+ * a three-level subagent tree whose agents each ran calls of their own, a wake, a steer and a compaction notice. The last
+ * turn of a session (`pending`) also waits on an approval and a question.
+ */
+export function busyTurn(n: number, { tools = 15, big = 100_000, pending = false }: { tools?: number; big?: number; pending?: boolean } = {}): AgentMessage[] {
+  const id = `b${n}`;
+  const calls: AgentPart[] = [];
+  for (let call = 0; call < tools - 4; call++) calls.push(call % 5 === 0 ? bash(`${id}c${call}`, n, big) : call % 5 === 1 ? edit(`${id}c${call}`, `/work/src/file${call}.ts`) : bash(`${id}c${call}`, n, 5_000));
+  const tree = [
+    ...agent(`${id}r1`, `Lead ${n}`),
+    ...agent(`${id}r2`, `Helper ${n}`, { parent: `${id}r1` }),
+    ...agent(`${id}r3`, `Checker ${n}`, { parent: `${id}r2` }),
+    bash(`${id}s1`, n, 20_000, `${id}r1`), bash(`${id}s2`, n, 20_000, `${id}r2`), bash(`${id}s3`, n, 20_000, `${id}r3`),
+  ];
+  const parts: AgentPart[] = [...calls, ...tree, words(n)];
+  if (n % 7 === 0) parts.unshift({ type: "data-wake", data: { cause: "subagent", runs: [{ toolCallId: `${id}r1`, name: `Lead ${n}`, status: "done" }], at: 1000 } });
+  if (pending) {
+    parts.push({ type: "tool-bash", toolCallId: `${id}ask`, state: "approval-requested", input: { command: "rm -rf build" }, approval: { id: `${id}ap` } } as AgentPart);
+    parts.push({ type: "data-question", id: `${id}q`, data: { status: "pending", questions: [{ id: "q", header: "Choice", question: `Which one for ${n}?`, options: [{ label: "A" }, { label: "B" }], multiSelect: false, allowCustom: false, required: true }] } } as AgentPart);
+  }
+  return [user(`${id}u`, `Fix the failing checks, round ${n}. ${"Context for the agent. ".repeat(n % 5 === 0 ? 40 : 2)}`), reply(`${id}a`, ...parts)];
+}
+
+/** `turns` busy turns, oldest first, the last one waiting on the user. */
+export const busySession = (turns: number, options?: { tools?: number; big?: number }): AgentMessage[] =>
+  Array.from({ length: turns }, (_, n) => busyTurn(n, { ...options, pending: n === turns - 1 })).flat();

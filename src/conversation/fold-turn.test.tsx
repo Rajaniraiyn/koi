@@ -157,7 +157,9 @@ test("a long log ends in Hide steps, which closes it", async () => {
   await app.type("label:Prompt", "/long");
   await app.press("role:button[Send]");
   await app.waitFor("text:Read them all.");
-
+  // A group longer than `openByDefault` draws as its summary row until it is opened.
+  expect(app.shows("role:button[Hide steps]")).toBe(false);
+  await app.press("role:button[Read 14 files]");
   await app.waitFor("role:button[Hide steps]");
   await app.press("role:button[Hide steps]");
   await app.waitFor("role:button[Read src/file0.ts]", { state: "gone" });

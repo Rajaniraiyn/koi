@@ -19,6 +19,7 @@ import { Reveal } from "../ui/reveal";
 import { type } from "../ui/type";
 import { compact, ContextGauge, exact, type Figure, Figures, type Mix, mixOf, type Share, Shares, TokenMix } from "../ui/usage-charts";
 import { duration } from "../ui/time";
+import { sessionOf } from "../host/session-table";
 
 export { compact };
 
@@ -239,7 +240,7 @@ export function SessionUsage(props: { report: UsageReport; context?: ContextUse 
 /** A session's usage as `host` reports it, with its loading, failing and empty states. */
 export function SessionUsageOf(props: { host: Host; session: string }) {
   const usage = queries.usage(() => (props.host.usage ? [props.host, props.session] : undefined));
-  const context = () => props.host.sessions().find((info) => info.id === props.session)?.context;
+  const context = () => sessionOf(props.host, props.session)?.context;
   return (
     <>
       <If when={usage.error()}>{(error) => <Text class={`${type.meta} text-destructive`}>{messageOf(error())}</Text>}</If>

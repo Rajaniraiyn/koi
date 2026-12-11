@@ -15,6 +15,7 @@ import { persisted } from "../lib/persisted";
 import { hostsAgents, systemWindows } from "../lib/traits";
 import { closeDrawer } from "../ui/sidebar-layout";
 import type { SessionTarget } from "./intent";
+import { sessionOf } from "../host/session-table";
 
 /** Settings pages, including the harness directory and individual harness details. */
 export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "devices" | "keyboard" | "usage" | "about";
@@ -76,7 +77,7 @@ export const inView = (host: Host, id: string) => isOpen(host, id) || (opening()
 export const shownSession = computed(
   (): { host: Host; session: SessionInfo } | undefined => {
     const at = shown();
-    const session = at?.host.sessions().find((each) => each.id === at.id);
+    const session = at && sessionOf(at.host, at.id);
     return at && session ? { host: at.host, session } : undefined;
   },
   { equals: (a, b) => a?.host === b?.host && a?.session === b?.session },

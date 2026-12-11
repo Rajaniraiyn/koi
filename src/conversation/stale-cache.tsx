@@ -11,13 +11,14 @@ import { staleCache } from "../theme/preferences";
 import { notify } from "../ui/toast";
 import { compact as tokens } from "../lib/tokens";
 import { longAge, now } from "../ui/time";
+import { sessionOf } from "../host/session-table";
 
 /** Sessions whose suggestion is put off until their cache changes (the next turn writes a new expiry), by `host\nsession`. */
 const putOff = signal<Readonly<Record<string, number>>>({});
 
 export function StaleCache(props: { host: Host; session: string }) {
   const key = () => `${props.host.id}\n${props.session}`;
-  const info = () => props.host.sessions().find((session) => session.id === props.session);
+  const info = () => sessionOf(props.host, props.session);
   const stale = () => {
     const session = info();
     const { suggest, tokens: threshold } = staleCache();

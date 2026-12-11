@@ -23,7 +23,7 @@
 import { isToolUIPart } from "ai";
 import type { Agent } from "../host/agents";
 import { runMs, runName } from "../harness/subagent";
-import { type AgentPart, parentOf, type RunIndex, startsSubagent, stepCalls, type SubagentRun, statusOf, type Wake } from "../host/messages";
+import { type AgentPart, parentOf, type RunSource, startsSubagent, stepCalls, type SubagentRun, statusOf, type Wake } from "../host/messages";
 import { stepTitle } from "./runs";
 import * as icon from "../ui/icon";
 
@@ -195,7 +195,7 @@ function same(before: AgentNode, next: AgentNode) {
  * of no parent (or of one the session does not hold) at the top, or just `roots` when given. Linear in the runs and their
  * steps; nodes that did not change are `before`'s own (the tree is cheap to keep up while a reply streams).
  */
-export function agentTree(runs: RunIndex, context: AgentContext, before: readonly AgentNode[] = [], roots?: readonly string[]): AgentNode[] {
+export function agentTree(runs: RunSource, context: AgentContext, before: readonly AgentNode[] = [], roots?: readonly string[]): AgentNode[] {
   /** The run that started `id`, when the session holds it (a run whose parent it does not hold is the main agent's). */
   const parentIdOf = (id: string) => {
     const parent = runs.get(id)?.info?.parentRunId;
@@ -245,7 +245,7 @@ export function agentTree(runs: RunIndex, context: AgentContext, before: readonl
     const was = prior.get(id);
     return was && same(was, node) ? was : node;
   }
-  const wanted = roots ?? runs.top;
+  const wanted = roots ?? runs.roots();
   return wanted.flatMap((id) => {
     const above = chain(id);
     return build(id, above.length, driving(above)) ?? [];

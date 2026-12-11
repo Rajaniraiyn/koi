@@ -108,8 +108,8 @@ export function Work(props: { id?: string; steps: Step[]; onApprove: Approve; on
   const shown = disclosure(scope);
   // Named by its first step, which stays first while the group grows.
   const group = () => props.id ?? `work:${props.steps[0] ? stepKey(props.steps[0], 0) : ""}`;
-  const open = () => stepsOpen(scope, group());
   const steps = () => (display().showReasoning ? props.steps : props.steps.filter(isTool));
+  const open = () => stepsOpen(scope, group(), steps().length);
   const live = () => steps().some((step) => (isTool(step) ? running(step) : step.state === "streaming"));
   return (
     <If when={steps().length > 1} else={<Steps steps={steps()} group={group()} onApprove={props.onApprove} />}>

@@ -3,31 +3,47 @@
 // by session, then by id (a tool group's key, a call's id), in memory like the scroll places (`position.ts`). Only
 // explicit choices are kept; without one, the caller's default holds.
 import { cleanup, type Signal, signal } from "nsh";
+import { budgetsFor } from "../lib/budgets";
 import { display } from "../theme/preferences";
 import { recent } from "./recent";
 import type { ToolScope } from "./scope";
 
 type Scope = ReturnType<typeof ToolScope>;
 
-// One signal per session, so a toggle redraws only that session's rows; the recent sessions' only.
-const sessions = recent<string, Signal<Record<string, boolean>>>(64);
+/** One session's explicit choices: what each id was set to, and a signal per id that a row has read, so a choice wakes its own row alone. */
+type Choices = { values: Map<string, boolean>; cells: Map<string, Signal<boolean | undefined>> };
+
+// The recent sessions' only.
+const sessions = recent<string, Choices>(64);
 const keyOf = (scope: Scope) => (scope ? `${scope.host.id}\n${scope.session}` : "");
 const choicesOf = (scope: Scope) => {
   const key = keyOf(scope);
-  return sessions.get(key) ?? sessions.set(key, signal<Record<string, boolean>>({}));
+  return sessions.get(key) ?? sessions.set(key, { values: new Map(), cells: new Map() });
 };
 
-/** The session's choices: `opened(id)` is the explicit one, if any; `choose` sets it. */
+/** The session's choices: `opened(id)` is the explicit one, if any (a row reads its own id's); `choose` sets it. */
 export function disclosure(scope: Scope) {
   const choices = choicesOf(scope);
   return {
-    opened: (id: string): boolean | undefined => choices()[id],
-    choose: (id: string, open: boolean) => choices.update((all) => ({ ...all, [id]: open })),
+    opened: (id: string): boolean | undefined => {
+      let cell = choices.cells.get(id);
+      if (!cell) choices.cells.set(id, (cell = signal<boolean | undefined>(choices.values.get(id))));
+      return cell();
+    },
+    choose: (id: string, open: boolean) => {
+      choices.values.set(id, open);
+      choices.cells.get(id)?.set(open);
+    },
   };
 }
 
-/** Whether the group's steps are open, as chosen or as Settings › Appearance says. */
-export const stepsOpen = (scope: Scope, group: string) => disclosure(scope).opened(group) ?? display().expandTools;
+/** The most steps a group opens by default (`Budgets.groupOpen`, by the session's source): a longer one (a turn of dozens of
+ * calls) draws as its summary row until its reader opens it, so a turn costs the rows of what was asked for, not of
+ * everything it did. */
+export const openByDefault = (scope: Scope) => budgetsFor(scope ? scope.host : { remote: false }).groupOpen;
+
+/** Whether the group's `count` steps are open, as chosen, or as Settings › Appearance says for a group not longer than `openByDefault`. */
+export const stepsOpen = (scope: Scope, group: string, count = 0) => disclosure(scope).opened(group) ?? (display().expandTools && count <= openByDefault(scope));
 
 // The shown conversation of each session flips the steps of the turn being read (`toggleSteps`).
 const togglers = new Map<string, () => void>();

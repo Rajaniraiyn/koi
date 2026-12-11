@@ -15,6 +15,7 @@ import { Button as Pressable } from "nsh/base";
 import { Icon } from "../ui/glyph";
 import type { Host, SessionInfo } from "../host";
 import { busy } from "../host";
+import { sessionOf } from "../host/session-table";
 import { type SessionTarget, targetFrom, targetOfLink } from "../lib/session-link";
 import { nameOf } from "../lib/path";
 import { iconSize, row, slopFor } from "../ui/scale";
@@ -26,7 +27,7 @@ import { type } from "../ui/type";
 import { type AgentNode, type AgentStatus, statusTable, type Tone } from "./agents";
 import { AgentMark } from "./agents-row";
 import { remoteHost } from "./remotes";
-import { sessionAgents, tookOf } from "./runs";
+import { delegatedAgent, tookOf } from "./runs";
 import { ToolScope } from "./scope";
 import * as icon from "../ui/icon";
 
@@ -62,13 +63,14 @@ function useLook(url: () => string) {
     if (!named) return undefined;
     return remoteHost(named.host) ?? (scope?.host.id === named.host ? scope.host : undefined);
   });
-  const nodes = computed(() => (scope ? sessionAgents(scope) : []));
+  // The run whose session this link names, found by that session's id in the run index, not by walking every run.
+  const found = delegatedAgent(scope, () => target()?.session);
   const look = computed<Look>(() => {
     const named = target();
     if (!named) return { title: "Koi session", detail: "This link names no session" };
     const owner = host();
-    const node = nodes().find((each) => each.run.info?.remote?.sessionId === named.session);
-    const info = owner?.sessions().find((each) => each.id === named.session);
+    const node = found();
+    const info = owner && sessionOf(owner, named.session);
     /** Where the session is: its machine (a run's own, when it names one), then its workspace. */
     const placeOn = (machine: string) => [machine, named.workspace && nameOf(named.workspace)].filter(Boolean).join(" · ");
     const place = placeOn(owner?.name ?? named.host);
