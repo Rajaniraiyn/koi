@@ -1,3 +1,6 @@
+// Where it sits is a matter of room (`railPlace`), not of the OS: in a gutter of its own beside the thread where the pane is wider
+// than the thread, so it never crowds the words; else over the thread's edge, a surface of its own that appears while the pointer
+// rests on the edge strip or the keyboard focus is in it.
 // A slim column of ticks, one per prompt of the session (a tick stands for a run of prompts when they outnumber what
 // fits, and the pointer's height inside it picks the exact one); the prompt being read is longest and brightest, those on
 // screen with it are lit, the rest quiet. Hover previews the prompt (its words, its place and its age), press or wheel
@@ -10,6 +13,7 @@ import { onAction } from "../lib/keys";
 import { PointerInside } from "../upstream/pointer-inside";
 import { display } from "../theme/preferences";
 import { paced } from "../ui/motion";
+import { material } from "../ui/material";
 import { overlay } from "../ui/scale";
 import { hover } from "../ui/states";
 import { longAge } from "../ui/time";
@@ -20,6 +24,14 @@ const leastRoom = 6;
 /** A tick at its natural height, in points (`h-3`). */
 const naturalTick = 12;
 const travel = 48;
+/** The rail's width in points (`w-6`): the room a gutter must have for the rail to sit there. */
+export const railWidth = 24;
+/** Width of the strip at a pane's edge that brings an overlay rail in. */
+const edgeStrip = 8;
+
+/** Where the rail sits in a pane `pane` points wide whose thread is at most `thread` wide and centred: `gutter` where the room
+ * either side of the thread holds the rail, else `overlay`. */
+export const railPlace = (pane: number, thread: number): "gutter" | "overlay" => ((pane - thread) / 2 >= railWidth ? "gutter" : "overlay");
 /** The ticks that fit `height`, each a run of turns; none before the rail is measured, where a long session would
  * otherwise make a tick for each of its turns only to merge them a layout later. */
 export function ticksOf(count: number, height: number): { first: number; last: number }[] {
@@ -80,8 +92,12 @@ export function railSteps(props: { count: () => number; current: () => number; o
   return { jump, step };
 }
 
-export function TurnRail(props: RailProps) {
+export function TurnRail(props: RailProps & { place?: "gutter" | "overlay" }) {
   const height = signal(0);
+  const overlaid = () => props.place === "overlay";
+  // An overlay rail comes in while the pointer rests on the pane's edge or the focus is in it, and goes when both leave.
+  const peeking = signal(false);
+  const inside = () => !overlaid() || peeking();
   const hovered = signal<number>();
   // The exact prompt under the pointer inside a shared tick.
   const pointed = signal<number>();
@@ -105,59 +121,68 @@ export function TurnRail(props: RailProps) {
 
   return (
     <If when={props.entries.length >= 2}>
-      <View
-        onLayout={({ bounds }) => height.set(bounds.size.height)}
-        onWheel={(event) => {
-          const next = wheelStep(event, carried);
-          carried = next.carried;
-          if (next.steps) step(next.steps);
-        }}
-        onMouseLeave={() => (hovered.set(undefined), pointed.set(undefined))}
-        class={`w-6 self-stretch justify-center px-1 opacity-50 ${hover("hover:opacity-100")} transition-opacity ${paced.quick} motion-reduce:transition-none`}
-      >
-        <View class="max-h-full">
-          {/* By place: a new prompt moves every shared tick's range, and the ticks follow it in place instead of being remade. */}
-          <Each of={ticks()} key="index">
-            {(tick, index) => {
-              // A tick reads only its own prompt's words: a change of another prompt, or a new one, redraws no other tick.
-              const entry = computed(() => props.entries[turnOf(tick())]);
-              const preview = computed(() => previewOf(entry()?.text() ?? ""));
-              const current = () => index() === currentTick();
-              const lit = () => !!props.span && tick().last >= props.span.first && tick().first <= props.span.last;
-              // Distance from the hovered tick; neighbors lengthen like a fisheye.
-              const near = () => {
-                const over = hovered();
-                return over === undefined ? Infinity : Math.abs(over - index());
-              };
-              const more = () => tick().last - tick().first;
-              const look = () => (current() ? tickLook[0] : lit() && near() > 1 ? onScreen : tickLook[1 + Math.min(near(), 2)]);
-              return (
-                <Button
-                  accessibilityLabel={`Jump to prompt ${restOf(tick()) + 1}: ${previewOf(props.entries[restOf(tick())]?.text() ?? "")}`}
-                  accessibilityState={{ selected: current() }}
-                  // A press goes to the prompt the tick shows: under the pointer in a shared tick.
-                  onPress={() => jump(turnOf(tick()), true)}
-                  onMouseEnter={() => hovered.set(index())}
-                  tooltip={
-                    <Tooltip placement="right" delay={150} offset={overlay.clear} class="max-w-72 gap-1 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2.5 py-1.5 shadow-sm">
-                      <Text class="line-clamp-4 text-xs text-popover-foreground">{preview()}</Text>
-                      <Text class="text-xs text-faint">{`${turnOf(tick()) + 1} of ${props.entries.length}${sentWhen(entry()) ? ` · ${sentWhen(entry())}` : ""}`}</Text>
-                      <If when={more() > 0 && !holds(tick(), pointed())}>
-                        <Text class="text-xs text-faint">{`and ${more()} more ${more() === 1 ? "prompt" : "prompts"}`}</Text>
-                      </If>
-                    </Tooltip>
-                  }
-                  class="h-3 min-h-0 shrink justify-center"
-                >
-                  <PointerInside onMove={(event) => pointed.set(at(tick(), event.position.y))}>
-                    <View class={`h-0.5 rounded-full ${look()}`} />
-                  </PointerInside>
-                </Button>
-              );
-            }}
-          </Each>
+      <>
+        {/* Against the pane's edge, over what lies there: the pointer resting on it brings the rail in. */}
+        <If when={overlaid() && !peeking()}>
+          <View testID="rail-edge" onMouseEnter={() => peeking.set(true)} style={{ width: edgeStrip }} class="absolute inset-y-0 left-0" />
+        </If>
+        <View
+          onLayout={({ bounds }) => height.set(bounds.size.height)}
+          onFocusIn={() => peeking.set(true)}
+          onFocusOut={() => peeking.set(false)}
+          style={{ pointerEvents: inside() ? "auto" : "none", ...(overlaid() ? material("popover").style : {}) }}
+          onWheel={(event) => {
+            const next = wheelStep(event, carried);
+            carried = next.carried;
+            if (next.steps) step(next.steps);
+          }}
+          onMouseLeave={() => (hovered.set(undefined), pointed.set(undefined), peeking.set(false))}
+          class={`w-6 self-stretch justify-center px-1 ${overlaid() ? (peeking() ? `opacity-100 rounded-(--radius-control) ${material("popover").class}` : "opacity-0") : `opacity-50 ${hover("hover:opacity-100")}`} transition-opacity ${paced.quick} motion-reduce:transition-none`}
+        >
+          <View class="max-h-full">
+            {/* By place: a new prompt moves every shared tick's range, and the ticks follow it in place instead of being remade. */}
+            <Each of={ticks()} key="index">
+              {(tick, index) => {
+                // A tick reads only its own prompt's words: a change of another prompt, or a new one, redraws no other tick.
+                const entry = computed(() => props.entries[turnOf(tick())]);
+                const preview = computed(() => previewOf(entry()?.text() ?? ""));
+                const current = () => index() === currentTick();
+                const lit = () => !!props.span && tick().last >= props.span.first && tick().first <= props.span.last;
+                // Distance from the hovered tick; neighbors lengthen like a fisheye.
+                const near = () => {
+                  const over = hovered();
+                  return over === undefined ? Infinity : Math.abs(over - index());
+                };
+                const more = () => tick().last - tick().first;
+                const look = () => (current() ? tickLook[0] : lit() && near() > 1 ? onScreen : tickLook[1 + Math.min(near(), 2)]);
+                return (
+                  <Button
+                    accessibilityLabel={`Jump to prompt ${restOf(tick()) + 1}: ${previewOf(props.entries[restOf(tick())]?.text() ?? "")}`}
+                    accessibilityState={{ selected: current() }}
+                    // A press goes to the prompt the tick shows: under the pointer in a shared tick.
+                    onPress={() => jump(turnOf(tick()), true)}
+                    onMouseEnter={() => hovered.set(index())}
+                    tooltip={
+                      <Tooltip placement="right" delay={150} offset={overlay.clear} class="max-w-72 gap-1 rounded-(--radius-control) border-(length:--hairline) border-border bg-popover px-2.5 py-1.5 shadow-sm">
+                        <Text class="line-clamp-4 text-xs text-popover-foreground">{preview()}</Text>
+                        <Text class="text-xs text-faint">{`${turnOf(tick()) + 1} of ${props.entries.length}${sentWhen(entry()) ? ` · ${sentWhen(entry())}` : ""}`}</Text>
+                        <If when={more() > 0 && !holds(tick(), pointed())}>
+                          <Text class="text-xs text-faint">{`and ${more()} more ${more() === 1 ? "prompt" : "prompts"}`}</Text>
+                        </If>
+                      </Tooltip>
+                    }
+                    class="h-3 min-h-0 shrink justify-center"
+                  >
+                    <PointerInside onMove={(event) => pointed.set(at(tick(), event.position.y))}>
+                      <View class={`h-0.5 rounded-full ${look()}`} />
+                    </PointerInside>
+                  </Button>
+                );
+              }}
+            </Each>
+          </View>
         </View>
-      </View>
+      </>
     </If>
   );
 }

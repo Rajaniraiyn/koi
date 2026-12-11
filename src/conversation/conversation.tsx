@@ -41,7 +41,7 @@ import { StaleCache } from "./stale-cache";
 import { ToolScope, useChatLease } from "./scope";
 import { TodoCard } from "./todos";
 import { promptIndex } from "./prompt-index";
-import { TurnRail } from "./turn-rail";
+import { railPlace, TurnRail } from "./turn-rail";
 import { TurnScrubber } from "./turn-scrubber";
 import { FailedTurn, TurnReply } from "./turn";
 import { pageSize, transcript } from "./transcript";
@@ -269,6 +269,8 @@ export function Conversation(props: { host: Host; id: string }) {
   const seconds = turnClock(messages, busy);
   const floating = () => started() && floats;
   const dock = signal(0);
+  /** The pane's width: the rail sits in a gutter of its own while the room beside the thread holds it, else over the thread's edge. */
+  const pane = signal(0);
   const list = signal<ListRef>();
   // A window that does not fill the viewport cannot be scrolled to its top, where older messages are asked for: it is filled,
   // a page at a time, until the viewport's start lies inside it. Measured, not counted: a turn of big outputs fills a
@@ -412,8 +414,8 @@ export function Conversation(props: { host: Host; id: string }) {
       {/* The prompt tracker: ticks on the leading edge under a pointer, a scrubber on the trailing one under a finger
           (`position.ts`, `tracker`; Settings → Conversation turns it off). */}
       <If when={started() && settled() && tracker() === "ticks"}>
-        <View class="absolute top-0 left-0 flex-row" style={{ bottom: under(), pointerEvents: "box-none" }}>
-          <TurnRail entries={entries()} current={railCurrent()} span={railSpan()} pending={reaching()} onJump={jumpTo} />
+        <View onLayout={({ bounds }) => pane.set(bounds.size.width)} class="absolute inset-x-0 top-0 flex-row" style={{ bottom: under(), pointerEvents: "box-none" }}>
+          <TurnRail entries={entries()} current={railCurrent()} span={railSpan()} pending={reaching()} place={railPlace(pane(), token("thread-width"))} onJump={jumpTo} />
         </View>
       </If>
       <If when={started() && settled() && tracker() === "scrubber"}>

@@ -81,6 +81,8 @@ const session = signal<string>();
 void desk.createSession("/work").then(session.set);
 
 const form = await Storage.getItem("rail");
+/** Storage `pane`: the conversation's width in points, to see the rail where the room beside the thread holds it and where it does not. */
+const paneWidth = Number(await Storage.getItem("pane")) || undefined;
 
 mount(() =>
   form === "scrubber" ? (
@@ -95,7 +97,9 @@ mount(() =>
     </View>
   ) : (
     <View class="flex-1 bg-background">
-      <If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If>
+      <View style={{ width: paneWidth }} class="flex-1">
+        <If when={session()}>{(id) => <Conversation host={host} id={id()} />}</If>
+      </View>
     </View>
   ),
 );

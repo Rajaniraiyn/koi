@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { previewOf, readPrompts } from "./prompt-index";
-import { ticksOf, wheelStep } from "./turn-rail";
+import { railPlace, railWidth, ticksOf, wheelStep } from "./turn-rail";
 import { promptAt, thumbTop } from "./turn-scrubber";
 
 const panes = { rail: "panes" };
@@ -156,4 +156,19 @@ test("dragging the thumb up the track previews prompts and lets go on a far one,
   expect(read).toBeGreaterThan(2);
   // 600 prompts are 25 pages; the jump read the ones down to its prompt, not all of them.
   expect(read).toBeLessThan(20);
+});
+
+test("the rail has a gutter of its own where the pane has room beside the thread, and an edge overlay where it has not", async () => {
+  // The room is the pane's, whatever the OS: the thread is 784 wide, so each side needs the rail's width.
+  expect(railPlace(784 + 2 * railWidth, 784)).toBe("gutter");
+  expect(railPlace(784 + 2 * railWidth - 1, 784)).toBe("overlay");
+  expect(railPlace(0, 784)).toBe("overlay");
+  const wide = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: { session: "600,5,0", pane: "1000" } });
+  await wide.waitFor("label:/^Jump to prompt 600/", { timeout: 30_000 });
+  expect(wide.shows("id:rail-edge")).toBe(false);
+  const narrow = await open("./turn-rail.preview.tsx", { platform: "linux", width: 1100, height: 800, storage: { session: "600,5,0", pane: "600" } });
+  await narrow.waitFor("label:/^Jump to prompt 600/", { timeout: 30_000 });
+  await narrow.waitFor("id:rail-edge");
+  await narrow.hover("id:rail-edge");
+  await narrow.waitFor("id:rail-edge", { state: "gone" });
 });
