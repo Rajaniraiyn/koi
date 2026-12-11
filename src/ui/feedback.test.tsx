@@ -22,7 +22,7 @@ test("in-app events play a haptic under the finger, in front, and nothing on a d
   expect(effectsOf("approvalDenied", phone)).toEqual([{ kind: "impact", style: "light" }]);
   // A sheet's opening is its motion: no haptic.
   expect(effectsOf("sheetOpened", phone)).toEqual([]);
-  for (const event of ["pressed", "sent", "selectionChanged", "drawerThreshold", "longPressed", "approvalAllowed", "approvalDenied"] as const) {
+  for (const event of ["pressed", "sent", "selectionChanged", "longPressed", "approvalAllowed", "approvalDenied"] as const) {
     expect(effectsOf(event, desktop)).toEqual([]);
     // In the background, or from the keyboard (a key held repeats), nothing plays.
     expect(effectsOf(event, { ...phone, active: false })).toEqual([]);
@@ -37,7 +37,6 @@ test("a Mac's trackpad taps where AppKit's do, under the pointer only, never for
   expect(effectsOf("toggledOn", mac)).toEqual([{ kind: "trackpad", pattern: "generic" }]);
   expect(effectsOf("selectionChanged", mac)).toEqual([{ kind: "trackpad", pattern: "generic" }]);
   expect(effectsOf("snapped", mac)).toEqual([{ kind: "trackpad", pattern: "alignment" }]);
-  expect(effectsOf("drawerThreshold", mac)).toEqual([{ kind: "trackpad", pattern: "alignment" }]);
   expect(effectsOf("longPressed", mac)).toEqual([{ kind: "trackpad", pattern: "levelChange" }]);
   // The trackpad's own click is a press's; a send is a press.
   expect(effectsOf("pressed", mac)).toEqual([]);
@@ -66,9 +65,7 @@ test("Android plays its own haptic and click, as its controls do, whatever Koi's
   expect(effectsOf("pressed", { ...android, keyboard: true })).toEqual([]);
 });
 
-test("reduced motion drops the drawer's threshold tick and the Dock's bounce, not the rest", () => {
-  expect(effectsOf("drawerThreshold", phone)).toEqual([{ kind: "selection" }]);
-  expect(effectsOf("drawerThreshold", { ...phone, reduceMotion: true })).toEqual([]);
+test("reduced motion drops the Dock's bounce, not the rest", () => {
   const away = { ...desktop, active: false, watching: false };
   expect(effectsOf("turnFinished", away)).toEqual([{ kind: "attention" }]);
   expect(effectsOf("turnFinished", { ...away, reduceMotion: true })).toEqual([]);
