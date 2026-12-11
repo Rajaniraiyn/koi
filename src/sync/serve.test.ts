@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { createHost } from "../host";
 import type { AgentChunk } from "../host/messages";
 import { loopback } from "./loopback";
-import { type Event, protocolVersion, type Remote, remoteNames } from "./protocol";
+import { type Event, noViews, protocolVersion, type Remote, remoteNames } from "./protocol";
 import { caller } from "./rpc";
 import { serve } from "./serve";
 
@@ -69,14 +69,14 @@ test("each forwarded chunk waits for the previous write to be accepted", async (
       }
       return here.send(text);
     },
-  }, () => "token");
+  }, () => "token", { batch: 0 });
   const { remote } = caller<Remote, Event>(there, remoteNames, (event) => {
     if (event.event !== "stream") return;
     if (event.type === "end") finished.resolve();
     else if (event.chunk.type === "text-delta") received.push(event.chunk.delta);
   }, () => "Lost it");
   await remote.hello("secret", null, protocolVersion);
-  expect((await remote.resume("session", "request")).streaming).toBe(true);
+  expect((await remote.resume("session", "request", noViews)).streaming).toBe(true);
   expect(writes).toBe(1);
   expect(received).toEqual([]);
   first.resolve();
@@ -120,7 +120,7 @@ for (const lost of ["chunk", "end"]) {
     }, () => "token");
     const { remote } = caller<Remote, Event>(there, remoteNames, () => {}, () => "Lost it");
     await remote.hello("secret", null, protocolVersion);
-    const resume = remote.resume("session", "request").catch(() => {});
+    const resume = remote.resume("session", "request", noViews).catch(() => {});
     await disconnected.promise;
     await resume;
     expect(released).toBe(true);

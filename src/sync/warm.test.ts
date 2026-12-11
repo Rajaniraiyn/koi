@@ -9,7 +9,7 @@ import { loopback } from "./loopback";
 import { serve } from "./serve";
 import { echoHarnesses, until } from "./testing";
 
-async function mirror(ids: string[], warm: number) {
+async function mirror(ids: string[], warm: number, heldBytes?: number) {
   const scope = `mirror-warm-${generateId()}`;
   const store = sessionStore(scope, SessionStore.inMemory());
   await seedHeavy(store, ids, 10, 500);
@@ -18,7 +18,7 @@ async function mirror(ids: string[], warm: number) {
   await host.ready;
   const [here, there] = loopback();
   serve(host, here, () => "token");
-  return { remote: await connect(there, "token", { warm, idleChat: 40 }), pages };
+  return { remote: await connect(there, "token", { warm, idleChat: 40, heldBytes }), pages };
 }
 
 test("a mirror keeps the tails it left and paints one again from memory", async () => {
@@ -55,6 +55,36 @@ test("a mirror's kept tails are bounded, and prefetching loads one without a vie
     remote.prefetchChat?.("c");
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(remote.chat("b")).not.toBe(b);
+  } finally {
+    remote.close();
+  }
+});
+
+test("a mirror's kept tails are capped in bytes as well as in number", async () => {
+  // Three chats of 20 messages fit the count (warm 3); a cap of about one and a half of them keeps the latest only.
+  const probe = await mirror(["a"], 3);
+  const sized = probe.remote.retainChat("a");
+  const one = probe.remote.chat("a");
+  await until(() => one.messages.length > 0);
+  const bytes = JSON.stringify(one.messages).length;
+  sized();
+  probe.remote.close();
+
+  const { remote } = await mirror(["a", "b", "c"], 3, Math.round(bytes * 1.5));
+  try {
+    const chats = [];
+    for (const id of ["a", "b", "c"]) {
+      const release = remote.retainChat(id);
+      const chat = remote.chat(id);
+      await until(() => chat.messages.length > 0);
+      chats.push(chat);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    // a and b were left for c: only the one left last fits.
+    expect(remote.chat("c")).toBe(chats[2]);
+    expect(remote.chat("a")).not.toBe(chats[0]);
+    expect(remote.chat("b")).not.toBe(chats[1]);
   } finally {
     remote.close();
   }

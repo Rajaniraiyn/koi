@@ -787,6 +787,49 @@ channel; `output(run, tool)` channel only while expanded; a delta window of 10-5
 (`idleChat`, lease), `serve.ts` (`following` keyed by view), `protocol.ts`, `panels/subagent.tsx`, `scope.ts`. Gain: no background
 stream for a hidden view; mirror memory O(shown). Test: `sync.test.ts` follow/unfollow, lease counts.
 
+*Stage 6 result (implemented; `src/sync/views.test.ts`, the byte cap in `src/sync/warm.test.ts`).*
+Protocol 4. A lease is a view's, on both ends:
+- **Mirror** (`sync/connect.ts`): `retainChat` (the Conversation, plan, changes), `retainRun(session, run)` (a docked subagent
+  panel, an expanded agent row) and `retainOutput(session, tool)` (an expanded tool row) are on `Host` (optional; a local host has
+  none and `useRunLease` falls back to `retainChat`). A run or output lease holds the chat too (its steps are part of its replies)
+  and counts in `leases()`. `src/conversation/scope.ts`: `useChatLease(host, session, shown?)`, `useRunLease`, `useOutputLease`
+  are effects of the mounted, shown view, so hidden-but-mounted (frozen, principle 8) holds none and the lease comes back on
+  show. `panels/subagent.tsx` takes `useRunLease` with its `shown`. A first lease for a run resumes the chat once (in a
+  microtask, so one render's views take it together) with the views it holds: the view catches up in one update, from the turn's
+  start. Letting a last lease of a run go calls `views(session, views)` at once, no replay. `idleChat` and parking are unchanged
+  (a read without a lease takes no run).
+- **Host** (`sync/serve.ts`): `following` is keyed by view (`viewKey("chat" | "run" | "output", session, id)`); `resume(session,
+  requestId, views)` sets the views and the stream is begun with them (`began`); `views()` only removes (a view not in the resume
+  cannot be added, or its chunks would arrive without their start). `sync/views.ts` `viewFilter` sits between the turn's reader
+  and the wire: a chunk of a run nobody follows is dropped (owner by `providerMetadata.koi.parentToolCallId`, then by the part's
+  id); a run's `data-subagent` record, the session's own chunks and everything that needs the user always go. **needs**: a
+  nested call's start is held, and an approval request for it releases the start with it, so `LiveNeeds` (`pendingOf`) on the
+  mirror sees an unfollowed run's approval; its answer and result follow (test: item from r3 with nobody following r3, answered
+  from the device). **output**: a `preliminary` tool result (the live tail) goes only while `output(tool)` is held; the final
+  result always goes. `message` events (a background run that outlived its turn) and the reply under way in `resume` are sent
+  without the steps of unfollowed runs (kept: approvals), and an event that changes nothing a view sees is not sent.
+- **Batching**: chunks gather per stream for `streamWindow` = 25 ms (`ServeOptions.batch`, 0 = at once); words of one part,
+  a call's input deltas and a live output (latest wins) join into one chunk. Frames still go in order, each accepted before the next.
+- **Mirror byte cap**: parked chats are dropped, oldest first, past `warm` chats or past `heldBytes` together
+  (`budgetsFor({remote: true}).heldBytes`, 16 MiB; `connect(..., { heldBytes })`), measured once as JSON at park.
+
+Measured (`views.test.ts`, loopback, a device showing one conversation, 10 subagents each saying 4 words a round for 24 rounds
+at 25 ms, 0.7 s; "before" = every run followed and no window, which is what the wire did):
+
+| | chunks | frames | bytes | chunks/s | bytes/s |
+|---|---|---|---|---|---|
+| before (all 10 runs followed, no window) | 792 | 792 | 154,630 | 1,160 | 226,400 |
+| after (conversation only) | 72 | 72 | 8,936 | 108 | 13,400 |
+
+-91% chunks, -94% bytes; the 72 are the main agent's three chunks a round. A hidden subagent panel receives 0 chunks; a followed
+run receives only its own. (The host already joins deltas of one tick, so the window's gain shows only where words come apart: 8
+words 3 ms apart go as 1 chunk instead of 8, a test.) What is left: the wiring of the two row leases in `conversation/`
+(`AgentDetail` in `agents-row.tsx` takes `useRunLease(host, session, run)`, `WholeOutput`/the expanded tool detail takes
+`useOutputLease`) belongs to the stage 3 follow-ups' files and is not yet done; completed replies in history pages and `resume` keep
+their full steps (the page is the unit, previews per stage 2); a collapsed agent row's last-tool line is only as fresh as the
+run's record (it reads `usage.toolUses` for the count); eviction on `lifecycle() === "background"` and a needs feed for sessions
+nobody follows are not done.
+
 **Stage 7. Sidebar and list rows.** Row = f(`summary(id)`) only; target <= 30 mount items per cell (now ~95) and a title change
 at <= 4 ops (now 34); keyed summaries replace `sessions().find` for rows. Files: `sidebar/rows.tsx`, `sidebar/model.ts`,
 `lines.ts`, `sidebar/state-mark.tsx`, `host/sessions.ts`. Gain: 59 cells at open from 5,644 to ~1,800 mount items (extrapolated

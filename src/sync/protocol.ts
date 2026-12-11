@@ -9,7 +9,17 @@ import type { Pairing } from "../host/pairing";
  * The wire's version. A host and a device that differ answer a clear error instead of a broken mirror: the host refuses a
  * hello that does not name its version, the device one whose reply does not. Bump it with any change to calls or events.
  */
-export const protocolVersion = 3;
+export const protocolVersion = 4;
+/**
+ * What a device's views follow of a session, by id: the runs whose steps stream (a docked subagent, an expanded agent row)
+ * and the tool calls whose live output streams (an expanded row). The session's own chunks, every run's record and
+ * everything waiting on the user (`needs`) come with the chat's follow whatever this says.
+ */
+export type Views = { runs: string[]; outputs: string[] };
+export const noViews: Views = { runs: [], outputs: [] };
+/** One lease of the host's per view, by kind, session and id: what `serve` keeps `following` by. */
+export const viewKey = (kind: "chat" | "run" | "output", session: string, id = "") => `${kind}\n${session}\n${id}`;
+
 /** Summaries per page: `hello` carries the first, `summaries` the rest. */
 export const summaryPage = 64;
 export const versionMismatch = (peer: "host" | "device", theirs: number | undefined) =>
@@ -49,9 +59,15 @@ export type Remote = Actions & {
   hello(secret: string, install: string | null, protocol: number): Promise<Hello>;
   /** The summaries from `cursor` (a `next`), or from the start of a fresh snapshot when none: how a mirror reads the pages after `hello`'s and recovers from a gap in the keyed events. */
   summaries(cursor?: number): Promise<SummaryPage>;
-  /** The chat's recent messages and cursor for an older page, and its queued prompts (`queue` events follow their changes). While a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start. */
-  resume(session: string, requestId: string): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string; before?: number; queue: QueuedPrompt[] }>;
+  /**
+   * The chat's recent messages and cursor for an older page, and its queued prompts (`queue` events follow their changes).
+   * While a turn runs its chunks follow as `stream` events under `requestId`, from the turn's start: the session's own, each
+   * run's record, what waits on the user, and the steps and live outputs of `views` only. Following more runs resumes again.
+   */
+  resume(session: string, requestId: string, views: Views): Promise<{ messages: AgentMessage[]; streaming: boolean; error?: string; before?: number; queue: QueuedPrompt[] }>;
   unfollowChat(session: string): Promise<void>;
+  /** Narrows what a followed chat streams to `views` (a view went): immediately, with no replay. A view not in the resume that began the stream cannot be added here. */
+  views(session: string, views: Views): Promise<void>;
   history(session: string, before?: number): Promise<HistoryPage>;
   prompts(session: string, before?: number): Promise<PromptPage>;
   prompt(session: string, message: string): Promise<string | undefined>;
@@ -114,7 +130,7 @@ export const actionNames = {
 
 export const remoteNames = {
   ...actionNames,
-  hello: true, summaries: true, resume: true, unfollowChat: true, history: true, prompts: true, prompt: true, usage: true, usageOverview: true, search: true, body: true, followTerminal: true, unfollowTerminal: true,
+  hello: true, summaries: true, resume: true, unfollowChat: true, views: true, history: true, prompts: true, prompt: true, usage: true, usageOverview: true, search: true, body: true, followTerminal: true, unfollowTerminal: true,
 } satisfies Record<keyof Remote, true>;
 
 /** The AI SDK's `WebSocketChatTransport` frames. */

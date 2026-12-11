@@ -15,11 +15,39 @@ export const ToolScope = context<{ host: Host; session: string; rowMessages?: ()
  */
 export const workspaceIn = (scope: ReturnType<typeof ToolScope>) => (scope?.workspace ? scope.workspace() : scope && sessionOf(scope.host, scope.session)?.workspace);
 
-/** Keep the live transcript while a view uses it, including independently mounted panels. */
-export function useChatLease(host: () => Host, session: () => string | undefined) {
+/**
+ * Keep the live transcript while a view uses it, including independently mounted panels. `shown`: a view kept mounted
+ * behind another (frozen, `lib/freeze.ts`) holds none while it is hidden, and takes it up again as it is shown.
+ */
+export function useChatLease(host: () => Host, session: () => string | undefined, shown: () => boolean = () => true) {
   effect(() => {
     const owner = host();
     const id = session();
-    if (id) return owner.retainChat?.(id);
+    if (id && shown()) return owner.retainChat?.(id);
+  });
+}
+
+/**
+ * The steps of the subagent or background run `run` of `session`, streamed to a mirror while this view of the run is
+ * mounted and shown (a docked panel, an expanded agent row): the lease of the view, not of the session. A host with all
+ * of its own data keeps the chat as `useChatLease` does.
+ */
+export function useRunLease(host: () => Host, session: () => string | undefined, run: () => string | undefined, shown: () => boolean = () => true) {
+  effect(() => {
+    const owner = host();
+    const id = session();
+    const at = run();
+    if (!id || !at || !shown()) return;
+    return owner.retainRun ? owner.retainRun(id, at) : owner.retainChat?.(id);
+  });
+}
+
+/** The live output of the tool call `tool` of `session`, streamed to a mirror while its row is open (`open`). Previews come with the page. */
+export function useOutputLease(host: () => Host, session: () => string | undefined, tool: () => string | undefined, open: () => boolean = () => true) {
+  effect(() => {
+    const owner = host();
+    const id = session();
+    const call = tool();
+    if (id && call && open()) return owner.retainOutput?.(id, call);
   });
 }

@@ -352,7 +352,8 @@ test("the agent's own title replaces the first prompt's, on the host and its mir
 test("a view that throws while a turn streams cannot break the turn or strand a mirror", async () => {
   const host = createHost("desk", "desk", slowHarnesses(30, 10));
   const [here, there] = loopback();
-  serve(host, here, admit);
+  // Each word at once: the view opens while the host is a few words ahead of the mirror at most.
+  serve(host, here, admit, { batch: 0 });
   const remote = await connect(there, "424242");
   const id = await remote.createSession("/work");
   const chat = remote.chat(id);

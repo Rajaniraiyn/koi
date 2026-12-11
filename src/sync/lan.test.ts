@@ -3,7 +3,7 @@ import { createHost } from "../host";
 import type { AgentChunk } from "../host/messages";
 import { connect } from ".";
 import { listen } from "./pairing-server";
-import { actionNames, type Event, protocolVersion, type Remote, remoteNames } from "./protocol";
+import { actionNames, type Event, noViews, protocolVersion, type Remote, remoteNames } from "./protocol";
 import { caller } from "./rpc";
 import { openChannel } from "./transports";
 import { slowHarnesses } from "../harness/echo";
@@ -66,7 +66,8 @@ test("concurrent native replays deliver more than one outbox of chunks in order"
       return { messages: [], before: undefined, error: undefined, stream: new ReadableStream<AgentChunk>({
         pull(stream) {
           if (index === count) stream.close();
-          else stream.enqueue({ type: "text-delta", id: "text", delta: String(index++) });
+          // Each its own part, so none joins another in the stream's window: 1500 frames, more than the outbox holds.
+          else stream.enqueue({ type: "text-delta", id: `text-${index}`, delta: String(index++) });
         },
       }) };
     },
@@ -83,7 +84,7 @@ test("concurrent native replays deliver more than one outbox of chunks in order"
   }, () => "Lost the socket");
   try {
     await remote.hello(code, null, protocolVersion);
-    await Promise.all([finished.promise, ...[...frames.keys()].map((id) => remote.resume(id, id))]);
+    await Promise.all([finished.promise, ...[...frames.keys()].map((id) => remote.resume(id, id, noViews))]);
     const expected = Array.from({ length: count }, (_, index) => String(index));
     for (const received of frames.values()) expect(received).toEqual(expected);
   } finally {

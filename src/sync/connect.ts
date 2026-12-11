@@ -8,7 +8,8 @@ import type { AgentChunk, AgentMessage } from "../host/messages";
 import type { SessionSummary } from "../host/sessions";
 import { Scrollback } from "../host/terminals";
 import type { Pairing } from "../host/pairing";
-import { actionNames, answeredByAnother, anotherKoi, protocolVersion, remoteNames, type Event, type Remote, type StreamFrame, type SummaryPage, versionMismatch } from "./protocol";
+import { budgetsFor } from "../lib/budgets";
+import { actionNames, answeredByAnother, anotherKoi, protocolVersion, remoteNames, type Event, type Remote, type StreamFrame, type SummaryPage, versionMismatch, type Views } from "./protocol";
 import { type Channel, caller, methods } from "./rpc";
 
 export class OfflineError extends Error {
@@ -58,6 +59,10 @@ export type Mirror = Host & {
   connection: Accessor<Connection>;
   pairing: () => Pairing | undefined;
   retainChat(session: string): () => void;
+  retainRun(session: string, run: string): () => void;
+  retainOutput(session: string, tool: string): () => void;
+  /** The leases the views hold now: chats (every view of a chat counts, a run's and an output's too), the runs whose steps stream, and the tool calls whose live output does. */
+  leases(): { chats: number; runs: number; outputs: number };
   /** Closes it for good: it is offline, and what waits for it fails. */
   close(): void;
   /** Calls `listener` whenever its connection closes. */
@@ -75,10 +80,15 @@ export type Mirror = Host & {
  * reads again and follows a fresh one.
  *
  * A chat nothing holds is parked, not dropped: the host stops sending it (`unfollowChat`) but this device keeps its tail,
- * the last `warm` of them (the wire's budget, `lib/budgets.ts`), so showing it again paints at once from memory while one `resume` brings it
- * up to date. A parked chat beyond the bound is the one dropped.
+ * the last `warm` of them, and no more than `heldBytes` together (the wire's budgets, `lib/budgets.ts`), so showing it again paints at once from
+ * memory while one `resume` brings it up to date. A parked chat beyond either bound is the one dropped.
+ *
+ * What streams of a followed chat is its own, each run's record and what waits on the user. The steps of a subagent or
+ * background run (`retainRun`: a docked panel, an expanded agent row) and the live output of a tool call (`retainOutput`: its
+ * row is open) stream only while a view holds them; taking one up resumes the chat once, so the view catches up in one update,
+ * and letting one go tells the host at once.
  */
-type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number; gone: Signal<boolean>; lastRead: number; idle?: ReturnType<typeof setTimeout>; parked?: boolean; /** The host's answer to the resume in flight: leaving the chat waits for it, or the host would answer nothing. */ answering?: Promise<unknown> };
+type MirroredChat = { chat: Chat; before: Signal<number | undefined>; viewers: number; gone: Signal<boolean>; lastRead: number; /** The views of its runs and tool outputs: how many hold each. */ runs: Map<string, number>; outputs: Map<string, number>; /** The views the host was last told of: what it can send. */ told: Views; /** The size parked, as JSON. */ bytes: number; idle?: ReturnType<typeof setTimeout>; parked?: boolean; /** The host's answer to the resume in flight: leaving the chat waits for it, or the host would answer nothing. */ answering?: Promise<unknown> };
 type IncomingStream = { channel: Channel; session: string; stream: ReadableStreamDefaultController<AgentChunk>; sequence: number; end(): void };
 
 /**
@@ -86,9 +96,10 @@ type IncomingStream = { channel: Channel; session: string; stream: ReadableStrea
  * offline; `retry` backs its Reconnect action. `install`: the Koi it must be (a kept machine's id), else any; reconnects
  * hold to the first hello's.
  */
-export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number; install?: string; warm?: number } = {}): Promise<Mirror> {
+export async function connect(channel: Channel, secret: string, options: { retry?: () => void; idleChat?: number; install?: string; warm?: number; heldBytes?: number } = {}): Promise<Mirror> {
   const idleChat = options.idleChat ?? 60_000;
   const warm = options.warm ?? 4;
+  const heldBytes = options.heldBytes ?? budgetsFor({ remote: true }).heldBytes;
   /** The parked chats, least recently left first. */
   const parked: string[] = [];
   const workspaces = signal<string[]>([], { equals: sameItems });
@@ -163,7 +174,13 @@ export async function connect(channel: Channel, secret: string, options: { retry
   const { connection, settle, ready } = connectionState(() => name);
 
   // While disconnected, `reconnect` resumes instead.
-  const resume = (session: string) => void untracked(() => connection() === "connected" && !chats.get(session)?.parked && chats.get(session)?.chat.resumeStream());
+  const resume = (session: string) =>
+    void untracked(() => {
+      const entry = chats.get(session);
+      if (connection() !== "connected" || !entry || entry.parked) return;
+      entry.told = viewsOf(entry);
+      entry.chat.resumeStream();
+    });
 
   const followTerminal = (id: string) => {
     const shown = terminals.get(id);
@@ -280,6 +297,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
     }
   };
 
+  const viewsOf = (entry: MirroredChat | undefined): Views => ({ runs: [...(entry?.runs.keys() ?? [])], outputs: [...(entry?.outputs.keys() ?? [])] });
+
   const transport = (chat: () => Chat): ChatTransport<AgentMessage> => ({
     resumeStreamIsReplay: true,
     sendMessages: () => Promise.reject(new Error("A mirror's turns start on its host: use `send`")),
@@ -301,7 +320,8 @@ export async function connect(channel: Channel, secret: string, options: { retry
       const asked = chats.get(chatId);
       if (asked) asked.answering = answer.promise;
       try {
-        const { messages, streaming, error, before, queue } = await link.call("resume", [chatId, requestId], abortSignal);
+        if (asked) asked.told = viewsOf(asked);
+        const { messages, streaming, error, before, queue } = await link.call("resume", [chatId, requestId, viewsOf(asked)], abortSignal);
         const entry = chats.get(chatId);
         if (abortSignal?.aborted || current !== link || untracked(connection) !== "connected" || entry?.chat !== chat()) {
           end();
@@ -392,9 +412,11 @@ export async function connect(channel: Channel, secret: string, options: { retry
   }
 
   const hello = await attach(channel, secret, options.install);
-  function openChat(session: string): MirroredChat {
+  /** `take`: what a view that opens the chat holds, put on it before the host is asked, so the first resume carries it. */
+  function openChat(session: string, take?: (entry: MirroredChat) => void): MirroredChat {
     const existing = chats.get(session);
     if (existing) {
+      take?.(existing);
       if (existing.parked) {
         // Shown again: what it kept paints at once, and the host sends the rest.
         existing.parked = false;
@@ -404,8 +426,9 @@ export async function connect(channel: Channel, secret: string, options: { retry
       return existing;
     }
     const chat: Chat = new Chat(session, transport(() => chat));
-    const entry: MirroredChat = { chat, before: signal<number>(), viewers: 0, gone: signal(false), lastRead: 0 };
+    const entry: MirroredChat = { chat, before: signal<number>(), viewers: 0, gone: signal(false), lastRead: 0, runs: new Map(), outputs: new Map(), told: { runs: [], outputs: [] }, bytes: 0 };
     chats.set(session, entry);
+    take?.(entry);
     resume(session);
     return entry;
   }
@@ -420,8 +443,10 @@ export async function connect(channel: Channel, secret: string, options: { retry
       if (entry.parked && chatLeases && untracked(connection) === "connected") void current.remote.unfollowChat(session).catch(() => {});
     });
     parked.push(session);
-    // A chat the host sent no messages (nothing loaded) or one with a stream under way is not worth keeping.
-    while (parked.length > warm) {
+    entry.bytes = JSON.stringify(entry.chat.messages).length;
+    // The oldest go once there are more than `warm`, or they hold more than `heldBytes` between them (the one just left stays).
+    const held = () => parked.reduce((total, id) => total + (chats.get(id)?.bytes ?? 0), 0);
+    while (parked.length > warm || held() > heldBytes) {
       const old = parked.shift() ?? session;
       const dropped = chats.get(old);
       chats.delete(old);
@@ -443,6 +468,39 @@ export async function connect(channel: Channel, secret: string, options: { retry
       letGo(session, entry);
     };
     entry.idle = setTimeout(check, idleChat);
+  }
+
+  /** Whether the host was told of every run and output `entry` holds, so what its views need streams from the turn's start. */
+  const covered = (entry: MirroredChat) => [...entry.runs.keys()].every((run) => entry.told.runs.includes(run)) && [...entry.outputs.keys()].every((tool) => entry.told.outputs.includes(tool));
+
+  /**
+   * A view of a run's steps or a tool's output: the chat is held while it is (the steps are a part of its replies), and the
+   * host resumes it once, in a microtask so the views of one render take it together, to send what the views need.
+   * Letting go narrows what the host sends at once.
+   */
+  function retainView(session: string, kind: "runs" | "outputs", id: string) {
+    const entry = openChat(session, (entry) => {
+      entry.viewers++;
+      entry[kind].set(id, (entry[kind].get(id) ?? 0) + 1);
+    });
+    queueMicrotask(() => {
+      if (!covered(entry)) resume(session);
+    });
+    let retained = true;
+    return () => {
+      if (!retained) return;
+      retained = false;
+      entry.viewers--;
+      const left = (entry[kind].get(id) ?? 1) - 1;
+      if (left > 0) entry[kind].set(id, left);
+      else {
+        entry[kind].delete(id);
+        const views = viewsOf(entry);
+        entry.told = { runs: entry.told.runs.filter((run) => views.runs.includes(run)), outputs: entry.told.outputs.filter((tool) => views.outputs.includes(tool)) };
+        if (!entry.parked && untracked(connection) === "connected") void current.remote.views(session, views).catch(() => {});
+      }
+      queueMicrotask(() => letGo(session, entry));
+    };
   }
 
   const request = async (action: string, args: unknown[]) => {
@@ -562,8 +620,7 @@ export async function connect(channel: Channel, secret: string, options: { retry
       if (!chats.has(session)) read(session, openChat(session));
     },
     retainChat(session) {
-      const entry = openChat(session);
-      entry.viewers++;
+      const entry = openChat(session, (entry) => void entry.viewers++);
       let retained = true;
       return () => {
         if (!retained) return;
@@ -571,6 +628,17 @@ export async function connect(channel: Channel, secret: string, options: { retry
         entry.viewers--;
         // A pane can be replaced within one render without dropping its live stream.
         queueMicrotask(() => letGo(session, entry));
+      };
+    },
+    retainRun: (session, run) => retainView(session, "runs", run),
+    retainOutput: (session, tool) => retainView(session, "outputs", tool),
+    leases() {
+      const total = (counts: Iterable<number>) => [...counts].reduce((sum, count) => sum + count, 0);
+      const all = [...chats.values()];
+      return {
+        chats: total(all.map((entry) => entry.viewers)),
+        runs: total(all.flatMap((entry) => [...entry.runs.values()])),
+        outputs: total(all.flatMap((entry) => [...entry.outputs.values()])),
       };
     },
   };

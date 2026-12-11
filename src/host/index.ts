@@ -186,6 +186,10 @@ export type Host = Omit<Actions, "changes"> & {
   chat(session: string): ChatView;
   /** Pins a view's in-memory chat until cleanup. Agent execution belongs to the host. */
   retainChat?(session: string): () => void;
+  /** Takes up the steps of the subagent or background run `run` of `session` (a view of that run: a docked panel, an expanded agent row) until cleanup; a mirror streams them only meanwhile. A host with all of its own data has none. */
+  retainRun?(session: string, run: string): () => void;
+  /** Takes up the live output of the tool call `tool` of `session` (its row is expanded) until cleanup; a mirror streams it only meanwhile. */
+  retainOutput?(session: string, tool: string): () => void;
   /** Reads the newest page of `session` ahead of its view (hover, focus, a neighbour of the one shown), keeping it warm; never throws. */
   prefetchChat?(session: string): void;
   historyBefore?(session: string): number | undefined;

@@ -2,7 +2,7 @@ import { cleanup, computed, effect, Scroll, signal, Text, untracked, View } from
 import { Empty } from "../ui/empty";
 import { Button as Pressable } from "nsh/base";
 import { locateRun } from "../conversation/locate";
-import { useChatLease } from "../conversation/scope";
+import { useRunLease } from "../conversation/scope";
 import type { Host } from "../host";
 import type { AgentMessage } from "../host/messages";
 import { ancestors, statusTable } from "../conversation/agents";
@@ -72,7 +72,8 @@ export function SubagentPanel(props: Where & { panel: SubagentData; shown?: () =
 }
 
 function Run(props: { host: Host; workspace: string; session: string; panel: SubagentData; shown?: () => boolean }) {
-  useChatLease(() => props.host, () => props.session);
+  // A hidden panel (kept mounted behind another) holds no lease: the run streams only while its view is shown.
+  useRunLease(() => props.host, () => props.session, () => props.panel.toolCallId, () => props.shown?.() ?? true);
   const chat = () => props.host.chat(props.session);
   // A panel opened with no turn (kept links, a relaunch) whose reply the conversation does not hold is read from the store.
   const located = signal<AgentMessage[]>();
