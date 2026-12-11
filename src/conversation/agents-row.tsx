@@ -14,7 +14,7 @@
 // Axes: input decides heights (the row token: a finger's target after a touch) and hover; state decides the rest; a
 // level indents on the steps' hairline, three levels at most, deeper ones keep the last indent and say their level to a
 // screen reader. Only what is open is built, and a row reads the clock only while its agent runs.
-import { cleanup, computed, Text, View } from "nsh";
+import { cleanup, computed, effect, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh/jsx-runtime";
 import { isToolUIPart } from "ai";
 import type { Host } from "../host";
@@ -134,6 +134,10 @@ function AgentRow(props: { node: AgentNode; onOpen?: (node: AgentNode) => void; 
   const leased = computed(() => open() && !props.onOpen && (props.shown?.() ?? true));
   const run = computed(() => node().id);
   if (scope) useRunLease(() => scope.host, () => scope.session, run, leased);
+  // A page of history holds a run's last step only: opening the row reads the rest.
+  effect(() => {
+    if (open()) untracked(() => scope?.openRun?.(node().id));
+  });
   let prewarm: (() => void) | undefined;
   let prewarmed: ReturnType<typeof setTimeout> | undefined;
   const release = () => (clearTimeout(prewarmed), prewarm?.(), (prewarm = undefined));
@@ -256,7 +260,12 @@ export function AgentsRow(props: { id: string; ids: string[] }) {
     return said(span(runs, starts.length && runs.some((run) => run.active) ? runningSince(Math.min(...starts)) : 0));
   };
   const blocked = () => everyone().filter((agent) => agent.status === "blocked" && agent.origin === "delegated");
-  const openAgent = () => (scope && opensPanels(scope) ? (agent: AgentNode) => openPanel(scope.host, scope.session, panelOf(agent, scope.rowMessages)) : undefined);
+  // A run a page of history holds only a preview of is read whole first: the panel takes the reply's steps as they are when it opens.
+  const opened = async (here: NonNullable<typeof scope>, agent: AgentNode) => {
+    await here.openRun?.(agent.id);
+    openPanel(here.host, here.session, panelOf(agent, here.rowMessages));
+  };
+  const openAgent = () => (scope && opensPanels(scope) ? (agent: AgentNode) => void opened(scope, agent) : undefined);
   const single = () => (forest().length === 1 ? forest()[0] : undefined);
   // Every agent of the reply, those under the first ones too: several are a stack of their harnesses' circles.
   const stack = () => <AgentStack agents={everyone().map(avatarOf)} />;

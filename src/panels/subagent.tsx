@@ -4,7 +4,9 @@ import { Button as Pressable } from "nsh/base";
 import { locateRun } from "../conversation/locate";
 import { useRunLease } from "../conversation/scope";
 import type { Host } from "../host";
-import type { AgentMessage } from "../host/messages";
+import { type AgentMessage, parentOf } from "../host/messages";
+import { readRun } from "../conversation/run-reader";
+import { completeRun, elidedOf } from "../host/steps";
 import { ancestors, statusTable } from "../conversation/agents";
 import { AgentsRow } from "../conversation/agents-row";
 import { AgentAvatar, avatarSize } from "../conversation/agent-stack";
@@ -77,9 +79,29 @@ function Run(props: { host: Host; workspace: string; session: string; panel: Sub
   const chat = () => props.host.chat(props.session);
   // A panel opened with no turn (kept links, a relaunch) whose reply the conversation does not hold is read from the store.
   const located = signal<AgentMessage[]>();
-  // The reply holding the run, once there is one: the turn it was opened with, else the one read from the store.
+  const held = computed(() => props.panel.turn ?? located());
+  // A reply a page of history carried holds only a preview of the run's steps (`host/steps.ts`): a panel the dock restored,
+  // or opened from anywhere but the row (which reads them first), reads them whole through the one reader the conversation's row uses (`run-reader.ts`), which shares a read under way and
+  // does not repeat one that failed for the open that made it.
+  const whole = signal<{ from: AgentMessage[]; turn: AgentMessage[] }>();
+  effect(() => {
+    const from = held();
+    const run = props.panel.toolCallId;
+    if (!from) return;
+    const [host, session] = untracked(() => [props.host, props.session] as const);
+    const marked = from.map((message) => message.parts.flatMap((part) => (parentOf(part) === run ? [elidedOf(part)] : [])).find(Boolean));
+    if (!marked.some(Boolean)) return;
+    void Promise.all(
+      from.map(async (message, at) => {
+        const mark = marked[at];
+        const steps = mark ? await readRun(host, session, message.id, mark.ordinal, run, false) : [];
+        return steps.length ? completeRun(message, run, steps) : message;
+      }),
+    ).then((turn) => !gone && whole.set({ from, turn }));
+  });
+  // The reply holding the run, once there is one: the turn it was opened with, else the one read from the store, whole.
   const scope = computed(() => {
-    const turn = props.panel.turn ?? located();
+    const turn = whole()?.from === held() ? whole()?.turn : held();
     return { host: props.host, session: props.session, rowMessages: turn && (() => turn) };
   });
   // The agent as every surface reads it: from the session's runs by id (its tree, so that it knows its place), not from the reply a view happens to hold.

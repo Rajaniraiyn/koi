@@ -7,7 +7,8 @@ import { sessionOf } from "../host/session-table";
 /** `answersBelow`: the session's pending approvals and questions are answered in the dock over its composer (`composer/pending.tsx`),
  * so a row of this transcript keeps them as a read-only record that points there (`AnswerBelow`). A surface that is not the
  * conversation (a subagent's panel, an agent on another machine) has no dock, so its rows answer in place. */
-export const ToolScope = context<{ host: Host; session: string; rowMessages?: () => AgentMessage[]; answersBelow?: true; workspace?: () => string | undefined } | undefined>(undefined);
+/** `openRun`: a view of the run is opening, so a page that held only a preview of its steps reads them whole (`transcript.ts`). */
+export const ToolScope = context<{ host: Host; session: string; rowMessages?: () => AgentMessage[]; answersBelow?: true; workspace?: () => string | undefined; openRun?: (run: string) => Promise<void> } | undefined>(undefined);
 
 /**
  * The session's workspace. A scope whose owner keeps it as a value (`workspace`, one computed for every row it holds)

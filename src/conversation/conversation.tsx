@@ -41,6 +41,7 @@ import { PendingSteers, Prompt } from "./message";
 import { conversationPosition, follow, tracker } from "./position";
 import { QueueBar } from "./queue";
 import { StaleCache } from "./stale-cache";
+import { readRun } from "./run-reader";
 import { ToolScope, useChatLease } from "./scope";
 import { TodoCard } from "./todos";
 import { promptIndex } from "./prompt-index";
@@ -137,7 +138,12 @@ export function Conversation(props: { host: Host; id: string }) {
     history: () => {
       const read = props.host.history?.bind(props.host);
       const id = props.id;
-      return read && ((before) => read(id, before));
+      return read && ((before) => read(id, before, { previews: true }));
+    },
+    steps: () => {
+      const host = props.host;
+      const id = props.id;
+      return host.steps && ((message, ordinal, run) => readRun(host, id, message, ordinal, run, true));
     },
     online: () => props.host.connection?.() !== "offline",
   });
@@ -455,7 +461,7 @@ export function Conversation(props: { host: Host; id: string }) {
 
   // Rows find their session's open states and file actions through this: one for each session the shell shows, which the
   // rows made for it keep (a row of the session before never reads the next one's).
-  const scope = computed(() => ({ host: props.host, session: props.id, answersBelow: true as const, workspace: workspaceOf }));
+  const scope = computed(() => ({ host: props.host, session: props.id, answersBelow: true as const, workspace: workspaceOf, openRun: window.fill }));
   /** The expandable groups in turn `index`. */
   const groupsOf = (index: number) => {
     const turn = turns()[index];

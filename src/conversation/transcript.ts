@@ -10,7 +10,8 @@
 // slid out of it among the held pages, so nothing the reader sees goes away.
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import { changeOf, noteChange } from "../host/changes";
-import type { AgentMessage } from "../host/messages";
+import type { AgentMessage, AgentPart } from "../host/messages";
+import { completeRun, elidedOf, stepsOf } from "../host/steps";
 import { messageOf } from "../lib/errors";
 
 /** The store's page: messages `history` gives at most. */
@@ -25,6 +26,8 @@ export type Source = {
   base: () => number | undefined;
   /** What reads the page of messages that ends before `before` (a place in the store); none: there is no store to read (tracked). */
   history: () => ((before: number) => Promise<Page>) | undefined;
+  /** What reads the whole steps of `run` in the reply `message` at `ordinal`, where a page held only a preview of them; none: this host cannot (tracked). */
+  steps?: () => ((message: string, ordinal: number, run: string) => Promise<AgentPart[]>) | undefined; // never rejects: none where it cannot be read
   /** Whether a read can reach its machine now. */
   online?: () => boolean;
   /** Names the session: another one is another transcript, which starts over (tracked). */
@@ -143,6 +146,30 @@ export function transcript(source: Source) {
     return here() && untracked(cursor) <= ordinal;
   }
 
+  /** The runs being read whole, by reply and run: a run opened twice is read once, and both wait for that read. */
+  const filling = new Map<string, Promise<void>>();
+
+  /**
+   * Puts the whole steps of `run` in place of the preview a held page carries of them (`host/steps.ts`), reading them once.
+   * Resolves when they are in (or at once for a run already whole, or one in the chat's own messages, which is never previewed).
+   * A read that fails leaves the preview, and opening the run again reads again (`run-reader.ts`).
+   */
+  function fill(run: string): Promise<void> {
+    const read = source.steps ? untracked(source.steps) : undefined;
+    const message = untracked(held).find((page) => stepsOf(page, run).some((part) => elidedOf(part)));
+    const mark = message && stepsOf(message, run).map(elidedOf).find((found) => found !== undefined);
+    if (!read || !message || !mark) return Promise.resolve();
+    const id = `${message.id}\n${run}`;
+    const reading = filling.get(id);
+    if (reading) return reading;
+    const mine = generation;
+    const started = read(message.id, mark.ordinal, run).then((steps) => {
+      if (!disposed && mine === generation && steps.length) hold(untracked(held).map((page) => (page.id === message.id ? completeRun(page, run, steps) : page)));
+    }).finally(() => filling.delete(id));
+    filling.set(id, started);
+    return started;
+  }
+
   const retry = () => {
     if (!untracked(failure)) return;
     failure.set(undefined);
@@ -163,6 +190,7 @@ export function transcript(source: Source) {
     /** The place in the store of the first message held: the prompts before it are not drawn yet. */
     cursor: () => cursor(),
     reach,
+    fill,
     /** Whether a read of an earlier page runs. */
     loading: () => reading(),
     /** Why the last read failed. */

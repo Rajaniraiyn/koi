@@ -958,7 +958,12 @@ run's record (it reads `usage.toolUses` for the count); a needs feed for session
    `completeRun`. The reply a running turn is still writing stays whole. Measured (`wire.test.ts`, 7 turns of 6 runs x 40
    steps): a page is 719,131 B whole and 24,979 B as preview (3%); reading one run's 40 steps is 59,419 B. Opt-in: the
    conversation's transcript passes `previews` and calls `steps` through `useRunLease`'s run (an agent row opening, a docked
-   panel) and swaps the result in with `completeRun`; until it does, pages come whole.
+   panel) and swaps the result in with `completeRun`. Wired (`conversation/transcript.ts` `fill`, `ToolScope.openRun`, `run-reader.ts`):
+   history reads pass `previews`; an agent row's press (a panel on the desktops, the row in place in a terminal) reads the run once and
+   the panel opens on the whole reply; a panel the dock restored reads through the same reader (`panels/subagent.tsx`). The reader
+   shares a read in flight, keeps no steps (the reply holds them) and remembers only that a read failed, so one failed open reads
+   once and opening again reads again. Test: `conversation/run-preview.test.tsx` (counts the reads: 0, then 1 at the open, 1 at a
+   second open; a failing host: 1, then 2).
 
 **Stage 7. Sidebar and list rows. Done (2026-12-11).** Row = f(`summary(id)`) only; target <= 30 mount items per cell (now ~95) and a title change
 at <= 4 ops (now 34); keyed summaries replace `sessions().find` for rows. Files: `sidebar/rows.tsx`, `sidebar/model.ts`,
