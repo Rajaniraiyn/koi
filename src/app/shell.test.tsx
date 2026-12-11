@@ -93,6 +93,35 @@ test("a narrow desktop window's mouse drag selects and scrolls: it never flings 
   expect(drawerShut(app)).toBe(true);
 });
 
+test("a narrow desktop window's drawer is a panel beside the page: a press on the page, Escape and Mod+B shut it", async () => {
+  const app = await open(preview, { platform: "linux", width: 480, height: 800 });
+  await app.waitFor("label:Prompt", { timeout: 10_000 });
+  // A mouse is in use: its move is what the shell hears (a headless press is a touch's).
+  await app.hover("label:Prompt");
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => drawerOut(app));
+  // The sidebar's width, with the page beside it, not the window's whole.
+  expect(app.layout(drawer).width).toBeLessThan(480);
+  await app.hover("label:Prompt");
+  await app.press("id:drawer-scrim");
+  await app.waitUntil(() => drawerShut(app));
+  await app.hover("label:Prompt");
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => drawerOut(app));
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => drawerShut(app));
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => drawerOut(app));
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => drawerShut(app));
+  // The panel covers the header's button, so it carries its own.
+  await app.hover("label:Prompt");
+  await app.keyboard.press("mod+b");
+  await app.waitUntil(() => drawerOut(app));
+  await app.press("label:Hide sidebar");
+  await app.waitUntil(() => drawerShut(app));
+});
+
 test("Android Back dismisses a dialog before the drawer and leaves the root to the system", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });

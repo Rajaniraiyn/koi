@@ -10,8 +10,11 @@
 // - the page's blur and a tint of its background, which the drawer's content reads on: a `ProgressiveBlur` swept in
 //   from the leading edge over the whole way, strongest there and falling off toward the trailing edge, so it leads
 //   where the drawer comes from and lies whole and even over the page once it is open;
-// - the drawer's content, sliding and fading in;
-// - a lighter blur over that content, gone two fifths of the way in, so it comes into focus instead of sliding in sharp.
+// - under it, an even blur of the whole page that reaches `floor` of the radius in the first tenth of the way and stays,
+//   so the page is soft everywhere from the first frame and the sweep only adds to it: no part of the page is clear
+//   once the drawer moves, however far the sweep has not come. (A blur over the drawer's content that came in and went
+//   again by two fifths of the way read as a flash, a clearing and then the sweep.)
+// - the drawer's content, sliding and fading in.
 //
 // Gestures, each where it belongs:
 // - The shell's page alone opens it, with a swipe toward the trailing edge from a hand on the glass, a finger's or a
@@ -20,24 +23,33 @@
 // - Open, it closes with a swipe toward the leading edge, Back (Android's predictive back moves it as the finger
 //   goes), Escape, or choosing a session. A keystroke (Escape, Mod+B) shows or shuts it at once: nothing a key does
 //   waits on motion.
+// - With a pointer (a mouse or a trackpad: the Input axis, not the window's width) the drawer is a panel of the sidebar's
+//   width and the page stays in view beside it, as a scrim: a press there shuts it, since a pointer has no swipe. A
+//   finger's or a pen's drawer is as wide as the window and has no beside.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
 // Reduced motion: it appears and goes at once, blur and all; a drag fades the blur in place rather than sweeping it.
 import { cleanup, computed, effect, Keyboard, keymap, safeArea, token, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
 import { direct } from "../lib/input";
 import { createEdgePage, edgeSwipe, type EdgeSwipe } from "../ui/edge-page";
 import { blurPath, ProgressiveBlur } from "../ui/progressive-blur";
-import { stacked } from "../ui/space";
+import { rightToLeft, stacked } from "../ui/space";
 import { atHome } from "./nav";
-import { closeDrawer, drawerKeyed, drawerOpen, escapeDrawer } from "../ui/sidebar-layout";
+import { closeDrawer, drawerKeyed, drawerOpen, drawerPanel, escapeDrawer } from "../ui/sidebar-layout";
 import { TimesShown } from "../ui/time";
 
 /** How far the drawer's content travels, and the finger with it, of the width (ChatGPT's: about two fifths). */
 const reach = 0.42;
 
-/** Whether the page and the content blur here: without, the tint alone sets the page back. */
+/** Whether the page blurs here: without, the tint alone sets the page back. */
 const pageBlurs = blurPath(true) !== "tint";
-const contentBlurs = blurPath(false) !== "tint";
+/** The even blur's radius, of the sweep's: the page's weakest, at the trailing edge, once the drawer has moved. */
+const floor = 0.4;
+/** How far in the drawer's way the even blur is whole: it comes in over the first tenth, under the finger's start. */
+const floorBy = 0.1;
+/** Of the window's width, the most a pointer's panel takes: the rest is the page, beside it, that a press shuts. */
+const panelShare = 0.8;
 /** The page's tint at the drawer's full progress: thinner over a blur, which already sets the page back. */
 const tintAlpha = pageBlurs ? 0.72 : 0.95;
 
@@ -101,9 +113,11 @@ export function SessionsDrawer(props: {
   const place = computed(() => progress().interpolate({ inputRange: [0, travel()], outputRange: [-way() * travel(), 0], extrapolate: "clamp" }));
   // Made again only for a new width or direction, not as it opens or the safe area moves (the style reads both).
   const fade = computed(() => along([0, 0.35], [0, 1]));
-  // The page's blur and tint sweep in over the whole way; the content's blur is gone two fifths of the way in.
+  // The page's blur and tint sweep in over the whole way; the even blur under the sweep is whole early and stays.
   const sweep = computed(() => along([0, 1], [0, 1]));
-  const focus = computed(() => along([0, 0.1, 0.4], [0, 0.7, 0]));
+  const soft = computed(() => along([0, floorBy], [0, 1]));
+  const panel = drawerPanel;
+  const panelWidth = () => Math.min(token("sidebar-width"), panelShare * windowSize().width);
 
   // Mounted whenever the layout is stacked, shut with every layer at nothing: the first move of a drag, opening or
   // closing, already moves the views bound to its progress, so the drawer and the blur follow the finger from the start.
@@ -120,6 +134,19 @@ export function SessionsDrawer(props: {
           class="absolute inset-0"
           style={{ visibility: blurring() }}
         />
+        <If when={pageBlurs}>
+          <ProgressiveBlur testID="page-soft" progress={soft()} radius={radius() * floor} tint={false} class="absolute inset-0" style={{ visibility: blurring() }} />
+        </If>
+        <If when={panel() && drawerOpen()}>
+          {/* The page beside the panel: a press shuts the drawer. A button, so a keyboard and a screen reader find it too. */}
+          <Button
+            testID="drawer-scrim"
+            accessibilityLabel="Close sidebar"
+            class="absolute inset-y-0"
+            style={{ [rightToLeft() ? "left" : "right"]: 0, width: windowSize().width - panelWidth() }}
+            onPress={closeDrawer}
+          />
+        </If>
         <View
           testID="sessions-drawer"
           accessibilityLabel="Sidebar"
@@ -128,8 +155,10 @@ export function SessionsDrawer(props: {
           importantForAccessibility={drawerOpen() ? "yes" : "no-hide-descendants"}
           // A finger's or a pen's swipe closes it; a mouse's drag in it selects or scrolls, as on the page (Input axis).
           {...closer}
-          class="absolute inset-0"
+          class={panel() ? "absolute inset-y-0" : "absolute inset-0"}
           style={{
+            width: panel() ? panelWidth() : undefined,
+            [rightToLeft() ? "right" : "left"]: panel() ? 0 : undefined,
             translate: [place(), 0],
             opacity: fade(),
             visibility: blurring(),
@@ -143,9 +172,6 @@ export function SessionsDrawer(props: {
           {/* Shut, its rows' times wait: they read the time afresh as it comes out. */}
           <TimesShown.Provider value={out}>{props.drawer}</TimesShown.Provider>
         </View>
-        <If when={contentBlurs}>
-          <ProgressiveBlur progress={focus()} radius={radius() / 2} tint={false} class="absolute inset-0" style={{ visibility: blurring() }} />
-        </If>
       </If>
     </View>
   );

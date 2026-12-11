@@ -4,6 +4,7 @@
 // Persisted under the Storage key "sidebar".
 import { computed, effect, signal, token, untracked } from "nsh";
 import { z } from "zod";
+import { direct } from "../lib/input";
 import { persisted } from "../lib/persisted";
 import { feedback } from "./feedback";
 import { glide, settle } from "./motion";
@@ -38,6 +39,13 @@ export const sidebarDocked = computed(() => sidebarShown() && !stacked());
 /** The sidebar is a drawer over the session (stacked), not beside it. */
 export const drawer = () => stacked();
 
+// Taken as the drawer opens: a press on the page or the drawer's button (a touch's, even) never reshapes it under the press.
+const panelKept = signal(false);
+effect(() => drawerOpen() && untracked(() => panelKept.set(!direct())));
+/** The drawer is a pointer's panel of the sidebar's width, the page beside it to press (input axis, not the window's
+ * width); a hand's fills the window. Open, its shape is kept as it came. */
+export const drawerPanel = () => (drawerOpen() ? panelKept() : !direct());
+
 /** The sidebar is going: its content stays laid out, clipped by its closing frame, until the slide settles. */
 const leaving = signal(false);
 let left: ReturnType<typeof setTimeout> | undefined;
@@ -48,10 +56,10 @@ export const sidebarLaidOut = computed(() => sidebarDocked() || leaving());
 
 /** The sidebar's frame moving: a `glide`, whose layout animation springs the commit's frames on the UI thread from one
  * layout, so the pane beside it moves without being laid out again each frame. Nothing fades. From the pointer and the
- * keyboard alike: Mod+B slides it as its button does. */
+ * keyboard alike: Mod+B slides it as its button does, and a turn streaming beside it never stops it. */
 function slideSidebar(change: () => void) {
   const was = untracked(sidebarDocked);
-  glide(change, { keys: true });
+  glide(change, { keys: true, streaming: true });
   if (!was || untracked(sidebarDocked)) return;
   leaving.set(true);
   clearTimeout(left);

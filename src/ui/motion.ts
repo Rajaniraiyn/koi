@@ -75,10 +75,15 @@ export function streaming(live: () => boolean) {
   });
 }
 
-/** Whether a layout change made now glides: not under reduced motion, not while a conversation streams, not from the
- * keyboard unless `keys` says the change glides from it too. Read untracked: it decides one change, not a binding. */
-export const glides = (options?: { keys?: boolean }) =>
-  untracked(() => !reduceMotion() && streams() === 0 && (options?.keys === true || inputModality() !== "keyboard"));
+/** What lets a glide run where it otherwise would not: from the keyboard (`keys`), and while a conversation streams
+ * (`streaming`). */
+export type GlideOptions = { keys?: boolean; streaming?: boolean };
+
+/** Whether a layout change made now glides: not under reduced motion, not while a conversation streams unless
+ * `streaming` says the change glides then too, not from the keyboard unless `keys` says the same. Read untracked: it
+ * decides one change, not a binding. */
+export const glides = (options?: GlideOptions) =>
+  untracked(() => !reduceMotion() && (options?.streaming === true || streams() === 0) && (options?.keys === true || inputModality() !== "keyboard"));
 
 /**
  * Makes `change` a glide: the frames it moves (an island, a dock, the sidebar's) spring to their new places on the UI
@@ -90,9 +95,11 @@ export const glides = (options?: { keys?: boolean }) =>
  *
  * For a change the pointer or a finger asked for: a keystroke's (a shortcut, the palette, the menu bar, Return on a
  * focused button) is `change` at once, unless `keys` (the sidebar's slide, which Mod+B moves as its button does), as is
- * every change under reduced motion and while a conversation streams (`streaming`).
+ * every change under reduced motion and while a conversation streams (`streaming`), unless `streaming` (the sidebar's
+ * slide: the commit it configures holds the toggle alone, so the rows growing with the words land in commits of their
+ * own, which the glide never reaches; a turn running is when the sidebar is most often toggled).
  */
-export function glide(change: () => void, options?: { keys?: boolean }) {
+export function glide(change: () => void, options?: GlideOptions) {
   if (glides(options)) LayoutAnimation.configureNext({ duration: settle, update: structuralMove });
   change();
 }

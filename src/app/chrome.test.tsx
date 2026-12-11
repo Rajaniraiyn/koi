@@ -240,6 +240,21 @@ test("a glide waits while a turn streams: it would animate the growing rows with
   expect(glides.count).toBe(1);
 });
 
+// A turn running is when the sidebar is toggled most: the conversation's streaming rule holds the docks' glides back, never
+// the sidebar's, by button or by Mod+B.
+test("the sidebar slides while a turn streams, from its button and from Mod+B", async () => {
+  const { app, glides } = await counting();
+  await app.type("label:Prompt", "/wait");
+  await app.press("role:button[Send]");
+  await app.waitFor("role:button[Stop]");
+  await app.press("label:Hide sidebar");
+  await app.waitFor("label:Show sidebar");
+  expect(glides.count).toBe(1);
+  await app.keyboard.press("mod+b");
+  await app.waitFor("label:Hide sidebar");
+  expect(glides.count).toBe(2);
+});
+
 test("under reduced motion the same presses change the layout at once", async () => {
   const { app, glides } = await counting({ reducedMotion: true });
   await app.press("label:Maximize >> nth=0");
