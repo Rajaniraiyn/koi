@@ -1,4 +1,4 @@
-import { SessionStore, type PromptSummary, type ReportedUsage, type StoredSession, type UsageTotals as NativeUsageTotals } from "koi-store";
+import { SessionStore, type PromptSummary, type ReportedUsage, type SearchHit as NativeHit, type SessionDigest as NativeDigest, type StoredSession, type UsageTotals as NativeUsageTotals } from "koi-store";
 import { isDataUIPart, safeValidateUIMessages } from "ai";
 import { signal } from "nsh";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import type { HarnessV1StartOptions } from "@ai-sdk/harness";
 import { isAgent } from "./agents";
 import { effortSchema, optionsSchema, type HarnessOptions } from "../harness/settings";
 import { parseJson } from "../lib/json";
-import { dataSchemas, metadataSchema, parentOf, type AgentMessage, type AgentPart } from "./messages";
+import { dataSchemas, isToolPart, metadataSchema, parentOf, type AgentMessage, type AgentPart } from "./messages";
 import { checkAttachments, type Attachment } from "./attachments";
 import type { QueuedPrompt, SessionInfo } from "./sessions";
 import { contextUseSchema, promptCacheSchema } from "./context";
@@ -14,7 +14,16 @@ import { contextUseSchema, promptCacheSchema } from "./context";
 export type NativeResume = NonNullable<HarnessV1StartOptions["resumeFrom"]>;
 export type HistoryPage = { messages: AgentMessage[]; before?: number };
 export type { PromptSummary };
+/** What a session list shows of a transcript, written by the store with every save (`koi-store`'s `SessionDigest`): no list parses a message. */
+export type SessionDigest = NativeDigest;
+/** A match of a transcript search: the message and part it is in, who wrote it, and a line of context with the matched words at `ranges` (UTF-16 offsets into `snippet`). */
+export type SearchHit = Omit<NativeHit, "role"> & { role: "user" | "assistant" };
+/** `next`: pass it back as `cursor` to read the matches after these. */
+export type SearchPage = { hits: SearchHit[]; next?: string };
+export type SearchOptions = { limit?: number; cursor?: string; relevance?: boolean };
 export type PromptPage = { rows: PromptSummary[]; before?: number };
+/** A prompt as the conversation's rail lists it: where it sits in the transcript, a short preview, when it was sent. */
+export type PromptEntry = { ordinal: number; id: string; preview: string; created?: number };
 export type UsageTotals = { [Key in keyof NativeUsageTotals]: Exclude<NativeUsageTotals[Key], null> };
 export type UsageModel = UsageTotals & { harness?: string; model?: string };
 export type UsageReport = { total: UsageTotals; models: UsageModel[]; modelsTruncated: boolean };
@@ -96,7 +105,7 @@ const descriptor = z.object({
   archived: z.number().optional(),
 });
 
-function readSession({ id, workspace, updated, payload }: StoredSession) {
+function readSession({ id, workspace, updated, payload, digest }: StoredSession) {
   const decoded = descriptor.safeParse(parseJson(payload));
   if (!decoded.success) return;
   const { data } = decoded;
@@ -104,7 +113,7 @@ function readSession({ id, workspace, updated, payload }: StoredSession) {
   const status = interrupted ? "error" : data.status;
   return {
     info: { id, workspace, updated, agent: data.agent, title: data.title, status, hasMessages: data.hasMessages, cache: data.cache, context: data.context, model: data.model, effort: data.effort,
-      permissionMode: data.permissionMode, archived: data.archived, waiting: false, queue: [] } satisfies SessionInfo,
+      permissionMode: data.permissionMode, archived: data.archived, digest: digest ?? undefined, waiting: false, queue: [] } satisfies SessionInfo,
     resume: data.resume,
     overrides: data.overrides,
     error: interrupted ? "The host stopped while this turn was running." : data.error,
@@ -122,6 +131,13 @@ function messageUpdate(message: AgentMessage, ordinal: number) {
 }
 
 const storedMetadata = metadataSchema.optional();
+
+/** A page's calls that hold only a preview (`ToolBody`) learn where their whole output is: the store knows its size, the page knows the place. */
+function placeBodies(message: AgentMessage) {
+  message.parts.forEach((part, index) => {
+    if (isToolPart(part) && part.body) part.body = { bytes: part.body.bytes, message: message.id, part: index };
+  });
+}
 
 function validStoredData(part: AgentPart) {
   if (!isDataUIPart(part)) return true;
@@ -156,7 +172,7 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
     async page(id: string, before?: number) {
       const { rows, hasMore } = await store.messages(scope, id, before, 48);
       const start = rows.at(-1)?.ordinal ?? 0;
-      if (!rows.length) return { start, messages: [], before: undefined };
+      if (!rows.length) return { start, messages: [], sizes: [], before: undefined };
       const messages = rows.reverse().map(({ payload }) => parseJson(payload));
       // Validate the SDK shape while keeping the original provider fields and tool payloads.
       const checked = await safeValidateUIMessages<AgentMessage>({ messages, metadataSchema: storedMetadata });
@@ -166,11 +182,28 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
         const row = rows[index];
         if (row.id !== id || row.ordinal !== start + index || !parts.every(validStoredData)) throw malformed();
       }
-      return { start, messages: messages as AgentMessage[], before: hasMore ? start : undefined };
+      const placed = messages as AgentMessage[];
+      placed.forEach(placeBodies);
+      return { start, messages: placed, sizes: rows.map(({ payload }) => payload.length), before: hasMore ? start : undefined };
     },
     async prompts(id: string, before?: number): Promise<PromptPage> {
       const { rows, hasMore } = await store.prompts(scope, id, before, 48);
       return { rows, before: hasMore ? rows.at(-1)?.ordinal : undefined };
+    },
+    /** Every prompt of the session in one read, oldest first: no transcript page is touched (`koi-store`'s `promptIndex`). */
+    async promptIndex(id: string): Promise<PromptEntry[]> {
+      const { rows } = await store.promptIndex(scope, id);
+      return rows.map(({ created, ...row }) => created === null ? row : { ...row, created });
+    },
+    /** The messages holding every word of `query`, in any case, newest session first or best match first: a scan inside the store, off the JS thread. */
+    async search(query: string, { limit, cursor, relevance }: SearchOptions = {}): Promise<SearchPage> {
+      const { hits, next } = await store.search(scope, query, limit, cursor, relevance);
+      return { hits: hits.map((hit) => ({ ...hit, role: hit.role === "user" ? "user" : "assistant" })), next: next ?? undefined };
+    },
+    /** The whole `output` of the tool call at `part` of `message`, of which a page holds only a preview (`ToolBody`); none for a call whose output is not kept apart. */
+    async body(id: string, message: string, part: number): Promise<unknown> {
+      const json = await store.body(scope, id, message, part);
+      return json === null ? undefined : parseJson(json);
     },
     async prompt(id: string, message: string): Promise<string | undefined> {
       return await store.prompt(scope, id, message) ?? undefined;
@@ -182,9 +215,12 @@ export function sessionStore(scope: string, store = database ??= new SessionStor
       const { report, days } = await store.usageOverview(scope, filter);
       return { ...usageReport(report), days: days.map(({ day, total }) => ({ day, total: usageTotals(total) })) };
     },
-    save(info: SessionInfo, resume: NativeResume | undefined, overrides: HarnessOptions | undefined, error: string | undefined,
-        messages: readonly AgentMessage[] = [], start = 0, truncateFrom?: number) {
-      return store.save(scope, sessionRow(info, resume, overrides, error), messages.map((message, index) => messageUpdate(message, start + index)), truncateFrom);
+    /** Answers the session's digest as the store now has it, and the bytes of each message written (as held in memory, not as stored). */
+    async save(info: SessionInfo, resume: NativeResume | undefined, overrides: HarnessOptions | undefined, error: string | undefined,
+        messages: readonly AgentMessage[] = [], start = 0, truncateFrom?: number): Promise<{ digest: SessionDigest; sizes: number[] }> {
+      const updates = messages.map((message, index) => messageUpdate(message, start + index));
+      const digest = await store.save(scope, sessionRow(info, resume, overrides, error), updates, truncateFrom);
+      return { digest, sizes: updates.map(({ payload }) => payload.length) };
     },
     queue: {
       async list() {

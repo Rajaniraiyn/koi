@@ -8,6 +8,14 @@ CREATE TABLE sessions (
     updated INTEGER NOT NULL,
     payload_bytes INTEGER GENERATED ALWAYS AS (length(CAST(payload AS BLOB))) STORED,
     payload TEXT NOT NULL,
+    -- What a list shows, written with the transcript (`save`), so no list parses a message: the transcript's length, its
+    -- prompts, the lines of the last prompt and the last reply, when the transcript last grew, and the asks waiting.
+    message_count INTEGER NOT NULL DEFAULT 0,
+    prompt_count INTEGER NOT NULL DEFAULT 0,
+    last_prompt TEXT NOT NULL DEFAULT '',
+    last_reply TEXT NOT NULL DEFAULT '',
+    last_activity INTEGER NOT NULL DEFAULT 0,
+    pending INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (scope, id)
 ) STRICT, WITHOUT ROWID;
 
@@ -22,8 +30,38 @@ CREATE TABLE messages (
     id TEXT NOT NULL,
     payload_bytes INTEGER GENERATED ALWAYS AS (length(CAST(payload AS BLOB))) STORED,
     payload TEXT NOT NULL,
+    -- Asks in the message waiting on the user (an approval, a question).
+    pending INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (scope, session_id, ordinal),
     UNIQUE (scope, session_id, id),
+    FOREIGN KEY (scope, session_id) REFERENCES sessions(scope, id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX messages_pending ON messages (scope, session_id) WHERE pending > 0;
+
+-- A tool body over 32 KiB is not in its message's payload, which keeps a preview and `body: { bytes }` in its place: the
+-- whole `output` (JSON) is here, by the part's place in the message. A page of messages never reads these.
+CREATE TABLE part_bodies (
+    scope TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (scope, session_id, ordinal, part),
+    FOREIGN KEY (scope, session_id) REFERENCES sessions(scope, id) ON DELETE CASCADE
+) STRICT;
+
+-- The text of each part of a message that holds some, in full (a tool's whole body, not its preview): what a search scans.
+-- Archiving a session keeps these, so its transcript stays searchable while compressed.
+CREATE TABLE message_text (
+    scope TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    ordinal INTEGER NOT NULL,
+    part INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (scope, session_id, ordinal, part),
     FOREIGN KEY (scope, session_id) REFERENCES sessions(scope, id) ON DELETE CASCADE
 ) STRICT;
 
@@ -122,4 +160,4 @@ CREATE TABLE records (
     PRIMARY KEY (scope, kind, id)
 ) STRICT;
 
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

@@ -665,8 +665,10 @@ dependencies = [
 name = "koi-store"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "nsh-core",
  "rusqlite",
+ "serde_json",
  "zstd",
 ]
 

@@ -6,12 +6,32 @@ use nsh_core::prelude::*;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod database;
+#[cfg(not(target_arch = "wasm32"))]
+mod index;
+#[cfg(not(target_arch = "wasm32"))]
+mod search;
 
 /// A session's position in descending activity order.
 #[derive(JsObject)]
 pub struct SessionCursor {
     pub updated: i64,
     pub id: String,
+}
+
+/// What a session list shows of the transcript, kept by `save` beside the session so a list parses no message. A read
+/// answers it; what a write passes in its place is ignored.
+#[derive(JsObject)]
+pub struct SessionDigest {
+    /// The transcript's length: one past its last message's ordinal.
+    pub messages: u32,
+    pub prompts: u32,
+    /// The last prompt and the last reply's text, each a line of at most `DIGEST_LINE` characters; empty where there is none.
+    pub last_prompt: String,
+    pub last_reply: String,
+    /// Ms since the epoch the transcript last grew (the `updated` of the last write that held messages); 0 when it never has.
+    pub last_activity: i64,
+    /// Asks waiting on the user: approvals requested and questions pending.
+    pub pending: u32,
 }
 
 /// Indexed session metadata and its versioned JSON payload.
@@ -21,6 +41,7 @@ pub struct StoredSession {
     pub workspace: String,
     pub updated: i64,
     pub payload: String,
+    pub digest: Option<SessionDigest>,
 }
 
 /// One transcript message at a stable zero-based position.
@@ -71,6 +92,22 @@ pub struct PromptPage {
     pub has_more: bool,
 }
 
+/// A prompt of the conversation's rail: its place, a short preview and when it was sent (absent where the message
+/// carries none, or its body is in an archive).
+#[derive(JsObject)]
+pub struct PromptEntry {
+    pub ordinal: u32,
+    pub id: String,
+    pub preview: String,
+    pub created: Option<f64>,
+}
+
+/// Every prompt of a session (the newest `PROMPT_INDEX_ROWS` of a longer one), oldest first.
+#[derive(JsObject)]
+pub struct PromptIndex {
+    pub rows: Vec<PromptEntry>,
+}
+
 /// Totals over completions that report usage. An absent value was not reported by any.
 #[derive(JsObject)]
 pub struct UsageTotals {
@@ -119,6 +156,36 @@ pub struct UsageDay {
 pub struct UsageOverview {
     pub report: UsageReport,
     pub days: Vec<UsageDay>,
+}
+
+/// One match of a search: where it is, and a line of context with the words marked.
+#[derive(JsObject)]
+pub struct SearchHit {
+    pub session: String,
+    pub ordinal: u32,
+    /// The part's place in the message.
+    pub part: u32,
+    /// `user` or `assistant`.
+    pub role: String,
+    /// The part's type: `text`, `reasoning`, `tool-bash`, `data-subagent`...
+    pub kind: String,
+    pub snippet: String,
+    /// Where the query's words fall in `snippet`: start and end pairs, in UTF-16 units, in order, not overlapping.
+    pub ranges: Vec<SearchRange>,
+}
+
+#[derive(JsObject)]
+pub struct SearchRange {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// A page of matches and where the next begins.
+#[derive(JsObject)]
+pub struct SearchPage {
+    pub hits: Vec<SearchHit>,
+    /// Pass it back to read the matches after these; none at the end.
+    pub next: Option<String>,
 }
 
 /// A bounded page of session summaries.
@@ -217,7 +284,7 @@ impl SessionStore {
 
     /// Saves the session and changed messages together. Retrying a turn can
     /// replace a suffix by truncating from its first ordinal in the same transaction.
-    pub fn save(&self, scope: String, row: StoredSession, messages: Vec<MessageUpdate>, truncate_from: Option<u32>) -> Later<()> {
+    pub fn save(&self, scope: String, row: StoredSession, messages: Vec<MessageUpdate>, truncate_from: Option<u32>) -> Later<SessionDigest> {
         self.run(move |db| db.save(scope, row, messages, truncate_from))
     }
 
@@ -306,9 +373,25 @@ impl SessionStore {
         self.run(move |db| db.prompts(scope, id, before, limit))
     }
 
+    /// Every prompt of a session in one read, oldest first: place, preview and time, for the conversation's rail.
+    pub fn prompt_index(&self, scope: String, id: String) -> Later<PromptIndex> {
+        self.run(move |db| db.prompt_index(scope, id))
+    }
+
     /// Reads one prompt's text, without its attachments.
     pub fn prompt(&self, scope: String, id: String, message: String) -> Later<Option<String>> {
         self.run(move |db| db.prompt(scope, id, message))
+    }
+
+    /// The messages of `scope` whose text holds every word of `query` (any case), newest session first, or the best match first
+    /// with `relevance`. Past `limit` matches (at most 100) `next` reads on. The scan runs on the blocking pool.
+    pub fn search(&self, scope: String, query: String, limit: Option<u32>, cursor: Option<String>, relevance: Option<bool>) -> Later<SearchPage> {
+        self.run(move |db| db.search(scope, query, limit, cursor, relevance.unwrap_or(false)))
+    }
+
+    /// The whole `output` (as JSON) of the tool call at part `part` of message `message`, which a page holds only a preview of.
+    pub fn body(&self, scope: String, id: String, message: String, part: u32) -> Later<Option<String>> {
+        self.run(move |db| db.body(scope, id, message, part))
     }
 
     /// Aggregates small usage records without loading the transcript.
@@ -371,7 +454,13 @@ impl WebConnection {
     fn list(&self, _: String, _: Option<SessionCursor>, _: Option<u32>, _: Option<String>) -> Result<SessionPage, JsError> {
         match *self {}
     }
-    fn save(&self, _: String, _: StoredSession, _: Vec<MessageUpdate>, _: Option<u32>) -> Result<(), JsError> {
+    fn save(&self, _: String, _: StoredSession, _: Vec<MessageUpdate>, _: Option<u32>) -> Result<SessionDigest, JsError> {
+        match *self {}
+    }
+    fn search(&self, _: String, _: String, _: Option<u32>, _: Option<String>, _: bool) -> Result<SearchPage, JsError> {
+        match *self {}
+    }
+    fn body(&self, _: String, _: String, _: String, _: u32) -> Result<Option<String>, JsError> {
         match *self {}
     }
     fn remove(&self, _: String, _: String) -> Result<(), JsError> {
@@ -381,6 +470,9 @@ impl WebConnection {
         match *self {}
     }
     fn prompts(&self, _: String, _: String, _: Option<u32>, _: Option<u32>) -> Result<PromptPage, JsError> {
+        match *self {}
+    }
+    fn prompt_index(&self, _: String, _: String) -> Result<PromptIndex, JsError> {
         match *self {}
     }
     fn prompt(&self, _: String, _: String, _: String) -> Result<Option<String>, JsError> {

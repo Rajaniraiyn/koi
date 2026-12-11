@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -8,8 +9,10 @@ use nsh_core::prelude::JsError;
 use rusqlite::{Connection, OptionalExtension, Row, Rows, TransactionBehavior, params};
 
 use crate::{
-    ArchiveSize, FollowUp, MessagePage, MessageUpdate, PromptPage, PromptSummary, SessionCursor, SessionFollowUp, SessionPage, StoredMessage, StoredRecord,
-    StoredSession, UsageDay, UsageFilter, UsageModel, UsageOverview, UsageReport, UsageTotals,
+    ArchiveSize, FollowUp, MessagePage, MessageUpdate, PromptEntry, PromptIndex, PromptPage, PromptSummary, SearchHit, SearchPage, SearchRange, SessionCursor, SessionDigest,
+    SessionFollowUp, SessionPage, StoredMessage, StoredRecord, StoredSession, UsageDay, UsageFilter, UsageModel, UsageOverview, UsageReport, UsageTotals,
+    index::{self, Analysis},
+    search,
 };
 
 const PAGE_BYTES: usize = 1024 * 1024;
@@ -18,8 +21,14 @@ const SESSION_BYTES: usize = 256 * 1024;
 const MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 const BATCH_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PAGE_ROWS: u32 = 256;
+/// The most prompts one session's index lists: the newest, past which a rail has no tick a finger could tell apart.
+const PROMPT_INDEX_ROWS: u32 = 20_000;
 const MAX_WRITE_ROWS: usize = 256;
-const SCHEMA_VERSION: u32 = 5;
+const SCHEMA_VERSION: u32 = 6;
+/// The characters of a session's last prompt and last reply kept for a list.
+const DIGEST_LINE: usize = 160;
+/// The most matches one search page answers.
+const MAX_SEARCH_HITS: u32 = 100;
 /// A kept record (a delegation task) is small: a transcript is never one.
 const RECORD_BYTES: usize = 256 * 1024;
 /// zstd's level for archives: slow to write, as an archive is written once and rarely read.
@@ -137,11 +146,11 @@ impl StoreConnection {
         let mut statement = self
             .0
             .prepare_cached(if workspace.is_some() {
-                "SELECT payload_bytes, id, workspace, updated, payload FROM sessions
+                "SELECT payload_bytes, id, workspace, updated, payload, message_count, prompt_count, last_prompt, last_reply, last_activity, pending FROM sessions
              WHERE scope = ?1 AND (updated, id) < (?2, ?3) AND workspace = ?5
              ORDER BY updated DESC, id DESC LIMIT ?4"
             } else {
-                "SELECT payload_bytes, id, workspace, updated, payload FROM sessions
+                "SELECT payload_bytes, id, workspace, updated, payload, message_count, prompt_count, last_prompt, last_reply, last_activity, pending FROM sessions
              WHERE scope = ?1 AND (updated, id) < (?2, ?3)
              ORDER BY updated DESC, id DESC LIMIT ?4"
             })
@@ -152,11 +161,26 @@ impl StoreConnection {
         }
         .map_err(failed)?;
         let (rows, has_more) =
-            read_page(rows, limit, |row| Ok(StoredSession { id: row.get(1)?, workspace: row.get(2)?, updated: row.get(3)?, payload: row.get(4)? }))?;
+            read_page(rows, limit, |row| {
+            Ok(StoredSession {
+                id: row.get(1)?,
+                workspace: row.get(2)?,
+                updated: row.get(3)?,
+                payload: row.get(4)?,
+                digest: Some(SessionDigest {
+                    messages: row.get(5)?,
+                    prompts: row.get(6)?,
+                    last_prompt: row.get(7)?,
+                    last_reply: row.get(8)?,
+                    last_activity: row.get(9)?,
+                    pending: row.get(10)?,
+                }),
+            })
+        })?;
         Ok(SessionPage { rows, has_more })
     }
 
-    pub fn save(&mut self, scope: String, row: StoredSession, messages: Vec<MessageUpdate>, truncate_from: Option<u32>) -> Result<(), JsError> {
+    pub fn save(&mut self, scope: String, row: StoredSession, messages: Vec<MessageUpdate>, truncate_from: Option<u32>) -> Result<SessionDigest, JsError> {
         self.save_writing(scope, row, messages, truncate_from, None)
     }
 
@@ -167,7 +191,7 @@ impl StoreConnection {
         messages: Vec<MessageUpdate>,
         truncate_from: Option<u32>,
         claim: Option<(String, u32)>,
-    ) -> Result<(), JsError> {
+    ) -> Result<SessionDigest, JsError> {
         if row.payload.len() > SESSION_BYTES {
             return Err(failed("session descriptor exceeds 256 KiB"));
         }
@@ -207,19 +231,30 @@ impl StoreConnection {
             require_follow_up(transaction.execute("DELETE FROM follow_ups WHERE scope = ?1 AND session_id = ?2 AND id = ?3", params![scope, row.id, id]))?;
         }
         if let Some(ordinal) = truncate_from {
-            for table in ["messages", "prompts", "message_usage"] {
+            for table in ["messages", "prompts", "message_usage", "message_text", "part_bodies"] {
                 transaction
                     .execute(&format!("DELETE FROM {table} WHERE scope = ?1 AND session_id = ?2 AND ordinal >= ?3"), params![scope, row.id, ordinal])
                     .map_err(failed)?;
             }
         }
+        let mut wrote = Vec::with_capacity(messages.len());
         {
             let mut write = transaction
                 .prepare_cached(
-                    "INSERT INTO messages (scope, session_id, ordinal, id, payload) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT (scope, session_id, ordinal) DO UPDATE SET id = excluded.id, payload = excluded.payload",
+                    "INSERT INTO messages (scope, session_id, ordinal, id, payload, pending) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (scope, session_id, ordinal) DO UPDATE SET id = excluded.id, payload = excluded.payload, pending = excluded.pending",
                 )
                 .map_err(failed)?;
+            let mut write_text = transaction
+                .prepare_cached("INSERT OR REPLACE INTO message_text (scope, session_id, ordinal, part, role, kind, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+                .map_err(failed)?;
+            let mut write_body = transaction
+                .prepare_cached("INSERT OR REPLACE INTO part_bodies (scope, session_id, ordinal, part, body) VALUES (?1, ?2, ?3, ?4, ?5)")
+                .map_err(failed)?;
+            // A message written again drops the text and bodies of the parts it no longer has, except those that hold a
+            // preview: the body they stand for is what the store kept of them.
+            let mut forget_text = transaction.prepare_cached("DELETE FROM message_text WHERE scope = ?1 AND session_id = ?2 AND ordinal = ?3 AND part NOT IN (SELECT value FROM json_each(?4))").map_err(failed)?;
+            let mut forget_bodies = transaction.prepare_cached("DELETE FROM part_bodies WHERE scope = ?1 AND session_id = ?2 AND ordinal = ?3 AND part NOT IN (SELECT value FROM json_each(?4))").map_err(failed)?;
             let mut prompt = transaction
                 .prepare_cached(
                     "INSERT INTO prompts (scope, session_id, ordinal, id, preview) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -239,7 +274,19 @@ impl StoreConnection {
             let mut remove_usage =
                 transaction.prepare_cached("DELETE FROM message_usage WHERE scope = ?1 AND session_id = ?2 AND ordinal = ?3").map_err(failed)?;
             for message in messages {
-                write.execute(params![scope, row.id, message.ordinal, message.id, message.payload]).map_err(failed)?;
+                wrote.push(message.ordinal);
+                let Analysis { role, texts, pending, payload, bodies, previewed } = index::analyze(message.payload);
+                write.execute(params![scope, row.id, message.ordinal, message.id, payload, pending]).map_err(failed)?;
+                let kept = serde_json::to_string(&previewed).map_err(failed)?;
+                forget_text.execute(params![scope, row.id, message.ordinal, kept]).map_err(failed)?;
+                for text in texts.iter().filter(|text| !previewed.contains(&text.part)) {
+                    write_text.execute(params![scope, row.id, message.ordinal, text.part, role, text.kind, text.text]).map_err(failed)?;
+                }
+                let held: Vec<u32> = previewed.iter().copied().chain(bodies.iter().map(|body| body.part)).collect();
+                forget_bodies.execute(params![scope, row.id, message.ordinal, serde_json::to_string(&held).map_err(failed)?]).map_err(failed)?;
+                for body in bodies {
+                    write_body.execute(params![scope, row.id, message.ordinal, body.part, body.json]).map_err(failed)?;
+                }
                 if let Some(preview) = message.prompt_preview {
                     prompt.execute(params![scope, row.id, message.ordinal, message.id, preview]).map_err(failed)?;
                 } else {
@@ -268,12 +315,57 @@ impl StoreConnection {
                 }
             }
         }
-        transaction.commit().map_err(failed)
+        let digest = Self::digest(&transaction, &scope, &row.id, row.updated, wrote, truncate_from)?;
+        transaction.commit().map_err(failed)?;
+        Ok(digest)
+    }
+
+    /// Brings the session's summary columns up to date after a write and answers them. `wrote`: the ordinals of the
+    /// write's messages; the transcript's length is not counted from the rows, which an archived session has none of.
+    fn digest(transaction: &rusqlite::Transaction<'_>, scope: &str, id: &str, updated: i64, wrote: Vec<u32>, truncate_from: Option<u32>) -> Result<SessionDigest, JsError> {
+        let (kept, activity): (u32, i64) = transaction
+            .query_row("SELECT message_count, last_activity FROM sessions WHERE scope = ?1 AND id = ?2", params![scope, id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(failed)?;
+        let after_truncating = truncate_from.map_or(kept, |from| kept.min(from));
+        let messages = wrote.iter().fold(after_truncating, |count, ordinal| count.max(ordinal + 1));
+        let last_activity = if wrote.is_empty() { activity } else { updated };
+        let prompts: u32 = transaction.query_row("SELECT count(*) FROM prompts WHERE scope = ?1 AND session_id = ?2", params![scope, id], |row| row.get(0)).map_err(failed)?;
+        let last_prompt: Option<String> = transaction
+            .query_row("SELECT preview FROM prompts WHERE scope = ?1 AND session_id = ?2 ORDER BY ordinal DESC LIMIT 1", params![scope, id], |row| row.get(0))
+            .optional()
+            .map_err(failed)?;
+        let last_reply: Option<String> = transaction
+            .query_row(
+                "SELECT substr(text, 1, 4 * ?3) FROM message_text WHERE scope = ?1 AND session_id = ?2 AND role = 'assistant' AND kind = 'text' AND trim(text) != ''
+                 ORDER BY ordinal DESC, part DESC LIMIT 1",
+                params![scope, id, DIGEST_LINE as u32],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(failed)?;
+        let pending: u32 = transaction
+            .query_row("SELECT coalesce(sum(pending), 0) FROM messages WHERE scope = ?1 AND session_id = ?2 AND pending > 0", params![scope, id], |row| row.get(0))
+            .map_err(failed)?;
+        let digest = SessionDigest {
+            messages,
+            prompts,
+            last_prompt: index::line(&last_prompt.unwrap_or_default(), DIGEST_LINE),
+            last_reply: index::line(&last_reply.unwrap_or_default(), DIGEST_LINE),
+            last_activity,
+            pending,
+        };
+        transaction
+            .execute(
+                "UPDATE sessions SET message_count = ?3, prompt_count = ?4, last_prompt = ?5, last_reply = ?6, last_activity = ?7, pending = ?8 WHERE scope = ?1 AND id = ?2",
+                params![scope, id, digest.messages, digest.prompts, digest.last_prompt, digest.last_reply, digest.last_activity, digest.pending],
+            )
+            .map_err(failed)?;
+        Ok(digest)
     }
 
     pub fn claim_follow_up(&mut self, scope: String, row: StoredSession, message: MessageUpdate) -> Result<(), JsError> {
         let claim = (message.id.clone(), message.ordinal);
-        self.save_writing(scope, row, vec![message], None, Some(claim))
+        self.save_writing(scope, row, vec![message], None, Some(claim)).map(|_| ())
     }
 
     pub fn follow_ups(&mut self, scope: String) -> Result<Vec<SessionFollowUp>, JsError> {
@@ -424,7 +516,7 @@ impl StoreConnection {
             return Err(failed("that session is archived already"));
         }
         let saved = transaction
-            .execute("UPDATE sessions SET updated = ?3, payload = ?4 WHERE scope = ?1 AND id = ?2", params![scope, row.id, row.updated, row.payload])
+            .execute("UPDATE sessions SET updated = ?3, payload = ?4, pending = 0 WHERE scope = ?1 AND id = ?2", params![scope, row.id, row.updated, row.payload])
             .map_err(failed)?;
         if saved == 0 {
             return Err(failed("no such session"));
@@ -531,6 +623,95 @@ impl StoreConnection {
         Ok(MessagePage { rows, has_more })
     }
 
+    /// The whole `output` JSON of a tool call whose page holds a preview, by the message's id and the part's place in it.
+    pub fn body(&mut self, scope: String, id: String, message: String, part: u32) -> Result<Option<String>, JsError> {
+        self.0
+            .prepare_cached(
+                "SELECT part_bodies.body FROM messages JOIN part_bodies USING (scope, session_id, ordinal)
+                 WHERE messages.scope = ?1 AND messages.session_id = ?2 AND messages.id = ?3 AND part_bodies.part = ?4",
+            )
+            .map_err(failed)?
+            .query_row(params![scope, id, message, part], |row| row.get(0))
+            .optional()
+            .map_err(failed)
+    }
+
+    /// The parts of `scope`'s messages whose text holds every word of `query`: a scan of `message_text`, kept to the best
+    /// `limit` (and those before the cursor) as it goes, then a line of context for each of those alone.
+    pub fn search(&mut self, scope: String, query: String, limit: Option<u32>, cursor: Option<String>, relevance: bool) -> Result<SearchPage, JsError> {
+        let words = search::needles(&query);
+        let limit = limit.unwrap_or(20).clamp(1, MAX_SEARCH_HITS) as usize;
+        if words.is_empty() {
+            return Ok(SearchPage { hits: Vec::new(), next: None });
+        }
+        // Where the page starts: after this many (by relevance), or after this match (by recency, newest first).
+        let (skip, after) = match cursor.as_deref().map(|cursor| cursor.split('\n').collect::<Vec<_>>()).as_deref() {
+            None => (0, None),
+            Some(["s", offset]) => (offset.parse::<usize>().map_err(failed)?, None),
+            Some(["r", updated, ordinal, part, session]) => {
+                (0, Some((0, updated.parse::<i64>().map_err(failed)?, session.to_string(), ordinal.parse::<u32>().map_err(failed)?, part.parse::<u32>().map_err(failed)?)))
+            }
+            Some(_) => return Err(failed("that search cursor is not one this store gave")),
+        };
+        let updated: HashMap<String, i64> = self
+            .0
+            .prepare_cached("SELECT id, updated FROM sessions WHERE scope = ?1")
+            .map_err(failed)?
+            .query_map([&scope], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(failed)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(failed)?;
+        let keep = skip + limit + 1;
+        let mut found: Vec<Found> = Vec::new();
+        // The worst match kept once `found` was cut to `keep`: a match that ranks below it cannot be on the page.
+        let mut floor: Option<Key> = None;
+        let mut scratch = Vec::new();
+        {
+            let mut statement = self.0.prepare_cached("SELECT session_id, ordinal, part, role, kind, text FROM message_text WHERE scope = ?1").map_err(failed)?;
+            let mut rows = statement.query([&scope]).map_err(failed)?;
+            while let Some(row) = rows.next().map_err(failed)? {
+                let text = row.get_ref(5).map_err(failed)?.as_str().map_err(failed)?;
+                let Some(at) = search::matches(text, &words, &mut scratch) else { continue };
+                let session = row.get_ref(0).map_err(failed)?.as_str().map_err(failed)?;
+                let Some(&modified) = updated.get(session) else { continue };
+                let (role, kind) = (row.get_ref(3).map_err(failed)?.as_str().map_err(failed)?, row.get_ref(4).map_err(failed)?.as_str().map_err(failed)?);
+                let key = (if relevance { relevance_of(role, kind, at) } else { 0 }, modified, session.to_owned(), row.get::<_, u32>(1).map_err(failed)?, row.get::<_, u32>(2).map_err(failed)?);
+                if after.as_ref().is_some_and(|after| key >= *after) || floor.as_ref().is_some_and(|floor| key < *floor) {
+                    continue;
+                }
+                found.push(Found { key, role: role.to_owned(), kind: kind.to_owned() });
+                if found.len() >= keep * 4 + 64 {
+                    found.sort_unstable_by(|a, b| b.key.cmp(&a.key));
+                    found.truncate(keep);
+                    floor = found.last().map(|last| last.key.clone());
+                }
+            }
+        }
+        found.sort_unstable_by(|a, b| b.key.cmp(&a.key));
+        let more = found.len() > skip + limit;
+        let page: Vec<Found> = found.into_iter().skip(skip).take(limit).collect();
+        let next = page.last().filter(|_| more).map(|last| {
+            if relevance { format!("s\n{}", skip + limit) } else { format!("r\n{}\n{}\n{}\n{}", last.key.1, last.key.3, last.key.4, last.key.2) }
+        });
+        let mut text = self.0.prepare_cached("SELECT text FROM message_text WHERE scope = ?1 AND session_id = ?2 AND ordinal = ?3 AND part = ?4").map_err(failed)?;
+        let mut hits = Vec::with_capacity(page.len());
+        for Found { key: (_, _, session, ordinal, part), role, kind } in page {
+            let whole: String = text.query_row(params![scope, session, ordinal, part], |row| row.get(0)).map_err(failed)?;
+            let at = search::matches(&whole, &words, &mut scratch).unwrap_or(0);
+            let shown = search::snippet(&whole, &words, at);
+            hits.push(SearchHit {
+                session,
+                ordinal,
+                part,
+                role,
+                kind,
+                snippet: shown.text,
+                ranges: shown.ranges.into_iter().map(|(start, end)| SearchRange { start, end }).collect(),
+            });
+        }
+        Ok(SearchPage { hits, next })
+    }
+
     pub fn prompts(&mut self, scope: String, id: String, before: Option<u32>, limit: Option<u32>) -> Result<PromptPage, JsError> {
         let limit = page_size(limit);
         let before = before.map(i64::from).unwrap_or(i64::from(u32::MAX) + 1);
@@ -549,6 +730,29 @@ impl StoreConnection {
         let has_more = rows.len() > limit;
         rows.truncate(limit);
         Ok(PromptPage { rows, has_more })
+    }
+
+    /// Every prompt of a session, oldest first (the newest `PROMPT_INDEX_ROWS` of a longer one): the place, preview and
+    /// time the rail lists, in one read that touches no transcript page. The time is the message's `metadata.createdAt`,
+    /// absent for a message whose body is archived (its prompts still count) or that carries none.
+    pub fn prompt_index(&mut self, scope: String, id: String) -> Result<PromptIndex, JsError> {
+        let mut rows = self
+            .0
+            .prepare_cached(
+                "SELECT p.ordinal, p.id, p.preview,
+                        CASE WHEN json_valid(m.payload) THEN m.payload ->> '$.metadata.createdAt' END
+                 FROM prompts p LEFT JOIN messages m USING (scope, session_id, ordinal)
+                 WHERE p.scope = ?1 AND p.session_id = ?2 ORDER BY p.ordinal DESC LIMIT ?3",
+            )
+            .map_err(failed)?
+            .query_map(params![scope, id, PROMPT_INDEX_ROWS], |row| {
+                Ok(PromptEntry { ordinal: row.get(0)?, id: row.get(1)?, preview: row.get(2)?, created: row.get(3)? })
+            })
+            .map_err(failed)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(failed)?;
+        rows.reverse();
+        Ok(PromptIndex { rows })
     }
 
     pub fn prompt(&mut self, scope: String, id: String, message: String) -> Result<Option<String>, JsError> {
@@ -624,6 +828,27 @@ impl StoreConnection {
         models.truncate(MAX_USAGE_MODELS);
         Ok(UsageOverview { report: UsageReport { total, models, models_truncated }, days })
     }
+}
+
+/// A match's place in the order of a search: its score (0 when ranked by recency), its session's `updated`, and where it is.
+type Key = (i64, i64, String, u32, u32);
+
+struct Found {
+    key: Key,
+    role: String,
+    kind: String,
+}
+
+/// How well a match answers: a prompt the user wrote above a reply above reasoning above tool output, a match near the
+/// start of its text above one far in. A heuristic, tuned by nothing but reading results.
+fn relevance_of(role: &str, kind: &str, at: usize) -> i64 {
+    let weight = match (role, kind) {
+        ("user", "text") => 50,
+        (_, "text") => 40,
+        (_, "reasoning") => 20,
+        _ => 10,
+    };
+    weight * 10 + 9 - (at / 256).min(9) as i64
 }
 
 fn usage_totals(row: &Row<'_>, offset: usize) -> rusqlite::Result<UsageTotals> {
@@ -702,7 +927,7 @@ mod tests {
     }
 
     fn session(id: &str, workspace: &str, updated: i64) -> StoredSession {
-        StoredSession { id: id.into(), workspace: workspace.into(), updated, payload: "{}".into() }
+        StoredSession { id: id.into(), workspace: workspace.into(), updated, payload: "{}".into(), digest: None }
     }
 
     fn message(ordinal: u32, id: &str) -> MessageUpdate {
@@ -943,6 +1168,221 @@ mod tests {
                 assert_eq!(db.usage("one".into(), "thread".into())?.total.messages, 0);
                 db.remove("one".into(), "thread".into())?;
                 assert!(db.prompts("one".into(), "thread".into(), None, None)?.rows.is_empty());
+                assert!(db.prompt_index("one".into(), "thread".into())?.rows.is_empty());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn the_prompt_index_lists_every_prompt_oldest_first_with_its_time() {
+        let memory = Database::in_memory();
+        memory
+            .run(|db| {
+                let mut first = message(0, "first");
+                first.prompt_preview = Some("first".into());
+                first.payload = r#"{"metadata":{"createdAt":1700000000000}}"#.into();
+                let mut second = message(2, "second");
+                second.prompt_preview = Some("second".into());
+                let reply = message(1, "reply");
+                db.save("one".into(), session("thread", "/", 0), vec![first, reply, second], None)?;
+                let index = db.prompt_index("one".into(), "thread".into())?;
+                let found = index.rows.iter().map(|row| (row.ordinal, row.id.as_str(), row.created)).collect::<Vec<_>>();
+                assert_eq!(found, vec![(0, "first", Some(1_700_000_000_000.0)), (2, "second", None)]);
+                assert!(db.prompt_index("two".into(), "thread".into())?.rows.is_empty());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// A message whose payload is a UI message of `role` with these parts (JSON).
+    fn said(ordinal: u32, id: &str, role: &str, parts: &str) -> MessageUpdate {
+        let mut update = message(ordinal, id);
+        update.payload = format!(r#"{{"role":"{role}","parts":{parts}}}"#);
+        if role == "user" {
+            let text: serde_json::Value = serde_json::from_str(parts).unwrap();
+            update.prompt_preview = text[0]["text"].as_str().map(str::to_owned);
+        }
+        update
+    }
+
+    fn seed_chat(db: &mut StoreConnection, scope: &str, id: &str, updated: i64, lines: &[(&str, &str)]) {
+        let messages = lines
+            .iter()
+            .enumerate()
+            .map(|(at, (role, text))| said(at as u32, &format!("{id}{at}"), role, &serde_json::json!([{ "type": "text", "text": text }]).to_string()))
+            .collect();
+        db.save(scope.into(), session(id, "/work", updated), messages, None).unwrap();
+    }
+
+    #[test]
+    fn search_finds_every_word_newest_session_first_and_pages_on() {
+        Database::in_memory()
+            .run(|db| {
+                seed_chat(db, "one", "old", 1, &[("user", "Fix the Parser bug"), ("assistant", "The parser had an off by one")]);
+                seed_chat(db, "one", "new", 2, &[("user", "parser tests please"), ("assistant", "All the tests pass")]);
+                seed_chat(db, "two", "other", 9, &[("user", "parser of another machine")]);
+                let page = db.search("one".into(), "PARSER".into(), Some(2), None, false)?;
+                let found: Vec<_> = page.hits.iter().map(|hit| (hit.session.as_str(), hit.ordinal, hit.role.as_str(), hit.kind.as_str())).collect();
+                assert_eq!(found, vec![("new", 0, "user", "text"), ("old", 1, "assistant", "text")]);
+                assert!(page.next.is_some());
+                assert_eq!(page.hits[0].snippet, "parser tests please");
+                assert_eq!(page.hits[0].ranges.iter().map(|range| (range.start, range.end)).collect::<Vec<_>>(), vec![(0, 6)]);
+                let rest = db.search("one".into(), "parser".into(), Some(2), page.next, false)?;
+                assert_eq!(rest.hits.iter().map(|hit| (hit.session.as_str(), hit.ordinal)).collect::<Vec<_>>(), vec![("old", 0)]);
+                assert!(rest.next.is_none());
+                let both = db.search("one".into(), "tests parser".into(), None, None, false)?;
+                assert_eq!(both.hits.len(), 1);
+                assert_eq!(both.hits[0].ranges.len(), 2);
+                assert!(db.search("one".into(), "  ".into(), None, None, false)?.hits.is_empty());
+                assert!(db.search("one".into(), "tests".into(), None, Some("garbage".into()), false).is_err());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn search_by_relevance_puts_what_the_user_wrote_first_and_pages_by_offset() {
+        Database::in_memory()
+            .run(|db| {
+                seed_chat(db, "one", "a", 1, &[("user", "deploy the app"), ("assistant", "I will deploy it now")]);
+                seed_chat(db, "one", "b", 2, &[("assistant", "no deploy was needed")]);
+                let page = db.search("one".into(), "deploy".into(), Some(2), None, true)?;
+                assert_eq!(page.hits.iter().map(|hit| (hit.session.as_str(), hit.role.as_str())).collect::<Vec<_>>(), vec![("a", "user"), ("b", "assistant")]);
+                let last = db.search("one".into(), "deploy".into(), Some(2), page.next, true)?;
+                assert_eq!(last.hits.iter().map(|hit| (hit.session.as_str(), hit.ordinal)).collect::<Vec<_>>(), vec![("a", 1)]);
+                assert!(last.next.is_none());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_large_tool_output_is_a_preview_in_its_message_and_whole_in_its_body_and_in_search() {
+        Database::in_memory()
+            .run(|db| {
+                let stdout = format!("{}needle at the very end", "line of output\n".repeat(6_000));
+                let parts = serde_json::json!([{ "type": "tool-bash", "toolCallId": "c", "state": "output-available", "input": { "command": "ls" }, "output": { "stdout": stdout } }]);
+                let big = said(1, "reply", "assistant", &parts.to_string());
+                db.save("one".into(), session("a", "/work", 1), vec![said(0, "ask", "user", r#"[{"type":"text","text":"run it"}]"#), big], None)?;
+                let page = db.messages("one".into(), "a".into(), None, None)?;
+                assert!(page.rows[0].payload.len() < index::BODY_THRESHOLD);
+                let part: serde_json::Value = serde_json::from_str(&page.rows[0].payload).unwrap();
+                let held = serde_json::to_string(&serde_json::json!({ "stdout": stdout })).unwrap();
+                assert_eq!(part["parts"][0]["body"]["bytes"], held.len());
+                assert_eq!(db.body("one".into(), "a".into(), "reply".into(), 0)?, Some(held.clone()));
+                assert_eq!(db.body("one".into(), "a".into(), "ask".into(), 0)?, None);
+                assert_eq!(db.body("two".into(), "a".into(), "reply".into(), 0)?, None);
+                let hit = &db.search("one".into(), "needle at".into(), None, None, false)?.hits[0];
+                assert_eq!((hit.ordinal, hit.kind.as_str()), (1, "tool-bash"));
+                assert!(hit.snippet.contains("needle at the very end"));
+                // Saved again as a page returned it, the message keeps its body.
+                let mut again = message(1, "reply");
+                again.payload = page.rows[0].payload.clone();
+                db.save("one".into(), session("a", "/work", 2), vec![again], None)?;
+                assert_eq!(db.body("one".into(), "a".into(), "reply".into(), 0)?, Some(held));
+                assert_eq!(db.search("one".into(), "needle at".into(), None, None, false)?.hits.len(), 1);
+                // Rewritten without it, the body and the text go.
+                db.save("one".into(), session("a", "/work", 3), vec![said(1, "reply", "assistant", r#"[{"type":"text","text":"never mind"}]"#)], None)?;
+                assert_eq!(db.body("one".into(), "a".into(), "reply".into(), 0)?, None);
+                assert!(db.search("one".into(), "needle".into(), None, None, false)?.hits.is_empty());
+                // A truncated transcript drops them too, and removing the session drops what is left.
+                db.save("one".into(), session("a", "/work", 4), vec![big_again(2)], None)?;
+                db.save("one".into(), session("a", "/work", 5), vec![], Some(2))?;
+                assert!(db.search("one".into(), "needle".into(), None, None, false)?.hits.is_empty());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn big_again(ordinal: u32) -> MessageUpdate {
+        let stdout = format!("{}needle", "x".repeat(40_000));
+        said(ordinal, "again", "assistant", &serde_json::json!([{ "type": "tool-bash", "toolCallId": "d", "state": "output-available", "input": {}, "output": stdout }]).to_string())
+    }
+
+    #[test]
+    fn a_session_keeps_the_lines_a_list_shows_without_parsing_a_transcript() {
+        Database::in_memory()
+            .run(|db| {
+                let digest = db
+                    .save(
+                        "one".into(),
+                        session("a", "/work", 7),
+                        vec![
+                            said(0, "u0", "user", r#"[{"type":"text","text":"  first   prompt "}]"#),
+                            said(1, "a1", "assistant", r#"[{"type":"text","text":"Sure.\n\nDone it."},{"type":"tool-bash","toolCallId":"c","state":"approval-requested","input":{"command":"rm"}}]"#),
+                        ],
+                        None,
+                    )?;
+                assert_eq!((digest.messages, digest.prompts, digest.pending, digest.last_activity), (2, 1, 1, 7));
+                assert_eq!((digest.last_prompt.as_str(), digest.last_reply.as_str()), ("first prompt", "Sure. Done it."));
+                // A save with no messages (a title change) leaves the transcript's lines alone.
+                let digest = db.save("one".into(), session("a", "/work", 9), vec![], None)?;
+                assert_eq!((digest.messages, digest.last_activity, digest.last_reply.as_str()), (2, 7, "Sure. Done it."));
+                let listed = db.list("one".into(), None, None, None)?.rows.remove(0).digest.unwrap();
+                assert_eq!((listed.messages, listed.prompts, listed.pending), (2, 1, 1));
+                // Archived, the transcript's rows go and its lines stay; its asks are settled.
+                db.archive("one".into(), session("a", "/work", 10), String::new())?;
+                let archived = db.list("one".into(), None, None, None)?.rows.remove(0).digest.unwrap();
+                assert_eq!((archived.messages, archived.prompts, archived.pending, archived.last_prompt.as_str()), (2, 1, 0, "first prompt"));
+                assert_eq!(db.search("one".into(), "done it".into(), None, None, false)?.hits.len(), 1);
+                // Truncating the reply away brings the previous one back.
+                db.unarchive("one".into(), session("a", "/work", 11))?;
+                let digest = db.save("one".into(), session("a", "/work", 12), vec![said(1, "a1b", "assistant", r#"[{"type":"text","text":"Second try"}]"#)], Some(1))?;
+                assert_eq!((digest.messages, digest.last_reply.as_str(), digest.pending), (2, "Second try", 0));
+                let digest = db.save("one".into(), session("a", "/work", 13), vec![], Some(1))?;
+                assert_eq!((digest.messages, digest.last_reply.as_str()), (1, ""));
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// Timing of a search over 50 MB of tool output, against FTS5's trigram index over the same text. Run it with
+    /// `cargo test --release search_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn search_timing() {
+        use std::time::Instant;
+        let memory = Database::in_memory();
+        memory
+            .run(|db| {
+                let started = Instant::now();
+                for session_at in 0..50 {
+                    let id = format!("s{session_at}");
+                    let mut messages = Vec::new();
+                    for at in 0..10u32 {
+                        let line = format!("line {at} of the output of call {session_at} with some words in it\n");
+                        let mut stdout = line.repeat(100_000 / line.len());
+                        if (session_at + at) % 50 == 7 {
+                            stdout.push_str("the unusual needle is here");
+                        }
+                        let parts = serde_json::json!([{ "type": "tool-bash", "toolCallId": format!("c{at}"), "state": "output-available", "input": { "command": "ls" }, "output": { "stdout": stdout } }]);
+                        messages.push(said(at, &format!("m{at}"), "assistant", &parts.to_string()));
+                    }
+                    db.save("one".into(), session(&id, "/work", i64::from(session_at)), messages, None)?;
+                }
+                let text: i64 = db.0.query_row("SELECT sum(length(text)) FROM message_text", [], |row| row.get(0)).unwrap();
+                println!("wrote {} MB of text in {:?} (saves, with previews and text rows)", text / 1_000_000, started.elapsed());
+                for query in ["needle", "unusual needle", "NEEDLE here", "words in it", "zzzz"] {
+                    let started = Instant::now();
+                    let page = db.search("one".into(), query.into(), Some(20), None, false)?;
+                    let first = started.elapsed();
+                    let started = Instant::now();
+                    let again = db.search("one".into(), query.into(), Some(20), None, true)?;
+                    println!("scan   {query:16} recent {first:?} ({} hits, more: {}), relevance {:?} ({} hits)", page.hits.len(), page.next.is_some(), started.elapsed(), again.hits.len());
+                }
+                let started = Instant::now();
+                let pages_before: i64 = db.0.query_row("PRAGMA page_count", [], |row| row.get(0)).unwrap();
+                db.0.execute_batch("CREATE VIRTUAL TABLE fts USING fts5(text, content='', tokenize='trigram')").unwrap();
+                db.0.execute_batch("INSERT INTO fts (rowid, text) SELECT rowid, text FROM message_text").unwrap();
+                println!("fts5 trigram built in {:?}", started.elapsed());
+                let pages: i64 = db.0.query_row("PRAGMA page_count", [], |row| row.get(0)).unwrap();
+                println!("fts5 index pages added: {} (4 KiB each: {} MB)", pages - pages_before, (pages - pages_before) * 4096 / 1_000_000);
+                for query in ["needle", "unusual needle", "zzzz"] {
+                    let started = Instant::now();
+                    let rows: i64 = db.0.query_row("SELECT count(*) FROM fts WHERE fts MATCH ?1", [format!("\"{query}\"")], |row| row.get(0)).unwrap();
+                    println!("fts5   {query:16} {:?} ({rows} rows, before fetching any text)", started.elapsed());
+                }
                 Ok(())
             })
             .unwrap();
