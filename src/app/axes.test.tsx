@@ -1,10 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
 // Layout is decided by space (width, height) and input (finger or pointer), never by "Android": every size below is the
-// same Android app. A phone is stacked (its sessions the navigation stack's root page, the session pushed on it); a room
-// with width and height to spare docks the sidebar, on a tablet, an unfolded foldable and an external display alike; the
-// input in use never changes the pages, a pointer's and a finger's fill the window alike; and a window that changes size
-// decides again live.
+// same Android app. A phone is stacked (its sessions in a drawer); a room with width and height to spare docks the
+// sidebar, on a tablet, an unfolded foldable and an external display alike; a pointer's drawer is a panel, a finger's
+// fills the window; and a window that changes size decides again live.
 const preview = "./app.preview.tsx";
 const sizes = {
   portrait: { width: 412, height: 915 },
@@ -18,7 +17,7 @@ type App = Awaited<ReturnType<typeof open>>;
 /** The sidebar's foot, which only a docked sidebar lays out. */
 const sidebar = "role:button[Settings]";
 const sessions = "role:button[Sessions] >> nth=1";
-const drawer = "id:sessions-page";
+const drawer = "id:sessions-drawer";
 const drawerOut = (app: App) => app.accessibility(drawer)?.expanded === true;
 const drawerShut = (app: App) => app.accessibility(drawer)?.expanded !== true;
 
@@ -30,7 +29,7 @@ async function start(size: { width: number; height: number }, platform: "android
 
 for (const [name, size] of Object.entries(sizes) as [keyof typeof sizes, (typeof sizes)[keyof typeof sizes]][]) {
   const stacked = name === "portrait" || name === "landscape";
-  test(`android ${name} ${size.width}x${size.height}: ${stacked ? "stacked, the sessions the root page" : "the sidebar docked beside the session"}`, async () => {
+  test(`android ${name} ${size.width}x${size.height}: ${stacked ? "stacked, the sessions in a drawer" : "the sidebar docked beside the session"}`, async () => {
     const app = await start(size);
     if (stacked) {
       expect(app.shows(sessions)).toBe(true);
@@ -48,7 +47,7 @@ for (const [name, size] of Object.entries(sizes) as [keyof typeof sizes, (typeof
   });
 }
 
-test("the sessions page fills a phone's window on either side", async () => {
+test("a finger's drawer fills a phone's window on either side", async () => {
   for (const size of [sizes.portrait, sizes.landscape]) {
     const app = await start(size);
     await app.press(sessions);
@@ -58,17 +57,18 @@ test("the sessions page fills a phone's window on either side", async () => {
 });
 
 // A headless Android has no mouse (`app.hover` refuses a phone), so the pointer's half is checked where one can hover: the
-// same stacked rooms on a desktop OS. The input decides gestures (`direct()`), never the pages: a pointer has the same
-// page as a finger, and no panel with the session beside it.
-test("a pointer's sessions are the same page in the phone's rooms, with no panel and no scrim", async () => {
+// same stacked rooms on a desktop OS. The decision is `direct()`, which only the input sets (`sidebar-layout.ts`).
+test("a pointer's drawer is a panel of the sidebar's width in the phone's rooms, with the page beside it to press", async () => {
   for (const size of [sizes.portrait, sizes.landscape]) {
     const app = await start(size, "linux");
     expect(app.shows(sessions)).toBe(true);
     await app.hover("label:Prompt");
     await app.keyboard.press("mod+b");
     await app.waitUntil(() => drawerOut(app));
-    expect(app.layout(drawer)).toMatchObject({ x: 0, width: size.width });
-    expect(app.count("id:drawer-scrim")).toBe(0);
+    expect(app.layout(drawer)?.width ?? Infinity).toBeLessThan(size.width);
+    await app.hover("label:Prompt");
+    await app.press("id:drawer-scrim");
+    await app.waitUntil(() => drawerShut(app));
   }
 });
 

@@ -370,7 +370,7 @@ desktop / wide:    shell; settings = a window (systemWindows) or pages when not
   Choosing a session from the sessions page does one **push** (native `UINavigationController` push on iOS, `StackBox`
   slide on Android), the back swipe is UIKit's interactive pop (iOS) and predictive back with UI-thread progress (Android).
   The pop reveals the sessions list in its mounted state (pages under the top stay mounted: keep the list virtualized and cheap).
-- (Superseded by the **Decided** note below and built in Stage 8: no drawer remains.) The old `SessionsDrawer` was Koi's own gesture (side sheets cannot follow the finger; upstream #5518). Decision to be
+- The existing `SessionsDrawer` is Koi's own gesture (side sheets cannot follow the finger; upstream #5518). Decision to be
   made with the design owner: on phones either keep the drawer over a single page, or make the sessions list the root page of the
   stack (iOS-native). Both fit the model; the stack route is the only one that gets the system interactive pop for free.
   Either way, the drawer's content must not mount per open (it is a list of ids: keep it mounted in the hidden state, cull by `display:none`).
@@ -1026,74 +1026,16 @@ from the target constant); constant in 5,000 sessions (the list is virtualized a
   plus four handlers and states; no part left costs less without the tile (the look) or the `Button` (the keyboard semantics), and
   nothing was cut by guessing without a count.
 
-**Stage 8. Navigation as data. Done (2026-12-11).** Phone: the sessions list is the stack's root page (`home`) and the session
-is one constant `{name: "session"}` route pushed on it (`nav.ts`); choosing a session is `shown.set(id)` plus one push
-(`showSession`), switching on the session page pushes nothing; `settings` is one route kind with the section as data
-(`{name: "settings", section}`); the stack follows the room (`stacked()`) with one effect that adds or drops the `session`
-page at the line, at once. The sessions drawer (`sessions-drawer.tsx`, its pan and its two blur layers) is gone: the swipe is
-the platform's (UIKit's interactive pop, Android's predictive back) and `sessions-reveal.tsx` is Koi's effect on it. The
-sidebar is one view in the root page whatever the room (`SidebarSide`: a frame as wide as the sidebar beside the session, or
-the page whole stacked; no `<If>`), so turning a phone and resizing never build it again; nothing is mounted per open.
-Files: `app/nav.ts`, `shell.tsx`, `sessions-reveal.tsx`, `ui/sidebar-layout.ts`, `panels/phone.tsx`, `settings/settings.tsx`.
-Tests: `nav.test.tsx` (route constancy, one push, Back to the mounted list, costs across rotation and the line),
-`shell.test.tsx`, `axes.test.tsx`, `dock.test.tsx` rewritten where they described the drawer.
-What is native and what is not:
+**Stage 8. Navigation as data.** Phone: constant `session`, `panels` and `settings` route values (`nav.ts`), session choice =
+`shown.set` + one push from the sessions page; drawer content kept mounted but culled; no `<If>` for the sidebar across the
+breakpoint. Files: `app/nav.ts`, `shell.tsx`, `sessions-drawer.tsx`, `ui/edge-page.ts`, `panels/phone.tsx`, `settings/settings.tsx`.
+Gain: native interactive pop on iOS and predictive back on Android for the session page; no remount on rotation/resize; no
+per-open drawer mount. Needs a design decision on the drawer (5.4). Test: `shell.test.tsx` route constancy, counts across breakpoint.
 
-| | iOS | Android |
-|---|---|---|
-| Push / pop, header, back swipe | UINavigationController, interactive pop, system | StackBox slide, predictive back following the finger, system |
-| Koi's blur and tint on the page | **not bound to the finger**: UIKit reports the pop after it ends (no progress API); plays for the app's own pops (sessions button, Mod+B) | **not bound to the finger**: an app listening to `BackHandler` progress stops the stack's own preview, so Koi keeps the native one and the effect plays on the release's pop, over the 300 ms slide |
-| Keystrokes (Mod+B, Escape) | page `animation: "none"` (instant) | same |
-
-The effect is one `AnimatedValue` (0 session on top, 1 list on top) sprung on the UI thread from the commit of the pop, so it
-costs no JS per frame; it cannot follow the finger until NSH exposes the transition's progress (`nsh-upstream.md`, "No
-transition progress on a NavStack"). Stage 8 left three items open; they are closed below.
-
-*Stage 8 result, part two (2026-12-12).*
-- **Panels are a route.** Stacked, the panels page is one more constant route, `{name: "panels"}`, pushed on the session
-  (`nav.ts` `showPanels` / `hidePanels`, `panelsUp`). The system's back, UIKit's interactive pop and Android's predictive back
-  take it away natively; `edge-page.ts` (the overlay, its pan, its `BackHandler` progress, the dim and the blur) is deleted.
-  The panels are data as before: which are open, which shows (`createPhonePage`, per conversation) live in the dock, and the
-  route's page (`PanelsPage`, `panels/phone.tsx`) builds only the panel shown, from `dockControls().page.phone`. The system's
-  header carries the title (the menu of the open panels) and New panel; the desktops' own `Header` carries Back too. The
-  right-edge swipe stays, as a decision at its release (`PhoneConversation`: a hand's drag past half the width, or a flick,
-  pushes the route; with no panel it puts the launcher there first), since a native push cannot follow the finger. Closing
-  the last panel pops first and removes it once the slide settles (`closing` keeps it out of what the toggle offers
-  meanwhile). `showSessions` pops the session and the panels over it together. Cost, 432x900: opening the page 477 mount items
-  / 614 ops the first time, 347 / 511 after; closing it 119-128 items / 106 ops, the same each time (the page's teardown lands
-  inside the close, 244 once when measured before the wait was long enough). A browser page kept mounted hidden
-  (`pages.ts`) is no longer held by the phone page: popping it takes the page's views with it and the next show builds it
-  again at its address (the area's closed left dock still keeps the pages of other conversations).
-- **The Workspace is not rebuilt at the line.** Two layers rebuilt it. In the dock, stacked and wide were two branches that each
-  built `conversation()`; now the `DockArea` is the same view in both and stacked only changes its layout (one group holding
-  the conversation, its rail not drawn, locked), so the conversation is a data swap there, as the medium window's one group
-  is. In the stack, the workspace lived in the root page wide and in the session's page stacked; a built view cannot be put
-  in another page (measured: a view moves between two `If`s of one tree with no ops, but vanishes moved between two NavStack
-  pages). So the page that holds the conversation is now the same in both rooms: the stack is `[session]` side by side and
-  `[home, session]` stacked, and crossing the line only adds or drops the list's page under the session (`setRoutes` keeps
-  the session's page by value). The sidebar, a virtualized list, is the part built where the room puts it (the session page
-  beside the conversation wide, the home page whole stacked). Evidence (`nsh test --trace`): across a crossing the
-  transcript's and the composer's view ids ("What should we work on?", the prompt's placeholder) are the same views before
-  and after, while the sidebar's, the header's and the composer's room-dependent chips are new. Cost of a crossing in the
-  nav preview (two sessions, no transcript): about 1,000 items going wide (the sidebar, the workspace's chrome, the chips),
-  729 going narrow; in the dock preview 913-917 wide (was 1,203-1,403) and 413-424 narrow (was 668-670). The draft survives.
-  What is left is chrome the room decides (a docked sidebar, the rail), not the conversation.
-- **A plain resize is layout only.** Traced: a resize inside a room sends 7-9 ops (frames and overflows, one text measure
-  each, and the text input's caret view deleted and made anew: `nsh-upstream.md`, "A text input's caret view is deleted and
-  made anew on every relayout"). The 35-115 "mount items" are `Frame` and `Overflow` updates of the views laid out again
-  (89 wide width, 55 wide height, 115 / 60 on a stacked session, 35 on the list), not views created. Nothing in Koi remounts
-  on a plain resize, so no change was needed; the budgets assert it.
-- **Dead code.** `edge-page.ts`, the panels page's overlay, dim, blur and `visible` logic, `phone.tsx`'s `ready` bookkeeping
-  and `oneSideAtATime`'s effect that took the panels away as the list came are gone; `sidebar-layout.ts` had no
-  `drawerPanel` / `panelKept` left, and its `drawer` / `closeDrawer` aliases of `stacked()` / `showSession()` are gone
-  (`sidebar/*` reads those two). `feedback.drawerThreshold` is removed: the panels swipe decides on its release and the
-  stack animates the push (a push cannot follow the finger), so no threshold is crossed under the finger to mark. The
-  sweep also removed the exports nothing read (`barRow`, `draftsLoaded`, `healthsSchema`, `kindNameOf`, `MachineSection`,
-  `sameSessions`, `statusesOf`, `turnLabel` and the wake label chain under it, `wakeRailLabel`, `lastOf`, `icon.drawer`,
-  `icon.panelBottom`).
-- **Tests.** `nav.test.tsx`: plain resizes (ops and frames per room), the crossing (cost per cycle, the draft and one prompt
-  kept). `dock.test.tsx`: the panels page's open and close costs, the crossing in the dock, and the phone tests rewritten for
-  the route (the system's back closes it; the leading swipe opens it; a mouse's drag still does nothing).
+*Stage 8 reverted (2026-12-12).* The native stack's pop could not follow the finger (NSH reports no transition progress,
+ledger: "No transition progress on a NavStack"), so the stacked layout is Koi's own drawer again: `sessions-drawer.tsx` on
+`ui/edge-page.ts`, the blur and the drawer bound 1:1 to the finger, Android's predictive back moving it. Reverted: d3967d2,
+bc63e8e, d252e0b, ac9e980.
 
 **Stage 9. Rust: search and write-time summaries.** `koi-store` `search(query, scope, limit)` as a `Later` (FTS5 or scan),
 summary columns written on `save`. Files: `ext/koi-store/src/database.rs`, `schema.sql`, `src/host/session-store.ts`,

@@ -19,7 +19,7 @@ import { type Action, keysOf, onAction } from "../lib/keys";
 import { toggleSteps } from "../conversation/disclosure";
 import { inPage, menuBar } from "../lib/traits";
 import { chooseHarness, chooseMode, chooseModel, showCommands, togglePalette } from "./palette";
-import { atShell, closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
+import { atHome, closeSession, openSession, openSettings, pairingDialog, shown, shownSession } from "./nav";
 import { toggleSidebar } from "../ui/sidebar-layout";
 import { notify } from "../ui/toast";
 import { messageOf } from "../lib/errors";
@@ -131,7 +131,7 @@ export const registry: Command[] = [
   { id: "add-workspace", title: "Add a workspace…", icon: icon.addFolder, group: "Machines", keywords: ["folder", "project", "open"], action: "koi::AddWorkspace", menu: { in: "File", title: "Add Workspace…", separated: true }, when: () => hosts().length > 0, run: () => addWorkspace() },
   { id: "palette", title: "Command palette", icon: icon.search, group: "Commands", action: "koi::Palette", handler: "keymap", hidden: true, menu: { in: "View", title: "Command Palette…" }, run: () => togglePalette() },
   { id: "commands", title: "Commands", icon: icon.command, group: "Commands", action: "command::Toggle", handler: "keymap", hidden: true, menu: { in: "View", title: "Commands…" }, run: () => showCommands() },
-  { id: "sidebar", title: "Toggle sidebar", icon: icon.sidebar, group: "Commands", keywords: ["hide", "show", "view"], action: "koi::ToggleSidebar", menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atShell(), run: () => toggleSidebar() },
+  { id: "sidebar", title: "Toggle sidebar", icon: icon.sidebar, group: "Commands", keywords: ["hide", "show", "view"], action: "koi::ToggleSidebar", menu: { in: "View", title: "Toggle Sidebar", separated: true }, when: () => !stacked() || atHome(), run: () => toggleSidebar() },
   { id: "previous", title: "Previous session", icon: icon.arrowUp, group: "Commands", keywords: ["up", "go"], action: "koi::PreviousSession", menu: { in: "View", title: "Previous Session" }, run: () => step(-1) },
   { id: "next", title: "Next session", icon: icon.arrowDown, group: "Commands", keywords: ["down", "go"], action: "koi::NextSession", menu: { in: "View", title: "Next Session" }, run: () => step(1) },
   // Side by side the panels are tabs and splits of one tree with the conversation (a panel opens beside it), so there

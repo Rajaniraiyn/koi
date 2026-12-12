@@ -132,8 +132,7 @@ export function Settings() {
 /** An active detail keeps its view while the room adds or removes the list beside it. */
 export function SettingsPage(props: { section?: SettingsSection }) {
   const title = () => (props.section ? pageOf(props.section).label : "Settings");
-  // Side by side the list's page is the only Settings page under the section's: the section is the page's data.
-  const listShown = () => pages.routes().filter((route) => route.name === "settings").length === 1;
+  const listShown = () => pages.routes().length === 2;
   // The list's page is Settings' first: its going is Settings closing, and the search goes with it.
   if (!props.section) cleanup(() => query.set(""));
   return (

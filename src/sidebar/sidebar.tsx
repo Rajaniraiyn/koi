@@ -5,7 +5,7 @@ import type { JSX } from "nsh/jsx-runtime";
 import { machineList, reconnectMachine } from "../app/machines";
 import { keyOf, labelOf } from "../lib/keys";
 import { openSettings, pairingDialog, search, settingsOpen } from "../app/nav";
-import { pressSidebar } from "../ui/sidebar-layout";
+import { drawer, drawerPanel, pressSidebar } from "../ui/sidebar-layout";
 import { glide } from "../ui/motion";
 import { focusComposer } from "../lib/focus";
 import { Button, IconButton } from "../ui/button";
@@ -13,7 +13,6 @@ import { SearchField } from "../ui/input";
 import { Shortcut } from "../ui/shortcut";
 import { list, Row } from "../ui/row";
 import { iconSize } from "../ui/scale";
-import { stacked } from "../ui/space";
 import { inactive, TitleBar } from "../ui/title-bar";
 import { followTranscriptSearch } from "./model";
 import { type } from "../ui/type";
@@ -73,7 +72,7 @@ function Search() {
   );
 }
 
-/** Has no fill of its own: beside the session it shows the window's, stacked it is the navigation stack's root page, under the page's blur.
+/** Has no fill of its own: beside the session it shows the window's, in the stacked layout's drawer the page's blur.
  * `children` replace the machine list (previews). */
 export function Sidebar(props: { children?: JSX.Element }) {
   followTranscriptSearch();
@@ -81,18 +80,18 @@ export function Sidebar(props: { children?: JSX.Element }) {
   return (
     <View class="flex-1">
       <TitleBar>
-        {/* Space axis: the stacked list is the root page's header and takes the family's title size; the sidebar beside the
+        {/* Space axis: the drawer is a stacked page's header and takes the family's title size; the sidebar beside the
             content is a pane's and takes the label's. */}
-        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${stacked() ? type.title : type.label} ${dim()}`}>Koi</Text>
+        <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${drawer() ? type.title : type.label} ${dim()}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
           <If when={hasSessions() && !searchOpen() && !search()}>
             {/* The field opens under the bar and the list glides down to make it room (the pointer's or the finger's change). */}
             <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => glide(() => searchOpen.set(true))} />
           </If>
           <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keyOf("koi::NewSession")} onPress={newSession} />
-          {/* Docked beside the session it hides. Stacked it is the stack's root page: the session's own button and the
-              system's swipe back are the way to the session, and the list has nothing to hide. */}
-          <If when={!stacked()}>
+          {/* Docked beside the session it hides. A pointer's drawer is a panel over the header's own button, so it keeps
+              this one (input axis); a finger's closes by its swipe, Back or the page. */}
+          <If when={!drawer() || drawerPanel()}>
             <IconButton kind="bar" icon={icon.sidebar} label="Hide sidebar" shortcut={keyOf("koi::ToggleSidebar")} onPress={pressSidebar} />
           </If>
         </Toolbar>

@@ -26,7 +26,8 @@
 // class `systemWindows`: the Dock's bounce or the taskbar's flash, never `critical`) only while Koi is not in front, the
 // alert sounds (Settings › General › Play sounds) only while Koi is not in front or the session is off screen, and a
 // haptic only in front. Every sound is mixed as ambient audio on iOS, so its silent switch mutes them; a muted device
-// plays silence (nsh `Sound`). Reduced motion drops what accompanies motion: the Dock's bounce.
+// plays silence (nsh `Sound`). Reduced motion drops what accompanies motion: the drawer's threshold tick (the drawer
+// then appears at once, with no drag to mark) and the Dock's bounce.
 //
 // It also holds the waiting thresholds every loading state shows by (`waitPhase`, by `waits` in `src/ui/motion.ts`).
 import { type Accessor, cleanup, effect, inputModality, lifecycle, reduceMotion, signal, Sound, untracked } from "nsh";
@@ -82,6 +83,7 @@ const gestures = {
   // A scrubber passing a prompt: the lightest tick, one per prompt crossed, never closer than `spacing`.
   scrubbed: { weight: 1, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   snapped: { weight: 2, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
+  drawerThreshold: { weight: 2, system: [tick], haptics: [tick], trackpad: [pad("alignment")] },
   longPressed: { weight: 3, system: [impact("medium")], haptics: [impact("medium")], trackpad: [pad("levelChange")] },
   approvalAllowed: { weight: 3, system: [{ kind: "notification", outcome: "success" }, click], haptics: [{ kind: "notification", outcome: "success" }] },
   // A refusal is not a failure: a light tap, not the error haptic.
@@ -162,6 +164,7 @@ export function effectsOf(event: FeedbackEvent, situation: Situation): Effect[] 
       return [...attention, ...alert("needsYou")];
     }
   }
+  if (event === "drawerThreshold" && situation.reduceMotion) return [];
   const channel = situation.keyboard ? undefined : channelOf(situation);
   const cues: { weight: number } & Partial<Record<Channel, Effect[]>> = gestures[event];
   return (channel && cues[channel]) || [];
@@ -313,6 +316,8 @@ export const feedback = {
   scrubbed: () => gesture("scrubbed"),
   /** A dragged edge snapped shut or open (the sidebar's). */
   snapped: () => gesture("snapped"),
+  /** The drawer's drag passed its open or shut threshold: once per crossing. */
+  drawerThreshold: () => gesture("drawerThreshold"),
   /** A long press opened an item's actions (the drawn menu or sheet; the system's menu plays its own). */
   longPressed: () => gesture("longPressed"),
   /** An approval was answered by a press. */
