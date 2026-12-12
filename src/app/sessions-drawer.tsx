@@ -7,9 +7,10 @@
 // (`edge-page.ts`) owns: the finger moves it 1:1 on the UI thread, opening on the page and closing on the drawer, and
 // Android's back gesture moves it too. It comes from the leading edge, so in a right-to-left layout everything mirrors
 // (`way`). Every layer is bound to its progress:
-// - the page's blur and a light tint of its ground, which the drawer's content reads on: one even `ProgressiveBlur` that
-//   grows in strength over `rungs` blurs as the finger moves, whole by `blurBy` of the way. Never a whole blur faded
-//   over the sharp page (a half-faded blur reads as a glow around text), and only the page: the sessions stay sharp;
+// - the page's blur and a light tint of its ground, which the drawer's content reads on: a `ProgressiveBlur` band swept
+//   in from the leading edge over the whole way (`blurBy`), whole behind its front and falling off ahead of it over
+//   `rungs` masked blurs, each adding a little to the last, so the front moves with the finger with no glow at its
+//   edge, and the page lies evenly and wholly blurred once the drawer is open. Only the page: the sessions stay sharp;
 // - the drawer's content, sliding and fading in.
 //
 // Gestures, each where it belongs:
@@ -37,18 +38,18 @@ import { TimesShown } from "../ui/time";
 
 /** How far the finger travels to open it, of the width (ChatGPT's: about two fifths). */
 const reach = 0.42;
-// Measured from 60 fps recordings of ChatGPT's drawer and Koi's under the same scripted drag (frames 83 ms apart):
-// the page blurs evenly and deeply in the first frame, with no sweep of its own; the sessions slide the whole way with
-// the finger (their rows clipped at the leading edge until about four fifths), are faintly there from the first tenth,
-// and only the page behind them blurs: the sessions stay sharp as they slide and fade in.
-/** How far in the way the page's blur is whole: early, as ChatGPT's (soft in its first frames), yet over enough of the
- * finger's travel to be seen following it. */
-const blurBy = 0.2;
-/** The blurs it grows over: enough that each adds little to the last, so no step shows as the finger moves. */
+// Measured from 60 fps recordings of ChatGPT's drawer and Koi's under the same scripted drag (frames 83 ms apart): the
+// sessions slide the whole way with the finger (their rows clipped at the leading edge until about four fifths) and are
+// faintly there early; only the page behind them blurs, the sessions stay sharp.
+/** How far in the way the page's blur has swept the whole page: most of it, so its front moves with the finger, and
+ * the page lies even and whole a little before the sessions are, so their last rows never come in over sharp text. */
+const blurBy = 0.85;
+/** The blurs the band's falloff is drawn with: enough that each adds little to the last, so its front shows no line. */
 const rungs = 6;
-/** The sessions' opacity along the way. */
-const fadeAt = [0, 0.08, 0.4, 0.75, 1];
-const fadeTo = [0, 0.45, 0.75, 0.95, 1];
+/** The sessions' opacity along the way: faint while the blur's front is still crossing the page (their rows span the
+ * width, over text not yet blurred), reading from three fifths, whole at the end. */
+const fadeAt = [0, 0.25, 0.6, 0.9, 1];
+const fadeTo = [0, 0.15, 0.6, 0.95, 1];
 
 /** Whether the page blurs here: without, the tint alone sets the page back. */
 const pageBlurs = blurPath(true) !== "tint";
@@ -126,7 +127,7 @@ export function SessionsDrawer(props: {
   const place = computed(() => progress().interpolate({ inputRange: [0, travel()], outputRange: [-way() * travel(), 0], extrapolate: "clamp" }));
   // Made again only for a new width or direction, not as it opens or the safe area moves (the style reads both).
   const fade = computed(() => along(fadeAt, fadeTo));
-  // The page's blur and tint grow over the first `blurBy` of the way.
+  // The page's blur and tint sweep in over `blurBy` of the way.
   const blur = computed(() => along([0, blurBy], [0, 1]));
   const panel = drawerPanel;
   const panelWidth = () => Math.min(token("sidebar-width"), panelShare * windowSize().width);
@@ -139,6 +140,7 @@ export function SessionsDrawer(props: {
       <If when={stacked()}>
         <ProgressiveBlur
           testID="page-blur"
+          edge="leading"
           progress={blur()}
           radius={radius()}
           rungs={rungs}

@@ -75,16 +75,22 @@ export const sweepFalloff = 0.6;
 
 /** What a directional blur draws, from its props alone: the length of its band in the box's (1 still; longer swept, by
  * the falloff), the masks of its layers and its tint's gradient, each over the band's length toward `side`. */
-export function blurPlan(options: { side: Side; radius: number; swept: boolean; falloff?: number; tint?: { color: string; alpha: number; from: number } }) {
+/** The radii of `count` blurs that, stacked, grow evenly: the first k + 1 of them blur as much as one blur of
+ * (k + 1) / count of the radius (Gaussian radii add as their squares). Each adds little to the ones under it, so the
+ * edge where one comes in over the others shows no glow. */
+export const rungShares = (count: number) => Array.from({ length: count }, (_, rung) => Math.sqrt(2 * rung + 1) / count);
+
+export function blurPlan(options: { side: Side; radius: number; swept: boolean; falloff?: number; rungs?: number; tint?: { color: string; alpha: number; from: number } }) {
   const falloff = options.swept ? (options.falloff ?? sweepFalloff) : 1;
   // Swept, the band is the box's length of full blur behind its falloff, so at 1 the box lies wholly in the full part.
   const length = options.swept ? 1 + falloff : 1;
   // The percent of the band, from its far end, that the falloff takes; the full part is the rest.
   const ramp = (falloff / length) * 100;
-  const layers = layerShares.map((share, at) => ({
+  const shares = options.rungs ? rungShares(options.rungs) : layerShares;
+  const layers = shares.map((share, at) => ({
     radius: share * options.radius,
     // Each comes in over its share of the falloff and stays whole toward the edge.
-    mask: toward(options.side, "#000000", 0, 1, (at / layerCount) * ramp, ((at + 1) / layerCount) * ramp),
+    mask: toward(options.side, "#000000", 0, 1, (at / shares.length) * ramp, ((at + 1) / shares.length) * ramp),
   }));
   const tint = options.tint && toward(options.side, options.tint.color, 0, options.tint.alpha, options.tint.from * ramp, ramp);
   return { length, falloff, ramp, layers, tint };
@@ -135,9 +141,10 @@ export function ProgressiveBlur(props: {
   strength?: AnimatedNode;
   /** A swept blur's falloff, of the box's length (`sweepFalloff`). */
   falloff?: number;
-  /** An even blur faded in with `progress` grows in strength over this many backdrop blurs instead (one by default),
-   * each a little more than the last, one after another along the progress: never a whole blur faded over the sharp
-   * view, whose half-faded copy reads as a glow around text (a blur's radius itself cannot animate). */
+  /** How many backdrop blurs draw it where masks do, each adding evenly to the ones under it (`rungShares`): a band's
+   * come in one after another along its falloff, an even blur's one after another along its `progress`. Never a whole
+   * blur faded or masked in over the sharp view, whose half-faded copy reads as a glow around text (a blur's radius
+   * itself cannot animate). Unset: a band's three doubling blurs, an even blur's one. */
   rungs?: number;
   /** The ground it tints toward (the page's `background`, whole at the edge from two fifths of the way, by default);
    * `false` none. */
@@ -155,7 +162,7 @@ export function ProgressiveBlur(props: {
   const even = () => !props.edge || (!!props.progress && reduceMotion());
   const path = () => blurPath(!even(), props.overlay);
   const side = () => sideOf(props.edge ?? "bottom", rightToLeft());
-  const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, tint: tint() }));
+  const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, rungs: props.rungs, tint: tint() }));
   const level = () => (even() ? props.progress : props.strength);
   // An even blur's rungs: stacked whole, the first k + 1 blur as much as one blur of (k + 1) / count of the radius
   // (Gaussian radii add as their squares), so the strength grows evenly with the progress.
@@ -163,7 +170,7 @@ export function ProgressiveBlur(props: {
     const count = props.rungs ?? 1;
     const at = level();
     return Array.from({ length: count }, (_, rung) => ({
-      radius: (radius() * Math.sqrt(2 * rung + 1)) / count,
+      radius: radius() * rungShares(count)[rung],
       opacity: at ? (count === 1 ? at : at.interpolate({ inputRange: [rung / count, (rung + 1) / count], outputRange: [0, 1], extrapolate: "clamp" })) : 1,
     }));
   });
