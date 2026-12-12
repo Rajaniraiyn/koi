@@ -14,14 +14,15 @@ type App = Awaited<ReturnType<typeof open>>;
 const sidebar = "role:button[Settings]";
 /** The stacked header's sessions button. Headless Android draws both the system header's (`headerLeft`, first) and the
  * desktops' `header` (second), the latter over the former, so a press on the first is refused as covered (nsh 0.9's
- * `ERR_NSH_TEST_COVERED`); a phone shows only the system header's. Both open the drawer, so the test presses the second. */
+ * `ERR_NSH_TEST_COVERED`); a phone shows only the system header's. Both pop to the sessions, so the test presses the second. */
 const sessions = "role:button[Sessions] >> nth=1";
-/** The stacked layout's drawer: out of layout while shut, in it from the drag's start. */
-const drawer = "id:sessions-drawer";
+/** The stacked layout's sessions: the stack's root page, which the session is pushed on. Under the session it takes no
+ * part in what the screen shows or reads, so it answers nothing until it is the page on top. */
+const drawer = "id:sessions-page";
 const drawerOut = (app: App) => app.accessibility(drawer)?.expanded === true;
 const drawerShut = (app: App) => app.accessibility(drawer)?.expanded !== true;
 
-test("a phone is stacked on either side, the sessions in a drawer; unfolded, the sidebar sits beside the session", async () => {
+test("a phone is stacked on either side, the sessions the stack's root page; unfolded, the sidebar sits beside the session", async () => {
   const tall = await open(preview, portrait);
   await tall.waitFor("label:Prompt", { timeout: 10_000 });
   expect(tall.shows(sessions)).toBe(true);
@@ -58,27 +59,20 @@ test("unfolding the phone keeps the session as it was: the draft typed in it sta
   expect(app.value("label:Prompt")).toBe("half a thought");
 });
 
-test("the drawer is as wide as the window, opens and closes by drags alike, and closes with Back", async () => {
+test("the sessions are the stack's root page as wide as the window: the sessions button and Back pop to it, a new session pushes the session", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });
   await app.press(sessions);
   await app.waitUntil(() => drawerOut(app));
   expect(app.layout(drawer)).toMatchObject({ x: 0, width: 390 });
-  // A drag from anywhere on the conversation's page opens it, and one on the open drawer shuts it.
-  await app.drag(drawer, { x: -300 });
-  await app.waitUntil(() => drawerShut(app));
-  await app.drag("id:main-pane", { x: 300 });
-  await app.waitUntil(() => drawerOut(app));
-  await app.back();
-  await app.waitUntil(() => drawerShut(app));
-  // No toggle in the drawer: it closes by its swipe, Back, Escape or choosing a session.
-  await app.press(sessions);
-  await app.waitUntil(() => drawerOut(app));
+  // The list has no way to close: it is the root, and the session is a push on it.
   expect(app.shows("role:button[Close sidebar]")).toBe(false);
   expect(app.shows("role:button[Hide sidebar]")).toBe(false);
-  await app.press(`${drawer} >> role:button[New session]`);
+  await app.press("role:button[New session]");
   await app.waitUntil(() => drawerShut(app));
   await app.waitFor("label:Prompt");
+  await app.back();
+  await app.waitUntil(() => drawerOut(app));
   await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
 });
 
@@ -89,25 +83,28 @@ test("a narrow desktop window's mouse drag selects and scrolls: it never flings 
   expect(drawerShut(app)).toBe(true);
 });
 
-test("a narrow desktop window's drawer is the same focus pull as a finger's: Mod+B and Escape shut it, its button opens it", async () => {
+test("a narrow desktop window has no panel beside the page: Mod+B and Escape take turns between the session and the sessions", async () => {
   const app = await open(preview, { platform: "linux", width: 480, height: 800 });
   await app.waitFor("label:Prompt", { timeout: 10_000 });
   // A mouse is in use: its move is what the shell hears (a headless press is a touch's).
   await app.hover("label:Prompt");
   await app.keyboard.press("mod+b");
   await app.waitUntil(() => drawerOut(app));
+  // The window's width, as a page, with nothing of the session beside it.
   expect(app.layout(drawer)).toMatchObject({ x: 0, width: 480 });
+  expect(app.count("id:drawer-scrim")).toBe(0);
   await app.keyboard.press("escape");
   await app.waitUntil(() => drawerShut(app));
   await app.keyboard.press("mod+b");
   await app.waitUntil(() => drawerOut(app));
   await app.keyboard.press("mod+b");
   await app.waitUntil(() => drawerShut(app));
-  await app.press("role:button[Sessions]");
+  // The header's button pops to the sessions, as the swipe back does on a phone.
+  await app.press(sessions);
   await app.waitUntil(() => drawerOut(app));
 });
 
-test("Android Back dismisses a dialog before the drawer and leaves the root to the system", async () => {
+test("Android Back dismisses a dialog before the page and leaves the root to the system", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });
   await app.press(sessions);
@@ -117,10 +114,9 @@ test("Android Back dismisses a dialog before the drawer and leaves the root to t
   await app.back();
   await app.waitFor("label:Command palette", { state: "gone" });
   expect(drawerOut(app)).toBe(true);
-  await app.back();
-  await app.waitUntil(() => drawerShut(app));
+  // The sessions are the root: Back has nowhere to go and leaves it to the system.
   await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
-  expect(drawerShut(app)).toBe(true);
+  expect(drawerOut(app)).toBe(true);
 });
 
 test("Android Back dismisses the panel menu, Settings pages, then the open panel", async () => {
@@ -147,24 +143,25 @@ test("Android Back dismisses the panel menu, Settings pages, then the open panel
   await app.back();
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
   expect(drawerShut(app)).toBe(true);
+  // The session is a push on the sessions: one more Back pops to them, and then it is the system's.
+  await app.back();
+  await app.waitUntil(() => drawerOut(app));
   await expect(app.back()).rejects.toMatchObject({ code: "ERR_NSH_TEST_NO_BACK" });
 });
 
-// Its strength is bound natively to the drawer's progress (the finger's, on the UI thread), which headless runs do not
-// report (`viewStyle` gives what the app set); what they can see is where the layers lie once the drawer is out, and that
-// the drawer has no fill. Shut, the layers are out of layout: a resize costs them nothing.
-test("the conversation's blur covers the whole page, not the drawer's, and the drawer has no fill of its own", async () => {
+// The reveal's strength is bound to one animated value, which headless runs do not report (`viewStyle` gives what the app
+// set); what they can see is that the layers draw nothing at rest and are never in the sessions' page.
+test("the page's blur is the session page's, drawing nothing at rest, and the sessions page has no fill of its own", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });
-  expect(app.shows("id:page-blur")).toBe(false);
+  expect(app.count("id:page-blur")).toBe(0);
   await app.press(sessions);
   await app.waitUntil(() => drawerOut(app));
-  expect(app.layout("id:page-blur")).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
   expect(app.shows(`${drawer} >> id:page-blur`)).toBe(false);
   expect(app.viewStyle(drawer)?.backgroundColor ?? undefined).toBeUndefined();
 });
 
-test("a swipe on a Settings page goes back, never to the drawer; on the session it opens the drawer", async () => {
+test("Back on a Settings page goes back page by page to where Settings was opened: the sessions", async () => {
   const app = await open(preview, portrait);
   await app.waitFor("label:Prompt", { timeout: 10_000 });
   await app.press(sessions);
@@ -172,14 +169,15 @@ test("a swipe on a Settings page goes back, never to the drawer; on the session 
   await app.press(sidebar);
   await app.waitFor("label:Appearance");
   await app.waitUntil(() => drawerShut(app));
-  await app.drag("label:Appearance", { x: 300 });
-  await app.wait(400);
-  expect(drawerShut(app)).toBe(true);
+  await app.press("label:Appearance");
+  await app.waitFor("text:Accent");
   await app.back();
-  await app.waitFor("label:Prompt");
-  // Back on the session, the same swipe opens it.
-  await app.drag("id:main-pane", { x: 300 });
+  await app.waitFor("label:Appearance");
+  await app.back();
   await app.waitUntil(() => drawerOut(app));
+  // The session is still under it, one pop away.
+  await app.press("role:button[New session]");
+  await app.waitFor("label:Prompt");
 });
 
 // Every header takes its height from one token pair (`headerHeight`: the bar, short in a short room), so the rows side

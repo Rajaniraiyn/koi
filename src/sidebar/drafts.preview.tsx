@@ -8,7 +8,7 @@ import { newDraftKey, setDraft } from "../composer/drafts";
 import { setAttachments } from "../composer/files";
 import { Draft } from "../app/draft";
 import { openSession, shown } from "../app/nav";
-import { SessionsDrawer } from "../app/sessions-drawer";
+import { SidebarSide } from "../app/shell";
 import { Conversation } from "../conversation/conversation";
 import { groundClass, windowBackdrop } from "../lib/traits";
 import { stacked } from "../ui/space";
@@ -43,22 +43,19 @@ const Split = () =>
       <Machines />
     </Sidebar>
   ) : (
-    <SessionsDrawer
-      drawer={
+    <View class="flex-1 flex-row">
+      <SidebarSide>
         <Sidebar>
           <Machines />
         </Sidebar>
-      }
-    >
-      {() => (
-        <View desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
-          {/* The pane's two faces, as the workspace lays them out (its docks are not this test's). */}
-          <If when={shown()} else={<If when={draftTarget()}>{(target) => <Draft target={target()} />}</If>}>
-            {(open) => <Conversation host={open().host} id={open().id} />}
-          </If>
-        </View>
-      )}
-    </SessionsDrawer>
+      </SidebarSide>
+      <View desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
+        {/* The pane's two faces, as the workspace lays them out (its docks are not this test's). */}
+        <If when={shown()} else={<If when={draftTarget()}>{(target) => <Draft target={target()} />}</If>}>
+          {(open) => <Conversation host={open().host} id={open().id} />}
+        </If>
+      </View>
+    </View>
   );
 
 // No input listeners at the root: a test's press stays the platform's own pointer (a mouse on the desktops, a finger on the

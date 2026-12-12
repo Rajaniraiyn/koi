@@ -16,8 +16,9 @@ import { Sidebar } from "../sidebar/sidebar";
 import { SessionList } from "../sidebar/rows";
 import { entryOf } from "../sidebar/machine";
 import { hiddenTitleBar, islands } from "../ui/title-bar";
+import { stacked } from "../ui/space";
 import { openSession } from "./nav";
-import { SessionsDrawer } from "./sessions-drawer";
+import { SidebarSide } from "./shell";
 import { Workspace } from "./workspace";
 
 const paragraph = (n: number) =>
@@ -46,25 +47,26 @@ const Action = (props: { label: string; onPress: () => void }) => (
   </Button>
 );
 
-const Split = () => (
-  <SessionsDrawer
-    drawer={
-      <Sidebar>
-        <View class="flex-1">
-          <SessionList machines={[entryOf(desk)]} />
-        </View>
-      </Sidebar>
-    }
-  >
-    {() => (
+function Split() {
+  return (
+    <View class="flex-1 flex-row">
+      <If when={!stacked()}>
+        <SidebarSide>
+          <Sidebar>
+            <View class="flex-1">
+              <SessionList machines={[entryOf(desk)]} />
+            </View>
+          </Sidebar>
+        </SidebarSide>
+      </If>
       <View testID="main-pane" desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
         <If when={ready()}>
           <Workspace />
         </If>
       </View>
-    )}
-  </SessionsDrawer>
-);
+    </View>
+  );
+}
 
 const Shell = () => (
   <View {...inputListeners} class={`flex-1 ${groundClass}`}>

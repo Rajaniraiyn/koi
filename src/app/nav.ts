@@ -1,13 +1,16 @@
 import { isAgent } from "../host/agents";
 // Navigation, decided by the room the window has (`stacked()`, src/ui/space.tsx) and the
 // services the OS offers (`systemWindows`), never by the device:
-// - One page for the conversation in every room, the same constant `session` route: choosing a session is `shown.set(id)`,
-//   a data swap that pushes nothing, and crossing the line between the rooms builds no conversation again. Side by side
-//   the sidebar is beside the conversation in that page; stacked (a phone in portrait, a narrow window) the sessions are
-//   a drawer over it (`app/sessions-drawer.tsx`: `drawerOpen`, which the sidebar's layout holds), not a page: nothing is
-//   pushed to reach them.
+// - Stacked (a phone in portrait, a narrow window): the platform's navigation. The sessions list is the stack's root page
+//   and the session is pushed on it as one constant `session` route, so the swipe back (UIKit's interactive pop,
+//   Android's predictive back) reveals the list, mounted as it was. Choosing a session is `shown.set(id)` plus one push;
+//   switching while on the session pushes nothing, it is a data swap.
+// - Side by side (a wide window, a phone in landscape, an unfolded foldable): one page, the same `session` route, with
+//   the sidebar beside the conversation. The conversation lives in that one page in either room, so crossing the line
+//   adds or drops the list's page under it and never builds the conversation again.
 // - Settings: a window of its own where the OS opens windows (the desktops), else pages pushed on `pages`, the app's
-//   one stack, whose first page is the session's, so turning the window keeps them.
+//   one stack, whose first page is the shell in either form (the session over it, stacked), so turning the window keeps
+//   them.
 // - The panels page (stacked): one more constant route pushed on the session, so the system's back and Android's
 //   predictive back close it natively. Its content is data (`panels/phone.tsx`: the dock owns which panels are open and
 //   which shows); the route says only that the page is up.
@@ -19,7 +22,6 @@ import { type Agent, busy, type Host, type SessionInfo } from "../host";
 import { persisted } from "../lib/persisted";
 import { hostsAgents, systemWindows } from "../lib/traits";
 import { stacked } from "../ui/space";
-import { closeDrawer } from "../ui/sidebar-layout";
 import type { SessionTarget } from "./intent";
 import { sessionOf } from "../host/session-table";
 
@@ -28,25 +30,61 @@ export type SettingsSection = "general" | "appearance" | "harnesses" | Agent | "
 /** Settings' window selection and the default section when its list opens wide. */
 export const settingsSection = signal<SettingsSection>("general");
 
-/** The app's pages, each a constant value (a route is a kind, never an instance): `session` the conversation, in every
- * room; `panels` its panels pushed on it (stacked only); `settings` its list and the selected section, whose `section` is
- * the page's data. */
-export type Route = { name: "session" } | { name: "panels" } | { name: "settings"; section?: SettingsSection };
+/** The app's pages, each a constant value (a route is a kind, never an instance): `home` is the sessions list stacked
+ * and the shell side by side; `session` the conversation pushed on the list (stacked only); `panels` the conversation's
+ * panels pushed on the session (stacked only); `settings` its list and the selected section, whose `section` is the
+ * page's data. */
+export type Route = { name: "home" } | { name: "session" } | { name: "panels" } | { name: "settings"; section?: SettingsSection };
 
+const home: Route = { name: "home" };
 const session: Route = { name: "session" };
 const panels: Route = { name: "panels" };
 const settingsList: Route = { name: "settings" };
 const harnessDirectory: Route = { name: "settings", section: "harnesses" };
-export const pages = createNavStack<Route>([session]);
+export const pages = createNavStack<Route>(untracked(stacked) ? [home, session] : [session]);
 const top = () => pages.routes().at(-1);
-/** The conversation's page is on top. Its own gestures (the sessions drawer's, the panels' page) apply only then,
- * leaving a pushed page's back swipe to the stack. */
+/** The conversation's page is on top. Its own gestures (the panels' page) apply only then, leaving a pushed page's back
+ * swipe to the stack. */
 export const atHome = () => top()?.name === "session";
-/** The conversation's page, or the panels over it, is on top, not Settings'. */
+/** The shell's own pages (the list and the session) are on top, not Settings'. */
 export const atShell = () => top()?.name !== "settings";
+/** The sessions list is up: stacked, the root page on top, the session under it or not pushed yet. */
+export const sessionsUp = () => stacked() && top()?.name === "home";
 /** The panels' page is in the stack: stacked, over the session. */
 export const panelsUp = computed(() => pages.routes().some((route) => route.name === "panels"));
 
+/** The next change is a keystroke's (Mod+B, Escape): the page comes or goes at once, as nothing a key does waits on
+ * motion. The session page reads it as it is made (`animation`). */
+export const quick = signal(false);
+function quickly(change: () => void, instantly: boolean) {
+  if (!instantly) return change();
+  quick.set(true);
+  change();
+  setTimeout(() => quick.set(false));
+}
+
+/** Sets the stack's pages to `routes`, as one push when the session is all that is added to the list. */
+function setPages(routes: Route[]) {
+  const now = untracked(pages.routes);
+  if (now.length === routes.length && now.every((route, at) => route === routes[at])) return;
+  if (now.length === 1 && now[0] === home && routes.length === 2 && routes[1] === session) pages.push(session);
+  else pages.setRoutes(routes);
+}
+/** The shell's pages: the session, on the list where the room is stacked. */
+const shellPages = (): Route[] => (untracked(stacked) ? [home, session] : [session]);
+/** The pages under Settings' own: the shell's, wherever it was left. */
+const withoutSettings = () => untracked(pages.routes).filter((route) => route.name !== "settings");
+
+/** Shows the session (stacked: pushes it on the list, once; shown already, nothing; Settings' pages close). */
+export function showSession(instantly = false) {
+  quickly(() => setPages(shellPages()), instantly);
+}
+/** Shows the sessions list (stacked: pops the session, and the panels over it, which the swipe back does too). */
+export function showSessions(instantly = false) {
+  if (!untracked(stacked)) return;
+  const now = untracked(top)?.name;
+  if (now === "session" || now === "panels") quickly(() => pages.pop(now === "panels" ? 2 : 1), instantly);
+}
 /** Brings the panels' page up over the session (stacked, the session on top; up already, nothing). */
 export function showPanels() {
   if (untracked(stacked) && untracked(top)?.name === "session") pages.push(panels);
@@ -55,9 +93,20 @@ export function showPanels() {
 export function hidePanels() {
   if (untracked(top)?.name === "panels") pages.pop();
 }
+/** The sessions list and the session take turns (Mod+B, the sessions button, stacked). */
+export const toggleSessions = (instantly = false) => (untracked(sessionsUp) ? showSession(instantly) : showSessions(instantly));
 
-/** The pages under Settings' own: the session's, and the panels over it. */
-const withoutSettings = () => untracked(pages.routes).filter((route) => route.name !== "settings");
+// The room decides the pages: turning a phone or resizing a window past the line puts the list under the session or takes
+// it away, at once and never twice, with the session's page (and the conversation in it) staying as it is.
+effect(() => {
+  const room = stacked();
+  untracked(() => {
+    const now = pages.routes();
+    if (room === now.includes(home)) return;
+    const settings = now.filter((route) => route.name === "settings");
+    quickly(() => pages.setRoutes(room ? [home, session, ...settings] : [session, ...settings]), true);
+  });
+});
 
 /** Settings' window is open (where Settings is a window). */
 const settingsWindow = signal(false);
@@ -68,7 +117,6 @@ const settingsShown = () => (systemWindows ? settingsWindow() : pages.routes().s
 export function openSettings(section?: SettingsSection) {
   batch(() => {
     if (section) settingsSection.set(section);
-    closeDrawer();
     if (systemWindows) return settingsWindow.set(true);
     const current = untracked(pages.routes).at(-1);
     if (current?.name === "settings" && current.section === section) return;
@@ -156,7 +204,7 @@ export function openSession(host: Host, id: string) {
     if (!untracked(() => isOpen(host, id))) shown.set({ host, id });
     opening.set(undefined);
     markRead(host, id);
-    closeDrawer();
+    showSession();
   });
 }
 

@@ -234,8 +234,9 @@ What the code does (read):
 - The conversation does **not** survive that signal: `workspace.tsx` renders `<Conversation host={untracked(host)} id={untracked(session)}/>`
   per session, so a switch disposes and rebuilds the whole subtree (messages, scroll, composer). `prefetchNeighbours()` only warms
   data. (The in-flight pass reuses one instance; this document assumes that lands.)
-- Sidebar: one view in `SessionsDrawer`, the drawer's layer stacked and the frame beside the stack wide (one wrapper that
-  restyles with `stacked()`), so crossing the breakpoint builds no sidebar. (Earlier: two mounts, one per room.)
+- Sidebar: stacked uses `SessionsDrawer` with its own `<If when={stacked()}>` and `<If when={panel() && drawerOpen()}>`, so its
+  content mounts per open; wide uses `SidebarSide`, kept mounted in a zero-width frame. Crossing the breakpoint creates/destroys
+  the sidebar.
 - The edge page (`ui/edge-page.ts`) is already native-grade: one `AnimatedValue`, a `pan` bound on the UI thread, a spring on
   release, `BackHandler.on("progress")` for Android predictive back, no per-frame JS.
 - Settings: each route is a `NavPage`; wide shows list and section side by side.
@@ -1036,25 +1037,6 @@ the page whole stacked; no `<If>`), so turning a phone and resizing never build 
 Files: `app/nav.ts`, `shell.tsx`, `sessions-reveal.tsx`, `ui/sidebar-layout.ts`, `panels/phone.tsx`, `settings/settings.tsx`.
 Tests: `nav.test.tsx` (route constancy, one push, Back to the mounted list, costs across rotation and the line),
 `shell.test.tsx`, `axes.test.tsx`, `dock.test.tsx` rewritten where they described the drawer.
-
-**Stage 8 revised (2026-12-12): the drawer is back, as a focus pull.** On the phone (Galaxy S25) the platform's pop was the
-wrong model for the reference (ChatGPT's Android sidebar): predictive back damps the page to well under the finger, the
-system header sat outside the blur, the list under the pop was clipped and shifted by the stack's parallax, and nsh gives a
-stack's transition no progress (`nsh-upstream.md`, "No transition progress on a NavStack", #5720). So the sessions are a drawer
-again (`sessions-drawer.tsx`, on `ui/edge-page.ts`, which returns): the conversation stays in place and only it is blurred
-(a sweep from the leading edge that is even and whole at the end, under an even blur that is in early) and tinted, and the
-sessions fade in over it at the window's width, sliding in from 48 points off to the left; one animated value, the finger's
-1:1 on the UI thread over a distance of 168 points (not a share of the window, so a resize re-derives nothing bound to it),
-a release on the structural spring with the flick's velocity. What d3967d2 gave that does not depend on the drawer is kept: the one constant `session` route (the conversation's page is the same in every room, so crossing the line
-builds no conversation again, and `shown.set(id)` pushes nothing), `settings` as one route kind with the section as data
-(`settingsList` and `withoutSettings`), `atHome` and `atShell` for the gestures and commands that belong to a page, and the
-panels page as a route. What went with the list-as-a-page: `home`, `showSession(s)`, `toggleSessions`, the effect that added
-and dropped the list's page, `quick` (a key's change now lands at once through `drawerKeyed`), and the sidebar in the page. The sidebar is
-still one view across the line: it lives outside the stack, in the row `SessionsDrawer` lays out, as the drawer's layer
-(stacked, `absolute`, bound to the edge page) or the frame beside the stack (side by side, with its resize handle and
-the window's top and left insets), one wrapper whose class and style follow `stacked()`, so crossing the line builds no
-sidebar (a built view cannot move between parents; two mounts cost 336 ops and 230 items at 390x844, the sidebar 268 and 169).
-Settings' pages, where they are pages, go over the whole window, so the docked frame is none while one is on top.
 What is native and what is not:
 
 | | iOS | Android |

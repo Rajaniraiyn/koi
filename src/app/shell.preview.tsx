@@ -15,8 +15,9 @@ import { draftId, startIn } from "../sidebar/model";
 import { Sidebar } from "../sidebar/sidebar";
 import { hiddenTitleBar, islands } from "../ui/title-bar";
 import { openSession } from "./nav";
-import { SessionsDrawer } from "./sessions-drawer";
+import { SidebarSide } from "./shell";
 import { Workspace } from "./workspace";
+import { stacked } from "../ui/space";
 
 const host = previewHost();
 host.addWorkspace("/work");
@@ -37,24 +38,25 @@ const actions = [
   { label: "Split a panel below", run: () => splitShown("down", { kind: "terminal", id: newPanelId() }) },
 ];
 
-const Split = () => (
-  <SessionsDrawer
-    drawer={
-      <Sidebar>
-        <View class="flex-1">
-          <SessionList machines={[entryOf(host)]} />
-          <Each of={actions}>{(action) => <Action label={action().label} onPress={() => void action().run()} />}</Each>
-        </View>
-      </Sidebar>
-    }
-  >
-    {() => (
+function Split() {
+  return (
+    <View class="flex-1 flex-row">
+      <If when={!stacked()}>
+        <SidebarSide>
+          <Sidebar>
+            <View class="flex-1">
+              <SessionList machines={[entryOf(host)]} />
+              <Each of={actions}>{(action) => <Action label={action().label} onPress={() => void action().run()} />}</Each>
+            </View>
+          </Sidebar>
+        </SidebarSide>
+      </If>
       <View desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
         <Workspace />
       </View>
-    )}
-  </SessionsDrawer>
-);
+    </View>
+  );
+}
 
 const Shell = () => (
   <View {...inputListeners} class={`flex-1 ${groundClass}`}>
