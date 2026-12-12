@@ -15,6 +15,7 @@
 import { Shader, shadersAvailable, token, View, type Bounds, type ScrollEdgeElement, type ViewProps, type ViewStyle } from "nsh";
 import { blurs, cells, elevation, glass, overlaysBlur, visualEffects } from "../lib/traits";
 import { corners } from "./scale";
+import { blurBackdrop } from "./shader-blur";
 
 export { blurs, glass, masksBlur } from "../lib/traits";
 
@@ -35,23 +36,11 @@ export const shaderBlurs = floats && !blurs && shadersAvailable();
 
 /** A Gaussian blur of what is behind the view, evenly, `tint` over it at the tint's alpha. A blur that varies across
  * the view is `ProgressiveBlur`'s shader (`progressive-blur.tsx`). */
-export const blurShader = `
+export const blurShader = `${blurBackdrop}
 struct Uniforms { tint: vec4f, radius: f32 }
 
 fn shade(uv: vec2f) -> vec4f {
-  // Taps under three points apart, so text strokes blur rather than alias into a grid.
-  let step = uniforms.radius / 5.0 / nsh.size;
-  var sum = vec4f(0.0);
-  var weight = 0.0;
-  for (var x = -5; x <= 5; x++) {
-    for (var y = -5; y <= 5; y++) {
-      let at = vec2f(f32(x), f32(y));
-      let w = exp(-dot(at, at) / 12.5);
-      sum += sample_backdrop(clamp(uv + at * step, vec2f(0.0), vec2f(1.0))) * w;
-      weight += w;
-    }
-  }
-  let blurred = sum / weight;
+  let blurred = blur_backdrop(uv, uniforms.radius);
   return vec4f(mix(blurred.rgb, uniforms.tint.rgb, uniforms.tint.a), 1.0);
 }`;
 

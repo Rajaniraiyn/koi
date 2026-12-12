@@ -25,6 +25,7 @@ import { computed, reduceMotion, Shader, shadersAvailable, signal, token, View, 
 import { blurs, masksBlur, overlaysBlur } from "../lib/traits";
 import { toward, type Side } from "./gradient";
 import { blurFilter, floats, shaderBlurs } from "./material";
+import { blurBackdrop } from "./shader-blur";
 import { rightToLeft } from "./space";
 
 export { blurs, floats } from "./material";
@@ -104,7 +105,7 @@ const outward = (side: Side) => (side === "bottom" || side === "right" ? 1 : -1)
  * the whole profile swept in from beyond the edge as `progress` goes from 0 to 1; its strength scaled by `level`.
  * Where the strength is nothing it samples nothing: the clear part of a band, a sweep before it comes, cost no taps.
  */
-export const progressiveShader = `
+export const progressiveShader = `${blurBackdrop}
 struct Uniforms { edge: vec2f, full: f32, falloff: f32, progress: f32, level: f32, radius: f32 }
 
 fn shade(uv: vec2f) -> vec4f {
@@ -116,19 +117,7 @@ fn shade(uv: vec2f) -> vec4f {
   if (strength < 0.004) {
     return vec4f(0.0);
   }
-  // Taps under three points apart, so text strokes blur rather than alias into a grid.
-  let step = strength * uniforms.radius / 5.0 / nsh.size;
-  var sum = vec4f(0.0);
-  var weight = 0.0;
-  for (var x = -5; x <= 5; x++) {
-    for (var y = -5; y <= 5; y++) {
-      let at = vec2f(f32(x), f32(y));
-      let w = exp(-dot(at, at) / 12.5);
-      sum += sample_backdrop(clamp(uv + at * step, vec2f(0.0), vec2f(1.0))) * w;
-      weight += w;
-    }
-  }
-  return vec4f((sum / weight).rgb, strength);
+  return vec4f(blur_backdrop(uv, strength * uniforms.radius).rgb, strength);
 }`;
 
 const edgeVector: Record<Side, [number, number]> = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -149,9 +138,8 @@ export function ProgressiveBlur(props: {
   strength?: AnimatedNode;
   /** A swept blur's falloff, of the box's length (`sweepFalloff`). */
   falloff?: number;
-  /** How many backdrop blurs draw it (three by default): a blur a finger moves takes more, so it changes in finer steps.
-   * Swept, they come in one after another along the falloff; even, one after another along the progress, the weakest
-   * first, so the blur grows in strength rather than a whole blur fading in over a clear one. Each is a blur of the box. */
+  /** How many backdrop blurs draw a band where masks draw it (three by default): a band a finger moves takes more, so
+   * it changes in finer steps. They come in one after another along the falloff; each is a blur of the box. */
   steps?: number;
   /** The ground it tints toward (the page's `background`, whole at the edge from two fifths of the way, by default);
    * `false` none. */
@@ -171,17 +159,6 @@ export function ProgressiveBlur(props: {
   const side = () => sideOf(props.edge ?? "bottom", rightToLeft());
   const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, steps: props.steps, tint: tint() }));
   const level = () => (even() ? props.progress : props.strength);
-
-  // An even blur's rungs: `steps` blurs, the weakest first, each coming in over its share of the progress, so the stack
-  // grows from a light blur to the whole radius instead of one whole blur fading in over the clear page.
-  const ladder = computed(() => {
-    const count = props.steps ?? 1;
-    const at = level();
-    return sharesOf(count).map((share, rung) => ({
-      radius: share * radius(),
-      opacity: at ? (count === 1 ? at : at.interpolate({ inputRange: [rung / count, (rung + 1) / count], outputRange: [0, 1], extrapolate: "clamp" })) : 1,
-    }));
-  });
 
   // The box's length along the edge's axis, for the swept band's translation (a binding of points, not a percent).
   const size = signal(0);
@@ -237,9 +214,7 @@ export function ProgressiveBlur(props: {
         </View>
       }>
         <If when={path() === "masked"}>
-          <Each of={ladder()}>
-            {(rung) => <View {...still} class="absolute inset-0" style={{ backdropFilter: blurFilter(rung().radius), opacity: rung().opacity }} />}
-          </Each>
+          <View {...still} class="absolute inset-0" style={{ backdropFilter: blurFilter(radius()), opacity: level() ?? 1 }} />
         </If>
         <If when={tint()}>
           {(ground) => <View {...still} class="absolute inset-0" style={{ backgroundColor: ground().color, opacity: level()?.mul(ground().alpha) ?? ground().alpha }} />}
