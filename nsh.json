@@ -159,6 +159,9 @@
     "nsh-icon-lucide": "^0.2.4"
   },
   "android": {
+    "permissions": [
+      "android.permission.WAKE_LOCK"
+    ],
     "launchScreen": {
       "background": {
         "light": "#ffffff",
