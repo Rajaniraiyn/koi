@@ -1,13 +1,14 @@
 // The window content, laid out by the room it has (`stacked()`), never by the device. One stack holds the app's pages
 // (`nav.ts`), and the session's page, with the conversation in it, is the same page whatever the room, so turning a phone
-// or narrowing a window never builds the conversation again (a built view cannot move between a stack's pages, so the
-// page that holds the heavy view is the one that stays; the sidebar, a virtualized list, is built where the room puts it):
-// - side by side, the stack is the session's page alone: the sidebar beside the main pane, resizable by its edge;
-// - stacked, the root page is the sessions list alone and the session is pushed on it, under a header with the sessions
-//   button: the platform's push, and its swipe back (UIKit's interactive pop, Android's predictive back) reveals the list.
+// or narrowing a window never builds the conversation again. The sidebar, a virtualized list, is one view outside the
+// stack (a built view cannot move between a stack's pages or parents, so it is never built twice), which `sessions-drawer.tsx`
+// puts where the room says:
+// - side by side, beside the stack, resizable by its edge;
+// - stacked, the main pane is alone under a header with the sessions button, and the sessions are a drawer over the stack:
+//   a focus pull that a swipe from anywhere on the page opens.
 // Settings' pages go over either, where the OS opens no windows.
 // Settings is a window of its own where the OS opens windows. `app.tsx` owns the window and menus.
-import { cleanup, effect, keymap, Text, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { Head } from "nsh/web";
 import { Window } from "nsh/desktop";
@@ -21,8 +22,9 @@ import { CommandPalette } from "./command-palette";
 import { FolderPicker } from "./folder-picker";
 import { Workspace } from "./workspace";
 import { SessionPreview } from "./session-details";
-import { closeSettings, pages, picking, quick, reopenLastSession, type Route, sessionsUp, settingsOpen, showSession, showSessions, shownSession, watchUnread } from "./nav";
-import { dragSidebar, nudgeSidebar, resetSidebar, sidebarDocked, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
+import { closeSettings, hidePanels, pages, panelsUp, picking, reopenLastSession, type Route, settingsOpen, shownSession, watchUnread } from "./nav";
+import { closeDrawer, drawerOpen, sidebarDocked } from "../ui/sidebar-layout";
+import { type DrawerSwipe, SessionsDrawer } from "./sessions-drawer";
 import { serveIntents } from "./intent";
 import { watchSessions } from "./notify";
 import { inputListeners } from "../lib/input";
@@ -39,14 +41,11 @@ import { waitingCount } from "./presence";
 import { ConnectDialog, PairingCodeDialog } from "./pairing";
 import { SignInSheet } from "./sign-in";
 import { Header, systemHeader } from "../ui/header";
-import { ResizeHandle } from "../ui/resize-handle";
-import { gap, headerHeight, hiddenTitleBar, islands } from "../ui/title-bar";
+import { hiddenTitleBar, islands } from "../ui/title-bar";
 import { Toasts } from "../ui/toast";
 import { IconButton } from "../ui/button";
 import { DrawerMenu } from "../ui/icons";
 import { ownWidths, stacked } from "../ui/space";
-import { SessionReveal } from "./sessions-reveal";
-import { TimesShown } from "../ui/time";
 import "./theme";
 import * as icon from "../ui/icon";
 
@@ -71,63 +70,37 @@ function subtitle() {
 }
 
 /**
- * The sidebar: beside the main pane in the session's page (side by side), its frame as wide as the sidebar or none, so
- * showing and hiding it is one frame changing (`pressSidebar` glides it) and its content keeps its own width inside,
- * clipped while the frame moves; or the whole root page (stacked), the sessions list the session is pushed on. A
- * terminal's sidebar has no island beside it
- * to set it apart: a divider does.
+ * Stacked, the sessions' drawer, the conversation and its panels lie left to right, and one side shows at a time: the
+ * drawer coming out takes the panels' page away, and the page coming up shuts the drawer. Otherwise the one opened last
+ * would open under the other, out of sight (Mod+B over the page), until the window widened.
  */
-export function SidebarSide(props: { children: JSX.Element }) {
-  let drag: ReturnType<typeof dragSidebar> | undefined;
-  return (
-    <>
-      <View
-        testID={stacked() ? "sessions-page" : undefined}
-        accessibilityState={stacked() ? { expanded: sessionsUp() } : undefined}
-        class={`overflow-hidden ${stacked() ? "flex-1" : ""} ${sidebarDocked() ? "terminal:border-r terminal:border-sidebar-border" : ""}`}
-        style={stacked() ? undefined : { width: sidebarDocked() ? sidebarWidth() : 0 }}
-      >
-        <View class={`flex-1 ${sidebarLaidOut() ? "" : "hidden"}`} style={{ width: stacked() ? undefined : sidebarWidth() }}>
-          {/* Hidden, its rows' times wait: they read the time afresh as it slides in. */}
-          <TimesShown.Provider value={sidebarLaidOut}>{props.children}</TimesShown.Provider>
-        </View>
-      </View>
-      <If when={!stacked()}>
-        <ResizeHandle label="Resize the sidebar" width={sidebarDocked() ? gap() / 2 : gap()} top={headerHeight()} onStart={() => (drag = dragSidebar())} onMove={(dx) => drag?.move(dx)} onEnd={() => drag?.end()} onReset={resetSidebar} onStep={nudgeSidebar} />
-      </If>
-    </>
-  );
-}
-
-/**
- * Stacked, the sessions, the conversation and its panels lie left to right in the stack, one page on top: the list
- * coming up pops the panels' page with the session (`showSessions`), and Escape over the list, a key's change, brings
- * the session back at once, nothing a key does waits on motion.
- */
-function escapeToSession() {
+function oneSideAtATime() {
   effect(() => {
-    if (sessionsUp()) cleanup(keymap.bind("escape", () => showSession(true), { when: "always" }));
+    if (drawerOpen()) untracked(() => hidePanels());
+  });
+  effect(() => {
+    if (panelsUp()) untracked(closeDrawer);
   });
 }
 
 /** The conversation under its pane's own bar: the main pane, the same view side by side and stacked. Beside islands the
  * ground round it is the window's to drag, as the band is; the islands' content never is (`island`), and what takes
  * presses inside the ground (tabs, buttons, handles) keeps them. */
-const MainPane = () => (
-  <View testID="main-pane" desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
+const MainPane = (props: { swipe: DrawerSwipe }) => (
+  <View testID="main-pane" {...props.swipe} desktop={{ windowDrag: islands() }} class="min-w-0 flex-1">
     <Workspace />
   </View>
 );
 
 /**
- * The session's page, stacked: pushed on the sessions list, which its swipe back (the system's) reveals. It has a header
- * (the system's on iOS and Android) with the sessions button, the session's title and New session; the swipe back and
- * the sessions button are the platform's pop, and the page goes soft as the list comes (`SessionReveal`). One constant
- * route: choosing another session from the list or the palette is `shown.set(id)`, nothing pushed.
+ * The session's page: the conversation in every room, the stack's first. Stacked it has a header (the system's on iOS and
+ * Android) with the sessions button, the session's title and New session, and the conversation answers the drawer's swipe
+ * (`swipe`); side by side it has none, the sidebar and the main pane's own bar being its chrome. One constant route:
+ * choosing another session from the drawer, the sidebar or the palette is `shown.set(id)`, nothing pushed.
  */
-function SessionPage() {
+function SessionPage(props: { swipe: DrawerSwipe }) {
   const title = () => shownSession()?.session.title ?? "New session";
-  const sessions = () => <IconButton kind="bar" icon={DrawerMenu} label="Sessions" onPress={() => showSessions()} />;
+  const sessions = () => <IconButton kind="bar" icon={DrawerMenu} label="Sessions" onPress={() => drawerOpen.set(true)} />;
   const showPanels = () => togglePanels();
   const right = () => (
     <View class="flex-row items-center gap-(--bar-gap)">
@@ -159,53 +132,25 @@ function SessionPage() {
       ...(here ? [{ key: "actions", symbol: "ellipsis", label: "Session actions", menu: systemMenu(sessionActions.filter((action) => action.id !== "new"), (id) => void runSessionAction(here.host, here.session, id)) }] : []),
     ];
   };
+  // The system's header exists on iOS and Android only. Elsewhere the page's `header` is the one: the system header's
+  // views, built too, would be a second set of the same buttons over it (a press reaches the one on top).
+  const native = os === "ios" || os === "android";
   return (
     <NavPage
       title={title()}
       headerVisible={stacked()}
-      headerTitle={titleView()}
-      headerLeft={sessions()}
-      headerRight={right()}
-      // The sessions button is the way back, so the system's back button stays out (the swipe back is the stack's).
-      headerBackVisible={false}
-      // A key's change (Mod+B, Escape) lands at once.
-      animation={quick() ? "none" : "default"}
+      headerTitle={native ? titleView() : undefined}
+      headerLeft={native ? sessions() : undefined}
+      headerRight={native ? right() : undefined}
       {...systemHeader}
       class={windowBase()}
       contentBackground={!clearHome()}
       ios={{ headerLeftSymbol: "line.2.horizontal", headerRightItems: rightItems() }}
       header={stacked() ? <Header title={title()} left={sessions()} right={right()} reveal={reveal} /> : undefined}
     >
-      <View class={`flex-1 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${stacked() ? "" : "flex-row pt-[env(safe-area-inset-top)]"}`}>
-        {/* Side by side the sidebar is beside the conversation, in this page: the room decides whether it is there. */}
-        <If when={!stacked()}>
-          <SidebarSide>
-            <Sidebar />
-          </SidebarSide>
-        </If>
-        <MainPane />
-        {/* Only a pop reveals the list (stacked): side by side its blur layers would be bound to the window's width for nothing. */}
-        <If when={stacked()}>
-          <SessionReveal />
-        </If>
-      </View>
-    </NavPage>
-  );
-}
-
-/**
- * The root page, stacked only: the sessions list, the sidebar alone, headerless (the sidebar has its bar), that the
- * session is pushed on. Side by side the sidebar is in the session's page, beside the conversation.
- */
-function HomePage() {
-  return (
-    <NavPage title="Koi" headerVisible={false} {...systemHeader} class={windowBase()}>
-      <View class="flex-1 flex-row pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pb-[env(safe-area-inset-bottom)]">
-        <If when={stacked()}>
-          <SidebarSide>
-            <Sidebar />
-          </SidebarSide>
-        </If>
+      {/* The sidebar is not in this page (`SessionsDrawer`): beside it, it keeps the window's left inset, the page the rest. */}
+      <View class={`flex-1 pr-[env(safe-area-inset-right)] ${sidebarDocked() ? "" : "pl-[env(safe-area-inset-left)]"} ${stacked() ? "" : "flex-row pt-[env(safe-area-inset-top)]"}`}>
+        <MainPane swipe={props.swipe} />
       </View>
     </NavPage>
   );
@@ -218,13 +163,11 @@ function HomePage() {
  */
 const clearHome = () => os === "windows" && systemWindows && !stacked();
 
-function Page(props: { route: Route }) {
+function Page(props: { route: Route; swipe: DrawerSwipe }) {
   const route = props.route;
   switch (route.name) {
-    case "home":
-      return <HomePage />;
     case "session":
-      return <SessionPage />;
+      return <SessionPage swipe={props.swipe} />;
     case "panels":
       return <PanelsPage />;
     case "settings":
@@ -273,7 +216,7 @@ function tabTitle() {
 export function App() {
   reopenLastSession(hostById);
   serveIntents(hostById);
-  escapeToSession();
+  oneSideAtATime();
   return (
     // The window's base. It hears every press, mouse move and key, so sizes, hover and hints follow the input in use
     // (lib/input).
@@ -282,9 +225,13 @@ export function App() {
         <Head title={tabTitle()} />
       </If>
       <Each of={hosts()}>{(host) => <Watch host={host()} />}</Each>
-      <NavStack state={pages} class="flex-1">
-        {(route) => <Page route={route} />}
-      </NavStack>
+      <SessionsDrawer drawer={<Sidebar />}>
+        {(swipe) => (
+          <NavStack state={pages} class="flex-1">
+            {(route) => <Page route={route} swipe={swipe} />}
+          </NavStack>
+        )}
+      </SessionsDrawer>
       <If when={picking()}>{(host) => <FolderPicker host={host()} onClose={() => picking.set(undefined)} onChoose={(path) => host().addWorkspace(path)} />}</If>
       <PairingCodeDialog />
       <ConnectDialog />

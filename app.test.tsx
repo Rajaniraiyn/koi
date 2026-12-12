@@ -137,7 +137,7 @@ test("a phone opens to a new session; its sessions and Settings are in a drawer 
   const app = await open("./app.tsx", { platform: "android", network: "live" });
   await app.waitFor("role:button[New session] >> nth=0");
   expect(drawerOut(app)).toBe(false);
-  await app.press("role:button[Sessions] >> nth=0");
+  await app.press("role:button[Sessions] >> nth=1");
   await app.waitUntil(() => drawerOut(app));
   await app.press("role:button[Settings]");
   await app.waitFor("label:Appearance");

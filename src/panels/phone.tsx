@@ -2,7 +2,7 @@
 // the `panels` route, one constant). The system's back, Android's predictive back and UIKit's interactive pop take it
 // away natively, driven by the system; what it shows is data. A swipe toward the leading edge over the conversation
 // brings it, with the launcher where there is no panel (a push cannot follow the finger, so the swipe decides on its
-// release and the stack animates the push): sessions (the stack's root page, under the conversation), conversation and
+// release and the stack animates the push): the sessions' drawer, conversation and
 // panels lie along the layout's direction, left to right (mirrored from right to left, `rightToLeft()`). The swipe is a
 // hand's on the glass, a finger's or a pen's (the input in use, never the room): in a narrow desktop window a mouse's
 // drag selects and scrolls, and the header's buttons and the Panels toggle are its way.
@@ -12,7 +12,7 @@
 import { computed, createAnimatedValue, effect, keyboardFrame, safeArea, signal, Text, untracked, View, windowSize, type PanActivation, type PanEvent } from "nsh";
 import { NavPage } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
-import { atHome, hidePanels, panelsUp, quick, showPanels } from "../app/nav";
+import { atHome, hidePanels, panelsUp, showPanels } from "../app/nav";
 import { direct } from "../lib/input";
 import { IconButton } from "../ui/button";
 import { Header as DesktopHeader, systemHeader } from "../ui/header";
@@ -111,7 +111,6 @@ export function PanelsPage() {
       headerTitle={<If when={panels()}>{(here) => <Switcher panels={here()} />}</If>}
       headerRight={<If when={panels()}>{(here) => <NewPanel panels={here()} />}</If>}
       {...systemHeader}
-      animation={quick() ? "none" : "default"}
       class="bg-background"
       header={<If when={panels()}>{(here) => <Bar panels={here()} />}</If>}
     >

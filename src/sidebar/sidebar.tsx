@@ -73,7 +73,7 @@ function Search() {
   );
 }
 
-/** Has no fill of its own: beside the session it shows the window's, stacked it is the navigation stack's root page, under the page's blur.
+/** Has no fill of its own: beside the session it shows the window's, stacked it is the drawer over the page, whose blur it comes out of.
  * `children` replace the machine list (previews). */
 export function Sidebar(props: { children?: JSX.Element }) {
   followTranscriptSearch();
@@ -81,7 +81,7 @@ export function Sidebar(props: { children?: JSX.Element }) {
   return (
     <View class="flex-1">
       <TitleBar>
-        {/* Space axis: the stacked list is the root page's header and takes the family's title size; the sidebar beside the
+        {/* Space axis: the stacked drawer's header takes the family's title size; the sidebar beside the
             content is a pane's and takes the label's. */}
         <Text class={`flex-1 pl-2 font-semibold tracking-tight text-sidebar-foreground ${stacked() ? type.title : type.label} ${dim()}`}>Koi</Text>
         <Toolbar accessibilityLabel="Sidebar" class="items-center gap-(--bar-gap)">
@@ -90,8 +90,8 @@ export function Sidebar(props: { children?: JSX.Element }) {
             <IconButton kind="bar" icon={icon.search} label="Search" onPress={() => glide(() => searchOpen.set(true))} />
           </If>
           <IconButton kind="bar" icon={icon.newChat} label="New session" shortcut={keyOf("koi::NewSession")} onPress={newSession} />
-          {/* Docked beside the session it hides. Stacked it is the stack's root page: the session's own button and the
-              system's swipe back are the way to the session, and the list has nothing to hide. */}
+          {/* Docked beside the session it hides. Stacked it is a drawer over the session: a swipe, a tap on the session
+              or Back closes it, and it has nothing to hide. */}
           <If when={!stacked()}>
             <IconButton kind="bar" icon={icon.sidebar} label="Hide sidebar" shortcut={keyOf("koi::ToggleSidebar")} onPress={pressSidebar} />
           </If>

@@ -521,21 +521,18 @@ test("in a narrow desktop window a mouse drag neither takes the panels page away
   expect(app.shows("role:toolbar[Panel]")).toBe(false);
 });
 
-test("stacked, the sessions and the panels page take turns: Mod+B over the page pops to the sessions, the page gone", async () => {
+test("stacked, the sessions drawer and the panels page take turns: Mod+B over the page brings the drawer out, the page gone", async () => {
   const app = await open("../app/app.preview.tsx", { platform: "linux", width: 590, height: 760 });
   await app.waitFor("label:Prompt", { timeout: 10_000 });
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:toolbar[Panel]");
   await app.keyboard.press("mod+b");
-  await app.waitUntil(() => app.accessibility("id:sessions-page")?.expanded === true);
+  await app.waitUntil(() => app.accessibility("id:sessions-drawer")?.expanded === true);
   await app.waitFor("role:toolbar[Panel]", { state: "gone" });
-  // The session is one push away, and the page is not up on it.
-  await app.keyboard.press("escape");
-  await app.waitFor("label:Prompt");
-  expect(app.shows("role:toolbar[Panel]")).toBe(false);
+  // And the page coming up shuts the drawer.
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("role:toolbar[Panel]");
-  await app.waitUntil(() => app.accessibility("id:sessions-page")?.expanded !== true);
+  await app.waitUntil(() => app.accessibility("id:sessions-drawer")?.expanded !== true);
 });
 
 test("on a phone with a local host, pages parked by several other conversations never cover the conversation after the panels page goes", async () => {

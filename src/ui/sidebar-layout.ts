@@ -1,11 +1,9 @@
 // The sidebar's layout, decided by the room the window has (`stacked()`, src/ui/space.tsx), never by the device:
 // - Side by side: a hideable sidebar beside the session, of a width the user can drag.
-// - Stacked (a phone in portrait, a narrow window): the sessions are the navigation stack's root page, the session
-//   pushed on it (`nav.ts`).
+// - Stacked (a phone in portrait, a narrow window): the sessions in a drawer over the page (`sessions-drawer.tsx`).
 // Persisted under the Storage key "sidebar".
-import { computed, signal, token, untracked } from "nsh";
+import { computed, effect, signal, token, untracked } from "nsh";
 import { z } from "zod";
-import { showSession, toggleSessions } from "../app/nav";
 import { persisted } from "../lib/persisted";
 import { feedback } from "./feedback";
 import { glide, settle } from "./motion";
@@ -24,13 +22,28 @@ export const sidebarWidth = computed(() => current().width ?? token("sidebar-wid
 /** Whether the sidebar is beside the session now (side by side, and not hidden). */
 export const sidebarDocked = computed(() => sidebarShown() && !stacked());
 
+/** The sessions over the page, stacked: the drawer is open. */
+export const drawerOpen = signal(false);
+export const closeDrawer = () => drawerOpen.set(false);
+/** The drawer's next change is a keystroke's (Mod+B, Escape): it shows or goes at once, as nothing a key does waits on
+ * motion. The drawer reads it with the change and clears it. */
+export const drawerKeyed = signal(false);
+const keyDrawer = (open: boolean) => {
+  drawerKeyed.set(true);
+  drawerOpen.set(open);
+};
+/** Escape over the drawer: shut at once. */
+export const escapeDrawer = () => keyDrawer(false);
+// The drawer belongs to the stacked layout: a window that widens shuts it, and a narrowed one starts shut.
+effect(() => (stacked(), untracked(closeDrawer)));
+
 /** The sidebar is going: its content stays laid out, clipped by its closing frame, until the slide settles. */
 const leaving = signal(false);
 let left: ReturnType<typeof setTimeout> | undefined;
 /** The sidebar's content is laid out: beside the session, or sliding away from it. Else it takes no part in layout,
  * focus or the accessibility tree (a hidden subtree still takes Tab on GTK), and comes back as it was (its scroll, what
  * it had open). */
-export const sidebarLaidOut = computed(() => stacked() || sidebarDocked() || leaving());
+export const sidebarLaidOut = computed(() => sidebarDocked() || leaving());
 
 /** The sidebar's frame moving: a `glide`, whose layout animation springs the commit's frames on the UI thread from one
  * layout, so the pane beside it moves without being laid out again each frame. Nothing fades. From the pointer and the
@@ -46,10 +59,11 @@ function slideSidebar(change: () => void) {
 
 const setSidebarShown = (shown: boolean) => layout.update((was) => ({ ...was, shown }));
 /** Shows or hides the sidebar: docked, it slides in or out beside the pane (`slideSidebar`), from its button, Mod+B, the
- * palette or the menu bar alike; stacked, a key brings the list or the session at once. */
-export const toggleSidebar = () => (stacked() ? toggleSessions(true) : slideSidebar(() => setSidebarShown(!sidebarShown())));
-/** Shows or hides the sidebar from its button: docked, as `toggleSidebar`; stacked, the platform's push or pop. */
-export const pressSidebar = () => (stacked() ? toggleSessions() : toggleSidebar());
+ * palette or the menu bar alike; stacked, a key shows or shuts the drawer at once. */
+export const toggleSidebar = () => (stacked() ? keyDrawer(!drawerOpen()) : slideSidebar(() => setSidebarShown(!sidebarShown())));
+/** Shows or hides the sidebar from its button: docked, as `toggleSidebar`; stacked, the drawer comes in as under the
+ * finger. */
+export const pressSidebar = () => (stacked() ? drawerOpen.set(!drawerOpen()) : toggleSidebar());
 
 /** A drag of the sidebar's edge: follows within the theme's range, snaps shut below half its smallest width and open
  * again past it. Kept when it ends. The edge follows the pointer 1:1; only the snap slides, since there the sidebar's

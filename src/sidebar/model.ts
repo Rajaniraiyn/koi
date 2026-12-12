@@ -4,7 +4,8 @@ import { nameOf } from "../lib/path";
 import { busy, type Host, scratchPath, type SessionInfo } from "../host";
 import { hosts, local, machineList } from "../app/machines";
 import { browseLocal, canBrowseLocal } from "../app/folder-picker";
-import { isUnread, picking, search, settingsOpen, shown, shownSession, showSession } from "../app/nav";
+import { isUnread, picking, search, settingsOpen, shown, shownSession } from "../app/nav";
+import { closeDrawer } from "../ui/sidebar-layout";
 import { searchSessions } from "../app/transcript-search";
 
 
@@ -70,8 +71,8 @@ export function startIn(target: Target, id?: string) {
   chooseTarget(target);
   settingsOpen.set(false);
   shown.set(undefined);
-  // Stacked, the list gives way to the session (a push, once; shown already, nothing).
-  showSession();
+  // Stacked, the drawer gives way to the session.
+  closeDrawer();
 }
 
 /** Brings a draft row's conversation back into the composer with its text. */

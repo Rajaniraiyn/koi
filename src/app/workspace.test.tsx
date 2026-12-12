@@ -55,15 +55,15 @@ for (const platform of ["android", "ios"] as const)
 
 test("a narrow desktop window: a resting mouse opens the title's details as a card, a finger's tap as the sheet", async () => {
   const app = await open("./app.preview.tsx", { platform: "linux", width: 390, height: 800 });
-  await app.waitFor("id:stacked-title >> nth=1");
+  await app.waitFor("id:stacked-title");
   // The mouse: resting on the title opens the card, as it does side by side.
-  await app.hover("id:stacked-title >> nth=1");
+  await app.hover("id:stacked-title");
   await app.waitFor("label:Session details >> text:/work");
   expect(app.shows("label:/details sheet height$/")).toBe(false);
   await app.keyboard.press("escape");
   await app.waitFor("label:Session details >> text:/work", { state: "gone" });
-  await app.touch(touched("id:stacked-title >> nth=1"));
-  await app.press("id:stacked-title >> nth=1");
+  await app.touch(touched("id:stacked-title"));
+  await app.press("id:stacked-title");
   await app.waitFor("label:/details sheet height$/");
   expect(app.shows("label:Session details >> text:/work")).toBe(true);
 });
