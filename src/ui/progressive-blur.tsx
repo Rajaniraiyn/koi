@@ -135,6 +135,10 @@ export function ProgressiveBlur(props: {
   strength?: AnimatedNode;
   /** A swept blur's falloff, of the box's length (`sweepFalloff`). */
   falloff?: number;
+  /** An even blur faded in with `progress` grows in strength over this many backdrop blurs instead (one by default),
+   * each a little more than the last, one after another along the progress: never a whole blur faded over the sharp
+   * view, whose half-faded copy reads as a glow around text (a blur's radius itself cannot animate). */
+  rungs?: number;
   /** The ground it tints toward (the page's `background`, whole at the edge from two fifths of the way, by default);
    * `false` none. */
   tint?: BlurTint | false;
@@ -153,6 +157,16 @@ export function ProgressiveBlur(props: {
   const side = () => sideOf(props.edge ?? "bottom", rightToLeft());
   const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, tint: tint() }));
   const level = () => (even() ? props.progress : props.strength);
+  // An even blur's rungs: stacked whole, the first k + 1 blur as much as one blur of (k + 1) / count of the radius
+  // (Gaussian radii add as their squares), so the strength grows evenly with the progress.
+  const rungs = computed(() => {
+    const count = props.rungs ?? 1;
+    const at = level();
+    return Array.from({ length: count }, (_, rung) => ({
+      radius: (radius() * Math.sqrt(2 * rung + 1)) / count,
+      opacity: at ? (count === 1 ? at : at.interpolate({ inputRange: [rung / count, (rung + 1) / count], outputRange: [0, 1], extrapolate: "clamp" })) : 1,
+    }));
+  });
 
   // The box's length along the edge's axis, for the swept band's translation (a binding of points, not a percent).
   const size = signal(0);
@@ -208,7 +222,9 @@ export function ProgressiveBlur(props: {
         </View>
       }>
         <If when={path() === "masked"}>
-          <View {...still} class="absolute inset-0" style={{ backdropFilter: blurFilter(radius()), opacity: level() ?? 1 }} />
+          <Each of={rungs()}>
+            {(rung) => <View {...still} class="absolute inset-0" style={{ backdropFilter: blurFilter(rung().radius), opacity: rung().opacity }} />}
+          </Each>
         </If>
         <If when={tint()}>
           {(ground) => <View {...still} class="absolute inset-0" style={{ backgroundColor: ground().color, opacity: level()?.mul(ground().alpha) ?? ground().alpha }} />}

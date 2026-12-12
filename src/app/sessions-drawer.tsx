@@ -1,19 +1,15 @@
 // The sessions drawer of the stacked layout, as ChatGPT has it: as wide as the window, over the page, which stays where
-// it is and goes soft under it, the blur coming in from the edge the drawer comes from ahead of the finger. The drawer's content comes in from
-// a short way off (`reach` of the width, not the whole width), whole a third of the way in and in focus a little after,
-// so a slow drag shows it under the finger and the move reads as the page going out of focus while the drawer comes in.
+// it is and goes soft under it, the blur growing with the finger. The drawer's content comes in from
+// the whole way with the finger, sharp, fading in (`fadeAt`/`fadeTo`) over the blurred page, so the
+// move reads as the page going out of focus while the drawer comes in.
 //
 // All of it is one animated value, the drawer's progress in points (0 shut, `travel()` open), which an edge page
 // (`edge-page.ts`) owns: the finger moves it 1:1 on the UI thread, opening on the page and closing on the drawer, and
 // Android's back gesture moves it too. It comes from the leading edge, so in a right-to-left layout everything mirrors
 // (`way`). Every layer is bound to its progress:
-// - the page's blur and a tint of its background, which the drawer's content reads on: a `ProgressiveBlur` swept in
-//   from the leading edge over the whole way, strongest there and falling off toward the trailing edge, so it leads
-//   where the drawer comes from and lies whole and even over the page once it is open;
-// - under it, an even blur of the whole page that reaches `floor` of the radius in the first tenth of the way and stays,
-//   so the page is soft everywhere from the first frame and the sweep only adds to it: no part of the page is clear
-//   once the drawer moves, however far the sweep has not come. (A blur over the drawer's content that came in and went
-//   again by two fifths of the way read as a flash, a clearing and then the sweep.)
+// - the page's blur and a light tint of its ground, which the drawer's content reads on: one even `ProgressiveBlur` that
+//   grows in strength over `rungs` blurs as the finger moves, whole by `blurBy` of the way. Never a whole blur faded
+//   over the sharp page (a half-faded blur reads as a glow around text), and only the page: the sessions stay sharp;
 // - the drawer's content, sliding and fading in.
 //
 // Gestures, each where it belongs:
@@ -27,7 +23,7 @@
 //   width and the page stays in view beside it, as a scrim: a press there shuts it, since a pointer has no swipe. A
 //   finger's or a pen's drawer is as wide as the window and has no beside.
 // Releases settle on a critically damped spring carrying the gesture's velocity; a new touch catches it mid-way.
-// Reduced motion: it appears and goes at once, blur and all; a drag fades the blur in place rather than sweeping it.
+// Reduced motion: it appears and goes at once, blur and all; a drag still grows the blur in place.
 import { cleanup, computed, effect, Keyboard, keymap, safeArea, token, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/jsx-runtime";
@@ -39,19 +35,32 @@ import { atHome } from "./nav";
 import { closeDrawer, drawerKeyed, drawerOpen, drawerPanel, escapeDrawer } from "../ui/sidebar-layout";
 import { TimesShown } from "../ui/time";
 
-/** How far the drawer's content travels, and the finger with it, of the width (ChatGPT's: about two fifths). */
+/** How far the finger travels to open it, of the width (ChatGPT's: about two fifths). */
 const reach = 0.42;
+// Measured from 60 fps recordings of ChatGPT's drawer and Koi's under the same scripted drag (frames 83 ms apart):
+// the page blurs evenly and deeply in the first frame, with no sweep of its own; the sessions slide the whole way with
+// the finger (their rows clipped at the leading edge until about four fifths), are faintly there from the first tenth,
+// and only the page behind them blurs: the sessions stay sharp as they slide and fade in.
+/** How far in the way the page's blur is whole: early, as ChatGPT's (soft in its first frames), yet over enough of the
+ * finger's travel to be seen following it. */
+const blurBy = 0.2;
+/** The blurs it grows over: enough that each adds little to the last, so no step shows as the finger moves. */
+const rungs = 6;
+/** The sessions' opacity along the way. */
+const fadeAt = [0, 0.08, 0.4, 0.75, 1];
+const fadeTo = [0, 0.45, 0.75, 0.95, 1];
 
 /** Whether the page blurs here: without, the tint alone sets the page back. */
 const pageBlurs = blurPath(true) !== "tint";
-/** The even blur's radius, of the sweep's: the page's weakest, at the trailing edge, once the drawer has moved. */
-const floor = 0.4;
-/** How far in the drawer's way the even blur is whole: it comes in over the first tenth, under the finger's start. */
-const floorBy = 0.1;
+/** The spring a release settles on: critically damped, as the structural one, and stiffer, so a release lands in about
+ * 120 ms to the eye as ChatGPT's does (the structural spring's takes about twice that). */
+const release = { stiffness: 1100, damping: 66, mass: 1 };
 /** Of the window's width, the most a pointer's panel takes: the rest is the page, beside it, that a press shuts. */
 const panelShare = 0.8;
-/** The page's tint at the drawer's full progress: thinner over a blur, which already sets the page back. */
-const tintAlpha = pageBlurs ? 0.72 : 0.95;
+/** The page's tint toward its own ground at the drawer's full progress: light over a blur, so the page sets back
+ * without a grey wash or a dark scrim (ChatGPT's stays its own dark under the sessions). */
+const tintColor = "background";
+const tintAlpha = pageBlurs ? 0.35 : 0.95;
 
 /** What a view spreads to open the drawer with a swipe: the shell's page content. */
 export type DrawerSwipe = EdgeSwipe;
@@ -81,6 +90,10 @@ export function SessionsDrawer(props: {
     // Coming out, it takes the page's focus and the keyboard with it, as the finger starts (not given back on close).
     onOut: () => Keyboard.dismiss(),
     back: { when: closable, press: closeDrawer },
+    spring: release,
+    // A drag of a third of the way opens it, or shuts it from open, as ChatGPT's does (it opens after 43% where a half
+    // threshold fell back shut).
+    threshold: 1 / 3,
   });
   const { out, position: progress, way } = edge;
   /**
@@ -112,10 +125,9 @@ export function SessionsDrawer(props: {
   // Its place follows the finger and stops at the edges: a drag past open, or a flick's spring, never carries it beyond.
   const place = computed(() => progress().interpolate({ inputRange: [0, travel()], outputRange: [-way() * travel(), 0], extrapolate: "clamp" }));
   // Made again only for a new width or direction, not as it opens or the safe area moves (the style reads both).
-  const fade = computed(() => along([0, 0.35], [0, 1]));
-  // The page's blur and tint sweep in over the whole way; the even blur under the sweep is whole early and stays.
-  const sweep = computed(() => along([0, 1], [0, 1]));
-  const soft = computed(() => along([0, floorBy], [0, 1]));
+  const fade = computed(() => along(fadeAt, fadeTo));
+  // The page's blur and tint grow over the first `blurBy` of the way.
+  const blur = computed(() => along([0, blurBy], [0, 1]));
   const panel = drawerPanel;
   const panelWidth = () => Math.min(token("sidebar-width"), panelShare * windowSize().width);
 
@@ -127,16 +139,13 @@ export function SessionsDrawer(props: {
       <If when={stacked()}>
         <ProgressiveBlur
           testID="page-blur"
-          edge="leading"
-          progress={sweep()}
+          progress={blur()}
           radius={radius()}
-          tint={{ alpha: tintAlpha, from: 0 }}
+          rungs={rungs}
+          tint={{ color: tintColor, alpha: tintAlpha, from: 0 }}
           class="absolute inset-0"
           style={{ visibility: blurring() }}
         />
-        <If when={pageBlurs}>
-          <ProgressiveBlur testID="page-soft" progress={soft()} radius={radius() * floor} tint={false} class="absolute inset-0" style={{ visibility: blurring() }} />
-        </If>
         <If when={panel() && drawerOpen()}>
           {/* The page beside the panel: a press shuts the drawer. A button, so a keyboard and a screen reader find it too. */}
           <Button

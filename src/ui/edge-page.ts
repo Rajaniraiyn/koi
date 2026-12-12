@@ -45,10 +45,15 @@ export interface EdgePageOptions {
   /** While `when` holds, Back shuts the page (`press`) and the predictive back gesture moves it as the finger goes,
    * `peek` of its way (the whole of it by default) before letting go; otherwise the listeners are gone. */
   back: { when: () => boolean; press: () => void; peek?: number };
+  /** The spring a release and a change of `open` settle on: the app's structural one by default. */
+  spring?: { stiffness: number; damping: number; mass: number };
+  /** How far along its way (0 to 1) a release has to carry the page, with its flick, to complete the move it started:
+   * opening from shut, shutting from open. Half by default; less makes a short drag enough. */
+  threshold?: number;
 }
 
 export function createEdgePage(options: EdgePageOptions) {
-  const { extent, shut, open, setOpen, atOnce, onOut, back } = options;
+  const { extent, shut, open, setOpen, atOnce, onOut, back, spring = structural, threshold = 0.5 } = options;
   /** 1 from left to right, -1 from right to left: `x` is `way() * position`. */
   const way = () => (rightToLeft() ? -1 : 1);
   const shutAt = () => (shut === "origin" ? 0 : extent());
@@ -70,7 +75,7 @@ export function createEdgePage(options: EdgePageOptions) {
   };
   // The position it is moving to, so a settle from a drag is not restarted without its velocity.
   let target = untracked(shutAt);
-  /** Moves the page to open or shut on the structural spring, from `velocity` (points a second along the layout's
+  /** Moves the page to open or shut on its spring, from `velocity` (points a second along the layout's
    * direction), at once if `atOnce` or under reduced motion. Resolves once it rests. */
   const moveTo = (toOpen: boolean, velocity?: number, atOnce = false) => {
     const to = toOpen ? openAt() : shutAt();
@@ -86,7 +91,7 @@ export function createEdgePage(options: EdgePageOptions) {
       settled();
       return Promise.resolve();
     }
-    return x.spring(way() * to, { ...structural, velocity: velocity === undefined ? undefined : way() * velocity }).then(settled);
+    return x.spring(way() * to, { ...spring, velocity: velocity === undefined ? undefined : way() * velocity }).then(settled);
   };
   effect(() => {
     const toOpen = open();
@@ -103,7 +108,9 @@ export function createEdgePage(options: EdgePageOptions) {
     const velocity = way() * e.velocity.x;
     x.set(way() * at);
     const ahead = at + velocity * projection;
-    const toOpen = shut === "origin" ? ahead > extent() / 2 : ahead < extent() / 2;
+    // The share of the way toward open it lands at, and where it changes its mind: `threshold` past where it started.
+    const opened = (shut === "origin" ? ahead : extent() - ahead) / extent();
+    const toOpen = untracked(open) ? opened > 1 - threshold : opened > threshold;
     void moveTo(toOpen, velocity);
     setOpen(toOpen);
   };

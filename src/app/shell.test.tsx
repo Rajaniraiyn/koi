@@ -114,7 +114,9 @@ test("a narrow desktop window's drawer is a panel beside the page: a press on th
   await app.waitUntil(() => drawerOut(app));
   await app.keyboard.press("mod+b");
   await app.waitUntil(() => drawerShut(app));
-  // The panel covers the header's button, so it carries its own.
+  // The panel covers the header's button, so it carries its own. (A hover where the pointer already is moves nothing, so
+  // it goes by the heading first: the shell hears the mouse move.)
+  await app.hover("text:What should we work on?");
   await app.hover("label:Prompt");
   await app.keyboard.press("mod+b");
   await app.waitUntil(() => drawerOut(app));
