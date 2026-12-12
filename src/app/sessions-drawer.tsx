@@ -1,18 +1,18 @@
-// The sessions drawer of the stacked layout, as ChatGPT's is on Android: a focus pull, not a page that slides. The
-// conversation stays where it is and goes soft as the finger moves (blurred, never darkened), and the sessions come in over it, as wide as
-// the window, fading in from a short way off to the left, with no edge, sliver or shadow.
+// The sessions drawer of the stacked layout, as ChatGPT has it: as wide as the window, over the page, which stays where
+// it is and goes soft under it, the blur coming in from the edge the drawer comes from ahead of the finger. The drawer's
+// content comes in from a short way off (`travel`, not the whole width), whole a third of the way in, so a
+// slow drag shows it under the finger and the move reads as the page going out of focus while the drawer comes in.
 //
-// All of it is one animated value, the drawer's progress in points (0 shut, `distance` open), which an edge page
+// All of it is one animated value, the drawer's progress in points (0 shut, `travel` open), which an edge page
 // (`edge-page.ts`) owns: the finger moves it 1:1 on the UI thread, a release settles it on the structural spring with the
-// gesture's velocity, and Android's back gesture moves it back as the finger goes. The way is a distance of the finger's,
-// not a share of the window: ChatGPT's is whole after about 170 points whatever the width, so a short drag does it, and
-// nothing bound to it depends on the window's width (a resize re-derives none of it). It starts from the leading edge, so in
-// a right-to-left layout everything mirrors (`way`). Every layer is bound to its progress, with no JS per frame, and only
-// the conversation is ever blurred:
-// - the conversation's blur: a `ProgressiveBlur` whose band moves with the finger from the leading edge: strongest
-//   behind the front, falling off ahead of it, the front across the page by `sweepBy` of the way, so the blur is even
-//   and whole at the end. It only ever grows with the progress;
-// - the sessions' own layer: its opacity along `fadeAt`/`fadeTo` (faint until the page is blurred), and its place, from `slide` points off to nothing.
+// gesture's velocity, and Android's back gesture moves it back as the finger goes. It comes from the leading edge, so in
+// a right-to-left layout everything mirrors (`way`). Every layer is bound to its progress, with no JS per frame:
+// - the page's blur: a `ProgressiveBlur` swept in from the leading edge over the whole way, strongest there and falling
+//   off toward the trailing edge, so it leads where the drawer comes from and lies whole and even over the page once it
+//   is open. Never darkened where the page blurs; where nothing blurs, a tint of the page's ground sets it back;
+// - under it, an even blur of the whole page that reaches `floor` of the radius in the first tenth of the way and stays,
+//   so the page is soft everywhere from the first frame and the sweep only adds to it;
+// - the drawer's content, sliding with the finger and fading in.
 //
 // Gestures, each where it belongs:
 // - The conversation's page alone opens it, with a swipe toward the trailing edge from a hand on the glass, a finger's or
@@ -35,29 +35,17 @@ import { gap, headerHeight } from "../ui/title-bar";
 import { closeDrawer, drawerKeyed, drawerOpen, dragSidebar, escapeDrawer, nudgeSidebar, resetSidebar, sidebarDocked, sidebarLaidOut, sidebarWidth } from "../ui/sidebar-layout";
 import { atHome, atShell } from "./nav";
 
-/** How far the finger goes for the drawer to be open, in points. */
-const distance = 168;
-/** The blur's radius, in bar blurs: its text goes soft but keeps its shape, as ChatGPT's does. */
-const heavy = 1.2;
-/** Whether the conversation blurs here: without, the tint alone sets it back. */
+/** How far the drawer's content travels, and the finger with it, in points: two fifths of a phone's width (ChatGPT's
+ * reach), and the same at any width, so a resize moves none of the drawer's bindings. */
+const travel = 168;
+/** Whether the page blurs here: without, the tint alone sets the page back. */
 const pageBlurs = blurPath(true) !== "tint";
-/** How far along the way the blur's front has crossed the page: most of it, so the front is seen moving with the finger,
- * and whole just as the sessions are. */
-const sweepBy = 0.85;
-/** No darkening where the conversation blurs, as ChatGPT's (its brightness only rises as the sessions come): the blur
- * alone sets it back. Where nothing blurs, the ground's tint is all there is to set it back. */
+/** The even blur's radius, of the sweep's: the page's weakest, at the trailing edge, once the drawer has moved. */
+const floor = 0.4;
+/** How far in the drawer's way the even blur is whole: it comes in over the first tenth, under the finger's start. */
+const floorBy = 0.1;
+/** No darkening where the page blurs: the blur alone sets it back. Where nothing blurs, the ground's tint does. */
 const tint = pageBlurs ? false : { alpha: 0.95, from: 0 };
-/** Backdrop blurs in the band's falloff where masks draw it: fine enough that it shows no steps as the finger moves. */
-const sweepSteps = 6;
-/** How far the sessions come in from, in points. */
-const slide = 48;
-/**
- * The sessions' opacity along the way: they stay faint while the blur's front crosses the page (so their rows never lie
- * over text still sharp), come into reading as it is whole (`sweepBy`), and the last of it is a soft tail.
- */
-const fadeAt = [0, 0.55, 0.85, 1];
-const fadeTo = [0, 0.1, 0.75, 1];
-
 
 /** What a view spreads to open the drawer with a swipe: the conversation's page content. */
 export type DrawerSwipe = EdgeSwipe;
@@ -71,7 +59,7 @@ export function SessionsDrawer(props: {
   // Open, and nothing over it takes Back first: Back, Escape and a swipe shut it.
   const closable = () => drawerOpen() && stacked() && atHome();
   const edge = createEdgePage({
-    extent: () => distance,
+    extent: () => travel,
     shut: "origin",
     open: drawerOpen,
     setOpen: drawerOpen.set,
@@ -134,22 +122,29 @@ function DrawerLayers(props: { edge: ReturnType<typeof createEdgePage>; drawer: 
    * there rather than jumping in with it.
    */
   const along = (at: number[], to: number[]) =>
-    progress().interpolate({ inputRange: at.map((a) => edgeSwipe.activeOffsetX + a * (distance - edgeSwipe.activeOffsetX)), outputRange: to, extrapolate: "clamp" });
+    progress().interpolate({ inputRange: at.map((a) => edgeSwipe.activeOffsetX + a * (travel - edgeSwipe.activeOffsetX)), outputRange: to, extrapolate: "clamp" });
   const closer = props.edge.swipe(false, stacked);
   const display = () => (out() ? "flex" : "none");
   /** Whether the sessions take part in layout: the drawer is out, or the sidebar is beside the page (or sliding away).
    * Side by side the slot keeps the window's insets the page's content would: the page keeps the left one itself while
    * the sidebar is not beside it. */
   const shown = () => (stacked() ? out() : sidebarLaidOut() && atShell());
-  const radius = () => heavy * token("blur-bar");
+  // A bar's blur: soft enough that the page still reads as there, under the drawer, not frosted away.
+  const radius = () => token("blur-bar");
   // Made again only for a new width or direction, not as it opens or the safe area moves (the style reads both).
-  const sweep = computed(() => along([0, sweepBy], [0, 1]));
-  const opacity = computed(() => along(fadeAt, fadeTo));
-  const place = computed(() => progress().interpolate({ inputRange: [0, distance], outputRange: [-way() * slide, 0], extrapolate: "clamp" }));
+  const fade = computed(() => along([0, 0.35], [0, 1]));
+  // The page's blur sweeps in over the whole way; the even blur under the sweep is whole early and stays.
+  const sweep = computed(() => along([0, 1], [0, 1]));
+  const soft = computed(() => along([0, floorBy], [0, 1]));
+  // Its place follows the finger and stops at the edges: a drag past open, or a flick's spring, never carries it beyond.
+  const place = computed(() => progress().interpolate({ inputRange: [0, travel], outputRange: [-way() * travel, 0], extrapolate: "clamp" }));
   return (
     <>
       <If when={stacked()}>
-        <ProgressiveBlur testID="page-blur" edge="leading" progress={sweep()} radius={radius()} steps={sweepSteps} tint={tint} class="absolute inset-0 z-10" style={{ display: display() }} />
+        <ProgressiveBlur testID="page-blur" edge="leading" progress={sweep()} radius={radius()} tint={tint} class="absolute inset-0 z-10" style={{ display: display() }} />
+        <If when={pageBlurs}>
+          <ProgressiveBlur testID="page-soft" progress={soft()} radius={radius() * floor} tint={false} class="absolute inset-0 z-10" style={{ display: display() }} />
+        </If>
       </If>
       <View
         testID={stacked() ? "sessions-drawer" : undefined}
@@ -165,7 +160,7 @@ function DrawerLayers(props: { edge: ReturnType<typeof createEdgePage>; drawer: 
             ? {
                 display: display(),
                 translate: [place(), 0],
-                opacity: opacity(),
+                opacity: fade(),
                 pointerEvents: drawerOpen() ? "auto" : "none",
                 paddingTop: safeArea().top,
                 paddingBottom: safeArea().bottom,

@@ -1,7 +1,7 @@
 // Koi's one blur that varies across a view: full at one edge, falling off to clear at the other, with the ground under it
 // tinting in toward that edge so what passes under it fades away rather than ending at a line. Every such blur uses it:
-// the band behind the docked composer (still), and, uniform, the conversation under the sessions' drawer and the drawer's
-// own sessions as they come into focus (faded in place with the drawer's move).
+// the band behind the docked composer (still), and the page under the stacked layout's sessions drawer (swept in by its
+// gesture, with an even blur under the sweep).
 //
 // Still, the band blurs from clear at its far end to full at its edge. Swept (`progress`, an animated value 0 to 1),
 // the same profile comes in from the edge as the value grows: a band of full blur trailed by its falloff, moved across
@@ -58,36 +58,33 @@ export function blurPath(hasEdge: boolean, overlay = false): BlurPath {
   return hasEdge ? directional : uniform;
 }
 
-/** Backdrop blurs in a masked profile: each twice the last. Three by default, not more: past that the weakest blurs
- * less than a text stroke and is a whole extra blur of the box for nothing. A blur that moves with a finger takes more
- * (`steps`), so its strength changes in finer steps than three. */
+/** Backdrop blurs in a masked profile: each twice the last. Three, not more: past that the weakest blurs less than a
+ * text stroke and is a whole extra blur of the box for nothing. */
 const layerCount = 3;
-/** The radii of `count` stacked blurs, weakest first, as shares of the strongest blur. Where they all lie whole (the
- * edge, the swept band's full part, an even blur come in whole) each blurs what the ones under it already blurred, and
- * Gaussian blurs add as their squares: scaled so the stack there is the radius asked for, not more. */
-export const sharesOf = (count: number) => {
-  const raw = Array.from({ length: count }, (_, at) => 2 ** (at - (count - 1)));
+/** The radii, weakest first, as shares of the strongest blur. Where they all lie whole (the edge, the swept band's full
+ * part) each blurs what the ones under it already blurred, and Gaussian blurs add as their squares: scaled so the stack
+ * there is the radius asked for, not 1.15 times it (the band's edge was blurrier than the composer's bar it meets). */
+export const layerShares = (() => {
+  const raw = Array.from({ length: layerCount }, (_, at) => 2 ** (at - (layerCount - 1)));
   const total = Math.sqrt(raw.reduce((sum, share) => sum + share * share, 0));
   return raw.map((share) => share / total);
-};
-export const layerShares = sharesOf(layerCount);
+})();
 
 /** The falloff of a swept blur, of the box's length along its axis: the band of it trailing the full blur. */
 export const sweepFalloff = 0.6;
 
 /** What a directional blur draws, from its props alone: the length of its band in the box's (1 still; longer swept, by
  * the falloff), the masks of its layers and its tint's gradient, each over the band's length toward `side`. */
-export function blurPlan(options: { side: Side; radius: number; swept: boolean; falloff?: number; steps?: number; tint?: { color: string; alpha: number; from: number } }) {
+export function blurPlan(options: { side: Side; radius: number; swept: boolean; falloff?: number; tint?: { color: string; alpha: number; from: number } }) {
   const falloff = options.swept ? (options.falloff ?? sweepFalloff) : 1;
   // Swept, the band is the box's length of full blur behind its falloff, so at 1 the box lies wholly in the full part.
   const length = options.swept ? 1 + falloff : 1;
   // The percent of the band, from its far end, that the falloff takes; the full part is the rest.
   const ramp = (falloff / length) * 100;
-  const count = options.steps ?? layerCount;
-  const layers = sharesOf(count).map((share, at) => ({
+  const layers = layerShares.map((share, at) => ({
     radius: share * options.radius,
     // Each comes in over its share of the falloff and stays whole toward the edge.
-    mask: toward(options.side, "#000000", 0, 1, (at / count) * ramp, ((at + 1) / count) * ramp),
+    mask: toward(options.side, "#000000", 0, 1, (at / layerCount) * ramp, ((at + 1) / layerCount) * ramp),
   }));
   const tint = options.tint && toward(options.side, options.tint.color, 0, options.tint.alpha, options.tint.from * ramp, ramp);
   return { length, falloff, ramp, layers, tint };
@@ -138,9 +135,6 @@ export function ProgressiveBlur(props: {
   strength?: AnimatedNode;
   /** A swept blur's falloff, of the box's length (`sweepFalloff`). */
   falloff?: number;
-  /** How many backdrop blurs draw a band where masks draw it (three by default): a band a finger moves takes more, so
-   * it changes in finer steps. They come in one after another along the falloff; each is a blur of the box. */
-  steps?: number;
   /** The ground it tints toward (the page's `background`, whole at the edge from two fifths of the way, by default);
    * `false` none. */
   tint?: BlurTint | false;
@@ -157,7 +151,7 @@ export function ProgressiveBlur(props: {
   const even = () => !props.edge || (!!props.progress && reduceMotion());
   const path = () => blurPath(!even(), props.overlay);
   const side = () => sideOf(props.edge ?? "bottom", rightToLeft());
-  const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, steps: props.steps, tint: tint() }));
+  const plan = computed(() => blurPlan({ side: side(), radius: radius(), swept: swept(), falloff: props.falloff, tint: tint() }));
   const level = () => (even() ? props.progress : props.strength);
 
   // The box's length along the edge's axis, for the swept band's translation (a binding of points, not a percent).
